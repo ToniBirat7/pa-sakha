@@ -1,0 +1,97 @@
+"""Fail when an installed dependency's license is not allowed by ADR 0014.
+
+Usage:
+  .venv/bin/python tools/license-check/check_licenses.py python   # packages in this interpreter
+  python3 tools/license-check/check_licenses.py node              # pnpm workspace packages
+
+Anything not on the allowlist fails, including LGPL and unknown licenses: those need an ADR
+or an entry in EXCEPTIONS with the reason.
+"""
+
+import json
+import re
+import subprocess
+import sys
+from importlib.metadata import distributions
+
+ALLOWED = [
+    r"MIT( License)?",
+    r"MIT-0",
+    r"Apache(-2\.0| Software License| License 2\.0)",
+    r"BSD(-[23]-Clause)?( License)?",
+    r"0BSD",
+    r"ISC( License)?",
+    r"MPL-2\.0|Mozilla Public License 2\.0.*",
+    r"Zlib",
+    r"Unicode-(DFS-2016|3\.0)",
+    r"CC0-1\.0",
+    r"PSF-2\.0|Python Software Foundation License|Python-2\.0",
+    r"BlueOak-1\.0\.0",
+]
+# Package name -> reason. Every entry needs a reason a reviewer can check.
+EXCEPTIONS: dict[str, str] = {}
+OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
+
+
+def allowed(expression: str) -> bool:
+    """True if an SPDX-like expression is satisfiable using only allowed licenses."""
+    expression = expression.replace("(", " ").replace(")", " ").strip()
+    alternatives = re.split(r"\s+OR\s+", expression)
+    return any(
+        all(
+            any(re.fullmatch(pattern, term.strip()) for pattern in ALLOWED)
+            for term in re.split(r"\s+AND\s+", alternative)
+        )
+        for alternative in alternatives
+    )
+
+
+def python_licenses() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for dist in distributions():
+        meta = dist.metadata
+        name = meta["Name"]
+        expression = meta.get("License-Expression")
+        if not expression:
+            text = (meta.get("License") or "").strip()
+            classifiers = [
+                c.rsplit("::", 1)[1].strip()
+                for c in meta.get_all("Classifier") or []
+                if c.startswith("License ::")
+            ]
+            if text and "\n" not in text and len(text) <= 60:
+                expression = text
+            elif classifiers:
+                expression = " OR ".join(classifiers)
+            else:
+                expression = "UNKNOWN"
+        found[name] = expression
+    return found
+
+
+def node_licenses() -> dict[str, str]:
+    output = subprocess.run(
+        ["pnpm", "licenses", "list", "--json"], check=True, capture_output=True, text=True
+    ).stdout
+    listing: dict[str, list[dict[str, object]]] = json.loads(output)
+    return {str(pkg["name"]): license for license, pkgs in listing.items() for pkg in pkgs}
+
+
+def main() -> int:
+    if sys.argv[1:] not in (["python"], ["node"]):
+        print(__doc__)
+        return 2
+    licenses = python_licenses() if sys.argv[1] == "python" else node_licenses()
+    failures = [
+        f"{name}: {license}"
+        for name, license in sorted(licenses.items())
+        if not OWN_PACKAGES.match(name) and name not in EXCEPTIONS and not allowed(license)
+    ]
+    for failure in failures:
+        print(f"license not allowed (ADR 0014): {failure}")
+    print(f"checked {len(licenses)} {sys.argv[1]} packages, {len(failures)} not allowed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

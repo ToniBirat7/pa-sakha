@@ -3,7 +3,7 @@
 Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
 It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
 
-Status: research and planning complete; build starts at milestone M0.
+Status: milestone M0 (foundations) in progress.
 Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
 
 ## Read first
@@ -27,6 +27,11 @@ Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monore
 | Path | Contents |
 |---|---|
 | `docs/` | Research, ADRs, plan, architecture, product |
+| `packages/core-py/` | Shared Python domain code |
+| `services/api/` | FastAPI service (DBOS workflows arrive with M0/M2) |
+| `packages/ts-core/` | Shared TypeScript core for web, Android, desktop |
+| `infra/` | Local Postgres + pgvector |
+| `tools/license-check/` | Dependency license gate (ADR 0014) |
 | `tools/cost-model/` | Unit economics model |
 | `.github/` | Issue and PR templates, CI |
 

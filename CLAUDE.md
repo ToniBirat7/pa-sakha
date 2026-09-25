@@ -1,11 +1,17 @@
 # pa-sakha
 
-Pre-code: research, ADRs and plan only. Start at docs/research/00-synthesis.md; plan in docs/plan/, decisions in docs/adr/, evidence in docs/research/.
+Early build (M0). Start at docs/research/00-synthesis.md; plan in docs/plan/, decisions in docs/adr/, evidence in docs/research/.
 
 ## Commands
 
+Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packages/core-py, services/api); TypeScript is a pnpm workspace (packages/ts-core, apps/* later).
+
+- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services tools/license-check && .venv/bin/ruff format packages services tools/license-check && .venv/bin/pyright`
+- `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
+- `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434
+- `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
+- `.venv/bin/python tools/license-check/check_licenses.py python` and `python3 tools/license-check/check_licenses.py node` - ADR 0014 gate
 - `python3 tools/cost-model/cost_model.py` - unit economics per user; update prices monthly
-- Build, test and run commands arrive with M0 scaffolding (uv + pnpm + mise, per ADR 0005 and 0008)
 
 ## Rules
 
@@ -22,5 +28,7 @@ Pre-code: research, ADRs and plan only. Start at docs/research/00-synthesis.md; 
 
 ## Gotchas
 
-- Repo is on NTFS (ntfs3): installs are slow and symlinks can fail; keep `.venv` and `node_modules` caches on the Linux filesystem (IdeaBin uses `.venv -> ~/.cache/<project>/venv`).
+- Repo is on NTFS (ntfs3): `.venv` is a symlink to `~/.cache/pa-sakha/venv`. Recreate with `uv venv --python 3.14 ~/.cache/pa-sakha/venv && ln -sfn ~/.cache/pa-sakha/venv .venv`.
+- uv (`exclude-newer = "1 day"`) and pnpm reject packages published in the last day; pin the previous release, never add exclusions.
+- Tests use `httpx2` (Starlette deprecated `httpx` for its TestClient).
 - Docs CI fails on em or en dashes and on broken relative links.
