@@ -1,0 +1,43 @@
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# JS / TS
+node_modules/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Rust / Tauri
+target/
+
+# Mobile
+ios/Pods/
+*.xcuserstate
+android/.gradle/
+android/local.properties
+
+# Local data (never commit user data, recordings, or model weights)
+data/
+recordings/
+*.gguf
+*.onnx

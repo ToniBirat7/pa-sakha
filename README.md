@@ -1,0 +1,34 @@
+# pa-sakha
+
+Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
+It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
+
+Status: research and planning complete; build starts at milestone M0.
+Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
+
+## Read first
+
+1. [Research synthesis](docs/research/00-synthesis.md) - what eight research tracks found, and what was decided
+2. [Product vision](docs/product/vision.md) - positioning, core loop, scope by phase
+3. [System design](docs/architecture/system-design.md) - components, flows, data model
+4. [Implementation plan](docs/plan/implementation-plan.md) - milestones M0-M7 with exit gates
+5. [Open questions](docs/plan/open-questions.md) - what still needs a founder, lawyer or measurement answer
+6. [ADRs](docs/adr/) - every stack decision and its status
+
+## First release scope
+
+- Android app and Windows desktop widget, plus a web companion ([ADR 0003](docs/adr/0003-first-surfaces.md)).
+- Brain dump by voice or text, morning plan, evening check-in, weekly review.
+- Memory users can read, correct, export and delete.
+- 18+, AI-disclosed, crisis protocol, never therapy ([ADR 0011](docs/adr/0011-user-safety-and-compliance.md)).
+
+## Repository
+
+| Path | Contents |
+|---|---|
+| `docs/` | Research, ADRs, plan, architecture, product |
+| `tools/cost-model/` | Unit economics model |
+| `.github/` | Issue and PR templates, CI |
+
+Target layout for code: [system design section 7](docs/architecture/system-design.md).
+Work is tracked in GitHub issues under milestones M0-M7; conventions in [CONTRIBUTING.md](CONTRIBUTING.md).

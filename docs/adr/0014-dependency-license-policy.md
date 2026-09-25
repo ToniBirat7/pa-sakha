@@ -1,0 +1,23 @@
+# 0014. Dependency license policy
+
+- Status: Proposed
+- Date: 2026-09-25
+- Deciders:
+
+## Context
+
+2026 brought license traps: Screenpipe moved to a commercial license, Picovoice ended Porcupine's free tier, TEN forbids running on end-user devices, Cactus's license ends past $2M funding, openWakeWord's bundled models are non-commercial, Piper moved to GPL-3.0 ([02 TL;DR](../research/02-open-source.md)).
+pa-sakha is closed source (ADR 0001).
+
+## Decision
+
+- Allowed: MIT, Apache-2.0, BSD-2/3, ISC, MPL-2.0 (file-level), Zlib, Unicode, CC0.
+- Needs an ADR: LGPL (dynamic linking only), model licenses with use restrictions, any vendor SDK with telemetry.
+- Banned in shipped code: AGPL, GPL, SSPL, BSL, Elastic, Commons Clause, non-commercial model licenses, and the specific projects above.
+- A license scanner runs in CI for Python, npm and Cargo once code lands.
+- Model weights and voice models are reviewed per file, not per repository.
+
+## Consequences
+
+- Some convenient projects (basic-memory, Khoj, Honcho, FalkorDB) are reference-only.
+- The custom "Hello Sakha" wake word is trained in-house.

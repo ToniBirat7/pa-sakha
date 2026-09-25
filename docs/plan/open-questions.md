@@ -1,0 +1,36 @@
+# Open questions
+
+Questions only the founder, counsel, or a measurement can answer.
+Each has an id, an owner, and the milestone it blocks.
+Answered questions move to the bottom with the answer and date.
+
+## Open
+
+| Id | Question | Owner | Blocks | Notes |
+|---|---|---|---|---|
+| Q-1 | Which legal entity sells pa-sakha (Nepal Pvt Ltd, foreign parent with Nepal subsidiary, other)? | Founder + Nepal FDI/forex counsel | M5 billing, M4 signing | Reports disagree on Nepal's 2025 outward-investment rules ([07 section 6.4](../research/07-privacy-legal-safety.md), [08 section 7](../research/08-business-and-gtm.md)); do not incorporate abroad before counsel |
+| Q-2 | Merchant of record: Paddle (IdeaBin ADR 0004 precedent), app stores only, or other? Does it pay out to the chosen entity? | Founder | M6 | Stripe does not support Nepal businesses |
+| Q-3 | Windows code signing path: foreign entity for Microsoft Artifact Signing, CA OV certificate, or Microsoft Store MSIX? | Founder | M4 exit | [05 section 5.4](../research/05-voice-and-clients.md) |
+| Q-4 | Accept ADRs 0004-0015 as proposed, or change any? | Founder | M0 | Accepted: 0001-0003 |
+| Q-5 | Hosting region: AWS Mumbai (ADR 0013) vs Singapore Railway + Neon (IdeaBin)? | Founder, after measurement | M0 staging | Measure LiveKit Cloud nearest region |
+| Q-6 | Auth provider: reuse WorkOS AuthKit (IdeaBin ADR 0003)? | Founder | M0 | Needs Android and desktop flows |
+| Q-7 | Global price points: $9.99 Plus / $19.99 Pro (report 08) vs $15-20 with caps (report 04)? | Founder, after beta data | M6 | Validate in M5 |
+| Q-8 | Nepal and India prices and payment rails (eSewa, Khalti prepaid; Google Play; UPI)? | Founder | M7 | Measure Devanagari token cost first |
+| Q-9 | Persona name and voice: is "Sakha" the user-facing assistant name in every market? Male, female or neutral voice default? | Founder | M3 | Voice consistency across languages limits vendors |
+| Q-10 | Who is on the clinical advisory board (at least one psychologist from Nepal or India)? | Founder | Emotional-support features | ADR 0011 |
+| Q-11 | Team plan: solo founder until when? First hires (mobile, ML/evals, design)? | Founder | M3/M4 parallel build | Two native shells in parallel is heavy for one person |
+| Q-12 | Budget for year one (LLM, voice, CASA, legal, signing, devices)? Funding path (bootstrap, YC, Surge, Antler)? | Founder | M5 | Dollar card capped at USD 500/year until an entity pays bills |
+| Q-13 | Does "Hello Sakha" trigger falsely on Nepali and Hindi speech ("sakchha", "shakha")? Is another wake phrase better? | Measurement | M3, M4 wake word | Needs Nepali negative data |
+| Q-14 | Which Nepali STT and TTS vendors pass quality on code-mixed speech? | Measurement (M1 benchmark) | M3, M4 voice | Report 05 shortlist |
+| Q-15 | Is TypeSafe Jev worth it on our decision evals (routing, notify, store)? | Measurement | M2 Decider | Early access; request a key |
+
+## Answered
+
+| Id | Question | Answer | Date |
+|---|---|---|---|
+| A-1 | Repository visibility | Private | 2026-09-25 |
+| A-2 | Source strategy | Closed source; pieces may open later (ADR 0001) | 2026-09-25 |
+| A-3 | Platforms in daily use | Android, iPhone, Linux/Windows laptop, macOS | 2026-09-25 |
+| A-4 | Beachhead | Hybrid (ADR 0002) | 2026-09-25 |
+| A-5 | First surfaces | Android + Windows desktop in parallel, web companion (ADR 0003) | 2026-09-25 |
+| A-6 | "Jev-like model for decisions" | TypeSafe AI's Jev (ADR 0004) | 2026-09-25 |

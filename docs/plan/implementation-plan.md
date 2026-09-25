@@ -1,0 +1,143 @@
+# Implementation plan
+
+Date: 2026-09-25.
+Horizon: October 2026 to September 2027.
+Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
+Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
+
+## Strategy in one paragraph
+
+Prove that people keep doing a daily follow-through ritual with Sakha before building the rest of the vision.
+Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
+The hard gates are retention, safety, and cost per user, not feature count.
+
+## Timeline
+
+```mermaid
+gantt
+  dateFormat YYYY-MM-DD
+  title pa-sakha year one
+  section Foundations
+  M0 Foundations            :m0, 2026-10-01, 3w
+  M1 Concierge and discovery:m1, 2026-10-01, 5w
+  section Build
+  M2 Core loop (text)       :m2, after m0, 6w
+  M3 Android app            :m3, 2026-11-16, 6w
+  M4 Windows widget         :m4, 2026-11-16, 6w
+  section Market
+  M5 Private beta           :m5, 2027-01-04, 6w
+  M6 Public launch          :m6, after m5, 6w
+  M7 Expansion              :m7, 2027-03-29, 26w
+```
+
+Dates are targets for a founder-led team; they move when a gate fails, not when a feature slips.
+
+## M0 Foundations (3 weeks)
+
+Goal: a repository, platform and legal track that make everything after it cheap and safe.
+
+- Monorepo scaffold per [system design section 7](../architecture/system-design.md): Python (uv) and TypeScript (pnpm) workspaces, tool versions pinned with mise.
+- CI: lint, typecheck, tests, docs style, license scan (ADR 0014).
+- Postgres with pgvector locally (compose) and in staging; migrations; row-level security on `user_id`.
+- Per-user envelope encryption and crypto-shred in the data layer (ADR 0009).
+- Auth for web, Android and desktop (RFC 8252 system-browser flow for desktop).
+- Model registry and router skeleton with cost logging per call (ADR 0004).
+- OpenTelemetry GenAI tracing to Logfire or self-hosted Langfuse; cost per user per day dashboard.
+- Staging deploy in the chosen region (ADR 0013).
+- Legal and company: engage Nepal FDI/forex counsel and a US AI-product attorney; choose entity path; start Google OAuth brand verification; apply for ZDR with LLM vendors; draft privacy policy and ToS.
+
+Exit: a signed-in test user can create an event that is encrypted with their key, traced, and deleted by crypto-shred; CI is green; legal track has a written plan.
+
+## M1 Concierge and discovery (5 weeks, parallel with M0)
+
+Goal: learn what people actually dump, when rituals work, and what language they use, before building.
+
+- 30 interviews: 15 Nepal early-career and final-year students (18+), 15 from ADHD and executive-function communities (global English).
+- Concierge test: 20-30 users run morning plan and evening check-in through a Telegram bot backed by the founder plus an LLM, for 3 weeks.
+- Collect consented, anonymized transcripts (Nepali, English, code-mixed) as seed data for evals.
+- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection.
+- Nepali STT and TTS benchmark on founder and pilot recordings (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
+
+Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in CI.
+
+Gate: if fewer than 30% of concierge users are still doing rituals in week 3, revisit the ritual design before M2 scope is frozen.
+
+## M2 Core loop, text (6 weeks)
+
+Goal: the product works end to end in text on the web, with memory users can see and correct.
+
+- Onboarding interview (6-8 questions, under 5 minutes, first plan within 24 hours).
+- Brain dump to tasks, commitments, people and notes.
+- Rituals as durable per-user workflows in local time: morning plan, evening check-in, weekly review; nudge budget.
+- Memory v1 (ADR 0006): events, facts with provenance, entities, episodes, compiled pages, write gate, post-session extraction, nightly consolidation.
+- "What Sakha knows" with sources, one-tap correct and delete, "why did you suggest that", export.
+- Google Calendar read (sensitive scope) and built-in tasks.
+- Safety baseline (ADR 0011): 18+ gate, AI disclosure, crisis protocol v1 in English, Nepali, Hindi, code-mixed.
+- Agent safety baseline (ADR 0010): policy engine, tiers, audit log, even before any send tool exists.
+- Evals in CI: memory, tool trajectories, crisis, injection, cost budgets.
+
+Exit: the founder and 10 internal testers use it daily for 2 weeks; extraction precision at or above 90% on SakhaMemBench; hallucinated memory rate at or below 1%; zero crisis-suite regressions.
+
+## M3 Android app (6 weeks, parallel with M4)
+
+- Expo app on the shared TypeScript core: rituals, capture, memory page, push.
+- Dump mode voice through LiveKit with on-device VAD; live transcript and waveform.
+- Home-screen widget, quick settings tile, default digital assistant role (long-press power opens Sakha).
+- Opt-in "Hello Sakha" via microphone foreground service with an honest battery notice and per-OEM battery guidance (after the wake word model exists).
+- Play Console: organization account or early closed testing (12 testers for 14 days rule for personal accounts).
+
+Exit: closed testing track live; Dump voice under $0.01 per minute; crash-free sessions at or above 99.5%.
+
+## M4 Windows widget (6 weeks, parallel with M3)
+
+- Tauri v2 + React floating pill, global hotkey, tray, always-on-top non-activating panel.
+- Audio in Rust via the LiveKit Rust SDK; Dump mode; live transcript.
+- Opt-in on-device wake word with a verifier; activation audit view.
+- Auto-update channel; code signing path decided (foreign entity for Artifact Signing, CA OV certificate, or Microsoft Store MSIX).
+
+Exit: signed installer on the beta channel; hotkey to listening under 300 ms; wake word under 0.5 false accepts per 24 hours on household audio.
+
+## M5 Private beta (6 weeks)
+
+- 100-300 users: Nepal lab cohort plus global English cohort (ADR 0002).
+- Google OAuth verification complete (lifts the 100-user cap).
+- Paywall infrastructure and pricing experiment (Plus $9.99, Pro $19.99; NPR and INR tiers staged).
+- KPI instrumentation: Weekly Ritual Users, activation, D1/D7/D30, notification opt-out, memory corrections, COGS per user.
+- Voice framework bake-off decided (ADR 0007); Talk mode prototype behind a flag.
+- Privacy policy, ToS, DPAs, crisis protocol published.
+
+Exit (go/no-go for launch): D30 at or above 20% of activated users; retained users complete 4+ rituals per week; blended COGS under $2 per active user per month; zero open P0 safety bugs.
+
+## M6 Public launch (6 weeks)
+
+- Billing live (merchant of record and Google Play; Nepal prepaid passes via eSewa/Khalti where possible).
+- Talk mode for Pro, metered.
+- Waitlist conversion, Product Hunt, creator videos, founder build-in-public.
+- Support: AI-first help plus self-serve billing and refunds.
+
+Exit: 1,000+ signups; trial-to-paid measured per cohort; refund rate under 5%; Sean Ellis survey at or above 40% "very disappointed" among users active 2+ weeks.
+
+## M7 Expansion (months 7-12)
+
+Each item starts only when its trigger is met.
+
+| Item | Trigger |
+|---|---|
+| macOS widget | Windows widget retention at or above mobile retention |
+| iOS app (App Intents, Action Button, Live Activity) | Global English cohort asks for it; paid conversion proven |
+| Chrome extension (history and page context) | Users rank content suggestions in top 3 jobs |
+| South Asia pricing and Nepali voice output | TTS benchmark passes; local payments working |
+| Gmail read (CASA) | Email ranked a top job; budget approved |
+| Microsoft Graph | 15%+ of beta users on Outlook |
+| Career module (jobs, courses; Nepal job-board partnership) | Nepal cohort retention at or above global cohort |
+| College and employer pilots (B2B2C) | First outcome report with measurable results |
+| Distilled Decider or extractor | 50k weekly active users or Nepali quality gap |
+
+Twelve-month targets: 20-30k MAU, 1,500-2,500 payers, $15-25k MRR, gross margin 60%+ ([08 section 9.5](../research/08-business-and-gtm.md)).
+
+## Cross-cutting rules
+
+- No stack choice is final until its ADR is Accepted.
+- Every milestone closes with evals green and the cost dashboard reviewed.
+- Every new data source or action needs a privacy impact note in its issue.
+- Bugs are reproduced end to end, as close to the real user trigger as possible, before fixing.

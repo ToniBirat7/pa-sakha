@@ -1,0 +1,25 @@
+name: Decision / research
+description: A question that needs research and an ADR
+labels: ["type:decision"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The decision to make, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options known so far
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and links
+      description: Research docs, sources, measurements.
+  - type: input
+    id: adr
+    attributes:
+      label: ADR
+      description: Path of the ADR that will record the decision, if known.
