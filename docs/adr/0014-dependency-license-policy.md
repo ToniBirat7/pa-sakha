@@ -1,8 +1,8 @@
 # 0014. Dependency license policy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

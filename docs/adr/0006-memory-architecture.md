@@ -1,8 +1,8 @@
 # 0006. Memory: three layers on Postgres with provenance and a write gate
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

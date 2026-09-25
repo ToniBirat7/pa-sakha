@@ -1,8 +1,8 @@
 # 0010. Agent safety: plan-then-execute with provenance, deterministic policy, HITL tiers, first-party connectors
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

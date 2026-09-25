@@ -1,8 +1,8 @@
 # 0005. Backend: Python, FastAPI, Pydantic AI, DBOS on Postgres
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

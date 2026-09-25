@@ -1,8 +1,8 @@
 # 0011. User safety and compliance: 18+, companion-law baseline everywhere, never therapy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

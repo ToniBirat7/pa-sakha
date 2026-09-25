@@ -1,8 +1,8 @@
 # 0012. Data sources and connectors: official APIs, user uploads, own extension; no scraping
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

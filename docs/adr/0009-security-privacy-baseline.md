@@ -1,8 +1,8 @@
 # 0009. Security and privacy baseline: per-user envelope encryption, crypto-shredding, honest claims, ZDR routing
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

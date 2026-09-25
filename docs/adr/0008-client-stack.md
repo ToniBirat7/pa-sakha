@@ -1,8 +1,8 @@
 # 0008. Clients: Expo React Native, Tauri v2 with React, React web, one TypeScript core
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 
