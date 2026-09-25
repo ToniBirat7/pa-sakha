@@ -1,8 +1,8 @@
 # 0015. Versioning and releases
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

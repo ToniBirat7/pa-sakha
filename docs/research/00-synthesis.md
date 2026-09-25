@@ -43,7 +43,7 @@ Model names, prices and platform rules go stale monthly; re-verify before any co
 | Voice framework | 02: Pipecat over LiveKit. 05: LiveKit Agents | Bake-off in the voice milestone ([ADR 0007](../adr/0007-voice-architecture.md)) |
 | Global price | 04: $15-20 with caps. 08: $9.99 Plus, $19.99 Pro | $9.99 / $19.99 proposed, validated in beta ([open questions](../plan/open-questions.md)) |
 | Nepal outward investment | 08: 2025 rules let IT companies invest abroad. 07: residents generally barred; lawyer first | Treated as a lawyer question, not a fact ([open questions](../plan/open-questions.md)) |
-| Region | 05: AWS Mumbai (35 ms from Kathmandu). IdeaBin precedent: Singapore | Proposed Mumbai ([ADR 0013](../adr/0013-hosting-region.md)) |
+| Region | 05: AWS Mumbai (35 ms from Kathmandu). IdeaBin precedent: Singapore | Mumbai accepted: LiveKit Cloud `india`, AWS ap-south-1, RDS or Aurora since Neon has no India region ([ADR 0013](../adr/0013-hosting-region.md)) |
 
 ## Numbers worth remembering
 

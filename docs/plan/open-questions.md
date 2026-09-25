@@ -11,9 +11,6 @@ Answered questions move to the bottom with the answer and date.
 | [Q-1](https://github.com/ToniBirat7/pa-sakha/issues/1) | Which legal entity sells pa-sakha (Nepal Pvt Ltd, foreign parent with Nepal subsidiary, other)? | Founder + Nepal FDI/forex counsel | M5 billing, M4 signing | Reports disagree on Nepal's 2025 outward-investment rules ([07 section 6.4](../research/07-privacy-legal-safety.md), [08 section 7](../research/08-business-and-gtm.md)); do not incorporate abroad before counsel |
 | [Q-2](https://github.com/ToniBirat7/pa-sakha/issues/2) | Merchant of record: Paddle (IdeaBin ADR 0004 precedent), app stores only, or other? Does it pay out to the chosen entity? | Founder | M6 | Stripe does not support Nepal businesses |
 | [Q-3](https://github.com/ToniBirat7/pa-sakha/issues/3) | Windows code signing path: foreign entity for Microsoft Artifact Signing, CA OV certificate, or Microsoft Store MSIX? | Founder | M4 exit | [05 section 5.4](../research/05-voice-and-clients.md) |
-| [Q-4](https://github.com/ToniBirat7/pa-sakha/issues/4) | Accept ADRs 0004-0015 as proposed, or change any? | Founder | M0 | Accepted: 0001-0003 |
-| [Q-5](https://github.com/ToniBirat7/pa-sakha/issues/5) | Hosting region: AWS Mumbai (ADR 0013) vs Singapore Railway + Neon (IdeaBin)? | Founder, after measurement | M0 staging | Measure LiveKit Cloud nearest region |
-| [Q-6](https://github.com/ToniBirat7/pa-sakha/issues/6) | Auth provider: reuse WorkOS AuthKit (IdeaBin ADR 0003)? | Founder | M0 | Needs Android and desktop flows |
 | [Q-7](https://github.com/ToniBirat7/pa-sakha/issues/7) | Global price points: $9.99 Plus / $19.99 Pro (report 08) vs $15-20 with caps (report 04)? | Founder, after beta data | M6 | Validate in M5 |
 | [Q-8](https://github.com/ToniBirat7/pa-sakha/issues/7) | Nepal and India prices and payment rails (eSewa, Khalti prepaid; Google Play; UPI)? | Founder | M7 | Measure Devanagari token cost first |
 | [Q-9](https://github.com/ToniBirat7/pa-sakha/issues/8) | Persona name and voice: is "Sakha" the user-facing assistant name in every market? Male, female or neutral voice default? | Founder | M3 | Voice consistency across languages limits vendors |
@@ -34,3 +31,6 @@ Answered questions move to the bottom with the answer and date.
 | A-4 | Beachhead | Hybrid (ADR 0002) | 2026-09-25 |
 | A-5 | First surfaces | Android + Windows desktop in parallel, web companion (ADR 0003) | 2026-09-25 |
 | A-6 | "Jev-like model for decisions" | TypeSafe AI's Jev (ADR 0004) | 2026-09-25 |
+| A-7 | Accept ADRs 0004-0015 (Q-4) | All accepted | 2026-09-25 |
+| A-8 | Hosting region (Q-5) | Mumbai: LiveKit Cloud `india`, AWS ap-south-1 with RDS/Aurora (ADR 0013); latency measurement before staging goes live | 2026-09-25 |
+| A-9 | Auth provider (Q-6) | WorkOS AuthKit (ADR 0016) | 2026-09-25 |

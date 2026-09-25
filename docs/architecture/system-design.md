@@ -77,6 +77,7 @@ flowchart LR
 | Policy engine | Deterministic checks on every side-effecting call: taint, sink, tier, budget | Own code, no LLM ([0010](../adr/0010-agent-safety.md)) |
 | Safety service | Crisis detection (rules + classifier), disclosures, age gate, minor signals | ([0011](../adr/0011-user-safety-and-compliance.md)) |
 | Connector gateway | OAuth token vault, per-user binding, pinned tool schemas, push-channel renewal, rate limits | In-house for Google, Microsoft, Telegram; managed long tail ([0012](../adr/0012-data-sources-and-connectors.md)) |
+| Auth | Sign-in for web, Android, desktop; 18+ confirmation at signup | WorkOS AuthKit, system browser + PKCE ([0016](../adr/0016-auth-workos-authkit.md)) |
 | Model registry | Tiers, models, fallbacks, prices, per-user budgets, ZDR flags | Config, reloadable ([0004](../adr/0004-model-strategy.md)) |
 | Observability | OTel GenAI spans, cost per user per day, eval dashboards | Logfire or self-hosted Langfuse ([0004](../adr/0004-model-strategy.md)) |
 

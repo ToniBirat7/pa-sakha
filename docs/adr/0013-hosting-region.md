@@ -1,8 +1,8 @@
 # 0013. Hosting region: Mumbai (AWS ap-south-1) for voice, API and data
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 
@@ -20,7 +20,11 @@ India's DPDP allows transfers abroad unless a country is blacklisted; Nepal has 
 
 ## Decision
 
-Option 1, proposed; confirm at the M0 staging deploy after measuring LiveKit Cloud's nearest region and managed Postgres options.
+Option 1.
+- Media: LiveKit Cloud pinned to the `india` region group ([LiveKit region pinning](https://docs.livekit.io/home/cloud/region-pinning/), verified 2026-09-25).
+- App, workflows and data: AWS ap-south-1 with RDS or Aurora Postgres (pgvector), S3 and KMS.
+- Neon is out: it has no India region; its nearest is Singapore ([Neon regions](https://neon.com/docs/introduction/regions), verified 2026-09-25).
+- Before staging goes live, measure RTT and voice turn latency from Kathmandu on Ncell, NTC and fibre and record the numbers here ([#5](https://github.com/ToniBirat7/pa-sakha/issues/5)).
 
 ## Consequences
 

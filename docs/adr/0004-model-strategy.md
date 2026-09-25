@@ -1,8 +1,8 @@
 # 0004. Model strategy: API frontier models, small on-device models, a registry, a router, and a Decider
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 

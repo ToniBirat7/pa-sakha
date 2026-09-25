@@ -1,8 +1,8 @@
 # 0007. Voice: cascaded pipeline, front/back split, Dump and Talk modes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 
 ## Context
 
