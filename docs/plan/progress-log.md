@@ -47,5 +47,6 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - M0: 6 of 16 issues closed (#4, #6, #11, #12, #13, #14); target date 2026-10-22 unchanged.
 - M1 to M7: not started.
 - All 18 ADRs Accepted.
+- Release [v0.2.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.2.0): M0 checkpoint (scaffold and encrypted data layer).
 - Next session: WorkOS login (#15) and model registry and router (#16), then tracing (#17) to close the M0 exit gate.
 - Waiting on counsel: company structure (#1).
