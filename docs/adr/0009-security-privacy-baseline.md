@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-09-25
 - Deciders: founder
+- Refined by: [0017](0017-envelope-encryption-and-crypto-shred-scope.md) (backup window for crypto-shred)
 
 ## Context
 

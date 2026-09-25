@@ -1,8 +1,8 @@
 # 0017. Envelope encryption format, row isolation, and the real scope of crypto-shredding
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-25
-- Deciders:
+- Deciders: founder
 - Refines: [0009](0009-security-privacy-baseline.md)
 
 ## Context

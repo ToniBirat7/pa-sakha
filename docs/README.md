@@ -1,6 +1,7 @@
 # Docs index
 
 Start here: [research/00-synthesis.md](research/00-synthesis.md), then [plan/implementation-plan.md](plan/implementation-plan.md) and [plan/open-questions.md](plan/open-questions.md).
+What happened so far: [plan/progress-log.md](plan/progress-log.md).
 
 - [product/vision.md](product/vision.md) - positioning, core loop, scope by phase, behavior
 - [product/brief-original.md](product/brief-original.md) - founder brief, verbatim

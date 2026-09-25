@@ -1,6 +1,7 @@
 # System design
 
 Status: target architecture for v1 (first 6-9 months), derived from [../research/00-synthesis.md](../research/00-synthesis.md).
+Built so far (2026-09-25): section 5 raw layer (`users`, `user_keys`, `events`) with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); everything else is still target.
 Every component choice links to an ADR; an ADR in Proposed state can still change this page.
 Model and vendor names here are examples; code picks them from the model registry, never by hard-coded id.
 
@@ -156,7 +157,7 @@ Tiers: read-only runs autonomously; reversible writes on the user's own data run
 | Feedback | `feedback`, `nudges`, `approvals`, `audit_log` | Implicit labels for evals and later distillation |
 | Platform | `users`, `devices`, `connections`, `subscriptions`, `user_keys` | Tokens encrypted with the user's DEK |
 
-All user tables carry `user_id` with row-level security; content columns are encrypted with a per-user data key wrapped by KMS.
+All user tables carry `user_id` with row-level security (enabled and forced, scoped by transaction-local `app.user_id`, accessed as the `pa_sakha_app` role); content columns are sealed with a per-user data key wrapped by a root key (local in dev and test, KMS in staging and production) and bound to their user, table, column and row id ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)).
 
 ## 6. Scale and multi-tenancy
 
@@ -177,12 +178,13 @@ apps/
 packages/
   ts-core/            Shared TypeScript: API client (generated), domain types, state
   ui/                 Shared React components and design tokens
-  core-py/            Domain, memory, agents, policy, safety (Python)
+  core-py/            Domain, memory, agents, policy, safety (Python); migrations/ holds the Alembic schema
 services/
   api/                FastAPI + DBOS workflows (one deployable)
   voice/              Voice agent (Python)
 evals/                SakhaMemBench, tool trajectories, safety and injection suites
 tools/cost-model/     Unit economics model
+tools/license-check/  Dependency license gate (ADR 0014, ADR 0018)
 infra/                Local compose, IaC
 docs/                 Research, ADRs, plan, architecture
 ```

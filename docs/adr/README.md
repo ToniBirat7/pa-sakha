@@ -23,5 +23,5 @@ No stack choice is final until it has an Accepted ADR.
 | [0014](0014-dependency-license-policy.md) | Dependency license policy | Accepted |
 | [0015](0015-versioning-and-releases.md) | Versioning and releases | Accepted |
 | [0016](0016-auth-workos-authkit.md) | Auth: WorkOS AuthKit, system browser + PKCE | Accepted |
-| [0017](0017-envelope-encryption-and-crypto-shred-scope.md) | Envelope format, row isolation, crypto-shred scope (refines 0009) | Proposed |
+| [0017](0017-envelope-encryption-and-crypto-shred-scope.md) | Envelope format, row isolation, crypto-shred scope (refines 0009) | Accepted |
 | [0018](0018-allow-psycopg-lgpl-server-side.md) | Allow psycopg (LGPL-3.0) server-side (refines 0014) | Accepted |

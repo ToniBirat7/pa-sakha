@@ -1,6 +1,6 @@
 # pa-sakha
 
-Early build (M0). Start at docs/research/00-synthesis.md; plan in docs/plan/, decisions in docs/adr/, evidence in docs/research/.
+Early build (M0). Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
 
 ## Commands
 
@@ -17,6 +17,7 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 ## Rules
 
 - No stack choice is final until its ADR is Accepted. Founder questions: docs/plan/open-questions.md.
+- End of each working session: add a dated entry to docs/plan/progress-log.md and refresh the Status table in docs/plan/implementation-plan.md.
 - Every external fact in docs carries a source URL; model names, prices and platform rules carry a check date.
 - Research reports are sourced records: correct errors in place with the new source, do not rewrite their conclusions.
 - Code picks models by registry tier, never by hard-coded id (ADR 0004).
