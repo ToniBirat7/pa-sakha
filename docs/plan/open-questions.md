@@ -34,3 +34,5 @@ Answered questions move to the bottom with the answer and date.
 | A-7 | Accept ADRs 0004-0015 (Q-4) | All accepted | 2026-09-25 |
 | A-8 | Hosting region (Q-5) | Mumbai: LiveKit Cloud `india`, AWS ap-south-1 with RDS/Aurora (ADR 0013); latency measurement before staging goes live | 2026-09-25 |
 | A-9 | Auth provider (Q-6) | WorkOS AuthKit (ADR 0016) | 2026-09-25 |
+| A-10 | Accept ADR 0017 (envelope format, crypto-shred backup window) | Accepted | 2026-09-25 |
+| A-11 | Allow psycopg (LGPL-3.0)? | Yes, server-side only (ADR 0018) | 2026-09-25 |

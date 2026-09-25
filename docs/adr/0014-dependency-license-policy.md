@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-09-25
 - Deciders: founder
+- Refined by: [0018](0018-allow-psycopg-lgpl-server-side.md) (psycopg allowed server-side)
 
 ## Context
 

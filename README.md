@@ -3,7 +3,7 @@
 Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
 It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
 
-Status: milestone M0 (foundations) in progress.
+Status: milestone M0 (foundations) in progress: scaffold, CI, license gate, and the encrypted, row-isolated data layer are done; login, model router and tracing are next.
 Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
 
 ## Read first
@@ -14,6 +14,7 @@ Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monore
 4. [Implementation plan](docs/plan/implementation-plan.md) - milestones M0-M7 with exit gates
 5. [Open questions](docs/plan/open-questions.md) - what still needs a founder, lawyer or measurement answer
 6. [ADRs](docs/adr/) - every stack decision and its status
+7. [Progress log](docs/plan/progress-log.md) - what was done, day by day
 
 ## First release scope
 
@@ -27,7 +28,7 @@ Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monore
 | Path | Contents |
 |---|---|
 | `docs/` | Research, ADRs, plan, architecture, product |
-| `packages/core-py/` | Shared Python domain code |
+| `packages/core-py/` | Shared Python domain code, data layer, crypto, Alembic migrations |
 | `services/api/` | FastAPI service (DBOS workflows arrive with M0/M2) |
 | `packages/ts-core/` | Shared TypeScript core for web, Android, desktop |
 | `infra/` | Local Postgres + pgvector |

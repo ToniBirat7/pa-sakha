@@ -1,6 +1,6 @@
 # Implementation plan
 
-Date: 2026-09-25.
+Written: 2026-09-25. Last updated: 2026-09-25 (end of day 1).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -11,6 +11,18 @@ Prove that people keep doing a daily follow-through ritual with Sakha before bui
 Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
 The hard gates are retention, safety, and cost per user, not feature count.
 
+## Status (2026-09-25, end of day 1)
+
+| Milestone | State | Closed / total | Target | Notes |
+|---|---|---|---|---|
+| M0 Foundations | In progress, ahead of the planned 2026-10-01 start | 6 / 16 | 2026-10-22 | Scaffold, CI, license gate, encrypted row-isolated data layer done |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Can start any day; needs Telegram bot and interview recruiting |
+| M2-M7 | Not started | - | unchanged | - |
+
+Day-by-day record: [progress-log.md](progress-log.md).
+Next up: WorkOS login ([#15](https://github.com/ToniBirat7/pa-sakha/issues/15)), model registry and router ([#16](https://github.com/ToniBirat7/pa-sakha/issues/16)), then tracing ([#17](https://github.com/ToniBirat7/pa-sakha/issues/17)) to reach the M0 exit gate.
+Blocked on people, not code: company structure with counsel ([#1](https://github.com/ToniBirat7/pa-sakha/issues/1)), year-one team and budget ([#10](https://github.com/ToniBirat7/pa-sakha/issues/10)).
+
 ## Timeline
 
 ```mermaid
@@ -18,7 +30,7 @@ gantt
   dateFormat YYYY-MM-DD
   title pa-sakha year one
   section Foundations
-  M0 Foundations            :m0, 2026-10-01, 3w
+  M0 Foundations            :active, m0, 2026-09-25, 2026-10-22
   M1 Concierge and discovery:m1, 2026-10-01, 5w
   section Build
   M2 Core loop (text)       :m2, after m0, 6w
@@ -32,19 +44,19 @@ gantt
 
 Dates are targets for a founder-led team; they move when a gate fails, not when a feature slips.
 
-## M0 Foundations (3 weeks)
+## M0 Foundations (4 weeks; started 2026-09-25)
 
 Goal: a repository, platform and legal track that make everything after it cheap and safe.
 
-- Monorepo scaffold per [system design section 7](../architecture/system-design.md): Python (uv) and TypeScript (pnpm) workspaces, tool versions pinned with mise.
-- CI: lint, typecheck, tests, docs style, license scan (ADR 0014).
-- Postgres with pgvector locally (compose) and in staging; migrations; row-level security on `user_id`.
-- Per-user envelope encryption and crypto-shred in the data layer (ADR 0009).
-- Auth for web, Android and desktop (RFC 8252 system-browser flow for desktop).
-- Model registry and router skeleton with cost logging per call (ADR 0004).
-- OpenTelemetry GenAI tracing to Logfire or self-hosted Langfuse; cost per user per day dashboard.
-- Staging deploy in the chosen region (ADR 0013).
-- Legal and company: engage Nepal FDI/forex counsel and a US AI-product attorney; choose entity path; start Google OAuth brand verification; apply for ZDR with LLM vendors; draft privacy policy and ToS.
+- [x] Monorepo scaffold per [system design section 7](../architecture/system-design.md): Python (uv) and TypeScript (pnpm) workspaces, tool versions pinned with mise (#11, PR #61).
+- [x] CI: lint, typecheck, tests, docs style, license scan (ADR 0014) (#12, PR #61).
+- [x] Postgres with pgvector locally (compose); migrations; row-level security on `user_id` (#13, PR #62). Staging database comes with #18.
+- [x] Per-user envelope encryption and crypto-shred in the data layer (ADR 0009, ADR 0017) (#14, PR #62).
+- [ ] Auth for web, Android and desktop with WorkOS AuthKit (ADR 0016) (#15).
+- [ ] Model registry and router skeleton with cost logging per call (ADR 0004) (#16).
+- [ ] OpenTelemetry GenAI tracing to Logfire or self-hosted Langfuse; cost per user per day dashboard (#17).
+- [ ] Staging deploy in Mumbai (ADR 0013) after the latency measurement (#5, #18).
+- [ ] Legal and company: engage Nepal FDI/forex counsel and a US AI-product attorney; choose entity path (#1); start Google OAuth brand verification (#19); apply for ZDR with LLM vendors (#20); draft privacy policy and ToS with the ADR 0017 backup window (#21).
 
 Exit: a signed-in test user can create an event that is encrypted with their key, traced, and deleted by crypto-shred; CI is green; legal track has a written plan.
 
