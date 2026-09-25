@@ -16,6 +16,20 @@ jobs:
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      db:
+        image: pgvector/pgvector:0.8.1-pg18
+        env:
+          POSTGRES_USER: pasakha
+          POSTGRES_PASSWORD: pasakha
+          POSTGRES_DB: pasakha
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U pasakha"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
@@ -23,6 +37,8 @@ jobs:
       - run: .venv/bin/ruff check packages services tools/license-check
       - run: .venv/bin/ruff format --check packages services tools/license-check
       - run: .venv/bin/pyright
+      - run: .venv/bin/alembic -c packages/core-py/alembic.ini upgrade head
+      - run: .venv/bin/alembic -c packages/core-py/alembic.ini check
       - run: .venv/bin/pytest -q
       - name: Licenses (ADR 0014)
         run: .venv/bin/python tools/license-check/check_licenses.py python
