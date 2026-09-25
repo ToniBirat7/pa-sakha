@@ -1,0 +1,16 @@
+[project]
+name = "pa-sakha-core"
+version = "0.0.0"
+description = "Shared pa-sakha domain code: settings, memory, agents, policy, safety"
+requires-python = ">=3.14"
+dependencies = [
+  "pydantic>=2.11",
+  "pydantic-settings>=2.10",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pa_sakha_core"

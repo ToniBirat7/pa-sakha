@@ -1,0 +1,21 @@
+# Local development database: docker compose -f infra/docker-compose.yml up -d
+# Port 5434 so it never collides with another local Postgres (5432) or IdeaBin (5433).
+name: pa-sakha
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg18
+    environment:
+      POSTGRES_USER: pasakha
+      POSTGRES_PASSWORD: pasakha
+      POSTGRES_DB: pasakha
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pasakha"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  db:

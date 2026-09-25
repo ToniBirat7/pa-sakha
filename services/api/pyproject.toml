@@ -1,0 +1,20 @@
+[project]
+name = "pa-sakha-api"
+version = "0.0.0"
+description = "pa-sakha HTTP API and DBOS workflows, one process (ADR 0005)"
+requires-python = ">=3.14"
+dependencies = [
+  "pa-sakha-core",
+  "fastapi>=0.141",
+  "uvicorn[standard]>=0.53",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pa_sakha_api"
+
+[tool.uv.sources]
+pa-sakha-core = { workspace = true }

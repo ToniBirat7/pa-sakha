@@ -1,0 +1,51 @@
+[project]
+name = "pa-sakha"
+version = "0.0.0"
+requires-python = ">=3.14"
+
+[tool.uv]
+package = false
+# Supply-chain gate: skip anything published in the last day.
+exclude-newer = "1 day"
+
+[tool.uv.workspace]
+members = ["packages/core-py", "services/api"]
+
+[tool.uv.sources]
+pa-sakha-core = { workspace = true }
+pa-sakha-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "pa-sakha-core",
+  "pa-sakha-api",
+  "httpx2>=2.13",
+  "pytest>=8",
+  "ruff>=0.16",
+  "pyright>=1.1.400",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pa_sakha_core", "pa_sakha_api"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+include = ["packages", "services", "tools/license-check"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["packages", "services", "tools/license-check"]
+pythonpath = ["tools/license-check"]
+markers = [
+  "live: calls real external APIs; run with -m live",
+]
+addopts = "-m 'not live'"
