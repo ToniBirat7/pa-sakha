@@ -21,6 +21,7 @@ dev = [
   "pa-sakha-api",
   "httpx2>=2.13",
   "pytest>=8",
+  "pytest-asyncio>=1",
   "ruff>=0.16",
   "pyright>=1.1.400",
 ]
@@ -43,6 +44,10 @@ venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
+asyncio_mode = "auto"
+# One loop for the whole run so the async engine and test database are created once.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 testpaths = ["packages", "services", "tools/license-check"]
 pythonpath = ["tools/license-check"]
 markers = [

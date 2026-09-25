@@ -8,7 +8,8 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 
 - `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services tools/license-check && .venv/bin/ruff format packages services tools/license-check && .venv/bin/pyright`
 - `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
-- `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434
+- `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
+- `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
 - `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
 - `.venv/bin/python tools/license-check/check_licenses.py python` and `python3 tools/license-check/check_licenses.py node` - ADR 0014 gate
 - `python3 tools/cost-model/cost_model.py` - unit economics per user; update prices monthly
@@ -27,6 +28,9 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 - Issues use `type:`, `area:` and `priority:` labels and a milestone M0-M7.
 
 ## Gotchas
+
+- User-scoped tables need RLS enabled and forced, a policy on `app.user_id`, and grants to `pa_sakha_app` in the same migration (ADR 0017); access them only through `user_session`.
+- Row ids are app-generated UUIDv7 because sealed content binds to its row id; never re-home a sealed blob without decrypt and re-seal.
 
 - Repo is on NTFS (ntfs3): `.venv` is a symlink to `~/.cache/pa-sakha/venv`. Recreate with `uv venv --python 3.14 ~/.cache/pa-sakha/venv && ln -sfn ~/.cache/pa-sakha/venv .venv`.
 - uv (`exclude-newer = "1 day"`) and pnpm reject packages published in the last day; pin the previous release, never add exclusions.

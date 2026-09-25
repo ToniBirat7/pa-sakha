@@ -29,7 +29,10 @@ ALLOWED = [
     r"BlueOak-1\.0\.0",
 ]
 # Package name -> reason. Every entry needs a reason a reviewer can check.
-EXCEPTIONS: dict[str, str] = {}
+EXCEPTIONS: dict[str, str] = {
+    "psycopg": "LGPL-3.0, server-side only, unmodified (ADR 0018)",
+    "psycopg-binary": "LGPL-3.0, server-side only, unmodified (ADR 0018)",
+}
 OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
 
 

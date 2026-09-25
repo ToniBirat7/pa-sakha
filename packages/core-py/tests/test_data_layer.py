@@ -1,0 +1,136 @@
+from uuid import UUID, uuid7
+
+import pytest
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from pa_sakha_core.crypto import DecryptionError, KeyShreddedError, field_aad, open_sealed
+from pa_sakha_core.db.accounts import create_account, delete_account
+from pa_sakha_core.db.events import append_event, read_event_text
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Event, User, UserKey
+from pa_sakha_core.db.session import user_session
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+async def _event_for(sessions: Sessions, keyring: Keyring, user_id: UUID, text_: str) -> UUID:
+    async with user_session(sessions, user_id) as session:
+        return await append_event(
+            session, keyring, user_id, source="test", trust="user_direct", text=text_
+        )
+
+
+async def test_owner_reads_own_event(sessions: Sessions, keyring: Keyring) -> None:
+    alice = await create_account(sessions, keyring)
+    event_id = await _event_for(sessions, keyring, alice, "Exam on Friday")
+    async with user_session(sessions, alice) as session:
+        assert await read_event_text(session, keyring, event_id) == "Exam on Friday"
+
+
+async def test_rls_hides_other_users_rows(sessions: Sessions, keyring: Keyring) -> None:
+    alice = await create_account(sessions, keyring)
+    bob = await create_account(sessions, keyring)
+    event_id = await _event_for(sessions, keyring, alice, "alice only")
+    async with user_session(sessions, bob) as session:
+        assert await read_event_text(session, keyring, event_id) is None
+        assert (await session.scalars(select(Event))).all() == []
+        assert [k.user_id for k in await session.scalars(select(UserKey))] == [bob]
+        assert [u.id for u in await session.scalars(select(User))] == [bob]
+        await session.execute(text("DELETE FROM events WHERE id = :id"), {"id": event_id})
+    async with user_session(sessions, alice) as session:
+        assert await read_event_text(session, keyring, event_id) == "alice only"
+
+
+async def test_rls_blocks_writing_rows_for_another_user(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    alice = await create_account(sessions, keyring)
+    bob = await create_account(sessions, keyring)
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with user_session(sessions, bob) as session:
+            session.add(
+                Event(id=uuid7(), user_id=alice, source="x", trust="external", content=b"x" * 40)
+            )
+            await session.flush()
+
+
+async def test_no_user_context_sees_and_writes_nothing(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    alice = await create_account(sessions, keyring)
+    await _event_for(sessions, keyring, alice, "hidden")
+    async with sessions() as session, session.begin():
+        assert (await session.scalars(select(Event))).all() == []
+        assert (await session.scalars(select(User))).all() == []
+    with pytest.raises(DBAPIError, match="row-level security"):
+        async with sessions() as session, session.begin():
+            session.add(User(id=uuid7()))
+            await session.flush()
+
+
+async def test_app_role_cannot_update_events(sessions: Sessions, keyring: Keyring) -> None:
+    alice = await create_account(sessions, keyring)
+    event_id = await _event_for(sessions, keyring, alice, "immutable")
+    with pytest.raises(ProgrammingError, match="permission denied"):
+        async with user_session(sessions, alice) as session:
+            await session.execute(update(Event).where(Event.id == event_id).values(source="x"))
+
+
+async def test_content_is_ciphertext_at_rest_and_bound_to_its_row(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    alice = await create_account(sessions, keyring)
+    event_id = await _event_for(sessions, keyring, alice, "my salary is 90k")
+    async with owner_engine.connect() as connection:
+        stored = await connection.scalar(
+            text("SELECT content FROM events WHERE id = :id"), {"id": event_id}
+        )
+        wrapped = await connection.scalar(
+            text("SELECT wrapped_dek FROM user_keys WHERE user_id = :id"), {"id": alice}
+        )
+    assert isinstance(stored, bytes) and isinstance(wrapped, bytes)
+    assert b"salary" not in stored and b"90k" not in stored
+    async with user_session(sessions, alice) as session:
+        version, dek = await keyring.current(session, alice)
+    assert dek not in wrapped
+    other_row = field_aad(alice, "events", "content", uuid7())
+    with pytest.raises(DecryptionError):
+        open_sealed(dek, stored, aad=other_row)
+    assert version == 1
+
+
+async def test_crypto_shred_makes_retained_ciphertext_unreadable(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    alice = await create_account(sessions, keyring)
+    event_id = await _event_for(sessions, keyring, alice, "private journal entry")
+    async with owner_engine.connect() as connection:
+        retained = await connection.scalar(
+            text("SELECT content FROM events WHERE id = :id"), {"id": event_id}
+        )
+    assert isinstance(retained, bytes)
+
+    async with user_session(sessions, alice) as session:
+        await keyring.shred(session, alice)
+    async with user_session(sessions, alice) as session:
+        with pytest.raises(KeyShreddedError):
+            await read_event_text(session, keyring, event_id)
+        with pytest.raises(KeyShreddedError):
+            await keyring.current(session, alice)
+
+
+async def test_delete_account_removes_user_keys_and_events(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    alice = await create_account(sessions, keyring)
+    await _event_for(sessions, keyring, alice, "gone soon")
+    await delete_account(sessions, keyring, alice)
+    async with owner_engine.connect() as connection:
+        for table in ("users", "user_keys", "events"):
+            column = "id" if table == "users" else "user_id"
+            count = await connection.scalar(
+                text(f"SELECT count(*) FROM {table} WHERE {column} = :id"), {"id": alice}
+            )
+            assert count == 0, table
