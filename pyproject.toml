@@ -40,6 +40,7 @@ known-first-party = ["pa_sakha_core", "pa_sakha_api"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 include = ["packages", "services", "tools/license-check"]
+extraPaths = ["tools/license-check", "services/api/tests"]
 venvPath = "."
 venv = ".venv"
 
@@ -49,7 +50,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["packages", "services", "tools/license-check"]
-pythonpath = ["tools/license-check"]
+pythonpath = ["tools/license-check", "services/api/tests"]
 markers = [
   "live: calls real external APIs; run with -m live",
 ]

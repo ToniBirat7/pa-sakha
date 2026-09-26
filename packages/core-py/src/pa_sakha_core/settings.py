@@ -1,7 +1,9 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Environment = Literal["local", "test", "staging", "production"]
 
 
 class Settings(BaseSettings):
@@ -9,9 +11,27 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="PA_SAKHA_", env_file=".env", extra="ignore")
 
-    environment: Literal["local", "test", "staging", "production"] = "local"
+    environment: Environment = "local"
     database_url: str = "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/pasakha"
     # Role the application runs as; row-level security applies to it (ADR 0017).
     database_app_role: str = "pa_sakha_app"
     # Base64 32-byte root key for the local key wrapper (dev and test only; KMS elsewhere).
     local_root_key: SecretStr | None = None
+
+    # Sign-in (ADR 0016). "dev" trusts `dev:<subject>` bearer tokens and is refused outside
+    # local and test; "workos" verifies AuthKit JWTs.
+    auth_mode: Literal["dev", "workos"] = "dev"
+    workos_api_key: SecretStr | None = None
+    workos_client_id: str | None = None
+    workos_issuer: str = "https://api.workos.com/"
+    # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
+    # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
+    mobile_redirect_uri: str = "app.pasakha:/oauth/callback"
+
+    @model_validator(mode="after")
+    def _auth_mode_fits_environment(self) -> Self:
+        if self.auth_mode == "dev" and self.environment not in ("local", "test"):
+            raise ValueError(f"PA_SAKHA_AUTH_MODE=dev is not allowed in {self.environment}")
+        if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):
+            raise ValueError("PA_SAKHA_AUTH_MODE=workos needs WORKOS_API_KEY and WORKOS_CLIENT_ID")
+        return self
