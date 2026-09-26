@@ -1,6 +1,6 @@
 # pa-sakha
 
-Early build (M0). Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
+M2 in progress (text core loop). Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
 
 ## Commands
 
