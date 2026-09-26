@@ -3,7 +3,7 @@
 Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
 It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
 
-Status: milestone M0 (foundations) in progress: scaffold, CI, license gate, and the encrypted, row-isolated data layer are done; login, model router and tracing are next.
+Status: milestone M0 (foundations): code done (scaffold, CI, license gate, encrypted row-isolated data layer, native sign-in, model registry and budgets, metadata-only tracing); live setup of WorkOS, Logfire and AWS staging remains.
 Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
 
 ## Read first

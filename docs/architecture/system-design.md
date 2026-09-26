@@ -1,7 +1,7 @@
 # System design
 
 Status: target architecture for v1 (first 6-9 months), derived from [../research/00-synthesis.md](../research/00-synthesis.md).
-Built so far (2026-09-25): section 5 raw layer (`users`, `user_keys`, `events`) with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); everything else is still target.
+Built so far (2026-09-26): the raw layer (`users`, `user_keys`, `events`) with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); sign-in (`identities`, `devices`, native broker, [ADR 0019](../adr/0019-native-auth-broker-and-mobile-redirect.md)); the model registry, router and metering (`model_calls`, `user_daily_spend`); metadata-only tracing ([ADR 0020](../adr/0020-metadata-only-tracing.md)). Everything else is still target.
 Every component choice links to an ADR; an ADR in Proposed state can still change this page.
 Model and vendor names here are examples; code picks them from the model registry, never by hard-coded id.
 
