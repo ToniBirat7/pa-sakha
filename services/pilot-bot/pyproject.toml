@@ -1,0 +1,19 @@
+[project]
+name = "pa-sakha-pilot"
+version = "0.0.0"
+description = "Telegram concierge pilot bot for morning and evening rituals (#23)"
+requires-python = ">=3.14"
+dependencies = [
+  "pa-sakha-core",
+  "httpx2>=2.13",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pa_sakha_pilot"
+
+[tool.uv.sources]
+pa-sakha-core = { workspace = true }
