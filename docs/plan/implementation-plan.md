@@ -16,7 +16,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
-| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) waits for consent text and privacy policy (#21) before real users share life details |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) waits for counsel review and decisions Q-18 (#74) and Q-19 (#75) |
 | M2-M7 | Not started | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
@@ -25,11 +25,11 @@ The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) pass
 Founder actions that now gate progress:
 
 1. WorkOS project, keys and redirect URIs (#15); product domain and app ids (#66).
-2. Logfire EU project, write token, DPA (#17).
+2. Logfire EU project and write token (#17); Logfire lists custom DPAs only on Enterprise, so ask sales which plan includes one ([12 section 5](../research/12-legal-drafting-facts.md)).
 3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
 4. Provider API keys for the live model smoke test; ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed.
-5. Privacy policy, terms and pilot consent text (#21), then the concierge pilot (#22, #23).
-6. Counsel on company structure (#1); team and budget (#10); DeepSeek decision (#68).
+5. Review the policy drafts in [docs/legal](../legal/README.md) (#21), decide Q-18 (#74) and Q-19 (#75), then the concierge pilot (#22, #23).
+6. Take the [counsel brief](../legal/counsel-brief-nepal.md) to a Kathmandu corporate and forex lawyer (#1); team and budget (#10); DeepSeek decision (#68).
 
 ## Timeline
 
@@ -75,6 +75,8 @@ Goal: learn what people actually dump, when rituals work, and what language they
 - 30 interviews: 15 Nepal early-career and final-year students (18+), 15 from ADHD and executive-function communities (global English).
 - Concierge test: 20-30 users run morning plan and evening check-in through a Telegram bot backed by the founder plus an LLM, for 3 weeks.
 - Collect consented, anonymized transcripts (Nepali, English, code-mixed) as seed data for evals.
+  Blocked for the Telegram pilot: Telegram's bot terms forbid building datasets from bot data; source decided in Q-19 (#75).
+- Pilot consent, crisis resources and privacy notice: [docs/legal/pilot-consent.md](../legal/pilot-consent.md) (draft, #21); intimate topics decided in Q-18 (#74).
 - SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection.
 - Nepali STT and TTS benchmark on founder and pilot recordings (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
 
