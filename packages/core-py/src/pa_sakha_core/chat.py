@@ -82,6 +82,7 @@ class MessageContent(BaseModel):
     cited: list[UUID] = []
     approvals: list[UUID] = []
     forwarded: bool = False
+    nudge_id: UUID | None = None  # proactive messages the user can act on, snooze or mute
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,7 @@ class TurnResult:
 class ChatMessage:
     id: UUID
     role: str
+    kind: str
     at: datetime
     content: MessageContent
     disclosed: bool
@@ -129,6 +131,7 @@ async def history(
         ChatMessage(
             m.id,
             m.role,
+            m.kind,
             m.created_at,
             await sealer.open(MessageContent, "messages", m.id, m.content),
             m.disclosed,

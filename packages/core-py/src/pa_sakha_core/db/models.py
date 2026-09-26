@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Literal, get_args
 from uuid import UUID
@@ -14,6 +14,8 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     Text,
+    Time,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -424,6 +426,69 @@ class Message(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # "chat", or what a proactive message is: "ritual:morning", "reminder", ...
+    kind: Mapped[str] = mapped_column(Text, server_default="chat")
     disclosed: Mapped[bool] = mapped_column(server_default=text("false"))  # carried the AI notice
     crisis: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# Rituals and nudges (#29). Times are local to the user's time zone.
+RitualKind = Literal["morning", "evening", "weekly"]
+RITUAL_KINDS: tuple[str, ...] = get_args(RitualKind)
+RitualStatus = Literal["sent", "accepted"]
+RITUAL_STATUSES: tuple[str, ...] = get_args(RitualStatus)
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    timezone: Mapped[str] = mapped_column(Text)
+    morning_at: Mapped[time] = mapped_column(Time, server_default="07:30")
+    evening_at: Mapped[time] = mapped_column(Time, server_default="21:00")
+    weekly_day: Mapped[int] = mapped_column(Integer, server_default="6")  # Monday is 0
+    rituals_on: Mapped[bool] = mapped_column(server_default=text("true"))
+    quiet_start: Mapped[time] = mapped_column(Time, server_default="22:00")
+    quiet_end: Mapped[time] = mapped_column(Time, server_default="07:00")
+    nudge_budget: Mapped[int] = mapped_column(Integer, server_default="3")
+    muted: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DailyRitual(Base):
+    __tablename__ = "rituals"
+    __table_args__ = (
+        _check("kind", RITUAL_KINDS),
+        _check("status", RITUAL_STATUSES),
+        UniqueConstraint("user_id", "kind", "local_day", name="uq_rituals_once_a_day"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    local_day: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Text, server_default="sent")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class Nudge(Base):
+    """A proactive message. Reminders the user asked for are nudges too, but only unsolicited
+    kinds count against the daily budget."""
+
+    __tablename__ = "nudges"
+    __table_args__ = (
+        UniqueConstraint("item_id", "kind", "due_at", name="uq_nudges_once_per_due_time"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    item_id: Mapped[UUID | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    local_day: Mapped[date] = mapped_column(Date)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    outcome: Mapped[str] = mapped_column(Text, server_default="sent")

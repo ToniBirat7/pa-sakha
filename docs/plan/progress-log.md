@@ -105,11 +105,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 48. Context is retrieved facts with ids, open items, the time in the user's zone and the last 12 messages; replies cite fact ids, and ids not in the retrieved set are dropped; every tool call goes through the guard. Messages are sealed; the export now includes the conversation.
 49. Verified by 9 tests (including #86's acceptance: a planted instruction in a forwarded email fires no tool, with four hijacked calls all held for approval) and 10 deliberate breakages; two first slipped through (a mutation that leaked only handle names, and no check that the current message appears once in the prompt).
 
+### Rituals and reminders (M2, #29)
+
+50. A DBOS sweep every 5 minutes finds rituals due in each user's own time zone (morning plan, evening check-in, the weekly review on the chosen day) and reminders at their time; a 4-hour catch-up window covers downtime, and unique constraints make a second ritual or reminder impossible whatever the scheduler does.
+51. The morning plan picks at most three of the user's real items with a model; invented ids are dropped, and without a model (no keys, no ZDR route for personal items, any model error) the plan is built from due dates. Evening and weekly need no model. Output lands in the conversation as marked assistant messages.
+52. Settings (`/v1/me/settings`), today's rituals with one-tap accept, done, drop and snooze on items, and nudge feedback with mute; unsolicited nudges share a daily budget and quiet hours, reminders the user asked for do not count.
+53. Verified by 10 tests (including #29's acceptance: concurrent and repeated sweeps make one ritual, a DBOS sweep run twice sends one) and 14 deliberate breakages; three first slipped through (a 05:00 Kathmandu morning is the previous day in UTC, a stale reminder check hidden by test order, and reminders counting against the budget) and one is equivalent because row-level security already blocks it.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 299 tests; CI green on `main`.
+- 309 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

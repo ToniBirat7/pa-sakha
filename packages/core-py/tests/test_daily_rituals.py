@@ -1,0 +1,259 @@
+import asyncio
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
+
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import DailyRitual, Item, Message, Nudge, UserSettings
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import MissingApiKeyError, Router
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.rituals import (
+    RitualContent,
+    RosterRow,
+    deliver_reminder,
+    due_reminders,
+    due_rituals,
+    may_nudge,
+    roster,
+    run_ritual,
+)
+from pa_sakha_core.settings import Settings
+
+Sessions = async_sessionmaker[AsyncSession]
+KTM = "Asia/Kathmandu"
+ROW = RosterRow(uuid7(), KTM, time(7, 30), time(21, 0), 6)
+DAY = date(2026, 9, 26)  # a Saturday
+
+
+def _at(local: str) -> datetime:
+    """A Kathmandu wall-clock time on DAY (or the next day with "+1 ") as UTC."""
+    day = DAY + timedelta(days=1) if local.startswith("+1 ") else DAY
+    clock = time.fromisoformat(local.removeprefix("+1 "))
+    return datetime.combine(day, clock, ZoneInfo(KTM)).astimezone(UTC)
+
+
+def test_rituals_fall_due_in_local_time_with_a_catch_up_window() -> None:
+    assert _at("07:30") == datetime(2026, 9, 26, 1, 45, tzinfo=UTC)  # UTC+5:45
+    assert due_rituals(ROW, _at("07:29")) == []
+    assert due_rituals(ROW, _at("07:30")) == [("morning", DAY)]
+    assert due_rituals(ROW, _at("11:29")) == [("morning", DAY)]
+    assert due_rituals(ROW, _at("11:31")) == []
+    assert due_rituals(ROW, _at("21:05")) == [("evening", DAY)]
+    # After midnight, yesterday's evening check-in can still catch up.
+    assert due_rituals(ROW, _at("+1 00:30")) == [("evening", DAY)]
+    # A 05:00 morning in Kathmandu is 23:15 UTC the day before: days must be local.
+    early = RosterRow(ROW.user_id, KTM, time(5, 0), time(21, 0), 6)
+    assert due_rituals(early, _at("05:10")) == [("morning", DAY)]
+    # Sunday (weekday 6) evening is the weekly review instead.
+    assert due_rituals(ROW, _at("+1 21:00")) == [("weekly", DAY + timedelta(days=1))]
+
+
+class Planner:
+    def __init__(self, choose: list[dict[str, Any]] | None = None) -> None:
+        self.choose, self.calls = choose or [], 0
+
+    def model(self, endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            self.calls += 1
+            out = {"priorities": self.choose}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, out)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+
+def _runtime(sessions: Sessions, build: Any) -> LlmRuntime:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    return LlmRuntime(Router(load_registry(), settings, build), sessions)
+
+
+async def _user(sessions: Sessions, keyring: Keyring, **settings: Any) -> UUID:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        db.add(UserSettings(user_id=user, timezone=KTM, **settings))
+    return user
+
+
+async def _item(
+    sessions: Sessions, keyring: Keyring, user: UUID, title: str, **values: Any
+) -> UUID:
+    item_id = uuid7()
+    async with user_session(sessions, user) as db:
+        sealer = Sealer(db, keyring, user)
+        content = ItemContent(title=title, quote=title)
+        db.add(
+            Item(
+                id=item_id,
+                user_id=user,
+                kind=values.pop("kind", "task"),
+                content=await sealer.seal("items", item_id, content),
+                **values,
+            )
+        )
+    return item_id
+
+
+async def _rituals(
+    sessions: Sessions, keyring: Keyring, user: UUID
+) -> list[tuple[str, RitualContent]]:
+    async with user_session(sessions, user) as db:
+        sealer = Sealer(db, keyring, user)
+        return [
+            (r.kind, await sealer.open(RitualContent, "rituals", r.id, r.content))
+            for r in await db.scalars(select(DailyRitual).order_by(DailyRitual.created_at))
+        ]
+
+
+async def _messages(sessions: Sessions, user: UUID) -> list[str]:
+    async with user_session(sessions, user) as db:
+        return list(await db.scalars(select(Message.kind).order_by(Message.created_at)))
+
+
+async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyring: Keyring) -> None:
+    user = await _user(sessions, keyring)
+    rent = await _item(sessions, keyring, user, "Pay rent", due_at=_at("18:00"))
+    call = await _item(sessions, keyring, user, "Call Sita")
+    planner = Planner(
+        [
+            {"item_id": str(rent), "title": "ignored", "why": "due today"},
+            {"item_id": str(uuid7()), "title": "Invented item", "why": "made up"},
+            {"item_id": str(call), "title": "x", "why": "overdue"},
+        ]
+    )
+    runtime = _runtime(sessions, planner.model)
+    made = await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    again = await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:36"))
+    assert made is not None and again is None and planner.calls == 1
+    ((kind, plan),) = await _rituals(sessions, keyring, user)
+    assert kind == "morning"
+    assert [(p.item_id, p.title) for p in plan.priorities] == [
+        (rent, "Pay rent"),
+        (call, "Call Sita"),
+    ]
+    assert plan.text.startswith("Good morning. Your plan for today:\n1. Pay rent (due today)")
+    assert await _messages(sessions, user) == ["ritual:morning"]
+
+
+async def test_concurrent_sweeps_make_one_ritual(sessions: Sessions, keyring: Keyring) -> None:
+    user = await _user(sessions, keyring)
+    await _item(sessions, keyring, user, "Pay rent")
+    runtime = _runtime(sessions, Planner().model)
+    made = await asyncio.gather(
+        *(
+            run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+            for _ in range(4)
+        )
+    )
+    assert sum(m is not None for m in made) == 1
+    assert len(await _rituals(sessions, keyring, user)) == 1
+    assert await _messages(sessions, user) == ["ritual:morning"]
+
+
+async def test_without_a_model_or_for_personal_items_the_plan_uses_due_dates(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    def no_keys(endpoint: Endpoint) -> Model:
+        raise MissingApiKeyError(endpoint.provider)
+
+    user = await _user(sessions, keyring)
+    await _item(sessions, keyring, user, "Buy rice")
+    await _item(sessions, keyring, user, "File taxes", due_at=_at("09:00"))
+    await _item(sessions, keyring, user, "An idea", kind="note")
+    await run_ritual(
+        _runtime(sessions, no_keys), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert [p.title for p in plan.priorities] == ["File taxes", "Buy rice"]
+
+    personal = await _user(sessions, keyring)
+    await _item(sessions, keyring, personal, "Therapy notes about the divorce")
+    planner = Planner()
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, personal, "morning", DAY, _at("07:31")
+    )
+    assert planner.calls == 0  # no ZDR route: the personal title never reached a model
+
+
+async def test_evening_follows_up_on_the_morning_and_weekly_counts(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    rent = await _item(sessions, keyring, user, "Pay rent", due_at=_at("18:00"))
+    call = await _item(sessions, keyring, user, "Call Sita", due_at=_at("12:00"))
+    runtime = _runtime(sessions, Planner().model)  # returns no picks: the fallback plan is used
+    await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    async with user_session(sessions, user) as db:
+        await db.execute(update(Item).where(Item.id == call).values(status="done"))
+    await run_ritual(runtime, sessions, keyring, user, "evening", DAY, _at("21:01"))
+    sunday = DAY + timedelta(days=1)
+    await run_ritual(runtime, sessions, keyring, user, "weekly", sunday, _at("+1 21:01"))
+    rituals = dict(await _rituals(sessions, keyring, user))
+    assert [p.item_id for p in rituals["evening"].priorities] == [rent]
+    assert "Did these get done?\n1. Pay rent" in rituals["evening"].text
+    assert "finished 1 item(s); 1 are still open" in rituals["weekly"].text
+
+
+async def test_reminders_fire_once_per_due_time(sessions: Sessions, keyring: Keyring) -> None:
+    user = await _user(sessions, keyring)
+    item = await _item(sessions, keyring, user, "Take the bus pass", remind_at=_at("08:00"))
+    await _item(sessions, keyring, user, "Later", remind_at=datetime.now(UTC) + timedelta(days=9))
+    (due,) = [d for d in await due_reminders(sessions) if d.user_id == user]
+    assert due.item_id == item
+    assert await deliver_reminder(sessions, keyring, due)
+    assert not await deliver_reminder(sessions, keyring, due)
+    assert [d for d in await due_reminders(sessions) if d.user_id == user] == []
+    snoozed = _at("09:00")
+    async with user_session(sessions, user) as db:
+        await db.execute(update(Item).where(Item.id == item).values(remind_at=snoozed))
+    assert not await deliver_reminder(sessions, keyring, due)  # the old time is stale
+    (again,) = [d for d in await due_reminders(sessions) if d.user_id == user]
+    assert again.remind_at == snoozed and await deliver_reminder(sessions, keyring, again)
+    assert await _messages(sessions, user) == ["reminder", "reminder"]
+
+
+async def test_unsolicited_nudges_respect_budget_quiet_hours_and_mutes(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring, nudge_budget=3)
+    async with user_session(sessions, user) as db:
+        assert await may_nudge(db, user, "birthday", _at("10:00"))
+        assert not await may_nudge(db, user, "birthday", _at("23:00"))
+        assert not await may_nudge(db, user, "birthday", _at("+1 06:00"))
+        for kind in ("birthday", "birthday", "reminder", "reminder"):
+            db.add(Nudge(id=uuid7(), user_id=user, kind=kind, local_day=DAY))
+        await db.flush()
+        assert await may_nudge(db, user, "birthday", _at("10:00"))  # reminders do not count
+        db.add(Nudge(id=uuid7(), user_id=user, kind="relationship", local_day=DAY))
+        await db.flush()
+        assert not await may_nudge(db, user, "birthday", _at("10:00"))
+        assert await may_nudge(db, user, "birthday", _at("+1 10:00"))
+        settings = await db.get(UserSettings, user)
+        assert settings is not None
+        settings.muted = ["birthday"]
+        await db.flush()
+        assert not await may_nudge(db, user, "birthday", _at("+1 10:00"))
+
+
+async def test_users_without_settings_get_no_rituals(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    made = await run_ritual(
+        _runtime(sessions, Planner().model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    assert made is None
+    assert user not in {r.user_id for r in await roster(sessions)}
+    async with user_session(sessions, user) as db:
+        assert await db.scalar(select(func.count()).select_from(DailyRitual)) == 0
