@@ -18,12 +18,13 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.settings import Settings
 
-# Needs Postgres: docker compose -f infra/docker-compose.yml up -d
+# Shared database fixtures for all test suites. Needs Postgres:
+# docker compose -f infra/docker-compose.yml up -d
 ADMIN_URL = os.environ.get(
     "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
 )
 TEST_DATABASE = "pasakha_test"
-ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
+ALEMBIC_INI = Path(__file__).parent / "packages" / "core-py" / "alembic.ini"
 
 
 @pytest.fixture(scope="session")
