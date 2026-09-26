@@ -2,7 +2,7 @@
 # Prices are USD per million tokens from the official pages on the `checked` date; re-check
 # monthly (docs/research/10-model-registry.md section 3). Bump `version` on every change.
 # `zdr = true` only once our organization's zero-data-retention agreement is confirmed.
-version = 1
+version = 2
 
 [budgets]  # USD per user per UTC day; placeholders until beta usage data sets them
 free = { soft_usd = "0.10", hard_usd = "0.20" }
@@ -66,7 +66,7 @@ model = "gemini-3.8-flash"
 price = { input = "0.75", cache_read = "0.075", output = "3.75" }
 context_window = 1_000_000
 zdr = false
-retention_days = 30
+retention_days = 55  # abuse monitoring, https://ai.google.dev/gemini-api/docs/usage-policies (2026-09-26)
 checked = 2026-09-26
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
@@ -76,7 +76,7 @@ model = "gemini-3.1-flash-lite"
 price = { input = "0.25", cache_read = "0.025", output = "1.50" }
 context_window = 1_000_000
 zdr = false
-retention_days = 30
+retention_days = 55  # abuse monitoring, https://ai.google.dev/gemini-api/docs/usage-policies (2026-09-26)
 checked = 2026-09-26
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 

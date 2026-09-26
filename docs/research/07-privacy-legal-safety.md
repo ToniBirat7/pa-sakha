@@ -50,8 +50,10 @@ The Act lists sensitive information that gets heightened protection: caste, ethn
 That list overlaps heavily with what Sakha will learn in conversation (health, mood, religion, relationships).
 Sources summarising Section 27 say cross-border transfer needs safeguards, typically the data subject's specific consent ([Law Alpine](https://lawalpine.com/blog/privacy-laws-in-nepal)).
 The exact text should be confirmed by LAWYER.
+Correction (2026-09-26): the Act's text shows Section 27 bars only public bodies from processing sensitive information, and the Act has no cross-border transfer provision; consent to pass health, family, employment or financial details to anyone else comes from Section 12(4) ([Privacy Act 2075, Law Commission translation](https://hmis.gov.np/media/22/03_The-Privacy-Act-2075-2018.pdf); [12 section 2](12-legal-drafting-facts.md)).
 Sources disagree on penalties: one says up to 3 years' imprisonment and an NPR 30,000 fine ([Law Alpine](https://lawalpine.com/blog/privacy-laws-in-nepal)), another says fines up to NPR 5,00,000 or 3 years ([DLA Piper](https://www.dlapiperdataprotection.com/index.html?t=law&c=NP)).
 Either way, criminal liability, including imprisonment, is possible for individuals.
+Correction (2026-09-26): Section 29(2) of the Act sets up to 3 years, NPR 30,000, or both; the NPR 5,00,000 figure is from the draft IT and Cyber Security Bill ([12 section 1](12-legal-drafting-facts.md)).
 That matters to a founder living in Nepal.
 Nepal has no dedicated data protection authority and no general statutory breach-notification duty ([Law Alpine, 2026](https://lawalpine.com/blog/data-protection-bill-nepal-business-impact)).
 The Electronic Transactions Act 2063 (2008) remains the cyber-crime and electronic-records law ([AIPolicyTracker](https://aipolicytracker.org/ai-policy-nepal)).
@@ -223,6 +225,7 @@ A single-user assistant with no sharing is probably out of scope, but a shared "
 
 Every cloud-LLM call sends the user's intimate context to a US (or other) processor.
 - Nepal: rely on specific, informed consent to the transfer, naming the vendors and their countries (LAWYER on the Section 27 text).
+  Correction (2026-09-26): the consent basis is Section 12(4), not Section 27 ([12 section 2](12-legal-drafting-facts.md)).
 - India: allowed under the blacklist model ([TCSA](https://www.tcsa.in/resources/dpdp-rules-2025-implementation-roadmap)).
   Name processors in the notice.
 - EU/UK: use DPF-certified vendors or SCCs, a DPA with each subprocessor, and a transfer impact assessment.

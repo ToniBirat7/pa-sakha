@@ -37,6 +37,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 12. Two privacy layers: Pydantic AI with content off, then an allowlist exporter; spans identify users by a random `telemetry_subject` (migration 0004); `usage_daily` view for cost per user per day.
 13. Verified by canary tests (prompt, instructions, tool arguments and results, output, event text, token, ids never exported), a wire-level OTLP test against a local collector, and mutation checks.
 
+### Policy drafts (part of #21 and #1)
+
+14. Drafted the privacy policy, terms, AI disclosure, crisis protocol, pilot consent and a Nepal counsel brief in [docs/legal](../legal/README.md); each policy ends with notes mapping every claim to code, an ADR, or "not built yet".
+15. Three research tracks verified the facts behind them ([12 legal drafting facts](../research/12-legal-drafting-facts.md)); the Nepal Privacy Act text shows section 27 binds only public bodies and the Act has no transfer rule (report 07 corrected in place), and section 23(1) raises whether a private company needs authorization to process personal data (first question for counsel).
+16. Gemini API keeps paid-tier prompts 55 days, not 30; the registry (version 2) and report 10 are corrected.
+17. Telegram's bot terms forbid building datasets from bot data, so the pilot collects no eval transcripts until the founder decides otherwise (Q-19, #75); intimate topics in the pilot before ZDR are Q-18 (#74).
+18. Founder decided Q-18 (intimate topics stay out of the pilot) and Q-19 (SakhaMemBench v0 is synthetic; no pilot transcripts).
+19. A second tool edited `docs/legal` at the same time and added a duplicate counsel brief; the founder chose to keep one brief and fold in its extra question.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
