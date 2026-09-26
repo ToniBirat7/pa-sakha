@@ -125,11 +125,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 59. First-person statements of an age under 18 or a school class (four variants, "my son is 15" excluded) pause the account on chat, dumps and onboarding until the person confirms again that they are an adult.
 60. Protocol activations are counted per day, surface and layer with no user attached, for SB 243 reporting; verified by 64 new tests and 13 deliberate breakages (one first slipped through: a minor signal in a dump).
 
+### Web sign-in (M2, #87)
+
+61. `GET /v1/auth/web/login` and `/web/callback` implement ADR 0019's web pattern: PKCE with the verifier, `state` and return path in a short-lived sealed cookie, then WorkOS's tokens in a sealed, httpOnly, SameSite=Lax session cookie that the API refreshes in place; cookie requests that change something need the `X-Pa-Sakha-Csrf` header; the return path can never leave the web app.
+62. Deployed environments must set `PA_SAKHA_COOKIE_SECRET`; verified by 6 tests and 6 deliberate breakages.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 380 tests; CI green on `main`.
+- 386 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

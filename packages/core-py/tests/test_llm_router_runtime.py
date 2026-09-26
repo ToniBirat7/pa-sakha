@@ -79,6 +79,7 @@ def test_non_zdr_escape_hatch_only_works_in_local_and_test() -> None:
         auth_mode="workos",
         workos_api_key=SecretStr("sk"),
         workos_client_id="client",
+        cookie_secret=SecretStr("c" * 43 + "="),
     )
     with pytest.raises(NoZdrRouteError):
         Router(REGISTRY, staging, _builder()).chain("agent", intimate=True)

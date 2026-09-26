@@ -33,6 +33,11 @@ def test_wrong_size_root_key_is_rejected() -> None:
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_deployed_environments_refuse_a_local_root_key(environment: str) -> None:
     key = SecretStr(base64.b64encode(os.urandom(32)).decode())
-    workos = {"auth_mode": "workos", "workos_api_key": key, "workos_client_id": "client"}
+    workos = {
+        "auth_mode": "workos",
+        "workos_api_key": key,
+        "workos_client_id": "client",
+        "cookie_secret": key,
+    }
     with pytest.raises(RootKeyNotConfiguredError, match="KMS"):
         create_key_wrapper(_settings(environment=environment, local_root_key=key, **workos))

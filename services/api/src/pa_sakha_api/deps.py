@@ -2,10 +2,17 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_api.auth import PROVIDER, AuthProvider, TokenError
+from pa_sakha_api.auth import PROVIDER, AuthProvider, Claims, GrantError, TokenError
+from pa_sakha_api.web_session import (
+    CSRF_HEADER,
+    SAFE_METHODS,
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    CookieSealer,
+)
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import User
@@ -28,6 +35,32 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
+async def _cookie_claims(
+    request: Request, response: Response, provider: AuthProvider, cookies: CookieSealer
+) -> Claims:
+    session = cookies.open(request.cookies.get(SESSION_COOKIE), SESSION_SECONDS)
+    if session is None:
+        raise _unauthorized("missing bearer token")
+    if request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "missing csrf header")
+    try:
+        return await provider.verify(str(session["access"]))
+    except TokenError:
+        pass
+    try:
+        tokens = await provider.refresh(str(session["refresh"]))
+    except GrantError as exc:
+        cookies.clear(response, SESSION_COOKIE)
+        raise _unauthorized("session expired") from exc
+    cookies.set(
+        response,
+        SESSION_COOKIE,
+        {"access": tokens.access_token, "refresh": tokens.refresh_token},
+        SESSION_SECONDS,
+    )
+    return tokens.claims
+
+
 def get_settings(request: Request) -> Settings:
     return request.app.state.settings
 
@@ -44,6 +77,10 @@ def get_keyring(request: Request) -> Keyring:
     return request.app.state.keyring
 
 
+def get_cookies(request: Request) -> CookieSealer:
+    return request.app.state.cookies
+
+
 def get_runtime(request: Request) -> LlmRuntime:
     return request.app.state.runtime
 
@@ -53,21 +90,29 @@ ProviderDep = Annotated[AuthProvider, Depends(get_provider)]
 SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 KeyringDep = Annotated[Keyring, Depends(get_keyring)]
 RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
+CookiesDep = Annotated[CookieSealer, Depends(get_cookies)]
 
 
 async def current_principal(
+    request: Request,
+    response: Response,
     provider: ProviderDep,
     sessions: SessionsDep,
+    cookies: CookiesDep,
     authorization: Annotated[str | None, Header()] = None,
 ) -> Principal:
-    """Verify the bearer token, then find the account; a deleted account fails here at once."""
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise _unauthorized("missing bearer token")
-    try:
-        claims = await provider.verify(token)
-    except TokenError as exc:
-        raise _unauthorized("invalid token") from exc
+    """Verify the bearer token (apps) or the session cookie (web), then find the account; a
+    deleted account fails here at once. An expired cookie session is refreshed in place."""
+    if authorization is not None:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            raise _unauthorized("missing bearer token")
+        try:
+            claims = await provider.verify(token)
+        except TokenError as exc:
+            raise _unauthorized("invalid token") from exc
+    else:
+        claims = await _cookie_claims(request, response, provider, cookies)
     user_id = await find_identity(sessions, PROVIDER, claims.subject)
     if user_id is None:
         raise _unauthorized("unknown account")

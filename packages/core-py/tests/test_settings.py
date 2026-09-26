@@ -3,7 +3,12 @@ from pydantic import SecretStr, ValidationError
 
 from pa_sakha_core.settings import Settings
 
-WORKOS = {"auth_mode": "workos", "workos_api_key": SecretStr("sk"), "workos_client_id": "client"}
+WORKOS = {
+    "auth_mode": "workos",
+    "workos_api_key": SecretStr("sk"),
+    "workos_client_id": "client",
+    "cookie_secret": SecretStr("c" * 43 + "="),
+}
 
 
 def _settings(**overrides: object) -> Settings:
@@ -30,3 +35,9 @@ def test_dev_auth_is_refused_outside_local_and_test(environment: str) -> None:
 def test_workos_auth_needs_credentials() -> None:
     with pytest.raises(ValidationError, match="needs WORKOS_API_KEY"):
         _settings(auth_mode="workos")
+
+
+def test_deployed_environments_need_a_cookie_secret() -> None:
+    no_secret = {k: v for k, v in WORKOS.items() if k != "cookie_secret"}
+    with pytest.raises(ValidationError, match="COOKIE_SECRET is required in production"):
+        _settings(environment="production", **no_secret)

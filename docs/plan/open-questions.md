@@ -22,6 +22,7 @@ Answered questions move to the bottom with the answer and date.
 | [Q-15](https://github.com/ToniBirat7/pa-sakha/issues/36) | Is TypeSafe Jev worth it on our decision evals (routing, notify, store)? | Measurement | M2 Decider | Early access; request a key |
 | [Q-16](https://github.com/ToniBirat7/pa-sakha/issues/66) | Product domain and app identifiers (package name, bundle id, mobile redirect scheme)? | Founder | M0 Google verification, M3 | Code default `app.pasakha:/oauth/callback` assumes `pasakha.app` (ADR 0019) |
 | [Q-17](https://github.com/ToniBirat7/pa-sakha/issues/68) | Use DeepSeek's first-party API for non-intimate turns (data stored and processed in the PRC, no ZDR), a third-party host of its open weights, or neither? | Founder | Frugal South Asia tier (M7) | Registry lists `deepseek_flash` but no tier routes to it ([report 10 section 3.1](../research/10-model-registry.md)) |
+| Q-21 | How long may an account paused for a minor signal stay before it is deleted if the person never confirms they are an adult? | Counsel (#1) | Before public launch | ADR 0011 says restrict, then delete; the pause is built (#34), the deletion waits for a period |
 
 ## Answered
 

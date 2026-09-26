@@ -4,6 +4,7 @@ from typing import Literal
 
 import opentelemetry.instrumentation.fastapi as otel_fastapi  # pyright: ignore[reportMissingTypeStubs]
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -21,6 +22,7 @@ from pa_sakha_api.routes import (
     onboarding,
     rituals,
 )
+from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.keys import create_key_wrapper
@@ -56,6 +58,7 @@ def create_app(
         app.state.settings = settings
         app.state.provider = provider or create_provider(settings)
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
+        app.state.cookies = CookieSealer(settings)
         if sessions is None:
             engine = create_app_engine(settings)
             app.state.sessions = create_sessionmaker(engine)
@@ -82,6 +85,13 @@ def create_app(
                 tracer_provider.shutdown()  # flush the last spans
 
     app = FastAPI(title="pa-sakha API", version="0.0.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.web_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["authorization", "content-type", CSRF_HEADER],
+    )
 
     @app.get("/health")
     def health() -> Health:  # pyright: ignore[reportUnusedFunction]
