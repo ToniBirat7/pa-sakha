@@ -14,9 +14,11 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     Text,
+    Uuid,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Provenance of a raw event (ADR 0006). Untrusted levels can inform, never instruct.
@@ -192,3 +194,99 @@ class PilotCrisisDaily(Base):
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     activations: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+# Curated memory (ADR 0006, ADR 0021). Every meaning-bearing field is in the sealed `content`
+# blob; plaintext columns are operational only.
+FactKind = Literal[
+    "biographical", "stated_pref", "revealed_pref", "belief", "relationship", "routine",
+    "boundary", "rule", "goal_context", "world",
+]  # fmt: skip
+FACT_KINDS: tuple[str, ...] = get_args(FactKind)
+FactStatus = Literal["active", "pending", "conflict", "superseded"]
+FACT_STATUSES: tuple[str, ...] = get_args(FactStatus)
+Scope = Literal["global", "domain", "project"]
+SCOPES: tuple[str, ...] = get_args(Scope)
+EntityType = Literal["person", "place", "organization", "project", "thing"]
+ENTITY_TYPES: tuple[str, ...] = get_args(EntityType)
+Actor = Literal["user", "extractor", "consolidator", "system"]
+ACTORS: tuple[str, ...] = get_args(Actor)
+
+
+def _check(column: str, values: tuple[str, ...]) -> CheckConstraint:
+    return CheckConstraint(
+        f"{column} IN (" + ", ".join(f"'{v}'" for v in values) + ")", name=column
+    )
+
+
+class Entity(Base):
+    """A person, place, organization, project or thing; name and aliases are sealed."""
+
+    __tablename__ = "entities"
+    __table_args__ = (_check("type", ENTITY_TYPES),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(Text)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Fact(Base):
+    __tablename__ = "facts"
+    __table_args__ = (
+        _check("kind", FACT_KINDS),
+        _check("status", FACT_STATUSES),
+        _check("scope", SCOPES),
+        CheckConstraint(
+            "trust IN (" + ", ".join(f"'{t}'" for t in TRUST_LEVELS) + ")", name="trust_level"
+        ),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
+        Index("ix_facts_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    trust: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str] = mapped_column(Text, server_default="global")
+    confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+    subject_entity_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("entities.id", ondelete="SET NULL")
+    )
+    object_entity_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("entities.id", ondelete="SET NULL")
+    )
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_by: Mapped[UUID | None] = mapped_column(ForeignKey("facts.id", ondelete="SET NULL"))
+    evidence_event_ids: Mapped[list[UUID]] = mapped_column(
+        ARRAY(Uuid()), server_default=text("'{}'")
+    )
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    use_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class FactVersion(Base):
+    """Every change to a fact, with who made it and why; the snapshot is sealed."""
+
+    __tablename__ = "fact_versions"
+    __table_args__ = (_check("actor", ACTORS),)
+
+    fact_id: Mapped[UUID] = mapped_column(
+        ForeignKey("facts.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    actor: Mapped[str] = mapped_column(Text)
+    change: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)

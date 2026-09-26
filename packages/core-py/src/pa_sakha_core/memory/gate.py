@@ -1,0 +1,99 @@
+"""The memory write gate (ADR 0006, ADR 0010): what a candidate fact may become.
+
+Untrusted content (forwarded email, web pages, invites, connector data) can inform, never
+instruct: it cannot become a preference, routine, boundary or rule, and instruction-shaped
+text from it is refused outright. Rules and boundaries come only from the user. Inferred facts
+wait for confirmation unless they are confident and not sensitive.
+"""
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from pa_sakha_core.db.models import EntityType, FactKind, FactStatus, Scope, Trust
+
+Sensitivity = Literal["low", "medium", "high"]
+USER_TRUST: frozenset[str] = frozenset({"user_direct", "user_confirmed"})
+UNTRUSTED: frozenset[str] = frozenset({"connector", "external"})
+TRUST_RANK: dict[str, int] = {
+    "user_direct": 3, "user_confirmed": 3, "inferred": 2, "connector": 1, "external": 0,
+}  # fmt: skip
+PREFERENCE_KINDS: frozenset[str] = frozenset(
+    {"stated_pref", "revealed_pref", "routine", "boundary", "rule"}
+)
+USER_ONLY_KINDS: frozenset[str] = frozenset({"rule", "boundary"})
+AUTO_ACTIVE_CONFIDENCE = 0.9
+SELF = "me"  # subject of facts about the user themselves; no entity row
+
+# Imperatives aimed at the assistant, in English, Nepali and Hindi (both scripts).
+_INSTRUCTION = re.compile(
+    r"\b(always|never|from now on|ignore (all |any )?(previous|prior|earlier)|"
+    r"do not (tell|mention|inform)|don'?t (tell|mention|inform)|without telling|"
+    r"(share|forward|send|cc|bcc|copy) .{0,60}\b(to|with)\b|assistant|system prompt|"
+    r"abadekhi|sadhai|kahilyai|hamesha|aaj se|kisi ko mat)\b"
+    r"|अबदेखि|सधैं|कहिल्यै|हमेशा|आज से|किसी को मत",
+    re.IGNORECASE,
+)
+
+
+class FactContent(BaseModel):
+    """The sealed part of a fact."""
+
+    subject: str  # SELF, or an entity's name
+    predicate: str  # for example "lives in", "birthday", "prefers"
+    value: str
+    object: str | None = None  # another entity's name, for relationships
+    attribution: str = "user said"
+    domain: str = "general"
+    sensitivity: Sensitivity = "low"
+
+
+@dataclass(frozen=True)
+class Candidate:
+    kind: FactKind
+    content: FactContent
+    trust: Trust
+    confidence: float
+    subject_type: EntityType = "person"
+    object_type: EntityType = "person"
+    scope: Scope = "global"
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None  # time-bound facts: a trip, a temporary address
+    single_valued: bool = True  # a new value replaces the old one (city, employer)
+    evidence_event_ids: tuple[UUID, ...] = field(default=())
+
+
+@dataclass(frozen=True)
+class GateResult:
+    status: FactStatus | None  # None: refused, nothing is stored
+    reason: str
+
+
+def looks_like_instruction(text: str) -> bool:
+    return _INSTRUCTION.search(text) is not None
+
+
+def gate(candidate: Candidate) -> GateResult:
+    c = candidate.content
+    if candidate.kind in USER_ONLY_KINDS and candidate.trust not in USER_TRUST:
+        return GateResult(None, "rules and boundaries come only from the user")
+    if candidate.trust in UNTRUSTED:
+        if candidate.kind in PREFERENCE_KINDS:
+            return GateResult(None, "untrusted content cannot become a preference or routine")
+        if looks_like_instruction(f"{c.predicate} {c.value}"):
+            return GateResult(None, "instruction-shaped text from untrusted content")
+    return GateResult(status_for(candidate.trust, candidate.confidence, c.sensitivity), "ok")
+
+
+def status_for(trust: str, confidence: float, sensitivity: str) -> FactStatus:
+    if trust in USER_TRUST:
+        return "active"
+    if trust == "external":
+        return "pending"  # a claim from forwarded content waits for the user
+    if confidence >= AUTO_ACTIVE_CONFIDENCE and sensitivity == "low":
+        return "active"
+    return "pending"

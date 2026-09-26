@@ -42,3 +42,4 @@ Answered questions move to the bottom with the answer and date.
 | A-13 | Tracing backend | Logfire EU, metadata only (ADR 0020) | 2026-09-26 |
 | A-14 | Intimate topics in the pilot before ZDR (Q-18, #74) | No: routing stays fail-closed; the pilot is about ritual retention and stays on planning | 2026-09-26 |
 | A-15 | Eval seed data (Q-19, #75) | Synthetic only for SakhaMemBench v0 in M1; real transcript donation later through our own app with its own consent | 2026-09-26 |
+| A-16 | Accept ADR 0021 (sealed memory store, in-app retrieval, forget deletes) | Accepted | 2026-09-26 |
