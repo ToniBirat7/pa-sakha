@@ -17,7 +17,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2-M7 | M2 started: memory v1 store (#30, ADR 0021 Accepted); brain dump capture on DBOS with replay (#28), precision not yet measured; "What Sakha knows" API (#32); agent safety baseline (#35); conversation turns (#86); rituals and reminders (#29) | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
+| M2-M7 | M2 started: memory v1 store (#30, ADR 0021 Accepted); brain dump capture on DBOS with replay (#28), precision not yet measured; "What Sakha knows" API (#32); agent safety baseline (#35); conversation turns (#86); rituals and reminders (#29); onboarding (#27) | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
 The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.
