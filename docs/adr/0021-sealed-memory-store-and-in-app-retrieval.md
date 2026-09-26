@@ -1,6 +1,6 @@
 # 0021. Sealed memory store, in-app retrieval, and what "never hard-delete" means
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-26
 - Deciders: founder
 - Refines: [0006](0006-memory-architecture.md)

@@ -22,7 +22,6 @@ Answered questions move to the bottom with the answer and date.
 | [Q-15](https://github.com/ToniBirat7/pa-sakha/issues/36) | Is TypeSafe Jev worth it on our decision evals (routing, notify, store)? | Measurement | M2 Decider | Early access; request a key |
 | [Q-16](https://github.com/ToniBirat7/pa-sakha/issues/66) | Product domain and app identifiers (package name, bundle id, mobile redirect scheme)? | Founder | M0 Google verification, M3 | Code default `app.pasakha:/oauth/callback` assumes `pasakha.app` (ADR 0019) |
 | [Q-17](https://github.com/ToniBirat7/pa-sakha/issues/68) | Use DeepSeek's first-party API for non-intimate turns (data stored and processed in the PRC, no ZDR), a third-party host of its open weights, or neither? | Founder | Frugal South Asia tier (M7) | Registry lists `deepseek_flash` but no tier routes to it ([report 10 section 3.1](../research/10-model-registry.md)) |
-| Q-20 | Accept [ADR 0021](../adr/0021-sealed-memory-store-and-in-app-retrieval.md): memory content sealed with no database search index, retrieval ranked in the app, and a user's forget deletes the fact and its versions? | Founder | M2 memory (#30) | Keeps crypto-shred complete; costs a per-user decrypt on each retrieval (81 to 123 ms for 2,000 facts) |
 
 ## Answered
 
@@ -43,3 +42,4 @@ Answered questions move to the bottom with the answer and date.
 | A-13 | Tracing backend | Logfire EU, metadata only (ADR 0020) | 2026-09-26 |
 | A-14 | Intimate topics in the pilot before ZDR (Q-18, #74) | No: routing stays fail-closed; the pilot is about ritual retention and stays on planning | 2026-09-26 |
 | A-15 | Eval seed data (Q-19, #75) | Synthetic only for SakhaMemBench v0 in M1; real transcript donation later through our own app with its own consent | 2026-09-26 |
+| A-16 | Accept ADR 0021 (sealed memory store, in-app retrieval, forget deletes) | Accepted | 2026-09-26 |
