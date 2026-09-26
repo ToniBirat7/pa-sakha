@@ -16,7 +16,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
-| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) next; real users wait for counsel review; Q-18 and Q-19 decided (A-14, A-15) |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2-M7 | Not started | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).

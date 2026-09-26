@@ -45,13 +45,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 17. Telegram's bot terms forbid building datasets from bot data, so the pilot collects no eval transcripts until the founder decides otherwise (Q-19, #75); intimate topics in the pilot before ZDR are Q-18 (#74).
 18. Founder decided Q-18 (intimate topics stay out of the pilot) and Q-19 (SakhaMemBench v0 is synthetic; no pilot transcripts).
 19. A second tool edited `docs/legal` at the same time and added a duplicate counsel brief; the founder chose to keep one brief and fold in its extra question.
+### Pilot bot (part of #23)
+
+20. Pilot bot ([services/pilot-bot](../../services/pilot-bot/README.md), #23): consent gate with four separate confirmations, rituals in each participant's time zone, crisis and personal-topic keyword screens before any model call, held messages never re-sent to a model, AI reminder at each session and every 3 hours, `/stop`, `/delete`, and a founder CLI whose reads are logged and expire; migration 0005 adds the pilot tables with forced row-level security and two narrow definer functions.
+21. Verified by 47 bot tests, 11 deliberate breakages each caught by a test, and an end-to-end run of the real process against a local fake of the Telegram API.
 
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 20 ADRs Accepted.
-- 130 tests; CI green on `main`.
-- Next session: pilot consent text with #21, then the concierge bot (#23) once policies exist; staging (#18) once AWS is available.
+- 177 tests; CI green on `main`.
+- Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
+- Next session: SakhaMemBench v0 synthetic personas (M1, A-15) and the interview guide (#22); staging (#18) once AWS is available.
 
 ## 2026-09-25 - Day 1: research, plan, repository, M0 data layer
 

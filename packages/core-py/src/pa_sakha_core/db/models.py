@@ -133,3 +133,62 @@ class UserDailySpend(Base):
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 8), server_default="0")
+
+
+# Concierge pilot (#23, docs/legal/pilot-consent.md). Everything but the crisis count is
+# user-scoped and goes with the user on /delete or at pilot end.
+Ritual = Literal["morning", "evening"]
+RITUALS: tuple[str, ...] = get_args(Ritual)
+
+
+class PilotParticipant(Base):
+    __tablename__ = "pilot_participants"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Consent confirmations given so far, in order; 4 means all of them (pilot-consent.md).
+    consent_step: Mapped[int] = mapped_column(Integer, server_default="0")
+    country: Mapped[str | None] = mapped_column(Text)
+    timezone: Mapped[str | None] = mapped_column(Text)
+    paused: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_disclosure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PilotRitual(Base):
+    """A ritual prompt sent on the participant's local day, and whether they replied."""
+
+    __tablename__ = "pilot_rituals"
+    __table_args__ = (
+        CheckConstraint("ritual IN (" + ", ".join(f"'{r}'" for r in RITUALS) + ")", name="ritual"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    local_day: Mapped[date] = mapped_column(Date, primary_key=True)
+    ritual: Mapped[str] = mapped_column(Text, primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PilotAccessLog(Base):
+    """Every time the founder reads a participant's conversation (pilot-only, disclosed)."""
+
+    __tablename__ = "pilot_access_log"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reason: Mapped[str] = mapped_column(Text)
+
+
+class PilotCrisisDaily(Base):
+    """Crisis protocol activations per day; no user, no content (crisis-protocol.md CP-7)."""
+
+    __tablename__ = "pilot_crisis_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    activations: Mapped[int] = mapped_column(Integer, server_default="0")
