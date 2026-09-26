@@ -1,5 +1,6 @@
 packages:
   - apps/*
   - packages/ts-core
+  - packages/ui
   - tools/openapi
 
