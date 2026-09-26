@@ -359,3 +359,50 @@ class Extraction(Base):
     finished_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+# Agent safety (ADR 0010, #35). Arguments are sealed: the exact recipient and content are the
+# user's data, shown on the approval card and in the audit log, and gone with their key.
+ApprovalStatus = Literal["pending", "approved", "rejected", "expired"]
+APPROVAL_STATUSES: tuple[str, ...] = get_args(ApprovalStatus)
+AuditOutcome = Literal["executed", "failed", "denied", "pending", "rejected"]
+AUDIT_OUTCOMES: tuple[str, ...] = get_args(AuditOutcome)
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    __table_args__ = (_check("status", APPROVAL_STATUSES),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str] = mapped_column(Text)
+    schema_hash: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    tainted: Mapped[bool] = mapped_column()
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class AuditEntry(Base):
+    """Append-only: the app role may insert and read, never change or remove a row."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (_check("outcome", AUDIT_OUTCOMES),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    tool: Mapped[str] = mapped_column(Text)
+    tier: Mapped[str] = mapped_column(Text)
+    verdict: Mapped[str] = mapped_column(Text)
+    approver: Mapped[str] = mapped_column(Text)  # "policy" or "user"
+    model: Mapped[str | None] = mapped_column(Text)
+    tainted: Mapped[bool] = mapped_column()
+    outcome: Mapped[str] = mapped_column(Text)
+    approval_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("approvals.id", ondelete="SET NULL")
+    )
+    content: Mapped[bytes] = mapped_column(LargeBinary)
