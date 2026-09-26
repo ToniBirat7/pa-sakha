@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
     # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
     mobile_redirect_uri: str = "app.pasakha:/oauth/callback"
+    # Web sign-in (ADR 0019): the web app's origin, the callback AuthKit redirects to (served
+    # through the web app's proxy so the session cookie is first-party), and the key that seals
+    # session cookies (a Fernet key; generated per process in local and test when unset).
+    web_origin: str = "http://localhost:5173"
+    web_redirect_uri: str = "http://localhost:5173/v1/auth/web/callback"
+    cookie_secret: SecretStr | None = None
 
     # Models (ADR 0004). Registry path defaults to the file shipped in pa_sakha_core.llm.
     model_registry: Path | None = None
@@ -48,6 +54,8 @@ class Settings(BaseSettings):
     def _auth_mode_fits_environment(self) -> Self:
         if self.auth_mode == "dev" and self.environment not in ("local", "test"):
             raise ValueError(f"PA_SAKHA_AUTH_MODE=dev is not allowed in {self.environment}")
+        if self.cookie_secret is None and self.environment not in ("local", "test"):
+            raise ValueError(f"PA_SAKHA_COOKIE_SECRET is required in {self.environment}")
         if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):
             raise ValueError("PA_SAKHA_AUTH_MODE=workos needs WORKOS_API_KEY and WORKOS_CLIENT_ID")
         return self

@@ -1,9 +1,12 @@
 """Native sign-in brokered for Android and desktop clients (ADR 0016, docs/research/09)."""
 
+import hmac
+import secrets
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from pa_sakha_api.auth import (
@@ -15,13 +18,29 @@ from pa_sakha_api.auth import (
     check_pkce_request,
     check_redirect_uri,
 )
-from pa_sakha_api.deps import KeyringDep, PrincipalDep, ProviderDep, SessionsDep, SettingsDep
+from pa_sakha_api.deps import (
+    CookiesDep,
+    KeyringDep,
+    PrincipalDep,
+    ProviderDep,
+    SessionsDep,
+    SettingsDep,
+)
+from pa_sakha_api.web_session import (
+    FLOW_COOKIE,
+    FLOW_SECONDS,
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    pkce_pair,
+    safe_next,
+)
 from pa_sakha_core.db.accounts import account_for_identity, find_identity
 from pa_sakha_core.db.devices import touch_device
 from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
+FLOW_PATH = "/v1/auth/web"
 
 
 class AuthorizeIn(BaseModel):
@@ -105,8 +124,59 @@ async def refresh(body: RefreshIn, provider: ProviderDep, sessions: SessionsDep)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(principal: PrincipalDep, provider: ProviderDep) -> None:
+async def logout(
+    principal: PrincipalDep, provider: ProviderDep, cookies: CookiesDep, response: Response
+) -> None:
     await provider.revoke(principal.session_id)
+    cookies.clear(response, SESSION_COOKIE)
+
+
+@router.get("/web/login")
+def web_login(
+    provider: ProviderDep, settings: SettingsDep, cookies: CookiesDep, next: str = "/"
+) -> RedirectResponse:
+    verifier, challenge = pkce_pair()
+    state = secrets.token_urlsafe(24)
+    url = provider.authorization_url(
+        redirect_uri=settings.web_redirect_uri, code_challenge=challenge, state=state
+    )
+    response = RedirectResponse(url, status_code=status.HTTP_302_FOUND)
+    flow = {"verifier": verifier, "state": state, "next": safe_next(next)}
+    cookies.set(response, FLOW_COOKIE, flow, FLOW_SECONDS, path=FLOW_PATH)
+    return response
+
+
+@router.get("/web/callback")
+async def web_callback(
+    request: Request,
+    provider: ProviderDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    settings: SettingsDep,
+    cookies: CookiesDep,
+    code: str = "",
+    state: str = "",
+) -> RedirectResponse:
+    """Check `state`, exchange the code, and start the browser session."""
+    flow = cookies.open(request.cookies.get(FLOW_COOKIE), FLOW_SECONDS)
+    if flow is None or not state or not hmac.compare_digest(str(flow["state"]), state):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "sign-in expired; start again")
+    try:
+        tokens = await provider.exchange_code(code=code, code_verifier=str(flow["verifier"]))
+    except GrantError as exc:
+        raise _rejected("invalid_grant") from exc
+    await account_for_identity(sessions, keyring, PROVIDER, tokens.claims.subject)
+    response = RedirectResponse(
+        settings.web_origin + safe_next(str(flow["next"])), status_code=status.HTTP_302_FOUND
+    )
+    cookies.clear(response, FLOW_COOKIE, path=FLOW_PATH)
+    cookies.set(
+        response,
+        SESSION_COOKIE,
+        {"access": tokens.access_token, "refresh": tokens.refresh_token},
+        SESSION_SECONDS,
+    )
+    return response
 
 
 def _session(tokens: Tokens) -> SessionOut:

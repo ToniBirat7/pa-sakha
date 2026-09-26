@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
@@ -19,6 +20,7 @@ VERIFIER = "v" * 43
 class Api:
     client: httpx2.AsyncClient
     workos: FakeWorkos
+    app: FastAPI | None = None
 
     async def sign_in(self, subject: str, *, platform: str = "android") -> dict[str, str]:
         response = await self.client.post(
@@ -53,4 +55,4 @@ async def api(sessions: async_sessionmaker[AsyncSession], keyring: Keyring) -> A
         app.router.lifespan_context(app),
         httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
     ):
-        yield Api(client, workos)
+        yield Api(client, workos, app)
