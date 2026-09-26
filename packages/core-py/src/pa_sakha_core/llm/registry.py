@@ -1,0 +1,94 @@
+import re
+import tomllib
+from datetime import date
+from decimal import Decimal
+from importlib.resources import files
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import BaseModel, Field, HttpUrl, NonNegativeInt, PositiveInt, model_validator
+from pydantic_ai.usage import RequestUsage, RunUsage
+
+type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
+type ProviderName = Literal["anthropic", "openai", "google", "deepseek"]
+TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
+_MILLION = Decimal(1_000_000)
+# Providers may report a dated snapshot of a model, for example claude-sonnet-5-20260901.
+_DATED_SUFFIX = r"(-\d{4}-?\d{2}-?\d{2})?"
+
+
+class Price(BaseModel, frozen=True):
+    """USD per million tokens."""
+
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+    cache_read: Decimal = Field(default=Decimal(0), ge=0)
+    cache_write: Decimal = Field(default=Decimal(0), ge=0)
+
+
+class Endpoint(BaseModel, frozen=True):
+    provider: ProviderName
+    model: str
+    price: Price
+    context_window: PositiveInt
+    max_input_tokens: PositiveInt | None = None
+    zdr: bool
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+
+class TierConfig(BaseModel, frozen=True):
+    chain: list[str] = Field(min_length=1)
+
+
+class Budget(BaseModel, frozen=True):
+    soft_usd: Decimal = Field(gt=0)
+    hard_usd: Decimal = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _soft_below_hard(self) -> Self:
+        if self.soft_usd > self.hard_usd:
+            raise ValueError("soft_usd must not exceed hard_usd")
+        return self
+
+
+class Registry(BaseModel, frozen=True):
+    version: PositiveInt
+    budgets: dict[str, Budget]
+    endpoints: dict[str, Endpoint]
+    tiers: dict[Tier, TierConfig]
+
+    @model_validator(mode="after")
+    def _complete(self) -> Self:
+        if missing := [t for t in TIERS if t not in self.tiers]:
+            raise ValueError(f"tiers missing: {missing}")
+        for tier, config in self.tiers.items():
+            if unknown := [e for e in config.chain if e not in self.endpoints]:
+                raise ValueError(f"tier {tier} names unknown endpoints: {unknown}")
+        return self
+
+    def endpoint_for_model(self, model_name: str) -> tuple[str, Endpoint] | None:
+        """Registry entry for a provider-reported model name (exact, or a dated variant)."""
+        for key, endpoint in self.endpoints.items():
+            if re.fullmatch(re.escape(endpoint.model) + _DATED_SUFFIX, model_name):
+                return key, endpoint
+        return None
+
+
+def load_registry(path: Path | None = None) -> Registry:
+    """The registry file; defaults to the one shipped with the package."""
+    raw = path.read_bytes() if path else files(__package__).joinpath("models.toml").read_bytes()
+    return Registry.model_validate(tomllib.loads(raw.decode()))
+
+
+def cost(price: Price, usage: RequestUsage | RunUsage) -> Decimal:
+    """USD for a request or a run; cache reads and writes are billed apart from fresh input."""
+    fresh = usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens
+    total = (
+        fresh * price.input
+        + usage.cache_read_tokens * price.cache_read
+        + usage.cache_write_tokens * price.cache_write
+        + usage.output_tokens * price.output
+    )
+    return total / _MILLION

@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import SecretStr, model_validator
@@ -27,6 +28,15 @@ class Settings(BaseSettings):
     # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
     # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
     mobile_redirect_uri: str = "app.pasakha:/oauth/callback"
+
+    # Models (ADR 0004). Registry path defaults to the file shipped in pa_sakha_core.llm.
+    model_registry: Path | None = None
+    anthropic_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    deepseek_api_key: SecretStr | None = None
+    # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
+    allow_non_zdr_intimate: bool = False
 
     @model_validator(mode="after")
     def _auth_mode_fits_environment(self) -> Self:

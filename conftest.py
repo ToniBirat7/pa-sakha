@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic_ai import models
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -24,6 +25,9 @@ ADMIN_URL = os.environ.get(
     "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
 )
 TEST_DATABASE = "pasakha_test"
+# No test may reach a real model provider; live checks use the smoke command (-m live).
+models.ALLOW_MODEL_REQUESTS = False
+
 ALEMBIC_INI = Path(__file__).parent / "packages" / "core-py" / "alembic.ini"
 
 

@@ -12,7 +12,7 @@ P = {  # input, cache_write_5m, cache_read, output  ($/MTok)
  'gem38flash_list':  (1.50, 1.50, 0.15, 7.50),
  'gem38flash_promo': (0.75, 0.75, 0.075, 3.75),
  'gpt6luna':  (0.10, 0.125, 0.01, 0.50),
- 'dsv41flash': (0.15, 0.15, 0.003, 0.60),
+ 'dsv41flash': (0.15, 0.15, 0.003, 0.60),  # off-peak routed price; first-party peak is 2x (docs/research/10 section 3)
 }
 STATIC=10000; FIRST_DYN=4000; STEP_DYN=1500
 def turn_cost(m, calls, out, prefix_warm):

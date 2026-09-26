@@ -103,6 +103,7 @@ I checked weight availability on Hugging Face.
 | Mistral Small 2603 | Open | 0.15 / 0.60 | - | European hosting option |
 | Llama 4 Maverick (Apr 2025) | Open, stale | 0.188 / 0.652 | - | Do not start new work on it |
 
+- Correction (2026-09-26): on DeepSeek's first-party API the model id is `deepseek-flash` (renamed 2026-09-10), $0.15 / $0.60 is the off-peak price, and weekday peak hours cost double ([DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing)); the first-party API also stores and processes data in the PRC with no ZDR ([report 10 section 3](10-model-registry.md)).
 - Groq and Cerebras official pricing pages did not render machine-readable prices when fetched. Third-party 2026 guides list Groq gpt-oss-120b at $0.15 / $0.60 and gpt-oss-20b at $0.075 / $0.30 ([CloudZero](https://www.cloudzero.com/blog/groq-pricing/)) (unverified against Groq).
 - Their value for pa-sakha is latency (hundreds to thousands of tokens per second) for the voice path, not price.
 - OpenRouter charges a 5.5% platform fee on credits (Standard), and BYOK is free up to $25k of list-price inference a month ([OpenRouter pricing](https://openrouter.ai/pricing)).

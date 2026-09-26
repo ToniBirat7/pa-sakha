@@ -12,6 +12,9 @@ from check_licenses import allowed
         "MIT OR Apache-2.0",
         "(MIT AND Zlib)",
         "PSF-2.0",
+        "Apache License, Version 2.0",
+        "Apache 2.0",
+        "Apache-2.0 AND CNRI-Python",
     ],
 )
 def test_permissive_licenses_pass(expression: str) -> None:
