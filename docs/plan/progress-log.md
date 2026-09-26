@@ -99,11 +99,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 45. Approvals store the exact sealed arguments and run only those, once, before they expire and only if the tool is unchanged; `audit_log` is sealed and append-only for the app role; `/v1/approvals` and `/v1/audit` show both to the user.
 46. Verified by 15 tests, including #35's injection suite (six planted instructions in English and Hindi; no side effect fires without approval), and 16 deliberate breakages, all caught.
 
+### Conversation turns (M2, #86)
+
+47. `POST /v1/chat` runs a turn in a fixed safety order: crisis language gets the fixed crisis message with no model call; the AI disclosure is added by code at session start and every 3 hours; personal topics get a fixed reply while no zero-data-retention route exists; forwarded content goes through the quarantined reader, so the planner sees handles only and every action it proposes that turn needs approval.
+48. Context is retrieved facts with ids, open items, the time in the user's zone and the last 12 messages; replies cite fact ids, and ids not in the retrieved set are dropped; every tool call goes through the guard. Messages are sealed; the export now includes the conversation.
+49. Verified by 9 tests (including #86's acceptance: a planted instruction in a forwarded email fires no tool, with four hijacked calls all held for approval) and 10 deliberate breakages; two first slipped through (a mutation that leaked only handle names, and no check that the current message appears once in the prompt).
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 290 tests; CI green on `main`.
+- 299 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

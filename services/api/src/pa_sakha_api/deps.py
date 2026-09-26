@@ -10,6 +10,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 
 
@@ -43,10 +44,15 @@ def get_keyring(request: Request) -> Keyring:
     return request.app.state.keyring
 
 
+def get_runtime(request: Request) -> LlmRuntime:
+    return request.app.state.runtime
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[AuthProvider, Depends(get_provider)]
 SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 KeyringDep = Annotated[Keyring, Depends(get_keyring)]
+RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
 
 
 async def current_principal(

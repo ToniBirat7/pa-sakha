@@ -16,10 +16,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Entity, Event, Extraction, Fact, FactStatus, FactVersion, Item
+from pa_sakha_core.db.models import (
+    Entity,
+    Event,
+    Extraction,
+    Fact,
+    FactStatus,
+    FactVersion,
+    Item,
+    Message,
+)
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent
+
+
+class MessageText(BaseModel):
+    """The part of a sealed message the export needs (the full shape is in `chat`)."""
+
+    text: str
 
 
 class FactView(BaseModel):
@@ -227,6 +242,12 @@ class ExportedItem(BaseModel):
     source_event_id: UUID | None
 
 
+class ExportedMessage(BaseModel):
+    role: str
+    at: datetime
+    text: str
+
+
 class ExportedEntity(BaseModel):
     id: UUID
     type: str
@@ -243,6 +264,7 @@ class Export(BaseModel):
     facts: list[FactView]
     history: dict[UUID, list[Change]]
     entities: list[ExportedEntity]
+    messages: list[ExportedMessage] = []
 
 
 async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Export:
@@ -294,7 +316,20 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         for e in await session.scalars(select(Entity).where(Entity.user_id == user_id))
         for c in [await sealer.open(EntityContent, "entities", e.id, e.content)]
     ]
-    return Export(events=events, items=items, facts=facts, history=history, entities=entities)
+    messages: list[ExportedMessage] = []
+    for m in await session.scalars(
+        select(Message).where(Message.user_id == user_id).order_by(Message.created_at, Message.id)
+    ):
+        said = await sealer.open(MessageText, "messages", m.id, m.content)
+        messages.append(ExportedMessage(role=m.role, at=m.created_at, text=said.text))
+    return Export(
+        events=events,
+        items=items,
+        facts=facts,
+        history=history,
+        entities=entities,
+        messages=messages,
+    )
 
 
 def export_markdown(data: Export) -> str:
@@ -313,6 +348,8 @@ def export_markdown(data: Export) -> str:
         for f in (f for f in data.facts if f.domain == domain):
             lines.append(f"- {f.subject}, {f.predicate}: {f.value} ({f.status}, {f.attribution})")
         lines.append("")
-    lines += ["## People and things", ""]
+    lines += ["## Conversation", ""]
+    lines += [f"- {m.at:%Y-%m-%d %H:%M} UTC, {m.role}: {m.text}" for m in data.messages]
+    lines += ["", "## People and things", ""]
     lines += [f"- {e.name} ({e.type})" for e in data.entities]
     return "\n".join(lines) + "\n"
