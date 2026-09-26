@@ -353,6 +353,9 @@ class Extraction(Base):
     notes: Mapped[int] = mapped_column(Integer, server_default="0")
     facts: Mapped[int] = mapped_column(Integer, server_default="0")
     dropped: Mapped[int] = mapped_column(Integer, server_default="0")  # failed the quote check
+    # Where the user spoke, so a replay resolves dates the same way; ids and zone are all it needs.
+    timezone: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, server_default="1")
     finished_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -7,14 +7,17 @@ facts go through the memory write gate at `inferred` trust. Items, facts and the
 record are written in one transaction, so a retry either finds the record or starts clean.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import cast
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy import text as sql
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.events import read_event_text
@@ -29,13 +32,18 @@ from pa_sakha_core.db.models import (
 )
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.schema import DumpExtraction, FactOut, build_prompt, extract_agent
-from pa_sakha_core.llm.router import NoZdrRouteError
+from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember, resolve_entity
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
+EXTRACT_TIER = "fast"
+# Held (no route, no key, budget) and failed extractions run again; the rest are final.
+REPLAYABLE: tuple[ExtractionStatus, ...] = ("held", "failed")
+MAX_FAILED_ATTEMPTS = 3
+RETRY_FAILED_AFTER = timedelta(minutes=10)
 COUNTS: tuple[str, ...] = ("tasks", "reminders", "commitments", "notes", "facts", "dropped")
 
 
@@ -101,15 +109,71 @@ def result_of(row: Extraction) -> Result:
     return Result(cast(ExtractionStatus, row.status), row.reason, counts)
 
 
+async def _write(
+    session: AsyncSession, user_id: UUID, event_id: UUID, status: ExtractionStatus,
+    reason: str | None, timezone: str | None, counts: dict[str, int] | None = None,
+) -> None:  # fmt: skip
+    """Insert the record, or overwrite a held or failed one when a replay finishes."""
+    values = {"status": status, "reason": reason, "timezone": timezone, **(counts or {})}
+    insert = pg_insert(Extraction).values(event_id=event_id, user_id=user_id, **values)
+    await session.execute(
+        insert.on_conflict_do_update(
+            index_elements=[Extraction.event_id],
+            set_={
+                **{key: insert.excluded[key] for key in (*values, *COUNTS)},
+                "attempts": Extraction.attempts + 1,
+                "finished_at": func.now(),
+            },
+            where=Extraction.status.in_(REPLAYABLE),
+        )
+    )
+
+
 async def record_status(
     sessions: async_sessionmaker[AsyncSession], user_id: UUID, event_id: UUID,
-    status: ExtractionStatus, reason: str,
+    status: ExtractionStatus, reason: str, timezone: str | None = None,
 ) -> Result:  # fmt: skip
     async with user_session(sessions, user_id) as session:
-        row = Extraction(event_id=event_id, user_id=user_id, status=status, reason=reason)
-        session.add(row)
-        await session.flush()
+        await _write(session, user_id, event_id, status, reason, timezone)
     return Result(status, reason, dict.fromkeys(COUNTS, 0))
+
+
+@dataclass(frozen=True)
+class Replayable:
+    """A held or failed extraction, as `replayable_extractions()` returns it: no content."""
+
+    user_id: UUID
+    event_id: UUID
+    status: str
+    reason: str | None
+    attempts: int
+    finished_at: datetime
+    timezone: str | None
+
+
+async def replayable(sessions: async_sessionmaker[AsyncSession]) -> list[Replayable]:
+    """Held and failed extractions across users, oldest first (a SECURITY DEFINER lookup)."""
+    async with sessions() as session:
+        rows = await session.execute(sql("SELECT * FROM replayable_extractions()"))
+        return [Replayable(*row) for row in rows]
+
+
+def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], bool]) -> bool:
+    """Run again only when the reason it stopped has gone. `can_route(intimate)` says whether
+    the extraction tier can build a model now (keys present, a ZDR endpoint for intimate)."""
+    if row.timezone is None:
+        return False
+    if row.status == "failed":
+        return row.attempts < MAX_FAILED_ATTEMPTS and now - row.finished_at >= RETRY_FAILED_AFTER
+    match row.reason:
+        case "budget":  # budgets reset at the UTC day boundary
+            return row.finished_at.astimezone(UTC).date() < now.astimezone(UTC).date()
+        case "no_zdr_route":
+            return can_route(True)
+        case "no_api_key":
+            return can_route(False)
+        case _:
+            return False
 
 
 async def load_items(
@@ -146,7 +210,8 @@ async def extract_event(
     """Sort one captured event into items and facts; safe to call again for the same event."""
     zone = ZoneInfo(timezone)
     async with user_session(sessions, user_id) as session:
-        if (done := await session.get(Extraction, event_id)) is not None:
+        done = await session.get(Extraction, event_id)
+        if done is not None and done.status not in REPLAYABLE:
             return result_of(done)
         event = await session.get(Event, event_id)
         if event is None:
@@ -155,25 +220,28 @@ async def extract_event(
         trust, spoken_at = event.trust, event.occurred_at
     if trust not in USER_TRUST:
         # Connector and forwarded content get the quarantined reader (ADR 0010), not this.
-        return await record_status(sessions, user_id, event_id, "skipped", "untrusted_source")
+        return await record_status(
+            sessions, user_id, event_id, "skipped", "untrusted_source", timezone
+        )
     if is_crisis(text):
-        return await record_status(sessions, user_id, event_id, "paused", "crisis")
+        return await record_status(sessions, user_id, event_id, "paused", "crisis", timezone)
     try:
         run = await runtime.run(
             extract_agent(),
             build_prompt(text, spoken_at.astimezone(zone)),
             user_id=user_id,
-            tier="fast",
+            tier=EXTRACT_TIER,
             intimate=is_personal(text),
         )
     except NoZdrRouteError:
-        return await record_status(sessions, user_id, event_id, "held", "no_zdr_route")
+        return await record_status(sessions, user_id, event_id, "held", "no_zdr_route", timezone)
     except BudgetExceededError:
-        return await record_status(sessions, user_id, event_id, "held", "budget")
+        return await record_status(sessions, user_id, event_id, "held", "budget", timezone)
+    except MissingApiKeyError:
+        return await record_status(sessions, user_id, event_id, "held", "no_api_key", timezone)
     async with user_session(sessions, user_id) as session:
         counts = await _apply(session, keyring, user_id, event_id, text, zone, run.output)
-        session.add(Extraction(event_id=event_id, user_id=user_id, status="done", **counts))
-        await session.flush()
+        await _write(session, user_id, event_id, "done", None, timezone, counts)
     return Result("done", None, counts)
 
 

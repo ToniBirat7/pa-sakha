@@ -1,6 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic_ai.messages import (
@@ -20,10 +20,21 @@ from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Extraction, Fact, Item, Trust
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import extract_event, load_items, local_due, quoted, summary
+from pa_sakha_core.dump.extract import (
+    Replayable,
+    due_for_replay,
+    extract_event,
+    load_items,
+    local_due,
+    quoted,
+    record_paused,
+    record_status,
+    replayable,
+    summary,
+)
 from pa_sakha_core.dump.schema import build_prompt
 from pa_sakha_core.llm.registry import Endpoint, load_registry
-from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.store import Sealer, load_entities
 from pa_sakha_core.settings import Settings
@@ -266,3 +277,101 @@ async def test_items_are_sealed_at_rest_and_private(
     async with user_session(sessions, other) as session:
         assert list(await session.scalars(select(Item))) == []
         assert await session.get(Extraction, event) is None
+
+
+def _row(**changes: Any) -> Replayable:
+    base: dict[str, Any] = {
+        "user_id": uuid7(), "event_id": uuid7(), "status": "failed", "reason": "error",
+        "attempts": 1, "finished_at": datetime(2026, 9, 26, 10, tzinfo=UTC), "timezone": KTM,
+    }  # fmt: skip
+    return Replayable(**(base | changes))
+
+
+def test_replays_wait_until_the_reason_they_stopped_is_gone() -> None:
+    now = datetime(2026, 9, 26, 10, 30, tzinfo=UTC)
+    routes: list[bool] = []
+
+    def can_route(intimate: bool) -> bool:
+        routes.append(intimate)
+        return intimate is False
+
+    assert due_for_replay(_row(), now, can_route)
+    assert not due_for_replay(_row(finished_at=now - timedelta(minutes=5)), now, can_route)
+    assert not due_for_replay(_row(attempts=3), now, can_route)
+    assert not due_for_replay(_row(timezone=None), now, can_route)
+    held = {"status": "held"}
+    assert not due_for_replay(_row(**held, reason="budget"), now, can_route)
+    assert due_for_replay(_row(**held, reason="budget"), now + timedelta(days=1), can_route)
+    assert not due_for_replay(_row(**held, reason="no_zdr_route"), now, can_route)
+    assert due_for_replay(_row(**held, reason="no_api_key"), now, can_route)
+    assert routes == [True, False]
+    assert not due_for_replay(_row(**held, reason="something new"), now, can_route)
+
+
+def _permissive(sessions: Sessions, fake: Fake) -> LlmRuntime:
+    settings = Settings(_env_file=None, environment="test", allow_non_zdr_intimate=True)  # pyright: ignore[reportCallIssue]
+    return LlmRuntime(Router(load_registry(), settings, fake.model), sessions)
+
+
+async def test_a_held_dump_runs_again_once_a_route_exists(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    said = "Book the doctor, the depression is worse."
+    user, event = await _dump(sessions, keyring, said)
+    fake = Fake({"tasks": [{"title": "Book the doctor", "quote": "Book the doctor"}]})
+    held = await extract_event(_runtime(sessions, fake), sessions, keyring, user, event, KTM)
+    assert (held.status, fake.calls) == ("held", 0)
+    rows = [r for r in await replayable(sessions) if r.event_id == event]
+    assert [(r.status, r.reason, r.attempts, r.timezone) for r in rows] == [
+        ("held", "no_zdr_route", 1, KTM)
+    ]
+    done = await extract_event(_permissive(sessions, fake), sessions, keyring, user, event, KTM)
+    assert (done.status, done.counts["tasks"], fake.calls) == ("done", 1, 1)
+    row = await _extraction(sessions, user, event)
+    assert row is not None and (row.status, row.reason, row.attempts) == ("done", None, 2)
+    assert event not in {r.event_id for r in await replayable(sessions)}
+
+
+async def test_final_outcomes_never_run_again(sessions: Sessions, keyring: Keyring) -> None:
+    user, event = await _dump(sessions, keyring, "Pay rent. I want to die.")
+    fake = Fake(FULL)
+    await extract_event(_runtime(sessions, fake), sessions, keyring, user, event, KTM)
+    again = await extract_event(_permissive(sessions, fake), sessions, keyring, user, event, KTM)
+    assert (again.status, fake.calls) == ("paused", 0)
+    assert event not in {r.event_id for r in await replayable(sessions)}
+
+
+async def test_missing_provider_keys_hold_instead_of_failing(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, event = await _dump(sessions, keyring, "Buy milk")
+
+    def no_keys(endpoint: Endpoint) -> Model:
+        raise MissingApiKeyError(f"no key for {endpoint.provider}")
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, no_keys), sessions)
+    result = await extract_event(runtime, sessions, keyring, user, event, KTM)
+    assert (result.status, result.reason) == ("held", "no_api_key")
+
+
+async def test_a_paused_dump_stays_paused_even_if_the_screen_changes(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # Paused on the hot path by a screen term that a later list no longer has.
+    user, event = await _dump(sessions, keyring, "Buy milk")
+    async with user_session(sessions, user) as session:
+        await record_paused(session, user, event)
+    fake = Fake(FULL)
+    result = await extract_event(_permissive(sessions, fake), sessions, keyring, user, event, KTM)
+    assert (result.status, fake.calls) == ("paused", 0)
+
+
+async def test_a_late_failure_never_overwrites_a_finished_extraction(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, event = await _dump(sessions, keyring)
+    await extract_event(_runtime(sessions, Fake(FULL)), sessions, keyring, user, event, KTM)
+    await record_status(sessions, user, event, "failed", "error", KTM)
+    row = await _extraction(sessions, user, event)
+    assert row is not None and (row.status, row.attempts, row.tasks) == ("done", 1, 1)

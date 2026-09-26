@@ -8,17 +8,26 @@ status code, and step errors are replaced by their type name before DBOS stores 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
 from dbos import DBOS, SetWorkflowID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.dump.extract import extract_event, record_status
+from pa_sakha_core.dump.extract import (
+    EXTRACT_TIER,
+    due_for_replay,
+    extract_event,
+    record_status,
+    replayable,
+)
+from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 
 QUEUE = "extract"
+REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 
 
 class StepError(RuntimeError):
@@ -54,9 +63,9 @@ async def sort_event(user_id: str, event_id: str, timezone: str) -> str:
 
 
 @DBOS.step()
-async def record_failure(user_id: str, event_id: str) -> None:
+async def record_failure(user_id: str, event_id: str, timezone: str) -> None:
     deps = _get()
-    await record_status(deps.sessions, UUID(user_id), UUID(event_id), "failed", "error")
+    await record_status(deps.sessions, UUID(user_id), UUID(event_id), "failed", "error", timezone)
 
 
 @DBOS.workflow()
@@ -64,16 +73,50 @@ async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     try:
         return await sort_event(user_id, event_id, timezone)
     except Exception:
-        await record_failure(user_id, event_id)
+        await record_failure(user_id, event_id, timezone)
         return "failed"
 
 
-async def enqueue_extraction(user_id: UUID, event_id: UUID, timezone: str) -> None:
-    """At most one extraction per event: the workflow id is derived from the event id."""
-    with SetWorkflowID(f"extract-{event_id}"):
+def _workflow_id(event_id: UUID | str, attempt: int) -> str:
+    return f"extract-{event_id}" if attempt == 1 else f"extract-{event_id}-{attempt}"
+
+
+async def enqueue_extraction(
+    user_id: UUID, event_id: UUID, timezone: str, *, attempt: int = 1
+) -> None:
+    """At most one run per event and attempt: the workflow id is derived from both."""
+    with SetWorkflowID(_workflow_id(event_id, attempt)):
         await DBOS.enqueue_workflow_async(
             QUEUE, extract_dump, str(user_id), str(event_id), timezone
         )
+
+
+def _can_route(intimate: bool) -> bool:
+    try:
+        _get().runtime.router.model(EXTRACT_TIER, intimate=intimate)
+    except NoZdrRouteError, MissingApiKeyError:
+        return False
+    return True
+
+
+@DBOS.step()
+async def find_replays() -> list[tuple[str, str, str, int]]:
+    """Ids, time zone and next attempt for each extraction whose reason to stop has gone."""
+    now = datetime.now(UTC)
+    return [
+        (str(row.user_id), str(row.event_id), row.timezone or "", row.attempts + 1)
+        for row in await replayable(_get().sessions)
+        if due_for_replay(row, now, _can_route)
+    ]
+
+
+@DBOS.workflow()
+async def replay_extractions(scheduled_at: datetime, context: object) -> None:
+    """Every 10 minutes: queue held and failed extractions again (#28)."""
+    del scheduled_at, context
+    due = await find_replays()
+    for user_id, event_id, timezone, attempt in due:
+        await enqueue_extraction(UUID(user_id), UUID(event_id), timezone, attempt=attempt)
 
 
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
@@ -91,6 +134,15 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     DBOS.launch()
     await DBOS.register_queue_async(
         QUEUE, worker_concurrency=8, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.apply_schedules_async(
+        [
+            {
+                "schedule_name": "replay-extractions",
+                "workflow_fn": replay_extractions,
+                "schedule": REPLAY_EVERY,
+            }
+        ]
     )
 
 
