@@ -8,13 +8,15 @@ status code, and step errors are replaced by their type name before DBOS stores 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import cast
 from uuid import UUID
 
 from dbos import DBOS, SetWorkflowID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import RitualKind
 from pa_sakha_core.dump.extract import (
     EXTRACT_TIER,
     due_for_replay,
@@ -24,10 +26,19 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.rituals import (
+    DueReminder,
+    deliver_reminder,
+    due_reminders,
+    due_rituals,
+    roster,
+    run_ritual,
+)
 from pa_sakha_core.settings import Settings
 
 QUEUE = "extract"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
+RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 
 
 class StepError(RuntimeError):
@@ -119,6 +130,76 @@ async def replay_extractions(scheduled_at: datetime, context: object) -> None:
         await enqueue_extraction(UUID(user_id), UUID(event_id), timezone, attempt=attempt)
 
 
+@DBOS.step()
+async def find_due() -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str]]]:
+    """Ids, kinds, days and times only: DBOS stores step outputs unsealed."""
+    now = datetime.now(UTC)
+    sessions = _get().sessions
+    rituals = [
+        (str(row.user_id), kind, day.isoformat())
+        for row in await roster(sessions)
+        for kind, day in due_rituals(row, now)
+    ]
+    reminders = [
+        (str(r.user_id), str(r.item_id), r.remind_at.isoformat(), r.timezone)
+        for r in await due_reminders(sessions)
+    ]
+    return rituals, reminders
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5.0)
+async def make_ritual(user_id: str, kind: str, day: str) -> bool:
+    deps = _get()
+    try:
+        made = await run_ritual(
+            deps.runtime,
+            deps.sessions,
+            deps.keyring,
+            UUID(user_id),
+            cast(RitualKind, kind),
+            date.fromisoformat(day),
+        )
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+    return made is not None
+
+
+@DBOS.workflow()
+async def ritual(user_id: str, kind: str, day: str) -> bool:
+    return await make_ritual(user_id, kind, day)
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=5.0)
+async def remind(user_id: str, item_id: str, remind_at: str, timezone: str) -> bool:
+    deps = _get()
+    due = DueReminder(UUID(user_id), UUID(item_id), datetime.fromisoformat(remind_at), timezone)
+    try:
+        return await deliver_reminder(deps.sessions, deps.keyring, due)
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+
+
+@DBOS.workflow()
+async def reminder(user_id: str, item_id: str, remind_at: str, timezone: str) -> bool:
+    return await remind(user_id, item_id, remind_at, timezone)
+
+
+@DBOS.workflow()
+async def ritual_sweep(scheduled_at: datetime, context: object) -> None:
+    """Every 5 minutes: queue due rituals and reminders, each under an id that is its own
+    once-only key (the database constraints are the second guard)."""
+    del scheduled_at, context
+    rituals, reminders = await find_due()
+    for user_id, kind, day in rituals:
+        with SetWorkflowID(f"ritual-{user_id}-{kind}-{day}"):
+            await DBOS.enqueue_workflow_async(QUEUE, ritual, user_id, kind, day)
+    for user_id, item_id, remind_at, timezone in reminders:
+        with SetWorkflowID(f"reminder-{item_id}-{remind_at}"):
+            await DBOS.enqueue_workflow_async(
+                QUEUE, reminder, user_id, item_id, remind_at, timezone
+            )
+
+
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
     """Launch DBOS on the application database (schema `dbos`, as the database owner)."""
     global _deps
@@ -141,7 +222,12 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "replay-extractions",
                 "workflow_fn": replay_extractions,
                 "schedule": REPLAY_EVERY,
-            }
+            },
+            {
+                "schedule_name": "ritual-sweep",
+                "workflow_fn": ritual_sweep,
+                "schedule": RITUALS_EVERY,
+            },
         ]
     )
 

@@ -5,9 +5,10 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
@@ -22,7 +23,12 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_api.workflows import enqueue_extraction, find_replays, replay_extractions
+from pa_sakha_api.workflows import (
+    enqueue_extraction,
+    find_replays,
+    replay_extractions,
+    ritual_sweep,
+)
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -258,3 +264,29 @@ async def test_the_sweep_is_scheduled_every_ten_minutes(dumps: DumpApi) -> None:
     del dumps
     schedule = await DBOS.get_schedule_async("replay-extractions")
     assert schedule is not None and schedule["schedule"] == "0 */10 * * * *"
+
+
+async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
+    headers = await dumps.api.adult("user_swept")
+    local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    morning = (local - timedelta(minutes=2)).time().replace(microsecond=0)
+    evening = (local + timedelta(hours=6)).time().replace(microsecond=0)
+    settings = {
+        "timezone": KTM,
+        "morning_at": morning.isoformat(),
+        "evening_at": evening.isoformat(),
+    }
+    assert (
+        await dumps.api.client.put("/v1/me/settings", headers=headers, json=settings)
+    ).status_code == 200
+    for _ in range(2):  # a second sweep, as after a redeploy, must not duplicate
+        await ritual_sweep(datetime.now(UTC), None)
+    deadline, rituals = time.monotonic() + 30, list[dict[str, Any]]()
+    while time.monotonic() < deadline and not rituals:
+        rituals = (await dumps.api.client.get("/v1/rituals/today", headers=headers)).json()
+        await asyncio.sleep(0.2)
+    await asyncio.sleep(1.5)
+    rituals = (await dumps.api.client.get("/v1/rituals/today", headers=headers)).json()
+    assert [r["kind"] for r in rituals] == ["morning"]
+    kinds = [m["kind"] for m in (await dumps.api.client.get("/v1/chat", headers=headers)).json()]
+    assert kinds == ["ritual:morning"]

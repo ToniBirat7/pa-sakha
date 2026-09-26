@@ -54,9 +54,11 @@ class TurnOut(BaseModel):
 class MessageOut(BaseModel):
     id: UUID
     role: str
+    kind: str
     at: datetime
     text: str
     cited: list[UUID]
+    nudge_id: UUID | None
     disclosed: bool
     crisis: bool
 
@@ -107,9 +109,11 @@ async def conversation(
         MessageOut(
             id=m.id,
             role=m.role,
+            kind=m.kind,
             at=m.at,
             text=m.content.text,
             cited=m.content.cited,
+            nudge_id=m.content.nudge_id,
             disclosed=m.disclosed,
             crisis=m.crisis,
         )
