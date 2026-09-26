@@ -74,11 +74,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 32. DBOS stores workflow inputs, outputs and errors unsealed, so workflows carry ids only and step errors keep their type name; a test scans every DBOS table for dump text.
 33. Verified by 18 tests and 10 deliberate breakages (one first slipped through: nothing checked that the model got the user's local time); python-dateutil (a DBOS dependency) added to the license gate's exceptions after reading its LICENSE file.
 
+### SakhaMemBench dumps track (M2, #28)
+
+34. 40 synthetic brain dumps, 10 per style, with the tasks, reminders, commitments and notes each should become; distractors (a bill already paid, a feeling) test that nothing extra is stored.
+35. Scores run each system's output through the app's own checks, now a pure `sort_output`, so the benchmark measures what would be stored; precision counts an item only when its kind, date, person and direction are right.
+36. Oracle scores 100% and null stores nothing; 8 deliberate breakages of the scorer are each caught, and one test exposed that the snapshot kept only the time zone offset, so the model system now converts to the named zone as the app does. The real measurement needs provider keys (#20).
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 247 tests; CI green on `main`.
+- 258 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

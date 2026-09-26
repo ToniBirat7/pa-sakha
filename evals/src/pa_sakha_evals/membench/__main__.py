@@ -1,15 +1,25 @@
-"""`python -m pa_sakha_evals.membench generate|run`.
+"""`python -m pa_sakha_evals.membench generate|run|dumps`.
 
-`run --system full-context` calls real models (needs provider keys, spends tokens); `null` and
-`oracle` are free and are what CI runs.
+`run --system full-context` and `dumps --system model` call real models (need provider keys,
+spend tokens); `null` and `oracle` are free and are what CI runs.
 """
 
 import argparse
 import asyncio
 
+from pydantic_ai.models import Model
+
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.settings import Settings
+from pa_sakha_evals.membench.dump_eval import (
+    DumpSystem,
+    ModelDumps,
+    NullDumps,
+    OracleDumps,
+    evaluate_dumps,
+)
+from pa_sakha_evals.membench.dumps import DUMPS_SNAPSHOT, dump_cases, generate_dumps, load_dumps
 from pa_sakha_evals.membench.generate import SNAPSHOT, dump, generate, load
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
@@ -21,6 +31,13 @@ from pa_sakha_evals.membench.systems import (
 )
 
 
+def _model(tier: str) -> Model:
+    settings = Settings()
+    router = Router(load_registry(settings.model_registry), settings, provider_builder(settings))
+    # Synthetic data only, so a non-ZDR route is fine here (A-15).
+    return router.model(tier, intimate=False)  # pyright: ignore[reportArgumentType]
+
+
 def build(name: str, tier: str) -> MemorySystem:
     match name:
         case "null":
@@ -28,14 +45,28 @@ def build(name: str, tier: str) -> MemorySystem:
         case "oracle":
             return OracleSystem()
         case "full-context":
-            settings = Settings()
-            router = Router(
-                load_registry(settings.model_registry), settings, provider_builder(settings)
-            )
-            # Synthetic personas only, so a non-ZDR route is fine here (A-15).
-            return FullContextSystem(router.model(tier, intimate=False))  # pyright: ignore[reportArgumentType]
+            return FullContextSystem(_model(tier))
         case _:
             raise SystemExit(f"unknown system {name}")
+
+
+def build_dumps(name: str, tier: str) -> DumpSystem:
+    match name:
+        case "null":
+            return NullDumps()
+        case "oracle":
+            return OracleDumps()
+        case "model":
+            return ModelDumps(_model(tier))
+        case _:
+            raise SystemExit(f"unknown system {name}")
+
+
+async def run_dumps(system: DumpSystem, limit: int | None) -> None:
+    cases = load_dumps()[:limit]
+    report = await evaluate_dumps(system, cases)
+    print(f"SakhaMemBench dumps v0, system {system.name}, {len(cases)} dumps")
+    print("\n".join(report.lines()))
 
 
 async def run(system: MemorySystem, limit: int | None) -> None:
@@ -54,10 +85,17 @@ def main() -> None:
     runner.add_argument("--system", choices=("null", "oracle", "full-context"), default="null")
     runner.add_argument("--tier", default="fast", help="registry tier for model-backed systems")
     runner.add_argument("--limit", type=int, help="first N personas only")
+    dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
+    dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
+    dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
+    dumps.add_argument("--limit", type=int, help="first N dumps only")
     args = parser.parse_args()
     if args.command == "generate":
         SNAPSHOT.write_text(dump(generate()))
-        print(f"wrote {SNAPSHOT}")
+        DUMPS_SNAPSHOT.write_text(dump_cases(generate_dumps()))
+        print(f"wrote {SNAPSHOT} and {DUMPS_SNAPSHOT}")
+    elif args.command == "dumps":
+        asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit))
     else:
         asyncio.run(run(build(args.system, args.tier), args.limit))
 
