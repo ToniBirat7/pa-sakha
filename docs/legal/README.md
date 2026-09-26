@@ -25,7 +25,6 @@ Every external fact these drafts rely on is sourced in [research report 12](../r
 ## Before anything is published
 
 1. Nepal counsel answers the [counsel brief](counsel-brief-nepal.md), especially Privacy Act s.23(1) (whether a private company needs authorization to process personal data).
-2. The founder decides Q-18 (#74) and Q-19 (#75), and the pilot consent is updated to match.
-3. Every crisis line is called from its country and the date recorded in [crisis-protocol.md](crisis-protocol.md).
-4. An Indian data protection lawyer reviews the privacy policy against the DPDP Rules (in force 2027-05-13) before India users join the paid beta, and a US AI-product lawyer reviews the terms and crisis protocol before US launch ([07 section 11](../research/07-privacy-legal-safety.md)).
-5. A clinical advisor reviews the crisis protocol (#9).
+2. Every crisis line is called from its country and the date recorded in [crisis-protocol.md](crisis-protocol.md).
+3. An Indian data protection lawyer reviews the privacy policy against the DPDP Rules (in force 2027-05-13) before India users join the paid beta, and a US AI-product lawyer reviews the terms and crisis protocol before US launch ([07 section 11](../research/07-privacy-legal-safety.md)).
+4. A clinical advisor reviews the crisis protocol (#9).

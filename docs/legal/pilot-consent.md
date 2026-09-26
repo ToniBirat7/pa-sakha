@@ -68,10 +68,10 @@ If you do not confirm all four, the bot does not start and deletes the conversat
 
 ## Drafting notes (remove before publishing)
 
-- **Founder decision needed ([Q-18, #74](https://github.com/ToniBirat7/pa-sakha/issues/74)): intimate topics in the pilot.**
+- **Decided ([Q-18, #74](https://github.com/ToniBirat7/pa-sakha/issues/74), 2026-09-26): intimate topics stay out of the pilot.**
   The router refuses intimate turns while every endpoint is `zdr = false` (`NoZdrRouteError`; the override works only in local and test), so point 3 describes what the code will do today.
   The alternative is a pilot-only exception with explicit disclosure of 30 to 55 days of provider retention, which needs an ADR and a code change; it would teach more about real brain dumps but exposes pilot users' intimate text to non-ZDR retention.
-- **Founder decision needed ([Q-19, #75](https://github.com/ToniBirat7/pa-sakha/issues/75)): transcripts for evals.**
+- **Decided ([Q-19, #75](https://github.com/ToniBirat7/pa-sakha/issues/75), 2026-09-26): no transcripts from the pilot; SakhaMemBench v0 is synthetic.**
   The plan (M1) and #23 say "consented, anonymized transcript collection" as seed data for evals.
   Telegram's bot developer terms section 4.3 prohibit "any form of data collection aimed at creating large datasets, machine learning models and AI products", and section 4.2(c) requires deleting all data obtained through the Bot Platform when the bot stops ([telegram.org/tos/bot-developers](https://telegram.org/tos/bot-developers), checked 2026-09-26).
   So this draft collects no eval data from Telegram.

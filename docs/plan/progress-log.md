@@ -43,7 +43,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 15. Three research tracks verified the facts behind them ([12 legal drafting facts](../research/12-legal-drafting-facts.md)); the Nepal Privacy Act text shows section 27 binds only public bodies and the Act has no transfer rule (report 07 corrected in place), and section 23(1) raises whether a private company needs authorization to process personal data (first question for counsel).
 16. Gemini API keeps paid-tier prompts 55 days, not 30; the registry (version 2) and report 10 are corrected.
 17. Telegram's bot terms forbid building datasets from bot data, so the pilot collects no eval transcripts until the founder decides otherwise (Q-19, #75); intimate topics in the pilot before ZDR are Q-18 (#74).
-18. A second tool edited `docs/legal` at the same time and added a duplicate counsel brief; the founder chose to keep one brief and fold in its extra question.
+18. Founder decided Q-18 (intimate topics stay out of the pilot) and Q-19 (SakhaMemBench v0 is synthetic; no pilot transcripts).
+19. A second tool edited `docs/legal` at the same time and added a duplicate counsel brief; the founder chose to keep one brief and fold in its extra question.
 
 ### End of day
 

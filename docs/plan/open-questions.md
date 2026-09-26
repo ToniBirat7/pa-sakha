@@ -22,8 +22,6 @@ Answered questions move to the bottom with the answer and date.
 | [Q-15](https://github.com/ToniBirat7/pa-sakha/issues/36) | Is TypeSafe Jev worth it on our decision evals (routing, notify, store)? | Measurement | M2 Decider | Early access; request a key |
 | [Q-16](https://github.com/ToniBirat7/pa-sakha/issues/66) | Product domain and app identifiers (package name, bundle id, mobile redirect scheme)? | Founder | M0 Google verification, M3 | Code default `app.pasakha:/oauth/callback` assumes `pasakha.app` (ADR 0019) |
 | [Q-17](https://github.com/ToniBirat7/pa-sakha/issues/68) | Use DeepSeek's first-party API for non-intimate turns (data stored and processed in the PRC, no ZDR), a third-party host of its open weights, or neither? | Founder | Frugal South Asia tier (M7) | Registry lists `deepseek_flash` but no tier routes to it ([report 10 section 3.1](../research/10-model-registry.md)) |
-| [Q-18](https://github.com/ToniBirat7/pa-sakha/issues/74) | May pilot users discuss intimate topics before ZDR exists: no (code today), a consented pilot-only exception (needs an ADR), or delay the pilot? | Founder | M1 pilot (#23) | Providers keep requests 30 to 55 days ([12 section 5](../research/12-legal-drafting-facts.md)); draft consent assumes "no" |
-| [Q-19](https://github.com/ToniBirat7/pa-sakha/issues/75) | Eval seed data without pilot transcripts: synthetic plus internal data, run the pilot on our own web app, or later donated excerpts? | Founder | M1 SakhaMemBench | Telegram bot terms s.4.3 forbid building datasets from bot data ([12 section 5](../research/12-legal-drafting-facts.md)) |
 
 ## Answered
 
@@ -42,3 +40,5 @@ Answered questions move to the bottom with the answer and date.
 | A-11 | Allow psycopg (LGPL-3.0)? | Yes, server-side only (ADR 0018) | 2026-09-25 |
 | A-12 | Accept ADR 0019 (API brokers native sign-in, private-use scheme first) | Accepted | 2026-09-26 |
 | A-13 | Tracing backend | Logfire EU, metadata only (ADR 0020) | 2026-09-26 |
+| A-14 | Intimate topics in the pilot before ZDR (Q-18, #74) | No: routing stays fail-closed; the pilot is about ritual retention and stays on planning | 2026-09-26 |
+| A-15 | Eval seed data (Q-19, #75) | Synthetic only for SakhaMemBench v0 in M1; real transcript donation later through our own app with its own consent | 2026-09-26 |
