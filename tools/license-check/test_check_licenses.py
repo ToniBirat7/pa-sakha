@@ -15,6 +15,7 @@ from check_licenses import allowed
         "Apache License, Version 2.0",
         "Apache 2.0",
         "Apache-2.0 AND CNRI-Python",
+        "3-Clause BSD License",
     ],
 )
 def test_permissive_licenses_pass(expression: str) -> None:

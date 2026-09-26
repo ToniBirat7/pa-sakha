@@ -1,8 +1,8 @@
 # 0019. Native sign-in brokered by our API; mobile redirect uses a private-use scheme first
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-26
-- Deciders:
+- Deciders: founder
 - Refines: [0016](0016-auth-workos-authkit.md)
 
 ## Context

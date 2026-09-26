@@ -15,6 +15,7 @@ from sqlalchemy import (
     Numeric,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -36,6 +37,10 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 18+ confirmation (ADR 0011); nothing but sign-in works until it is set.
     adult_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Random id that traces use instead of `id` (ADR 0020); gone when the user is deleted.
+    telemetry_subject: Mapped[UUID] = mapped_column(
+        unique=True, server_default=text("gen_random_uuid()")
+    )
 
 
 class Identity(Base):

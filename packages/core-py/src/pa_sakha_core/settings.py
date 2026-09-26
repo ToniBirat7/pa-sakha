@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
     allow_non_zdr_intimate: bool = False
 
+    # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
+    # headers as "Authorization=<write token>". Unset means no export.
+    otlp_endpoint: str | None = None
+    otlp_headers: SecretStr | None = None
+    service_name: str = "pa-sakha-api"
+
     @model_validator(mode="after")
     def _auth_mode_fits_environment(self) -> Self:
         if self.auth_mode == "dev" and self.environment not in ("local", "test"):
