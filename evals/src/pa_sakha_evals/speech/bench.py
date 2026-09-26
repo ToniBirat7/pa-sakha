@@ -63,6 +63,8 @@ class SttResult:
 
 
 def find_clips(folder: Path) -> list[Clip]:
+    if not folder.exists():
+        return []
     clips: list[Clip] = []
     for path in sorted(folder.iterdir()):
         match = _CLIP_NAME.fullmatch(path.stem)
@@ -119,6 +121,7 @@ def _pct(value: float | None) -> str:
 
 
 def save_stt(results: Sequence[SttResult], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(asdict(r), ensure_ascii=False) + "\n" for r in results))
 
 

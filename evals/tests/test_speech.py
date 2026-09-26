@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from pa_sakha_evals.speech.bench import find_clips, run_stt, run_tts, stt_report
+from pa_sakha_evals.speech.bench import find_clips, run_stt, run_tts, save_stt, stt_report
 from pa_sakha_evals.speech.prompts import BY_ID, PROMPTS, reading_sheet
 from pa_sakha_evals.speech.score import error_rates, normalize
 
@@ -59,9 +59,12 @@ async def test_stt_run_scores_clips_and_survives_failures(tmp_path: Path) -> Non
     (tmp_path / "en01.wav").write_bytes(b"boom")
     (tmp_path / "zz99.wav").write_bytes(b"unknown prompt")
     (tmp_path / "notes.txt").write_text("ignored")
+    assert find_clips(tmp_path / "does-not-exist") == []
     clips = find_clips(tmp_path)
     assert sorted(c.path.name for c in clips) == ["en01.wav", "mx02-noisy.wav", "ne01.wav"]
     results = await run_stt([EchoStt()], clips)
+    save_stt(results, tmp_path / "sub" / "out.jsonl")
+    assert (tmp_path / "sub" / "out.jsonl").exists()
     by_clip = {r.clip: r for r in results}
     assert by_clip["ne01.wav"].cer == 0.0
     assert by_clip["mx02-noisy.wav"].tag == "noisy"
