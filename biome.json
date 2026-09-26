@@ -4,6 +4,7 @@
     "includes": [
       "apps/**",
       "packages/ts-core/**",
+      "packages/ui/**",
       "!**/dist",
       "!**/node_modules",
       "!packages/ts-core/src/schema.ts",

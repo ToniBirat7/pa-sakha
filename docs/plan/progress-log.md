@@ -135,6 +135,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 63. `pnpm generate:api` exports the API's OpenAPI document to `packages/ts-core/openapi.json` and generates `src/schema.ts` with openapi-typescript; `createApi` (openapi-fetch) sends cookies and the CSRF header for the web, or a bearer token for the apps. CI fails if either file drifts from the API.
 64. openapi-typescript needs the TypeScript 5 compiler API, which the repo's TypeScript 7 does not have, so `tools/openapi` is a small workspace package that pins TypeScript 5 for generation only.
 
+### Design system (M2, #38)
+
+65. `@pa-sakha/ui`: semantic colour tokens for light and dark (warm paper and a Himalayan blue accent), spacing, radius and type in one TypeScript source the apps can reuse; `themeCss()` turns them into CSS variables that follow the system theme unless the page forces one.
+66. A contrast test in CI checks 13 text and fill pairs in both themes against WCAG AA (4.5:1); all pass. Core web components: capture pill, ritual card, approval card (untrusted arguments marked), item row and fact row with correct, delete, why and confirm.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
