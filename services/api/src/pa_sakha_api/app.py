@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
 from pa_sakha_api.auth import AuthProvider, create_provider
-from pa_sakha_api.routes import auth, dumps, events, me, memory
+from pa_sakha_api.routes import approvals, auth, dumps, events, me, memory
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.keys import create_key_wrapper
@@ -85,4 +85,5 @@ def create_app(
     app.include_router(events.router)
     app.include_router(dumps.router)
     app.include_router(memory.router)
+    app.include_router(approvals.router)
     return app

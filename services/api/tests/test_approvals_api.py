@@ -1,0 +1,52 @@
+from api_harness import Api
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_api.auth import PROVIDER
+from pa_sakha_core.agent.guard import Guard
+from pa_sakha_core.agent.policy import Session
+from pa_sakha_core.agent.quarantine import Quarantine
+from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.keyring import Keyring
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+class Email(BaseModel):
+    subject: str
+
+
+async def test_an_approval_card_shows_the_exact_call_and_runs_only_on_approval(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_approver")
+    user = await find_identity(sessions, PROVIDER, "user_approver")
+    assert user is not None
+    tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
+    q = Quarantine()
+    q.put(Email(subject="Pay the plumber"))
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    pending = await guard.call("add_item", {"title": "$q1.subject", "kind": "task"}, q)
+    assert pending.status == "pending"
+
+    (card,) = (await api.client.get("/v1/approvals", headers=headers)).json()
+    assert card["tool"] == "add_item" and card["args"]["title"] == "Pay the plumber"
+    assert card["provenance"] == {"title": "untrusted", "kind": "user"} and card["tainted"]
+    assert (await api.client.get("/v1/items", headers=headers)).json() == []
+
+    stranger = await api.adult("user_not_approver")
+    body = {"approve": True, "timezone": "Asia/Kathmandu"}
+    other = await api.client.post(f"/v1/approvals/{card['id']}", headers=stranger, json=body)
+    assert other.status_code == 404
+    decided = await api.client.post(f"/v1/approvals/{card['id']}", headers=headers, json=body)
+    assert decided.json()["status"] == "executed"
+    titles = [i["title"] for i in (await api.client.get("/v1/items", headers=headers)).json()]
+    assert titles == ["Pay the plumber"]
+    assert (await api.client.get("/v1/approvals", headers=headers)).json() == []
+    trail = (await api.client.get("/v1/audit", headers=headers)).json()
+    assert [(a["outcome"], a["approver"]) for a in trail] == [
+        ("executed", "user"),
+        ("pending", "policy"),
+    ]
+    assert (await api.client.get("/v1/audit", headers=stranger)).json() == []

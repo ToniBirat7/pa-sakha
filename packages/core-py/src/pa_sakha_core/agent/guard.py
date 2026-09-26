@@ -1,0 +1,253 @@
+"""Runs tool calls through the policy engine, approvals and the audit log (ADR 0010).
+
+A call the policy allows runs at once; one that needs approval is stored with its exact,
+sealed arguments and runs only when the user approves those arguments; a denied call never
+runs. Every call, whatever its outcome, leaves an audit row.
+"""
+
+import dataclasses
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+from uuid import UUID, uuid7
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.policy import Call, Decision, Session, Tool, decide
+from pa_sakha_core.agent.quarantine import Quarantine
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Approval, AuditEntry, AuditOutcome
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.store import Sealer
+
+APPROVAL_TTL = timedelta(hours=24)
+
+
+class CallContent(BaseModel):
+    """The sealed part of an approval or audit row."""
+
+    args: dict[str, Any]
+    provenance: dict[str, str]
+    reason: str
+
+
+@dataclass(frozen=True)
+class Outcome:
+    status: Literal["executed", "pending", "denied", "failed"]
+    reason: str
+    result: str | None = None
+    approval_id: UUID | None = None
+
+
+class Guard:
+    """One turn's gate for one user. Keeps the turn's count of side effects."""
+
+    def __init__(
+        self,
+        tools: Iterable[Tool[Any]],
+        sessions: async_sessionmaker[AsyncSession],
+        keyring: Keyring,
+        user_id: UUID,
+        session: Session,
+        *,
+        model: str | None = None,
+    ) -> None:
+        self.tools = {t.name: t for t in tools}
+        self._sessions, self._keyring, self._user_id = sessions, keyring, user_id
+        self.session, self._model = session, model
+
+    async def call(
+        self, name: str, args: dict[str, Any], quarantine: Quarantine | None = None
+    ) -> Outcome:
+        try:
+            resolved, provenance = (quarantine or Quarantine()).resolve(args)
+        except KeyError:
+            decision = Decision("deny", "refers to content that was not read")
+            return await self._finish(Call(name, args, {}), decision, "denied", None)
+        call = Call(name, resolved, provenance)
+        decision = decide(call, self.tools, self.session)
+        if decision.verdict == "deny":
+            return await self._finish(call, decision, "denied", None)
+        tool = self.tools[name]
+        try:
+            parsed = tool.args.model_validate(resolved)
+        except ValidationError:
+            return await self._finish(call, Decision("deny", "invalid arguments"), "denied", None)
+        if tool.tier != "read":
+            self.session = dataclasses.replace(
+                self.session, side_effects=self.session.side_effects + 1
+            )
+        if decision.verdict == "approve":
+            approval_id = await self._request_approval(tool, call, decision)
+            return await self._finish(call, decision, "pending", approval_id)
+        try:
+            result = await tool.run(parsed)
+        except Exception as exc:
+            await self._finish(call, decision, "failed", None)
+            return Outcome("failed", type(exc).__name__)
+        await self._finish(call, decision, "executed", None)
+        return Outcome("executed", decision.reason, result)
+
+    async def _request_approval(self, tool: Tool[Any], call: Call, decision: Decision) -> UUID:
+        approval_id = uuid7()
+        async with user_session(self._sessions, self._user_id) as db:
+            content = CallContent(
+                args=dict(call.args), provenance=dict(call.provenance), reason=decision.reason
+            )
+            sealer = Sealer(db, self._keyring, self._user_id)
+            db.add(
+                Approval(
+                    id=approval_id,
+                    user_id=self._user_id,
+                    tool=tool.name,
+                    schema_hash=tool.schema_hash,
+                    tainted=decision.tainted,
+                    reason=decision.reason,
+                    expires_at=datetime.now(UTC) + APPROVAL_TTL,
+                    content=await sealer.seal("approvals", approval_id, content),
+                )
+            )
+        return approval_id
+
+    async def _finish(
+        self, call: Call, decision: Decision, outcome: AuditOutcome, approval_id: UUID | None
+    ) -> Outcome:
+        tool = self.tools.get(call.tool)
+        async with user_session(self._sessions, self._user_id) as db:
+            await audit(db, self._keyring, self._user_id, call, decision, outcome,
+                        tier=tool.tier if tool else "unknown", approver="policy",
+                        model=self._model, approval_id=approval_id)  # fmt: skip
+        status = "pending" if outcome == "pending" else "denied"
+        return Outcome(status, decision.reason, approval_id=approval_id)
+
+
+async def audit(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, call: Call, decision: Decision,
+    outcome: AuditOutcome, *, tier: str, approver: str, model: str | None,
+    approval_id: UUID | None,
+) -> None:  # fmt: skip
+    entry_id = uuid7()
+    content = CallContent(
+        args=dict(call.args), provenance=dict(call.provenance), reason=decision.reason
+    )
+    db.add(
+        AuditEntry(
+            id=entry_id,
+            user_id=user_id,
+            tool=call.tool,
+            tier=tier,
+            verdict=decision.verdict,
+            approver=approver,
+            model=model,
+            tainted=decision.tainted,
+            outcome=outcome,
+            approval_id=approval_id,
+            content=await Sealer(db, keyring, user_id).seal("audit_log", entry_id, content),
+        )
+    )
+    await db.flush()
+
+
+async def settle(
+    tools: Iterable[Tool[Any]],
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    approval_id: UUID,
+    *,
+    approve: bool,
+) -> Outcome:
+    """The user approves or rejects one pending action. An approved action runs with exactly
+    the stored arguments; an expired one, or one whose tool changed since, does not run."""
+    by_name = {t.name: t for t in tools}
+    now = datetime.now(UTC)
+    async with user_session(sessions, user_id) as db:
+        claimed = await db.scalar(
+            update(Approval)
+            .where(Approval.id == approval_id, Approval.status == "pending")
+            .values(status="approved" if approve else "rejected", decided_at=now)
+            .returning(Approval)
+        )
+        if claimed is None:
+            return Outcome("denied", "no pending approval")
+        content = await Sealer(db, keyring, user_id).open(
+            CallContent, "approvals", claimed.id, claimed.content
+        )
+        call = Call(claimed.tool, content.args, content.provenance)  # pyright: ignore[reportArgumentType]
+        tool = by_name.get(claimed.tool)
+        stale = claimed.expires_at <= now or tool is None or tool.schema_hash != claimed.schema_hash
+        if stale:
+            claimed.status = "expired"
+        if not approve or stale:
+            reason = "expired or changed" if stale else "rejected by you"
+            decision = Decision("deny", reason, claimed.tainted)
+            await audit(db, keyring, user_id, call, decision, "rejected",
+                        tier=tool.tier if tool else "unknown", approver="user", model=None,
+                        approval_id=claimed.id)  # fmt: skip
+            return Outcome("denied", reason, approval_id=claimed.id)
+    assert tool is not None
+    decision = Decision("allow", "approved by you", claimed.tainted)
+    try:
+        result = await tool.run(tool.args.model_validate(content.args))
+        outcome: AuditOutcome = "executed"
+    except Exception as exc:
+        result, outcome = type(exc).__name__, "failed"
+    async with user_session(sessions, user_id) as db:
+        await audit(db, keyring, user_id, call, decision, outcome, tier=tool.tier,
+                    approver="user", model=None, approval_id=approval_id)  # fmt: skip
+    if outcome == "failed":
+        return Outcome("failed", result, approval_id=approval_id)
+    return Outcome("executed", "approved by you", result, approval_id)
+
+
+@dataclass(frozen=True)
+class PendingAction:
+    id: UUID
+    tool: str
+    args: dict[str, Any]
+    provenance: dict[str, str]
+    reason: str
+    tainted: bool
+    expires_at: datetime
+
+
+async def pending_actions(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list[PendingAction]:
+    """Approval cards: the exact tool and arguments, and which came from untrusted content."""
+    sealer = Sealer(db, keyring, user_id)
+    rows = await db.scalars(
+        select(Approval)
+        .where(Approval.status == "pending", Approval.expires_at > datetime.now(UTC))
+        .order_by(Approval.created_at)
+    )
+    cards: list[PendingAction] = []
+    for row in rows:
+        c = await sealer.open(CallContent, "approvals", row.id, row.content)
+        cards.append(PendingAction(row.id, row.tool, c.args, c.provenance, row.reason,
+                                   row.tainted, row.expires_at))  # fmt: skip
+    return cards
+
+
+@dataclass(frozen=True)
+class AuditView:
+    at: datetime
+    tool: str
+    outcome: str
+    approver: str
+    tainted: bool
+    args: dict[str, Any]
+    reason: str
+
+
+async def audit_trail(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list[AuditView]:
+    """Everything Sakha did or tried on the user's behalf, newest first."""
+    sealer = Sealer(db, keyring, user_id)
+    rows = await db.scalars(select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id))
+    views: list[AuditView] = []
+    for row in rows:
+        c = await sealer.open(CallContent, "audit_log", row.id, row.content)
+        views.append(AuditView(row.at, row.tool, row.outcome, row.approver, row.tainted,
+                               c.args, c.reason))  # fmt: skip
+    return views

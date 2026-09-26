@@ -1,0 +1,143 @@
+"""First-party tools over the user's own memory and items, each with a declared tier (ADR 0010).
+
+Deleting is `sensitive` (per-action approval) even for the user's own data; adding and
+completing items and remembering a fact are reversible writes; searching and listing are
+read-only. Schemas are pinned by hash in tests.
+"""
+
+from datetime import UTC, datetime
+from typing import Any, Literal
+from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.policy import Tool
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Item
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent, load_items, local_due
+from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.retrieve import retrieve
+from pa_sakha_core.memory.store import Sealer, forget, remember, resolve_entity
+
+
+class SearchMemory(BaseModel):
+    query: str = Field(max_length=500, description="What to look up in the user's memory")
+
+
+class ListItems(BaseModel):
+    pass
+
+
+class AddItem(BaseModel):
+    title: str = Field(max_length=200)
+    kind: Literal["task", "note"] = "task"
+    due: str | None = Field(default=None, description="Local ISO date or date and time")
+    remind: bool = False
+    person: str | None = Field(default=None, max_length=100)
+
+
+class CompleteItem(BaseModel):
+    item_id: UUID
+
+
+class RememberFact(BaseModel):
+    subject: str = Field(max_length=100, description='"me" for the user, or a name')
+    predicate: str = Field(max_length=100)
+    value: str = Field(max_length=500)
+    domain: str = Field(default="general", max_length=40)
+    sensitivity: Sensitivity = "low"
+
+
+class ForgetFact(BaseModel):
+    fact_id: UUID
+
+
+def user_tools(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, timezone: str
+) -> list[Tool[Any]]:
+    zone = ZoneInfo(timezone)
+
+    async def search_memory(args: SearchMemory) -> str:
+        async with user_session(sessions, user_id) as db:
+            hits = await retrieve(db, keyring, user_id, args.query, limit=8)
+        if not hits:
+            return "Nothing in memory matches."
+        return "\n".join(
+            f"[fact {h.fact_id}] {h.content.subject}: {h.content.predicate} {h.content.value}"
+            for h in hits
+        )
+
+    async def list_items(args: ListItems) -> str:
+        del args
+        async with user_session(sessions, user_id) as db:
+            items = await load_items(db, keyring, user_id)
+        if not items:
+            return "No open items."
+        lines: list[str] = []
+        for item, content in items:
+            due = f", due {item.due_at.astimezone(zone):%Y-%m-%d %H:%M}" if item.due_at else ""
+            lines.append(f"[item {item.id}] {item.kind}: {content.title}{due}")
+        return "\n".join(lines)
+
+    async def add_item(args: AddItem) -> str:
+        due_at, all_day = local_due(args.due, zone)
+        item_id = uuid7()
+        async with user_session(sessions, user_id) as db:
+            sealer = Sealer(db, keyring, user_id)
+            person_id = (
+                await resolve_entity(sealer, db, args.person, "person") if args.person else None
+            )
+            content = ItemContent(title=args.title, quote=args.title, person=args.person)
+            db.add(
+                Item(id=item_id, user_id=user_id, kind=args.kind, due_at=due_at, all_day=all_day,
+                     remind_at=due_at if args.remind else None, person_entity_id=person_id,
+                     content=await sealer.seal("items", item_id, content))
+            )  # fmt: skip
+        return f"Added [item {item_id}]."
+
+    async def complete_item(args: CompleteItem) -> str:
+        async with user_session(sessions, user_id) as db:
+            done = await db.scalar(
+                update(Item)
+                .where(Item.id == args.item_id, Item.status == "open")
+                .values(status="done", updated_at=datetime.now(UTC))
+                .returning(Item.id)
+            )
+        return "Marked done." if done else "No such open item."
+
+    async def remember_fact(args: RememberFact) -> str:
+        subject = SELF if args.subject.strip().lower() in ("me", "i", "user") else args.subject
+        candidate = Candidate(
+            kind="biographical",
+            content=FactContent(subject=subject, predicate=args.predicate, value=args.value,
+                                domain=args.domain, sensitivity=args.sensitivity),
+            trust="user_direct",
+            confidence=1.0,
+        )  # fmt: skip
+        async with user_session(sessions, user_id) as db:
+            outcome = await remember(db, keyring, user_id, candidate, actor="user")
+        return f"{outcome.action} [fact {outcome.fact_id}]."
+
+    async def forget_fact(args: ForgetFact) -> str:
+        async with user_session(sessions, user_id) as db:
+            gone = await forget(db, user_id, args.fact_id)
+        return "Forgotten." if gone else "No such fact."
+
+    return [
+        Tool("search_memory", "Look up what the user has told Sakha.", "read",
+             frozenset({"none"}), SearchMemory, search_memory),
+        Tool("list_items", "List the user's open tasks, reminders, commitments and notes.",
+             "read", frozenset({"none"}), ListItems, list_items),
+        Tool("add_item", "Add a task or note for the user.", "write_own",
+             frozenset({"user_data"}), AddItem, add_item),
+        Tool("complete_item", "Mark one of the user's items done.", "write_own",
+             frozenset({"user_data"}), CompleteItem, complete_item),
+        Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",
+             "write_own", frozenset({"user_data"}), RememberFact, remember_fact),
+        Tool("forget_fact", "Delete one remembered fact.", "sensitive",
+             frozenset({"user_data"}), ForgetFact, forget_fact),
+    ]  # fmt: skip
