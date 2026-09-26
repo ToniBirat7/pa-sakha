@@ -86,11 +86,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 38. Missing provider keys now hold a dump instead of failing it, so dumps captured before keys exist are sorted once keys are set; migration 0008 stores the time zone and attempt count on each extraction.
 39. Verified by 9 tests and 11 deliberate breakages (two first slipped through: nothing checked that a paused dump stays paused if the crisis list changes, or that a late failure cannot overwrite a finished extraction).
 
+### What Sakha knows, API (M2, #32)
+
+40. `/v1/memory` lists facts grouped by domain with sources and dates, and inferred facts waiting for confirmation; confirm, correct (the new value supersedes at user trust) and delete one fact; `/why` returns the user's own words each fact came from and every change to it.
+41. `DELETE /v1/dumps/{id}` keeps the privacy policy's promise that deleting an item removes the memories built from it: its items, facts it alone supports (with their versions), and people nothing points to any more; facts other dumps also support stay and stop citing it.
+42. `/v1/export` returns everything held as JSON or Markdown; verified by 8 tests (including #32's acceptance: a deleted fact is gone from retrieval) and 11 deliberate breakages, all caught.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 267 tests; CI green on `main`.
+- 275 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

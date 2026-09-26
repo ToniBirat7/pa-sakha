@@ -1,0 +1,161 @@
+from uuid import UUID, uuid7
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import FactVersion, Item
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.retrieve import retrieve
+from pa_sakha_core.memory.store import Sealer, remember, resolve_entity
+from pa_sakha_core.rights import delete_event, export, export_markdown, knowledge, why
+
+Sessions = async_sessionmaker[AsyncSession]
+FIRST = "Sita didi's birthday is 12 October. Ram lives in Pokhara. Call Ram tomorrow."
+SECOND = "Remember, Sita didi's birthday is 12 October."
+
+
+def _fact(subject: str, predicate: str, value: str, event: UUID, **extra: object) -> Candidate:
+    return Candidate(
+        kind="biographical",
+        content=FactContent(subject=subject, predicate=predicate, value=value, **extra),  # pyright: ignore[reportArgumentType]
+        trust="inferred",
+        confidence=0.95,
+        evidence_event_ids=(event,),
+    )
+
+
+async def _seed(sessions: Sessions, keyring: Keyring) -> tuple[UUID, UUID, UUID]:
+    """Two dumps: the birthday is in both, Ram's city and a call only in the first."""
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        first = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text=FIRST
+        )
+        second = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text=SECOND
+        )
+        for event in (first, second):
+            await remember(
+                session,
+                keyring,
+                user,
+                _fact("Sita didi", "birthday", "12 October", event),
+                actor="extractor",
+            )
+        await remember(
+            session, keyring, user, _fact("Ram", "lives in", "Pokhara", first), actor="extractor"
+        )
+        sealer = Sealer(session, keyring, user)
+        ram = await resolve_entity(sealer, session, "Ram", "person")
+        item_id = uuid7()
+        content = ItemContent(title="Call Ram", quote="Call Ram tomorrow", person="Ram")
+        session.add(
+            Item(
+                id=item_id,
+                user_id=user,
+                kind="task",
+                person_entity_id=ram,
+                source_event_id=first,
+                content=await sealer.seal("items", item_id, content),
+            )
+        )
+    return user, first, second
+
+
+async def test_deleting_a_dump_removes_what_was_built_only_from_it(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    user, first, second = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        before = {f.predicate: f for f in await knowledge(session, keyring, user)}
+        deleted = await delete_event(session, user, first)
+    assert deleted is not None
+    assert (deleted.items, deleted.facts, deleted.facts_kept, deleted.people) == (1, 1, 1, 1)
+    async with user_session(sessions, user) as session:
+        after = await knowledge(session, keyring, user)
+        ram_versions = await session.scalar(
+            select(func.count()).where(FactVersion.fact_id == before["lives in"].id)
+        )
+        found = await retrieve(session, keyring, user, "Where does Ram live?", mark_used=False)
+        birthday = await retrieve(session, keyring, user, "Sita birthday", mark_used=False)
+    assert [(f.predicate, f.sources) for f in after] == [("birthday", [second])]
+    assert ram_versions == 0
+    assert found == [] and [h.content.value for h in birthday] == ["12 October"]
+    async with owner_engine.connect() as connection:
+        left = await connection.scalar(
+            text(
+                "SELECT (SELECT count(*) FROM events WHERE id = :e)"
+                " + (SELECT count(*) FROM items WHERE source_event_id = :e)"
+                " + (SELECT count(*) FROM facts WHERE :e = ANY(evidence_event_ids))"
+            ),
+            {"e": first},
+        )
+    assert left == 0
+
+
+async def test_why_shows_the_users_words_and_every_change(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, first, second = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        facts = await knowledge(session, keyring, user)
+        (birthday,) = [f for f in facts if f.value == "12 October"]
+        explained = await why(session, keyring, user, birthday.id)
+    assert explained is not None
+    assert [s.event_id for s in explained.sources] == [first, second]
+    assert explained.sources[1].text == SECOND
+    assert [c.change for c in explained.history] == ["add", "reinforce"]
+    assert explained.fact.subject == "Sita didi"
+
+
+async def test_pending_and_sensitive_facts_are_listed_for_the_user(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, first, _ = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        await remember(
+            session,
+            keyring,
+            user,
+            _fact("Ram", "health", "knee surgery", first, sensitivity="high", domain="health"),
+            actor="extractor",
+        )
+        facts = await knowledge(session, keyring, user)
+    health = next(f for f in facts if f.domain == "health")
+    assert (health.status, health.sensitivity, health.subject) == ("pending", "high", "Ram")
+    assert [f.domain for f in facts] == sorted(f.domain for f in facts)
+
+
+async def test_export_holds_everything_in_json_and_markdown(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, first, _ = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        data = await export(session, keyring, user)
+    assert [e.text for e in data.events] == [FIRST, SECOND]
+    assert [(i.title, i.person, i.source_event_id) for i in data.items] == [
+        ("Call Ram", "Ram", first)
+    ]
+    assert {f.predicate for f in data.facts} == {"birthday", "lives in"}
+    assert all(data.history[f.id] for f in data.facts)
+    assert {e.name for e in data.entities} == {"Sita didi", "Ram"}
+    markdown = export_markdown(data)
+    assert FIRST in markdown and "Ram, lives in: Pokhara" in markdown
+
+
+async def test_nobody_else_can_explain_or_delete(sessions: Sessions, keyring: Keyring) -> None:
+    user, first, _ = await _seed(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        fact_id = (await knowledge(session, keyring, user))[0].id
+    other = await create_account(sessions, keyring)
+    async with user_session(sessions, other) as session:
+        assert await why(session, keyring, other, fact_id) is None
+        assert await delete_event(session, other, first) is None
+        assert (await export(session, keyring, other)).events == []
+    async with user_session(sessions, user) as session:
+        assert len(await knowledge(session, keyring, user)) == 2

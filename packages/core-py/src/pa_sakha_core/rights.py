@@ -1,0 +1,318 @@
+"""What Sakha knows, why, and the user's rights over it (#32, privacy policy sections 8 and 9).
+
+`knowledge` lists the user's facts with their sources; `why` explains one fact from the events
+it came from and its version history; `delete_event` removes a captured event and what was
+built only from it; `export` returns everything held for the user in an open format. All take
+a session from `user_session`.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy import delete, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pa_sakha_core.db.events import read_event_text
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Entity, Event, Extraction, Fact, FactStatus, FactVersion, Item
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.memory.gate import SELF, FactContent
+from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent
+
+
+class FactView(BaseModel):
+    id: UUID
+    kind: str
+    status: str
+    trust: str
+    confidence: float
+    subject: str  # "you" for the user, otherwise the person's or thing's name
+    predicate: str
+    value: str
+    object: str | None
+    attribution: str
+    domain: str
+    sensitivity: str
+    valid_from: datetime | None
+    valid_to: datetime | None
+    recorded_at: datetime
+    sources: list[UUID]
+
+
+class Source(BaseModel):
+    event_id: UUID
+    occurred_at: datetime
+    source: str
+    text: str
+
+
+class Change(BaseModel):
+    version: int
+    actor: str
+    change: str
+    reason: str
+    at: datetime
+
+
+class Why(BaseModel):
+    fact: FactView
+    sources: list[Source]
+    history: list[Change]
+
+
+@dataclass(frozen=True)
+class Deleted:
+    items: int
+    facts: int  # built only from this event, so deleted with it
+    facts_kept: int  # still supported by other events; this one is no longer cited
+    people: int  # left with nothing pointing at them
+
+
+async def _names(sealer: Sealer, session: AsyncSession) -> dict[UUID, str]:
+    rows = await session.scalars(select(Entity).where(Entity.user_id == sealer.user_id))
+    return {
+        e.id: (await sealer.open(EntityContent, "entities", e.id, e.content)).name for e in rows
+    }
+
+
+def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
+    subject = "you" if content.subject == SELF else content.subject
+    if fact.subject_entity_id is not None:
+        subject = names.get(fact.subject_entity_id, subject)
+    obj = content.object
+    if fact.object_entity_id is not None:
+        obj = names.get(fact.object_entity_id, obj)
+    return FactView(
+        id=fact.id,
+        kind=fact.kind,
+        status=fact.status,
+        trust=fact.trust,
+        confidence=float(fact.confidence),
+        subject=subject,
+        predicate=content.predicate,
+        value=content.value,
+        object=obj,
+        attribution=content.attribution,
+        domain=content.domain,
+        sensitivity=content.sensitivity,
+        valid_from=fact.valid_from,
+        valid_to=fact.valid_to,
+        recorded_at=fact.recorded_at,
+        sources=list(fact.evidence_event_ids),
+    )
+
+
+async def knowledge(
+    session: AsyncSession, keyring: Keyring, user_id: UUID,
+    statuses: tuple[FactStatus, ...] = LIVE,
+) -> list[FactView]:  # fmt: skip
+    """The user's facts, by domain then newest first."""
+    sealer = Sealer(session, keyring, user_id)
+    names = await _names(sealer, session)
+    rows = await session.scalars(
+        select(Fact).where(Fact.user_id == user_id, Fact.status.in_(statuses))
+    )
+    views = [
+        _view(f, await sealer.open(FactContent, "facts", f.id, f.content), names) for f in rows
+    ]
+    views.sort(key=lambda v: v.recorded_at, reverse=True)
+    views.sort(key=lambda v: v.domain)
+    return views
+
+
+async def why(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID) -> Why | None:
+    """The fact, the user's own words it came from, and every change to it."""
+    fact = await session.get(Fact, fact_id)
+    if fact is None:
+        return None
+    sealer = Sealer(session, keyring, user_id)
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    sources: list[Source] = []
+    events = await session.scalars(
+        select(Event).where(Event.id.in_(fact.evidence_event_ids)).order_by(Event.occurred_at)
+    )
+    for event in events:
+        said = await read_event_text(session, keyring, event.id) or ""
+        sources.append(
+            Source(event_id=event.id, occurred_at=event.occurred_at, source=event.source, text=said)
+        )
+    history: list[Change] = []
+    versions = await session.scalars(
+        select(FactVersion).where(FactVersion.fact_id == fact_id).order_by(FactVersion.version)
+    )
+    for v in versions:
+        snapshot = await sealer.open(VersionContent, "fact_versions", fact_id, v.content)
+        history.append(
+            Change(
+                version=v.version,
+                actor=v.actor,
+                change=v.change,
+                reason=snapshot.reason,
+                at=v.created_at,
+            )
+        )
+    return Why(
+        fact=_view(fact, content, await _names(sealer, session)), sources=sources, history=history
+    )
+
+
+async def delete_event(session: AsyncSession, user_id: UUID, event_id: UUID) -> Deleted | None:
+    """Delete a captured event and the memories built from it (privacy policy section 8).
+
+    Items made from it go; a fact whose only evidence it was goes with its versions; a fact
+    that other events also support stays and stops citing it; a person or thing that nothing
+    points to any more goes too.
+    """
+    if await session.get(Event, event_id) is None:
+        return None
+    items = list(await session.scalars(select(Item).where(Item.source_event_id == event_id)))
+    touched = {i.person_entity_id for i in items}
+    facts = list(
+        await session.scalars(
+            select(Fact).where(
+                Fact.user_id == user_id, Fact.evidence_event_ids.contains([event_id])
+            )
+        )
+    )
+    deleted = kept = 0
+    for fact in facts:
+        touched |= {fact.subject_entity_id, fact.object_entity_id}
+        rest = [e for e in fact.evidence_event_ids if e != event_id]
+        if rest:
+            fact.evidence_event_ids = rest
+            kept += 1
+        else:
+            await session.delete(fact)
+            deleted += 1
+    for item in items:
+        await session.delete(item)
+    await session.execute(delete(Event).where(Event.id == event_id))
+    await session.flush()
+    people = 0
+    for entity_id in touched - {None}:
+        in_use = await session.scalar(
+            select(Fact.id)
+            .where(or_(Fact.subject_entity_id == entity_id, Fact.object_entity_id == entity_id))
+            .union(select(Item.id).where(Item.person_entity_id == entity_id))
+            .limit(1)
+        )
+        if in_use is None:
+            await session.execute(delete(Entity).where(Entity.id == entity_id))
+            people += 1
+    await session.flush()
+    return Deleted(len(items), deleted, kept, people)
+
+
+class ExportedEvent(BaseModel):
+    id: UUID
+    occurred_at: datetime
+    source: str
+    trust: str
+    text: str
+    extraction: str | None
+
+
+class ExportedItem(BaseModel):
+    id: UUID
+    kind: str
+    status: str
+    title: str
+    quote: str
+    person: str | None
+    due_at: datetime | None
+    remind_at: datetime | None
+    direction: str | None
+    source_event_id: UUID | None
+
+
+class ExportedEntity(BaseModel):
+    id: UUID
+    type: str
+    name: str
+    aliases: list[str]
+
+
+class Export(BaseModel):
+    """Everything held for the user's content; accounts, keys and cost records are not content."""
+
+    format: str = "pa-sakha-export-v1"
+    events: list[ExportedEvent]
+    items: list[ExportedItem]
+    facts: list[FactView]
+    history: dict[UUID, list[Change]]
+    entities: list[ExportedEntity]
+
+
+async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Export:
+    sealer = Sealer(session, keyring, user_id)
+    statuses = {
+        e.event_id: e.status
+        for e in await session.scalars(select(Extraction).where(Extraction.user_id == user_id))
+    }
+    events = [
+        ExportedEvent(
+            id=e.id,
+            occurred_at=e.occurred_at,
+            source=e.source,
+            trust=e.trust,
+            text=await read_event_text(session, keyring, e.id) or "",
+            extraction=statuses.get(e.id),
+        )
+        for e in await session.scalars(
+            select(Event).where(Event.user_id == user_id).order_by(Event.occurred_at)
+        )
+    ]
+    items: list[ExportedItem] = []
+    for item in await session.scalars(
+        select(Item).where(Item.user_id == user_id).order_by(Item.created_at)
+    ):
+        c = await sealer.open(ItemContent, "items", item.id, item.content)
+        items.append(
+            ExportedItem(
+                id=item.id,
+                kind=item.kind,
+                status=item.status,
+                title=c.title,
+                quote=c.quote,
+                person=c.person,
+                due_at=item.due_at,
+                remind_at=item.remind_at,
+                direction=item.direction,
+                source_event_id=item.source_event_id,
+            )
+        )
+    every: tuple[FactStatus, ...] = ("active", "pending", "conflict", "superseded")
+    facts = await knowledge(session, keyring, user_id, every)
+    history: dict[UUID, list[Change]] = {}
+    for fact in facts:
+        explained = await why(session, keyring, user_id, fact.id)
+        history[fact.id] = explained.history if explained else []
+    entities = [
+        ExportedEntity(id=e.id, type=e.type, name=c.name, aliases=c.aliases)
+        for e in await session.scalars(select(Entity).where(Entity.user_id == user_id))
+        for c in [await sealer.open(EntityContent, "entities", e.id, e.content)]
+    ]
+    return Export(events=events, items=items, facts=facts, history=history, entities=entities)
+
+
+def export_markdown(data: Export) -> str:
+    """The same export as a readable document."""
+    lines = ["# Everything Sakha holds for you", "", f"Format: {data.format}", ""]
+    lines += ["## What you told Sakha", ""]
+    lines += [f"- {e.occurred_at:%Y-%m-%d %H:%M} UTC ({e.source}): {e.text}" for e in data.events]
+    lines += ["", "## Tasks, reminders, commitments and notes", ""]
+    for i in data.items:
+        due = f", due {i.due_at:%Y-%m-%d %H:%M} UTC" if i.due_at else ""
+        who = f", with {i.person}" if i.person else ""
+        lines.append(f"- {i.kind} ({i.status}): {i.title}{who}{due}")
+    lines += ["", "## What Sakha remembers", ""]
+    for domain in sorted({f.domain for f in data.facts}):
+        lines += [f"### {domain}", ""]
+        for f in (f for f in data.facts if f.domain == domain):
+            lines.append(f"- {f.subject}, {f.predicate}: {f.value} ({f.status}, {f.attribution})")
+        lines.append("")
+    lines += ["## People and things", ""]
+    lines += [f"- {e.name} ({e.type})" for e in data.entities]
+    return "\n".join(lines) + "\n"

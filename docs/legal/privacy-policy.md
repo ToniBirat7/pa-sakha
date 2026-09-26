@@ -156,7 +156,8 @@ Every claim above maps to code or a decision; do not publish a claim that is not
 | Usage records hold no content | `model_calls` table (PR #69) | Built |
 | Deletion: immediate in live system, complete when backups age out | [ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md); `delete_account` | Built; the [30]-day backup cap must be configured in #18 |
 | Login provider deletion | `delete_user` in `auth.py` | Built, best effort; retrying outbox is #65 |
-| See, correct, export, delete items in the app | M2 "What Sakha knows" | Not built |
+| See, correct, export, delete items in the app | `pa_sakha_core.rights`, `/v1/memory`, `/v1/export`, `DELETE /v1/dumps/{id}` (#32) | API built; app screens come with the clients (M3, M4) |
+| Deleting an item removes the memories built from it | `rights.delete_event`: items, facts it alone supports, orphaned people | Built (#32) |
 | Separate consent for sensitive data and transfers | Onboarding (M2) | Not built |
 | AI providers keep up to 30 days, no training | Registry `retention_days`; [07 section 4.5](../research/07-privacy-legal-safety.md); [12](../research/12-legal-drafting-facts.md) | To confirm per provider contract (#20) |
 

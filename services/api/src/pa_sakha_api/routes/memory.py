@@ -1,0 +1,138 @@
+"""What Sakha knows (#32): see, confirm, correct, delete and explain facts; export everything.
+
+Deletes are the user's own and take effect at once (ADR 0021): a fact goes with its versions,
+and a captured event goes with the items and the facts built only from it.
+"""
+
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Response, status
+from pydantic import BaseModel, Field
+
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
+from pa_sakha_core.db.models import Fact
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.store import confirm, correct, forget
+from pa_sakha_core.rights import (
+    Export,
+    FactView,
+    Why,
+    delete_event,
+    export,
+    export_markdown,
+    knowledge,
+    why,
+)
+
+router = APIRouter(tags=["memory"])
+
+
+class DomainGroup(BaseModel):
+    domain: str
+    facts: list[FactView]
+
+
+class KnowledgeOut(BaseModel):
+    groups: list[DomainGroup]  # active facts, and conflicts the user should settle
+    to_confirm: list[FactView]  # inferred facts waiting for the user
+
+
+class CorrectionIn(BaseModel):
+    value: str = Field(min_length=1, max_length=2_000)
+
+
+class DeletedOut(BaseModel):
+    items: int
+    facts: int
+    facts_kept: int
+    people: int
+
+
+def _missing(what: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
+
+
+@router.get("/v1/memory")
+async def what_sakha_knows(
+    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> KnowledgeOut:
+    async with user_session(sessions, principal.user_id) as session:
+        facts = await knowledge(session, keyring, principal.user_id)
+    shown = [f for f in facts if f.status != "pending"]
+    domains = list(dict.fromkeys(f.domain for f in shown))
+    return KnowledgeOut(
+        groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
+        to_confirm=[f for f in facts if f.status == "pending"],
+    )
+
+
+@router.get("/v1/memory/facts/{fact_id}/why")
+async def why_sakha_knows(
+    fact_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> Why:
+    async with user_session(sessions, principal.user_id) as session:
+        explained = await why(session, keyring, principal.user_id, fact_id)
+    if explained is None:
+        raise _missing("fact")
+    return explained
+
+
+@router.post("/v1/memory/facts/{fact_id}/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_fact(
+    fact_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> None:
+    async with user_session(sessions, principal.user_id) as session:
+        if await session.get(Fact, fact_id) is None:
+            raise _missing("fact")
+        await confirm(session, keyring, principal.user_id, fact_id)
+
+
+@router.patch("/v1/memory/facts/{fact_id}")
+async def correct_fact(
+    fact_id: UUID,
+    body: CorrectionIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> FactView:
+    """The corrected value becomes a new fact at user trust; the old one is superseded."""
+    async with user_session(sessions, principal.user_id) as session:
+        outcome = await correct(session, keyring, principal.user_id, fact_id, body.value)
+        if outcome.fact_id is None:
+            raise _missing("fact")
+        facts = await knowledge(session, keyring, principal.user_id)
+    return next(f for f in facts if f.id == outcome.fact_id)
+
+
+@router.delete("/v1/memory/facts/{fact_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_fact(fact_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep) -> None:
+    async with user_session(sessions, principal.user_id) as session:
+        if not await forget(session, principal.user_id, fact_id):
+            raise _missing("fact")
+
+
+@router.delete("/v1/dumps/{event_id}")
+async def delete_dump(
+    event_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep
+) -> DeletedOut:
+    """Delete what the user said and every memory built only from it."""
+    async with user_session(sessions, principal.user_id) as session:
+        deleted = await delete_event(session, principal.user_id, event_id)
+    if deleted is None:
+        raise _missing("dump")
+    return DeletedOut(**vars(deleted))
+
+
+@router.get("/v1/export", response_model=None)
+async def export_everything(
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    format: Literal["json", "markdown"] = "json",
+) -> Export | Response:
+    async with user_session(sessions, principal.user_id) as session:
+        data = await export(session, keyring, principal.user_id)
+    if format == "markdown":
+        return Response(export_markdown(data), media_type="text/markdown; charset=utf-8")
+    return data
