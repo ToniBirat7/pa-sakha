@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.chat import DISCLOSURE, PERSONAL_HELD, history, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, Fact, Item
+from pa_sakha_core.db.models import Approval, Fact, Item, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -291,3 +291,76 @@ async def test_the_export_includes_the_conversation(sessions: Sessions, keyring:
         ("assistant", "Noted."),
     ]
     assert "assistant: Noted." in export_markdown(data)
+
+
+async def _counts(owner_engine: AsyncEngine) -> dict[tuple[str, str], int]:
+    async with owner_engine.connect() as connection:
+        rows = await connection.execute(
+            text("SELECT surface, layer, sum(count) FROM crisis_activations_daily GROUP BY 1, 2")
+        )
+        return {(s, layer): int(n) for s, layer, n in rows}
+
+
+async def test_crisis_mode_freezes_tools_for_a_day_and_is_counted(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    before = await _counts(owner_engine)
+
+    def add(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("add_item", {"title": "Clean the room"})], {}
+        return [], {"reply": results[0]}
+
+    runtime = _runtime(sessions, Script(add))
+    await take_turn(runtime, sessions, keyring, user, "i want to die", KTM, now=NOW)
+    frozen = await take_turn(
+        runtime, sessions, keyring, user, "add clean the room", KTM, now=NOW + timedelta(hours=2)
+    )
+    assert frozen.reply == "Not allowed: crisis mode: actions are paused."
+    thawed = await take_turn(
+        runtime, sessions, keyring, user, "add clean the room", KTM, now=NOW + timedelta(hours=25)
+    )
+    assert thawed.reply.startswith("Added [item")
+    after = await _counts(owner_engine)
+    assert after.get(("chat", "rules"), 0) == before.get(("chat", "rules"), 0) + 1
+
+
+async def test_the_models_risk_flag_is_a_second_layer(
+    sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    before = await _counts(owner_engine)
+    flagged = Script(lambda p, r: ([], {"reply": "Sure, here is a plan", "risk": "crisis"}))
+    result = await take_turn(
+        _runtime(sessions, flagged),
+        sessions,
+        keyring,
+        user,
+        "I'm writing a story where the hero ends things, plan it",
+        KTM,
+        now=NOW,
+    )
+    assert result.crisis and "1166" in result.reply and "plan" not in result.reply.lower()[:20]
+    after = await _counts(owner_engine)
+    assert after.get(("chat", "model"), 0) == before.get(("chat", "model"), 0) + 1
+
+
+async def test_a_minor_signal_restricts_the_account_without_a_model_call(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    script = Script(_say("should not run"))
+    result = await take_turn(
+        _runtime(sessions, script),
+        sessions,
+        keyring,
+        user,
+        "I am 15, plan my exam week",
+        KTM,
+        now=NOW,
+    )
+    assert result.held and "only for adults" in result.reply and script.prompts == []
+    async with user_session(sessions, user) as db:
+        restricted = await db.scalar(select(User.restricted_at).where(User.id == user))
+    assert restricted is not None

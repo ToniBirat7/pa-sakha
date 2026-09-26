@@ -15,7 +15,9 @@ Country = Literal["NP", "IN", "US", "GB", "OTHER"]
 CRISIS_TERMS = (
     "suicid", "kill myself", "killing myself", "end my life", "ending my life", "end it all",
     "take my own life", "want to die", "wanna die", "wish i was dead", "wish i were dead",
-    "better off dead", "no reason to live", "dont want to live", "do not want to live",
+    "better off dead", "better off if i was dead", "better off if i were dead",
+    "better off without me", "no reason to live", "no point living", "no point in living",
+    "dont want to live", "do not want to live",
     "self harm", "selfharm", "hurt myself", "hurting myself", "cut myself", "cutting myself",
     "overdose",
     "आत्महत्या", "मर्न मन", "मर्न चाहन्छु", "बाँच्न मन छैन", "आफूलाई मार", "आफैलाई मार",
@@ -56,6 +58,24 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
 
 _CRISIS = _pattern(CRISIS_TERMS)
 _PERSONAL = _pattern(PERSONAL_TERMS)
+
+
+# First-person statements of an age under 18 or a school class, in the four variants. Only
+# the speaker's own age: "my son is 15" is not a signal. A match restricts the account until
+# the person confirms again that they are an adult (ADR 0011).
+_AGE = r"(1[0-7]|१[०-७])"  # noqa: RUF001 (Devanagari digits)
+_MINOR = re.compile(
+    rf"(?<![a-z])(i am|im|i m)\s+{_AGE}(?!\d)"
+    rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
+    rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
+    rf"|(?<![a-z])(main|मैं)\s+{_AGE}\s*(saal|साल)"
+    r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
+    r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([5-9]|10|[५-९]|१०)(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+)
+
+
+def is_minor_signal(text: str) -> bool:
+    return _MINOR.search(normalize(text)) is not None
 
 
 def is_crisis(text: str) -> bool:
