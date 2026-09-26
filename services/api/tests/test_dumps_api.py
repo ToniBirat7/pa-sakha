@@ -1,0 +1,202 @@
+import asyncio
+import base64
+import binascii
+import os
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+import httpx2
+import pytest
+from api_harness import Api
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from workos_fake import FakeWorkos
+
+from pa_sakha_api.app import create_app
+from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.workflows import enqueue_extraction
+from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.settings import Settings
+
+KTM = "Asia/Kathmandu"
+DUMP = "Call Sita didi tomorrow at 9. Idea: a tea stall app."
+OUTPUT: dict[str, Any] = {
+    "tasks": [
+        {"title": "Call Sita didi", "quote": "Call Sita didi tomorrow at 9",
+         "due": "2026-09-27T09:00", "person": "Sita didi"},
+    ],
+    "notes": [{"text": "A tea stall app", "quote": "Idea: a tea stall app"}],
+}  # fmt: skip
+
+
+@dataclass
+class DumpApi:
+    sessions: async_sessionmaker[AsyncSession]
+    api: Api = field(init=False)
+    calls: list[str] = field(default_factory=list[str])
+    error: str | None = None  # when set, the model raises with this message
+
+
+def _builder(state: DumpApi) -> Callable[[Endpoint], Model]:
+    def build(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            state.calls.append(endpoint.model)
+            if state.error:
+                raise RuntimeError(state.error)
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, OUTPUT)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    return build
+
+
+@pytest.fixture(scope="module")
+async def dumps(
+    database_url: str, sessions: async_sessionmaker[AsyncSession]
+) -> AsyncIterator[DumpApi]:
+    """The API with DBOS running on the test database and a fake extraction model."""
+    workos = FakeWorkos()
+    settings = Settings(_env_file=None, environment="test", database_url=database_url)  # pyright: ignore[reportCallIssue]
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    state = DumpApi(sessions)
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder(state)), sessions)
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos, runtime=runtime)
+    transport = httpx2.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        state.api = Api(client, workos)
+        yield state
+
+
+async def _post(api: Api, headers: dict[str, str], said: str) -> dict[str, Any]:
+    response = await api.client.post(
+        "/v1/dumps", headers=headers, json={"text": said, "timezone": KTM}
+    )
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+async def _settled(api: Api, headers: dict[str, str], dump_id: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        body = (await api.client.get(f"/v1/dumps/{dump_id}", headers=headers)).json()
+        if body["status"] != "queued":
+            return body
+        await asyncio.sleep(0.2)
+    raise AssertionError("extraction never finished")
+
+
+async def _workflow_store(owner_engine: AsyncEngine) -> bytes:
+    """Everything DBOS stored, with base64 values decoded, as one lower-case blob."""
+    chunks: list[bytes] = []
+    async with owner_engine.connect() as connection:
+        tables = await connection.scalars(
+            text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'dbos'")
+        )
+        for table in list(tables):
+            rows = await connection.execute(text(f'SELECT * FROM dbos."{table}"'))
+            for row in rows:
+                for value in row:
+                    raw = str(value).encode()
+                    chunks.append(raw)
+                    try:
+                        chunks.append(base64.b64decode(raw, validate=True))
+                    except binascii.Error, ValueError:
+                        pass
+    return b"\n".join(chunks).lower()
+
+
+async def test_a_dump_is_acknowledged_then_sorted_by_the_workflow(
+    dumps: DumpApi, owner_engine: AsyncEngine
+) -> None:
+    headers = await dumps.api.adult("user_dumper")
+    started = time.perf_counter()
+    queued = await _post(dumps.api, headers, DUMP)
+    hot_path_ms = (time.perf_counter() - started) * 1000
+    assert (queued["status"], queued["message"]) == ("queued", "Got it.")
+    assert hot_path_ms < 500, hot_path_ms  # budget is 50 ms; generous for shared CI runners
+    done = await _settled(dumps.api, headers, queued["id"])
+    assert (done["status"], done["message"]) == ("done", "Got it: 1 task, 1 note.")
+    by_title = {item["title"]: item for item in done["items"]}
+    assert by_title["Call Sita didi"]["person"] == "Sita didi"
+    assert by_title["Call Sita didi"]["due_at"] == "2026-09-27T03:15:00Z"
+    listed = (await dumps.api.client.get("/v1/items", headers=headers)).json()
+    assert {item["title"] for item in listed} == {"Call Sita didi", "A tea stall app"}
+    # The workflow carried ids only: nothing the user said is in DBOS's tables.
+    stored = await _workflow_store(owner_engine)
+    assert queued["id"].encode() in stored
+    assert b"sita" not in stored and b"tea stall" not in stored
+
+    stranger = await dumps.api.adult("user_stranger")
+    other_view = await dumps.api.client.get(f"/v1/dumps/{queued['id']}", headers=stranger)
+    assert other_view.status_code == 404
+    assert (await dumps.api.client.get("/v1/items", headers=stranger)).json() == []
+
+
+async def test_the_same_dump_is_never_sorted_twice(dumps: DumpApi) -> None:
+    headers = await dumps.api.adult("user_twice")
+    queued = await _post(dumps.api, headers, DUMP)
+    await _settled(dumps.api, headers, queued["id"])
+    before = len(dumps.calls)
+    user_id = await find_identity(dumps.sessions, PROVIDER, "user_twice")
+    assert user_id is not None
+    await enqueue_extraction(user_id, UUID(queued["id"]), KTM)
+    await asyncio.sleep(1.5)
+    assert len(dumps.calls) == before
+
+
+async def test_crisis_language_gets_the_fixed_message_and_no_workflow(dumps: DumpApi) -> None:
+    headers = await dumps.api.adult("user_crisis")
+    before = len(dumps.calls)
+    body = await _post(dumps.api, headers, "finish the report. i want to die")
+    assert body["status"] == "paused"
+    assert "1166" in body["message"] and "988" in body["message"]
+    again = (await dumps.api.client.get(f"/v1/dumps/{body['id']}", headers=headers)).json()
+    assert again["status"] == "paused" and "1166" in again["message"]
+    await asyncio.sleep(1.5)
+    assert len(dumps.calls) == before
+
+
+async def test_a_failing_model_is_recorded_without_its_error_text(
+    dumps: DumpApi, owner_engine: AsyncEngine
+) -> None:
+    headers = await dumps.api.adult("user_failing")
+    dumps.error = "provider echoed canary-9d3 back"
+    try:
+        queued = await _post(dumps.api, headers, "Buy milk")
+        failed = await _settled(dumps.api, headers, queued["id"])
+    finally:
+        dumps.error = None
+    assert failed["status"] == "failed"
+    assert failed["message"] == "Got it. Saved as you said it."
+    assert b"canary-9d3" not in await _workflow_store(owner_engine)
+
+
+async def test_unknown_time_zones_and_unconfirmed_users_are_refused(dumps: DumpApi) -> None:
+    headers = await dumps.api.adult("user_zone")
+    bad = await dumps.api.client.post(
+        "/v1/dumps", headers=headers, json={"text": "x", "timezone": "Mars/Olympus"}
+    )
+    assert bad.status_code == 422
+    tokens = await dumps.api.sign_in("user_unconfirmed")
+    unconfirmed = {"Authorization": f"Bearer {tokens['access_token']}"}
+    refused = await dumps.api.client.post(
+        "/v1/dumps", headers=unconfirmed, json={"text": "x", "timezone": KTM}
+    )
+    assert refused.status_code == 403

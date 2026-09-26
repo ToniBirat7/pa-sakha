@@ -188,7 +188,7 @@ class PilotAccessLog(Base):
 
 
 class PilotCrisisDaily(Base):
-    """Crisis protocol activations per day; no user, no content (crisis-protocol.md CP-7)."""
+    """Crisis protocol activations per day; no user, no content (docs/legal/crisis-protocol.md)."""
 
     __tablename__ = "pilot_crisis_daily"
 
@@ -290,3 +290,69 @@ class FactVersion(Base):
     change: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# Operational items from brain dumps (#28): exact semantics, not memory. A reminder is an item
+# with `remind_at`. Title, quote and notes are sealed in `content`.
+ItemKind = Literal["task", "commitment", "note"]
+ITEM_KINDS: tuple[str, ...] = get_args(ItemKind)
+ItemStatus = Literal["open", "done", "dropped"]
+ITEM_STATUSES: tuple[str, ...] = get_args(ItemStatus)
+Direction = Literal["i_owe", "they_owe"]
+DIRECTIONS: tuple[str, ...] = get_args(Direction)
+ExtractionStatus = Literal["done", "held", "paused", "skipped", "failed"]
+EXTRACTION_STATUSES: tuple[str, ...] = get_args(ExtractionStatus)
+
+
+class Item(Base):
+    __tablename__ = "items"
+    __table_args__ = (
+        _check("kind", ITEM_KINDS),
+        _check("status", ITEM_STATUSES),
+        CheckConstraint(
+            "direction IS NULL OR direction IN (" + ", ".join(f"'{d}'" for d in DIRECTIONS) + ")",
+            name="direction",
+        ),
+        Index("ix_items_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="open")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    all_day: Mapped[bool] = mapped_column(server_default=text("false"))
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    direction: Mapped[str | None] = mapped_column(Text)
+    person_entity_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("entities.id", ondelete="SET NULL")
+    )
+    source_event_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("events.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class Extraction(Base):
+    """One per captured event: what the warm path made of it. Counts only, no content."""
+
+    __tablename__ = "extractions"
+    __table_args__ = (_check("status", EXTRACTION_STATUSES),)
+
+    event_id: Mapped[UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)  # a fixed code such as "no_zdr_route"
+    tasks: Mapped[int] = mapped_column(Integer, server_default="0")
+    reminders: Mapped[int] = mapped_column(Integer, server_default="0")
+    commitments: Mapped[int] = mapped_column(Integer, server_default="0")
+    notes: Mapped[int] = mapped_column(Integer, server_default="0")
+    facts: Mapped[int] = mapped_column(Integer, server_default="0")
+    dropped: Mapped[int] = mapped_column(Integer, server_default="0")  # failed the quote check
+    finished_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

@@ -66,11 +66,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 27. `pa_sakha_core.memory`: a write gate (untrusted content never becomes a preference, routine, rule or boundary; instruction-shaped text from it is refused), reconcile (add, reinforce, supersede, conflict, with a version for every change), confirm, correct, the user's forget, and in-app retrieval across Devanagari and Latin with a sensitivity filter against cross-domain leakage.
 28. Verified by 26 tests and 9 deliberate breakages (one first slipped through and exposed that candidates could not carry an end date); retrieval over 2,000 facts measured at 81 to 123 ms.
 
+### Brain dump capture (M2, #28)
+
+29. `POST /v1/dumps` seals the event and queues a DBOS workflow (ADR 0005, first use); the acknowledgement took 21 ms in a local run of the real process, and `GET /v1/dumps/{id}` returns the sorted result ("Got it: 1 task, 1 note.") with its items.
+30. Migration 0007 adds `items` (tasks, reminders, commitments, notes; text sealed) and `extractions` (counts and a fixed reason code only); the extractor drops any entry whose quote is not in the dump and any person the dump does not name, and facts go through the memory write gate at `inferred` trust.
+31. Crisis language is caught before any model call and answered with the fixed crisis message; intimate topics are held until a zero-data-retention route exists; the crisis and intimate keyword screens moved to `pa_sakha_core.safety` so the pilot and the app share them.
+32. DBOS stores workflow inputs, outputs and errors unsealed, so workflows carry ids only and step errors keep their type name; a test scans every DBOS table for dump text.
+33. Verified by 18 tests and 10 deliberate breakages (one first slipped through: nothing checked that the model got the user's local time); python-dateutil (a DBOS dependency) added to the license gate's exceptions after reading its LICENSE file.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 231 tests; CI green on `main`.
+- 247 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

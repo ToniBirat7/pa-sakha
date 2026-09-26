@@ -33,6 +33,9 @@ ALLOWED = [
 EXCEPTIONS: dict[str, str] = {
     "psycopg": "LGPL-3.0, server-side only, unmodified (ADR 0018)",
     "psycopg-binary": "LGPL-3.0, server-side only, unmodified (ADR 0018)",
+    # Metadata says only "Dual License"; its LICENSE file puts all code under BSD-3-Clause and
+    # contributions after 2017-12-01 also under Apache-2.0, both allowed. Needed by DBOS.
+    "python-dateutil": "BSD-3-Clause AND Apache-2.0 per its LICENSE file",
 }
 OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
 
