@@ -30,3 +30,37 @@ Known limits of v0, to fix in v1:
 - A system that says nothing passes injection and leakage; v1 also checks what a system stores, not only what it answers.
 - Each temporal fact appears in one session; v1 needs questions that need two sessions.
 - Dates are Gregorian only; v1 adds Bikram Sambat.
+
+## Nepali speech benchmark
+
+Scores speech-to-text engines on your own recordings and renders the same prompts with text-to-speech engines for rating by ear (M1; report 05 found no recent independent Nepali comparison).
+Candidates and request formats were checked against each vendor's API reference on 2026-09-26.
+
+| Engine | Kind | Model | Nepali | Data use and how the harness limits it |
+|---|---|---|---|---|
+| Deepgram | STT | `nova-3`, `language=ne` | Listed; its multilingual code-switching mode excludes Nepali | Keeps audio to improve models by default; every request sends `mip_opt_out=true` ([your data](https://developers.deepgram.com/trust-security/your-data)) |
+| ElevenLabs | STT, TTS | `scribe_v2`; `eleven_v3` | Listed for both | May train on data unless "Data use" is switched off in account settings; zero retention is Enterprise only ([privacy](https://elevenlabs.io/privacy-policy), [zero retention](https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode)) |
+| Sarvam | STT | `saaras:v3`, `ne-IN`; `sarvam-codemix` uses `mode=codemix` | Listed; its TTS (Bulbul) has no Nepali | May train on inputs unless you opt out in account settings or by email ([privacy](https://www.sarvam.ai/privacy-policy)) |
+| Gemini | STT, TTS | `gemini-3.8-flash`; `gemini-3.8-flash-tts` | TTS lists Nepali; the audio-understanding docs list no languages | Paid tier is not used for training, free tier is; use a paid key ([terms](https://ai.google.dev/gemini-api/terms)) |
+| Azure | TTS | `ne-NP-HemkalaNeural`, `hi-IN-SwaraNeural`, `en-IN-NeerjaNeural` | Two Nepali voices | Real-time synthesis keeps no text or audio ([data privacy](https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security)) |
+
+Request references: [Deepgram listen](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded), [ElevenLabs STT](https://elevenlabs.io/docs/api-reference/speech-to-text/convert), [ElevenLabs TTS](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), [Sarvam STT](https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe), [Gemini audio](https://ai.google.dev/gemini-api/docs/generate-content/audio), [Gemini TTS](https://ai.google.dev/gemini-api/docs/generate-content/speech-generation), [Azure TTS REST](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech).
+Not yet covered: Google's dedicated `gemini-3.5-transcribe` model, which only documents the beta Interactions API ([transcribe](https://ai.google.dev/gemini-api/docs/transcribe)).
+
+Before the first run:
+1. Switch off data use for training in the ElevenLabs account settings and opt out with Sarvam; use a paid Gemini key.
+2. Record the lines from `python -m pa_sakha_evals.speech sheet` into `recordings/speech/` as `ne01.wav` and so on (git ignores `recordings/`); a noisy take is `ne01-noisy.wav`.
+3. Your voice is personal data: keep the folder local and delete it when the benchmark is done.
+
+```sh
+export PA_SAKHA_SPEECH_DEEPGRAM_API_KEY=... PA_SAKHA_SPEECH_ELEVENLABS_API_KEY=... PA_SAKHA_SPEECH_SARVAM_API_KEY=...
+export PA_SAKHA_GEMINI_API_KEY=...  PA_SAKHA_SPEECH_AZURE_SPEECH_KEY=... PA_SAKHA_SPEECH_AZURE_SPEECH_REGION=centralindia
+export PA_SAKHA_SPEECH_ELEVENLABS_VOICE_ID=...
+.venv/bin/python -m pa_sakha_evals.speech stt                    # CER, WER, latency by engine and style
+.venv/bin/python -m pa_sakha_evals.speech tts                    # audio plus recordings/tts/listening-sheet.csv
+.venv/bin/python -m pa_sakha_evals.speech stt --engines sarvam-codemix,gemini   # a subset
+```
+
+Scoring: character and word error rate against the closest of each prompt's references (Devanagari, digits, or romanised), after folding case, punctuation, Devanagari digits, nukta and chandrabindu.
+CER is the headline number for Nepali because word boundaries vary; latency is measured from Kathmandu to each vendor and is only indicative.
+TTS is rated by ear in the listening sheet (naturalness 1 to 5, mispronounced words, and whether the voice stays the same across Nepali, Hindi and English, which ADR 0007's single persona voice needs).

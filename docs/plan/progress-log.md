@@ -55,11 +55,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 22. [SakhaMemBench v0](../../evals/README.md): 20 synthetic personas in English, romanised and Devanagari Nepali, and romanised Hindi, 240 questions across recall, update, temporal, aggregation, sycophancy, abstention, injection and leakage; seeded generator with a committed snapshot, deterministic scorer, and null, oracle and full-context systems (null 25%, oracle 100%; the full-context baseline runs live only).
 23. [Interview guide](../product/interview-guide.md) for #22: two cohorts of 15, screener, research consent that covers Privacy Act s.23(2)-(4), a 45-minute script, a distress stop rule, and note handling that keeps raw notes out of the repository.
 
+### Nepali speech benchmark harness (M1)
+
+24. [Speech benchmark](../../evals/README.md): a reading sheet of 24 planning prompts (Nepali, Nepali-English, English, Hindi), CER and WER scoring against the closest of several references, and adapters for Deepgram Nova-3, ElevenLabs Scribe v2 and v3, Sarvam Saaras v3 (plain and code-mix), Gemini 3.8 Flash and Flash TTS, and Azure `ne-NP` voices, each checked against the vendor's API reference and tested against a mock of its documented request and response.
+25. Vendor research found that Deepgram, ElevenLabs and Sarvam can train on inputs by default: the harness always sends Deepgram's opt-out, and the README makes the ElevenLabs and Sarvam account opt-outs and a paid Gemini key preconditions for a run.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 20 ADRs Accepted.
-- 188 tests; CI green on `main`.
+- 205 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.
