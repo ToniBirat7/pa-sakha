@@ -6,6 +6,8 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid7
 
+from opentelemetry import trace
+from opentelemetry.trace import TracerProvider
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult
@@ -17,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.db.models import ModelCall, UserDailySpend
+from pa_sakha_core.db.models import ModelCall, User, UserDailySpend
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost
 from pa_sakha_core.llm.router import Router
@@ -105,10 +107,16 @@ async def record_calls(
 class LlmRuntime:
     """Runs agents on a tier within the user's budget and meters every model request."""
 
-    def __init__(self, router: Router, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self,
+        router: Router,
+        sessions: async_sessionmaker[AsyncSession],
+        tracer_provider: TracerProvider | None = None,
+    ) -> None:
         self.router = router
         self.registry: Registry = router.registry
         self._sessions = sessions
+        self._tracer = trace.get_tracer(__name__, tracer_provider=tracer_provider)
 
     async def run[OutputT](
         self,
@@ -123,35 +131,57 @@ class LlmRuntime:
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
             spent = await spent_today(session, user_id)
-        tier = effective_tier(tier, budget_state(spent, budget))
-        chain = self.router.chain(tier, intimate=intimate)
-        calls: list[MeteredCall] = []
+            subject = await session.scalar(select(User.telemetry_subject).where(User.id == user_id))
+        state = budget_state(spent, budget)
+        # Metadata only (ADR 0020): the random telemetry subject, never the user id or content.
+        with self._tracer.start_as_current_span(
+            "pa_sakha.turn",
+            attributes={
+                "pa_sakha.subject": str(subject),
+                "pa_sakha.requested_tier": tier,
+                "pa_sakha.budget_state": state,
+                "pa_sakha.intimate": intimate,
+                "pa_sakha.registry_version": self.registry.version,
+            },
+        ) as span:
+            tier = effective_tier(tier, state)
+            chain = self.router.chain(tier, intimate=intimate)
+            span.set_attribute("pa_sakha.tier", tier)
+            calls: list[MeteredCall] = []
 
-        def meter(
-            ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
-        ) -> ModelResponse:
-            del ctx, request_context
-            call = self._meter(tier, chain, response)
-            calls.append(call)
-            # Our price, so `cost_limit` enforces the registry rather than genai-prices.
-            return dataclasses.replace(
-                response, usage=dataclasses.replace(response.usage, cost=call.cost_usd)
-            )
+            def meter(
+                ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
+            ) -> ModelResponse:
+                del ctx, request_context
+                call = self._meter(tier, chain, response)
+                calls.append(call)
+                # Our price, so `cost_limit` enforces the registry rather than genai-prices.
+                return dataclasses.replace(
+                    response, usage=dataclasses.replace(response.usage, cost=call.cost_usd)
+                )
 
-        try:
-            return await agent.run(
-                prompt,
-                model=self.router.model(tier, intimate=intimate),
-                capabilities=[Hooks(after_model_request=meter)],
-                usage_limits=UsageLimits(
-                    cost_limit=budget.hard_usd - spent,
-                    per_request_input_tokens_limit=self._input_cap(chain),
-                ),
-            )
-        finally:
-            # Billed requests are recorded even when the run fails or hits its cost limit.
-            async with user_session(self._sessions, user_id) as session:
-                await record_calls(session, user_id, calls, self.registry.version)
+            try:
+                return await agent.run(
+                    prompt,
+                    model=self.router.model(tier, intimate=intimate),
+                    capabilities=[Hooks(after_model_request=meter)],
+                    usage_limits=UsageLimits(
+                        cost_limit=budget.hard_usd - spent,
+                        per_request_input_tokens_limit=self._input_cap(chain),
+                    ),
+                )
+            finally:
+                # Billed requests are recorded even when the run fails or hits its cost limit.
+                async with user_session(self._sessions, user_id) as session:
+                    await record_calls(session, user_id, calls, self.registry.version)
+                span.set_attributes(
+                    {
+                        "pa_sakha.calls": len(calls),
+                        "pa_sakha.cost_usd": float(sum((c.cost_usd for c in calls), Decimal(0))),
+                        "pa_sakha.fallback": any(c.fallback for c in calls),
+                        "pa_sakha.zdr": bool(calls) and all(c.zdr for c in calls),
+                    }
+                )
 
     async def decide[DecisionT](
         self,

@@ -18,7 +18,7 @@ ALLOWED = [
     r"MIT( License)?",
     r"MIT-0",
     r"Apache(-2\.0| Software License| License,? (Version )?2\.0| 2\.0)",
-    r"BSD(-[23]-Clause)?( License)?",
+    r"(BSD(-[23]-Clause)?|[23]-Clause BSD)( License)?",
     r"0BSD",
     r"ISC( License)?",
     r"MPL-2\.0|Mozilla Public License 2\.0.*",

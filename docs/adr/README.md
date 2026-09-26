@@ -25,4 +25,5 @@ No stack choice is final until it has an Accepted ADR.
 | [0016](0016-auth-workos-authkit.md) | Auth: WorkOS AuthKit, system browser + PKCE | Accepted |
 | [0017](0017-envelope-encryption-and-crypto-shred-scope.md) | Envelope format, row isolation, crypto-shred scope (refines 0009) | Accepted |
 | [0018](0018-allow-psycopg-lgpl-server-side.md) | Allow psycopg (LGPL-3.0) server-side (refines 0014) | Accepted |
-| [0019](0019-native-auth-broker-and-mobile-redirect.md) | Native sign-in brokered by our API; mobile private-use scheme first (refines 0016) | Proposed |
+| [0019](0019-native-auth-broker-and-mobile-redirect.md) | Native sign-in brokered by our API; mobile private-use scheme first (refines 0016) | Accepted |
+| [0020](0020-metadata-only-tracing.md) | Metadata-only GenAI tracing to Logfire EU; cost from the Postgres ledger | Accepted |
