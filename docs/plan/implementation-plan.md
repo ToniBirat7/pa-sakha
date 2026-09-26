@@ -78,7 +78,7 @@ Goal: learn what people actually dump, when rituals work, and what language they
 - Pilot consent, crisis resources and privacy notice: [docs/legal/pilot-consent.md](../legal/pilot-consent.md) (draft, #21); intimate topics stay out of the pilot (A-14).
 - SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection ([evals/README.md](../../evals/README.md); built, runs in CI).
 - Interview guide: [docs/product/interview-guide.md](../product/interview-guide.md) (#22).
-- Nepali STT and TTS benchmark on founder and pilot recordings (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
+- Nepali STT and TTS benchmark on founder recordings (harness built, [evals/README.md](../../evals/README.md); pilot recordings are excluded by Telegram's bot terms, A-15) (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
 
 Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in CI.
 
