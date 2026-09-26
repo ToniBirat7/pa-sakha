@@ -130,11 +130,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 61. `GET /v1/auth/web/login` and `/web/callback` implement ADR 0019's web pattern: PKCE with the verifier, `state` and return path in a short-lived sealed cookie, then WorkOS's tokens in a sealed, httpOnly, SameSite=Lax session cookie that the API refreshes in place; cookie requests that change something need the `X-Pa-Sakha-Csrf` header; the return path can never leave the web app.
 62. Deployed environments must set `PA_SAKHA_COOKIE_SECRET`; verified by 6 tests and 6 deliberate breakages.
 
+### Generated API client (M2, #87)
+
+63. `pnpm generate:api` exports the API's OpenAPI document to `packages/ts-core/openapi.json` and generates `src/schema.ts` with openapi-typescript; `createApi` (openapi-fetch) sends cookies and the CSRF header for the web, or a bearer token for the apps. CI fails if either file drifts from the API.
+64. openapi-typescript needs the TypeScript 5 compiler API, which the repo's TypeScript 7 does not have, so `tools/openapi` is a small workspace package that pins TypeScript 5 for generation only.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 386 tests; CI green on `main`.
+- 387 Python and 5 TypeScript tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

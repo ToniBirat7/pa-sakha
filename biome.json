@@ -1,15 +1,40 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
   "files": {
-    "includes": ["apps/**", "packages/ts-core/**", "!**/dist", "!**/node_modules"]
+    "includes": [
+      "apps/**",
+      "packages/ts-core/**",
+      "!**/dist",
+      "!**/node_modules",
+      "!packages/ts-core/src/schema.ts",
+      "!packages/ts-core/openapi.json",
+      "tools/openapi/**"
+    ]
   },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
-  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "asNeeded" } },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded"
+    }
+  },
   "linter": {
     "rules": {
       "preset": "recommended",
-      "style": { "noNonNullAssertion": "error" }
+      "style": {
+        "noNonNullAssertion": "error"
+      }
     }
   },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
 }

@@ -1,8 +1,6 @@
-// Hand-written until the OpenAPI-generated client lands (ADR 0005); keep in sync with pa_sakha_api.app.Health.
-export type Health = {
-  status: 'ok'
-  environment: string
-}
+import type { components } from './schema'
+
+export type Health = components['schemas']['Health']
 
 export async function fetchHealth(
   baseUrl: string,
