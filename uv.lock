@@ -11,6 +11,7 @@ members = [
     "pa-sakha",
     "pa-sakha-api",
     "pa-sakha-core",
+    "pa-sakha-evals",
     "pa-sakha-pilot",
 ]
 
@@ -872,6 +873,7 @@ dev = [
     { name = "httpx2" },
     { name = "pa-sakha-api" },
     { name = "pa-sakha-core" },
+    { name = "pa-sakha-evals" },
     { name = "pa-sakha-pilot" },
     { name = "pyright" },
     { name = "pytest" },
@@ -886,6 +888,7 @@ dev = [
     { name = "httpx2", specifier = ">=2.13" },
     { name = "pa-sakha-api", editable = "services/api" },
     { name = "pa-sakha-core", editable = "packages/core-py" },
+    { name = "pa-sakha-evals", editable = "evals" },
     { name = "pa-sakha-pilot", editable = "services/pilot-bot" },
     { name = "pyright", specifier = ">=1.1.400" },
     { name = "pytest", specifier = ">=8" },
@@ -944,6 +947,17 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.10" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
 ]
+
+[[package]]
+name = "pa-sakha-evals"
+version = "0.0.0"
+source = { editable = "evals" }
+dependencies = [
+    { name = "pa-sakha-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pa-sakha-core", editable = "packages/core-py" }]
 
 [[package]]
 name = "pa-sakha-pilot"

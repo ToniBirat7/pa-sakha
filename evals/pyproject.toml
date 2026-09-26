@@ -1,0 +1,18 @@
+[project]
+name = "pa-sakha-evals"
+version = "0.0.0"
+description = "Offline eval suites; SakhaMemBench first (ADR 0006, report 03 section 8.6)"
+requires-python = ">=3.14"
+dependencies = [
+  "pa-sakha-core",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pa_sakha_evals"
+
+[tool.uv.sources]
+pa-sakha-core = { workspace = true }

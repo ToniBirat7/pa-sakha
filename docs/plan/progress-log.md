@@ -50,13 +50,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 20. Pilot bot ([services/pilot-bot](../../services/pilot-bot/README.md), #23): consent gate with four separate confirmations, rituals in each participant's time zone, crisis and personal-topic keyword screens before any model call, held messages never re-sent to a model, AI reminder at each session and every 3 hours, `/stop`, `/delete`, and a founder CLI whose reads are logged and expire; migration 0005 adds the pilot tables with forced row-level security and two narrow definer functions.
 21. Verified by 47 bot tests, 11 deliberate breakages each caught by a test, and an end-to-end run of the real process against a local fake of the Telegram API.
 
+### SakhaMemBench v0 and interview guide (M1)
+
+22. [SakhaMemBench v0](../../evals/README.md): 20 synthetic personas in English, romanised and Devanagari Nepali, and romanised Hindi, 240 questions across recall, update, temporal, aggregation, sycophancy, abstention, injection and leakage; seeded generator with a committed snapshot, deterministic scorer, and null, oracle and full-context systems (null 25%, oracle 100%; the full-context baseline runs live only).
+23. [Interview guide](../product/interview-guide.md) for #22: two cohorts of 15, screener, research consent that covers Privacy Act s.23(2)-(4), a 45-minute script, a distress stop rule, and note handling that keeps raw notes out of the repository.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 20 ADRs Accepted.
-- 177 tests; CI green on `main`.
+- 188 tests; CI green on `main`.
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
-- Next session: SakhaMemBench v0 synthetic personas (M1, A-15) and the interview guide (#22); staging (#18) once AWS is available.
+- Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.
 
 ## 2026-09-25 - Day 1: research, plan, repository, M0 data layer
 
