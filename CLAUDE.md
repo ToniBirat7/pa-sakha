@@ -6,13 +6,14 @@ Early build (M0). Start at docs/research/00-synthesis.md; plan and status in doc
 
 Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packages/core-py, services/api); TypeScript is a pnpm workspace (packages/ts-core, apps/* later).
 
-- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services tools/license-check conftest.py && .venv/bin/ruff format packages services tools/license-check conftest.py && .venv/bin/pyright`
+- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check conftest.py && .venv/bin/ruff format packages services evals tools/license-check conftest.py && .venv/bin/pyright`
 - `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
 - `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
 - `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
 - `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
 - `.venv/bin/python -m pa_sakha_pilot` and `-m pa_sakha_pilot.admin read|report|purge` - Telegram pilot bot (#23); see services/pilot-bot/README.md
 - `.venv/bin/python tools/license-check/check_licenses.py python` and `python3 tools/license-check/check_licenses.py node` - ADR 0014 gate
+- `.venv/bin/python -m pa_sakha_evals.membench run --system null|oracle|full-context` - SakhaMemBench v0 (evals/README.md)
 - `python3 tools/cost-model/cost_model.py` - unit economics per user; update prices monthly
 - `.venv/bin/python -m pa_sakha_core.llm.smoke` - ping every tiered model endpoint (needs provider API keys; spends a few tokens)
 

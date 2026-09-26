@@ -9,18 +9,20 @@ package = false
 exclude-newer = "1 day"
 
 [tool.uv.workspace]
-members = ["packages/core-py", "services/api", "services/pilot-bot"]
+members = ["packages/core-py", "services/api", "services/pilot-bot", "evals"]
 
 [tool.uv.sources]
 pa-sakha-core = { workspace = true }
 pa-sakha-api = { workspace = true }
 pa-sakha-pilot = { workspace = true }
+pa-sakha-evals = { workspace = true }
 
 [dependency-groups]
 dev = [
   "pa-sakha-core",
   "pa-sakha-api",
   "pa-sakha-pilot",
+  "pa-sakha-evals",
   "httpx2>=2.13",
   "pytest>=8",
   "pytest-asyncio>=1",
@@ -35,13 +37,17 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# One utterance per line reads better than wrapped strings in four languages.
+"evals/src/pa_sakha_evals/membench/templates.py" = ["E501"]
+
 [tool.ruff.lint.isort]
-known-first-party = ["pa_sakha_core", "pa_sakha_api", "pa_sakha_pilot"]
+known-first-party = ["pa_sakha_core", "pa_sakha_api", "pa_sakha_pilot", "pa_sakha_evals"]
 
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["packages", "services", "tools/license-check"]
+include = ["packages", "services", "evals", "tools/license-check"]
 extraPaths = ["tools/license-check", "services/api/tests", "services/pilot-bot/tests"]
 venvPath = "."
 venv = ".venv"
@@ -51,7 +57,7 @@ asyncio_mode = "auto"
 # One loop for the whole run so the async engine and test database are created once.
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["packages", "services", "tools/license-check"]
+testpaths = ["packages", "services", "evals", "tools/license-check"]
 pythonpath = ["tools/license-check", "services/api/tests", "services/pilot-bot/tests"]
 markers = [
   "live: calls real external APIs; run with -m live",

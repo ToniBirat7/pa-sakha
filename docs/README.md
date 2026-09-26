@@ -5,6 +5,7 @@ What happened so far: [plan/progress-log.md](plan/progress-log.md).
 
 - [product/vision.md](product/vision.md) - positioning, core loop, scope by phase, behavior
 - [product/brief-original.md](product/brief-original.md) - founder brief, verbatim
+- [product/interview-guide.md](product/interview-guide.md) - discovery interview guide (#22)
 - [architecture/system-design.md](architecture/system-design.md) - components, flows, data model, repo layout
 - [adr/](adr/) - architecture decision records
 - [legal/](legal/README.md) - privacy policy, terms, AI disclosure, crisis protocol, pilot consent and counsel brief (drafts pending counsel)

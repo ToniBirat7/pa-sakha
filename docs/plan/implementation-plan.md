@@ -76,7 +76,8 @@ Goal: learn what people actually dump, when rituals work, and what language they
 - Concierge test: 20-30 users run morning plan and evening check-in through a Telegram bot backed by the founder plus an LLM, for 3 weeks.
 - No transcripts from the Telegram pilot (its bot terms forbid building datasets from bot data; A-15): SakhaMemBench v0 is synthetic, and real transcript donation comes later through our own app with its own consent.
 - Pilot consent, crisis resources and privacy notice: [docs/legal/pilot-consent.md](../legal/pilot-consent.md) (draft, #21); intimate topics stay out of the pilot (A-14).
-- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection.
+- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection ([evals/README.md](../../evals/README.md); built, runs in CI).
+- Interview guide: [docs/product/interview-guide.md](../product/interview-guide.md) (#22).
 - Nepali STT and TTS benchmark on founder and pilot recordings (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
 
 Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in CI.
