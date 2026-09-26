@@ -31,6 +31,26 @@ Known limits of v0, to fix in v1:
 - Each temporal fact appears in one session; v1 needs questions that need two sessions.
 - Dates are Gregorian only; v1 adds Bikram Sambat.
 
+## SakhaMemBench dumps track v0
+
+Scores brain dump extraction (#28): 40 synthetic dumps, 10 per style, each with the items the app should store.
+Clauses cover a call at a time tomorrow, a bill reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an idea, and distractors that must not become items (a bill already paid, a feeling).
+
+Every system's output goes through the app's own checks (`pa_sakha_core.dump.extract.sort_output`), so the score is for what would be stored.
+A stored item is correct when it matches an unused gold item of the same kind, with a key word in its title, and its date, person and direction are all right.
+Precision is correct items over stored items; #28 needs at least 90%.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.membench dumps --system null     # floor: nothing stored
+.venv/bin/python -m pa_sakha_evals.membench dumps --system oracle   # scorer check: 100%
+.venv/bin/python -m pa_sakha_evals.membench dumps --system model --tier fast   # the app's prompt on a real model, costs tokens
+```
+
+Known limits of v0:
+- Facts extracted from dumps are not scored yet; the memory track covers recall.
+- "On Friday" said on a Friday means next week; a model that reads it as today is marked wrong.
+- Times are morning hours only, so "10 baje" is never ambiguous between morning and night.
+
 ## Nepali speech benchmark
 
 Scores speech-to-text engines on your own recordings and renders the same prompts with text-to-speech engines for rating by ear (M1; report 05 found no recent independent Nepali comparison).

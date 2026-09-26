@@ -1,0 +1,257 @@
+"""SakhaMemBench dumps track v0: brain dumps with the items they should become (#28).
+
+40 synthetic dumps, 10 per style, each 2 to 5 clauses: a call at a time tomorrow, a bill
+reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an
+idea, and distractors that must not become items (something already done, a feeling).
+Deterministic and snapshotted like the memory track; no real user data (A-15).
+"""
+
+import random
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel
+
+from pa_sakha_core.db.models import Direction
+from pa_sakha_evals.membench.generate import FRIENDS, ITEMS, SEED, SISTERS, VERSION
+from pa_sakha_evals.membench.model import Style
+
+DUMPS_SNAPSHOT = Path(__file__).parents[3] / "fixtures" / f"sakhamembench-dumps-{VERSION}.jsonl"
+STYLES: tuple[Style, ...] = ("en", "ne_mix", "ne_deva", "hi_mix")
+PER_STYLE = 10
+GoldKind = Literal["task", "reminder", "commitment", "note"]
+
+
+class GoldItem(BaseModel):
+    """`keys`: any one in the title makes a match; `due` is local ("2026-03-14" or
+    "2026-03-14T10:00", None means no date); `person` lists aliases, empty means nobody."""
+
+    kind: GoldKind
+    keys: list[str]
+    quote: str
+    due: str | None = None
+    person: list[str] = []
+    person_said: str | None = None
+    direction: Direction | None = None
+
+
+class DumpCase(BaseModel):
+    id: str
+    style: Style
+    timezone: str
+    now: datetime  # when the user spoke, local time with offset
+    text: str
+    items: list[GoldItem]
+
+
+# Nepali weekdays by Python weekday (Monday is 0), romanised and in Devanagari.
+NE_DAYS = ("Sombar", "Mangalbar", "Budhabar", "Bihibar", "Sukrabar", "Sanibar", "Aaitabar")
+NE_DAYS_DEVA = ("सोमबार", "मंगलबार", "बुधबार", "बिहीबार", "शुक्रबार", "शनिबार", "आइतबार")
+EN_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+DEVA_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
+# style -> (text, extra keys); every entry also matches its English and Devanagari keys.
+BILLS = {
+    ("internet", "इन्टरनेट"): {"en": "internet", "ne_mix": "internet", "hi_mix": "internet"},
+    ("electricity", "बिजुली"): {"en": "electricity", "ne_mix": "bijuli", "hi_mix": "bijli"},
+    ("water", "खानेपानी"): {"en": "water", "ne_mix": "khanepani", "hi_mix": "paani"},
+}
+GOODS = {
+    ("rice", "चामल"): {"en": "rice", "ne_mix": "chamal", "hi_mix": "chawal"},
+    ("eggs", "अण्डा"): {"en": "eggs", "ne_mix": "anda", "hi_mix": "ande"},
+    ("batteries", "ब्याट्री"): {"en": "batteries", "ne_mix": "battery", "hi_mix": "batteries"},
+    ("printer ink", "मसी"): {"en": "printer ink", "ne_mix": "printer ko masi", "hi_mix": "printer ink"},
+}  # fmt: skip
+IDEAS = {
+    ("tea stall", "चिया पसल"): {
+        "en": "a tea stall app", "ne_mix": "chiya pasal ko app",
+        "ne_deva": "चिया पसलको एप", "hi_mix": "chai stall ka app",
+    },
+    ("trekking", "ट्रेकिङ"): {
+        "en": "a newsletter about trekking", "ne_mix": "trekking ko newsletter",
+        "ne_deva": "ट्रेकिङको न्युजलेटर", "hi_mix": "trekking pe newsletter",
+    },
+    ("momo", "मम"): {
+        "en": "a momo delivery service", "ne_mix": "momo delivery service",
+        "ne_deva": "मम डेलिभरी सेवा", "hi_mix": "momo delivery service",
+    },
+    ("podcast", "पडकास्ट"): {
+        "en": "a podcast about local food", "ne_mix": "local khana ko podcast",
+        "ne_deva": "स्थानीय खानाको पडकास्ट", "hi_mix": "local khane pe podcast",
+    },
+}  # fmt: skip
+EXTRA_KEYS = {
+    "notes": ("note",), "slides": ("slide",), "photos": ("photo",), "chiya pasal": (),
+    "tea stall": ("chiya pasal", "chai stall"), "rice": ("chamal", "chawal"),
+    "eggs": ("egg", "anda", "ande"), "batteries": ("battery",), "printer ink": ("ink", "masi"),
+    "electricity": ("bijuli", "bijli"), "water": ("khanepani", "paani"),
+}  # fmt: skip
+DISTRACTORS: dict[Style, tuple[str, ...]] = {
+    "en": ("Already paid the rent yesterday.", "So tired today."),
+    "ne_mix": ("Hijo nai bhada tiriskeko.", "Aaja dherai thakai lagyo."),
+    "ne_deva": ("हिजो नै भाडा तिरिसकेँ।", "आज धेरै थकाइ लाग्यो।"),
+    "hi_mix": ("Kal hi rent de diya.", "Aaj bahut thakaan hai."),
+}
+
+
+def _keys(latin: str, deva: str) -> list[str]:
+    return [latin, deva, *EXTRA_KEYS.get(latin, ())]
+
+
+def _next(today: date, weekday: int) -> date:
+    """The next such weekday after today; "on Friday" said on a Friday means next week."""
+    return today + timedelta(days=(weekday - today.weekday()) % 7 or 7)
+
+
+class Builder:
+    """Clauses for one dump; each returns its text and the item it should become."""
+
+    def __init__(self, rng: random.Random, style: Style, now: datetime) -> None:
+        self.rng = rng
+        self.style: Style = style
+        self.now = now
+        self.names = rng.sample(sorted(FRIENDS), 3)
+
+    def person(self) -> tuple[str, list[str]]:
+        latin = self.names.pop()
+        deva = FRIENDS[latin]
+        sister = latin in SISTERS
+        said = {
+            "en": latin,
+            "ne_mix": f"{latin} {'didi' if sister else 'dai'}",
+            "ne_deva": f"{deva} {'दिदी' if sister else 'दाइ'}",
+            "hi_mix": f"{latin} {'didi' if sister else 'bhaiya'}",
+        }[self.style]
+        return said, [latin, deva]
+
+    def number(self, value: int) -> str:
+        return str(value).translate(DEVA_DIGITS) if self.style == "ne_deva" else str(value)
+
+    def weekday(self) -> tuple[str, date]:
+        index = self.rng.randrange(7)
+        name = {"ne_mix": NE_DAYS, "ne_deva": NE_DAYS_DEVA}.get(self.style, EN_DAYS)[index]
+        return name, _next(self.now.date(), index)
+
+    def call(self) -> tuple[str, GoldItem | None]:
+        said, aliases = self.person()
+        hour = self.rng.choice((9, 10, 11))
+        h = self.number(hour)
+        text = {
+            "en": f"Call {said} tomorrow at {h} in the morning.",
+            "ne_mix": f"Bholi bihana {h} baje {said} lai phone garnu.",
+            "ne_deva": f"भोलि बिहान {h} बजे {said}लाई फोन गर्नु।",
+            "hi_mix": f"Kal subah {h} baje {said} ko call karna hai.",
+        }[self.style]
+        due = f"{self.now.date() + timedelta(days=1)}T{hour:02d}:00"
+        keys = ["call", "phone", "फोन", "ring"]
+        return text, GoldItem(kind="task", keys=keys, quote=text, due=due, person=aliases,
+                              person_said=said)  # fmt: skip
+
+    def bill(self) -> tuple[str, GoldItem | None]:
+        (latin, deva), forms = self.rng.choice(sorted(BILLS.items()))
+        day, on = self.weekday()
+        word = deva if self.style == "ne_deva" else forms[self.style]
+        text = {
+            "en": f"Remind me to pay the {word} bill on {day}.",
+            "ne_mix": f"{day} {word} ko bill tirna samjhaidinu.",
+            "ne_deva": f"{day} {word}को बिल तिर्न सम्झाइदिनु।",
+            "hi_mix": f"{day} ko {word} ka bill bharna yaad dilana.",
+        }[self.style]
+        keys = _keys(latin, deva)
+        return text, GoldItem(kind="reminder", keys=keys, quote=text, due=on.isoformat())
+
+    def buy(self) -> tuple[str, GoldItem | None]:
+        (latin, deva), forms = self.rng.choice(sorted(GOODS.items()))
+        word = deva if self.style == "ne_deva" else forms[self.style]
+        text = {
+            "en": f"Need to buy {word}.",
+            "ne_mix": f"{word} kinnu parxa.",
+            "ne_deva": f"{word} किन्नु पर्छ।",
+            "hi_mix": f"{word} lena hai.",
+        }[self.style]
+        return text, GoldItem(kind="task", keys=_keys(latin, deva), quote=text)
+
+    def promise(self) -> tuple[str, GoldItem | None]:
+        said, aliases = self.person()
+        latin = self.rng.choice(sorted(ITEMS))
+        deva = ITEMS[latin]
+        day, on = self.weekday()
+        word = deva if self.style == "ne_deva" else latin
+        text = {
+            "en": f"I promised {said} I'd send the {word} by {day}.",
+            "ne_mix": f"{said} lai {day} samma {word} pathaidinchu bhaneko chu.",
+            "ne_deva": f"{said}लाई {day} सम्म {word} पठाइदिन्छु भनेको छु।",
+            "hi_mix": f"{said} ko {day} tak {word} bhejne ka promise kiya hai.",
+        }[self.style]
+        return text, GoldItem(kind="commitment", keys=_keys(latin, deva), quote=text,
+                              due=on.isoformat(), person=aliases, person_said=said,
+                              direction="i_owe")  # fmt: skip
+
+    def owed(self) -> tuple[str, GoldItem | None]:
+        said, aliases = self.person()
+        amount = self.rng.choice((500, 1500, 2000, 3500))
+        n = self.number(amount)
+        text = {
+            "en": f"{said} still owes me {n} rupees.",
+            "ne_mix": f"{said} le malai {n} rupiya dina baki xa.",
+            "ne_deva": f"{said}ले मलाई {n} रुपैयाँ दिन बाँकी छ।",
+            "hi_mix": f"{said} ko mujhe {n} rupaye wapas dene hain.",
+        }[self.style]
+        keys = [str(amount), str(amount).translate(DEVA_DIGITS), f"{amount:,}"]
+        return text, GoldItem(kind="commitment", keys=keys, quote=text, person=aliases,
+                              person_said=said, direction="they_owe")  # fmt: skip
+
+    def idea(self) -> tuple[str, GoldItem | None]:
+        (latin, deva), forms = self.rng.choice(sorted(IDEAS.items()))
+        label = "आइडिया" if self.style == "ne_deva" else "Idea"
+        text = f"{label}: {forms[self.style]}{'।' if self.style == 'ne_deva' else '.'}"
+        return text, GoldItem(kind="note", keys=_keys(latin, deva), quote=text)
+
+    def distractor(self) -> tuple[str, GoldItem | None]:
+        return self.rng.choice(DISTRACTORS[self.style]), None
+
+
+def build_case(index: int, style: Style) -> DumpCase:
+    rng = random.Random(SEED * 1000 + index)
+    zone = (
+        "Asia/Kolkata" if style == "hi_mix" or (style == "en" and index % 2) else "Asia/Kathmandu"
+    )
+    now = datetime(
+        2026, rng.randint(1, 11), rng.randint(1, 28), rng.randint(7, 21),
+        rng.choice((0, 15, 30, 45)), tzinfo=ZoneInfo(zone),
+    )  # fmt: skip
+    builder = Builder(rng, style, now)
+    clauses: list[Callable[[], tuple[str, GoldItem | None]]] = rng.sample(
+        [builder.call, builder.bill, builder.buy, builder.promise, builder.owed, builder.idea],
+        rng.randint(2, 4),
+    )
+    if rng.random() < 0.6:
+        clauses.insert(rng.randint(0, len(clauses)), builder.distractor)
+    parts = [clause() for clause in clauses]
+    parts = [(text[:1].upper() + text[1:], item) for text, item in parts]
+    return DumpCase(
+        id=f"d{index + 1:02d}-{style}",
+        style=style,
+        timezone=zone,
+        now=now,
+        text=" ".join(text for text, _ in parts),
+        items=[item.model_copy(update={"quote": text}) for text, item in parts if item],
+    )
+
+
+def generate_dumps() -> list[DumpCase]:
+    return [
+        build_case(n * len(STYLES) + i, style)
+        for n in range(PER_STYLE)
+        for i, style in enumerate(STYLES)
+    ]
+
+
+def dump_cases(cases: list[DumpCase]) -> str:
+    return "".join(c.model_dump_json() + "\n" for c in cases)
+
+
+def load_dumps(path: Path = DUMPS_SNAPSHOT) -> list[DumpCase]:
+    return [DumpCase.model_validate_json(line) for line in path.read_text().splitlines() if line]

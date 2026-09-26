@@ -19,9 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Event, Extraction, ExtractionStatus, Item, ItemKind
+from pa_sakha_core.db.models import (
+    Direction,
+    Event,
+    Extraction,
+    ExtractionStatus,
+    Item,
+    ItemKind,
+)
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.schema import DumpExtraction, build_prompt, extract_agent
+from pa_sakha_core.dump.schema import DumpExtraction, FactOut, build_prompt, extract_agent
 from pa_sakha_core.llm.router import NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
@@ -170,68 +177,99 @@ async def extract_event(
     return Result("done", None, counts)
 
 
+@dataclass(frozen=True)
+class Draft:
+    """An item that passed the checks, ready to store."""
+
+    kind: ItemKind
+    content: ItemContent
+    due_at: datetime | None
+    all_day: bool
+    remind_at: datetime | None
+    direction: Direction | None
+
+
+@dataclass(frozen=True)
+class Sorted:
+    items: list[Draft]
+    facts: list[FactOut]
+    dropped: int
+
+
+def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
+    """Keep what the dump supports: every entry must quote it, and a person links only when
+    the dump names them. Pure, so SakhaMemBench scores exactly what the app would store."""
+
+    def said(name: str | None) -> str | None:
+        return name if name and quoted(name, text) else None
+
+    def draft(
+        kind: ItemKind, content: ItemContent, due: str | None, *, remind: bool = False,
+        direction: Direction | None = None,
+    ) -> Draft:  # fmt: skip
+        due_at, all_day = local_due(due, zone)
+        remind_at = due_at if remind else None
+        return Draft(kind, content, due_at, all_day, remind_at, direction)
+
+    items: list[Draft] = []
+    facts: list[FactOut] = []
+    dropped = 0
+    for task in out.tasks:
+        if not quoted(task.quote, text):
+            dropped += 1
+            continue
+        content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
+        items.append(draft("task", content, task.due, remind=task.remind))
+    for promise in out.commitments:
+        if not quoted(promise.quote, text):
+            dropped += 1
+            continue
+        person = said(promise.person)
+        content = ItemContent(title=promise.title, quote=promise.quote, person=person)
+        items.append(draft("commitment", content, promise.due, direction=promise.direction))
+    for note in out.notes:
+        if not quoted(note.quote, text):
+            dropped += 1
+            continue
+        items.append(draft("note", ItemContent(title=note.text, quote=note.quote), None))
+    for fact in out.facts:
+        if not quoted(fact.quote, text) or (fact.person and not said(fact.person)):
+            dropped += 1
+            continue
+        facts.append(fact)
+    return Sorted(items, facts, dropped)
+
+
 async def _apply(
     session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, text: str,
     zone: ZoneInfo, out: DumpExtraction,
 ) -> dict[str, int]:  # fmt: skip
+    sorted_out = sort_output(out, text, zone)
     counts = dict.fromkeys(COUNTS, 0)
+    counts["dropped"] = sorted_out.dropped
     sealer = Sealer(session, keyring, user_id)
-
-    def said(name: str | None) -> str | None:
-        """A person only links when the dump names them; the model may not invent people."""
-        return name if name and quoted(name, text) else None
-
-    async def add(
-        kind: ItemKind, content: ItemContent, due: str | None, *, remind: bool = False,
-        direction: str | None = None,
-    ) -> None:  # fmt: skip
-        due_at, all_day = local_due(due, zone)
-        person_id = (
-            await resolve_entity(sealer, session, content.person, "person")
-            if content.person
-            else None
-        )
+    for draft in sorted_out.items:
+        person = draft.content.person
         item_id = uuid7()
         session.add(
             Item(
                 id=item_id,
                 user_id=user_id,
-                kind=kind,
-                due_at=due_at,
-                all_day=all_day,
-                remind_at=due_at if remind else None,
-                direction=direction,
-                person_entity_id=person_id,
+                kind=draft.kind,
+                due_at=draft.due_at,
+                all_day=draft.all_day,
+                remind_at=draft.remind_at,
+                direction=draft.direction,
+                person_entity_id=(
+                    await resolve_entity(sealer, session, person, "person") if person else None
+                ),
                 source_event_id=event_id,
-                content=await sealer.seal("items", item_id, content),
+                content=await sealer.seal("items", item_id, draft.content),
             )
         )
-
-    for task in out.tasks:
-        if not quoted(task.quote, text):
-            counts["dropped"] += 1
-            continue
-        content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
-        await add("task", content, task.due, remind=task.remind)
-        counts["reminders" if task.remind and task.due else "tasks"] += 1
-    for promise in out.commitments:
-        if not quoted(promise.quote, text):
-            counts["dropped"] += 1
-            continue
-        person = said(promise.person)
-        content = ItemContent(title=promise.title, quote=promise.quote, person=person)
-        await add("commitment", content, promise.due, direction=promise.direction)
-        counts["commitments"] += 1
-    for note in out.notes:
-        if not quoted(note.quote, text):
-            counts["dropped"] += 1
-            continue
-        await add("note", ItemContent(title=note.text, quote=note.quote), None)
-        counts["notes"] += 1
-    for fact in out.facts:
-        if not quoted(fact.quote, text) or (fact.person and not said(fact.person)):
-            counts["dropped"] += 1
-            continue
+        key = {"task": "tasks", "commitment": "commitments", "note": "notes"}[draft.kind]
+        counts["reminders" if draft.remind_at else key] += 1
+    for fact in sorted_out.facts:
         candidate = Candidate(
             kind=fact.kind,
             content=FactContent(
