@@ -38,3 +38,5 @@ Answered questions move to the bottom with the answer and date.
 | A-9 | Auth provider (Q-6) | WorkOS AuthKit (ADR 0016) | 2026-09-25 |
 | A-10 | Accept ADR 0017 (envelope format, crypto-shred backup window) | Accepted | 2026-09-25 |
 | A-11 | Allow psycopg (LGPL-3.0)? | Yes, server-side only (ADR 0018) | 2026-09-25 |
+| A-12 | Accept ADR 0019 (API brokers native sign-in, private-use scheme first) | Accepted | 2026-09-26 |
+| A-13 | Tracing backend | Logfire EU, metadata only (ADR 0020) | 2026-09-26 |

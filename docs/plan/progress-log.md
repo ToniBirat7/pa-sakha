@@ -4,6 +4,46 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-09-26 - Day 2: sign-in, model registry, tracing
+
+### Revise
+
+1. Reviewed the plan with fresh eyes and found five gaps: sign-in could not find a user under row-level security; traces with content would bypass crypto-shred; AWS staging needs a payment method (dollar-card limit); the pilot bot depends on the model router; WorkOS must be set up by the founder before live tests.
+
+### Research
+
+2. Three research tracks ran in parallel and produced sourced reports: [09 native sign-in](../research/09-auth-native-clients.md), [10 model registry](../research/10-model-registry.md), [11 tracing and privacy](../research/11-tracing-and-privacy.md).
+3. Findings that changed the plan: AuthKit supports PKCE without a client secret; Expo App Links have open bugs, so Android starts with a private-use scheme; Pydantic AI still emits message-structure attributes with content off, and the FastAPI instrumentation emits raw paths, full URLs and client IPs, so an allowlist exporter is required; DeepSeek's first-party API processes data in the PRC with no ZDR; GPT-6 bills 2x above 272K input tokens.
+
+### Decisions
+
+4. Founder accepted [ADR 0019](../adr/0019-native-auth-broker-and-mobile-redirect.md) (API brokers native sign-in, tokens stay on device, private-use scheme first) and chose Logfire EU for tracing ([ADR 0020](../adr/0020-metadata-only-tracing.md), metadata only).
+5. New open questions: product domain and app ids (Q-16, #66), DeepSeek for the frugal tier (Q-17, #68).
+
+### Sign-in (PR #67, part of #15)
+
+6. Migration 0002: `identities` resolved at sign-in by a narrow `SECURITY DEFINER` lookup, `devices`, `users.adult_confirmed_at`, column-level update grants.
+7. API: native authorize, token, refresh, logout; `/v1/me`, 18+ confirmation, account deletion; `POST /v1/events` stores brain dumps sealed with the user's key.
+8. Every request verifies the token (RS256, exact issuer, required claims) and then resolves the identity, so a deleted account is refused even with an unexpired token.
+9. Verified by 89 tests, mutation checks, and an end-to-end run on the real server where the stored event held no plaintext.
+
+### Model registry (PR #69, closes #16)
+
+10. `models.toml` with official prices, ZDR flags and five tiers; router with fallbacks and fail-closed intimate routing; `LlmRuntime` with budget checks, per-request pricing through a hook so `cost_limit` enforces our prices, long-context input caps, and a ledger written even when a run fails; migration 0003 (`model_calls`, `user_daily_spend`).
+11. License gate learned new spellings (Apache, BSD, CNRI-Python) and full-text license fields; eight runtime mutations are caught by the tests.
+
+### Tracing (PR #72, part of #17)
+
+12. Two privacy layers: Pydantic AI with content off, then an allowlist exporter; spans identify users by a random `telemetry_subject` (migration 0004); `usage_daily` view for cost per user per day.
+13. Verified by canary tests (prompt, instructions, tool arguments and results, output, event text, token, ids never exported), a wire-level OTLP test against a local collector, and mutation checks.
+
+### End of day
+
+- M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
+- All 20 ADRs Accepted.
+- 130 tests; CI green on `main`.
+- Next session: pilot consent text with #21, then the concierge bot (#23) once policies exist; staging (#18) once AWS is available.
+
 ## 2026-09-25 - Day 1: research, plan, repository, M0 data layer
 
 ### Research and planning

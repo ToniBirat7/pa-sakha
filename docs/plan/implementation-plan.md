@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-25 (end of day 1).
+Written: 2026-09-25. Last updated: 2026-09-26 (end of day 2).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -11,17 +11,25 @@ Prove that people keep doing a daily follow-through ritual with Sakha before bui
 Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
 The hard gates are retention, safety, and cost per user, not feature count.
 
-## Status (2026-09-25, end of day 1)
+## Status (2026-09-26, end of day 2)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| M0 Foundations | In progress, ahead of the planned 2026-10-01 start | 6 / 16 | 2026-10-22 | Scaffold, CI, license gate, encrypted row-isolated data layer done |
-| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Can start any day; needs Telegram bot and interview recruiting |
-| M2-M7 | Not started | - | unchanged | - |
+| M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) waits for consent text and privacy policy (#21) before real users share life details |
+| M2-M7 | Not started | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
-Next up: WorkOS login ([#15](https://github.com/ToniBirat7/pa-sakha/issues/15)), model registry and router ([#16](https://github.com/ToniBirat7/pa-sakha/issues/16)), then tracing ([#17](https://github.com/ToniBirat7/pa-sakha/issues/17)) to reach the M0 exit gate.
-Blocked on people, not code: company structure with counsel ([#1](https://github.com/ToniBirat7/pa-sakha/issues/1)), year-one team and budget ([#10](https://github.com/ToniBirat7/pa-sakha/issues/10)).
+The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.
+
+Founder actions that now gate progress:
+
+1. WorkOS project, keys and redirect URIs (#15); product domain and app ids (#66).
+2. Logfire EU project, write token, DPA (#17).
+3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
+4. Provider API keys for the live model smoke test; ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed.
+5. Privacy policy, terms and pilot consent text (#21), then the concierge pilot (#22, #23).
+6. Counsel on company structure (#1); team and budget (#10); DeepSeek decision (#68).
 
 ## Timeline
 
@@ -52,9 +60,9 @@ Goal: a repository, platform and legal track that make everything after it cheap
 - [x] CI: lint, typecheck, tests, docs style, license scan (ADR 0014) (#12, PR #61).
 - [x] Postgres with pgvector locally (compose); migrations; row-level security on `user_id` (#13, PR #62). Staging database comes with #18.
 - [x] Per-user envelope encryption and crypto-shred in the data layer (ADR 0009, ADR 0017) (#14, PR #62).
-- [ ] Auth for web, Android and desktop with WorkOS AuthKit (ADR 0016) (#15).
-- [ ] Model registry and router skeleton with cost logging per call (ADR 0004) (#16).
-- [ ] OpenTelemetry GenAI tracing to Logfire or self-hosted Langfuse; cost per user per day dashboard (#17).
+- [x] Auth server side: native broker, token verification, identities, devices, 18+ gate, deletion cutoff (ADR 0016, ADR 0019) (PR #67). Live WorkOS setup and client flows remain (#15).
+- [x] Model registry, tier router, per-request metering, daily budgets, ZDR fail-closed routing, Decider (ADR 0004) (#16, PR #69).
+- [x] Metadata-only tracing with an allowlist exporter, telemetry subject, `usage_daily` view (ADR 0020) (PR #72). Logfire EU account and dashboard remain (#17).
 - [ ] Staging deploy in Mumbai (ADR 0013) after the latency measurement (#5, #18).
 - [ ] Legal and company: engage Nepal FDI/forex counsel and a US AI-product attorney; choose entity path (#1); start Google OAuth brand verification (#19); apply for ZDR with LLM vendors (#20); draft privacy policy and ToS with the ADR 0017 backup window (#21).
 
