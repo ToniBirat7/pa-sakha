@@ -17,7 +17,7 @@ from importlib.metadata import distributions
 ALLOWED = [
     r"MIT( License)?",
     r"MIT-0",
-    r"Apache(-2\.0| Software License| License 2\.0)",
+    r"Apache(-2\.0| Software License| License,? (Version )?2\.0| 2\.0)",
     r"BSD(-[23]-Clause)?( License)?",
     r"0BSD",
     r"ISC( License)?",
@@ -25,7 +25,8 @@ ALLOWED = [
     r"Zlib",
     r"Unicode-(DFS-2016|3\.0)",
     r"CC0-1\.0",
-    r"PSF-2\.0|Python Software Foundation License|Python-2\.0",
+    # Permissive Python-family licenses, same terms class as ADR 0014's list.
+    r"PSF-2\.0|Python Software Foundation License|Python-2\.0|CNRI-Python",
     r"BlueOak-1\.0\.0",
 ]
 # Package name -> reason. Every entry needs a reason a reviewer can check.
@@ -62,8 +63,9 @@ def python_licenses() -> dict[str, str]:
                 for c in meta.get_all("Classifier") or []
                 if c.startswith("License ::")
             ]
-            if text and "\n" not in text and len(text) <= 60:
-                expression = text
+            first_line = text.splitlines()[0].strip() if text else ""
+            if first_line and len(first_line) <= 60:
+                expression = first_line  # some packages put the full license text here
             elif classifiers:
                 expression = " OR ".join(classifiers)
             else:

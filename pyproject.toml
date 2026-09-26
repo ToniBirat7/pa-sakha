@@ -55,3 +55,7 @@ markers = [
   "live: calls real external APIs; run with -m live",
 ]
 addopts = "-m 'not live'"
+filterwarnings = [
+  # Inside google-genai, not our code; remove when google-genai drops _UnionGenericAlias.
+  "ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning:google.genai.types",
+]

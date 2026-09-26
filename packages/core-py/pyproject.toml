@@ -10,6 +10,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "cryptography>=45",
   "alembic>=1.16",
+  "pydantic-ai-slim[anthropic,openai,google]>=2.50",
 ]
 
 [build-system]
