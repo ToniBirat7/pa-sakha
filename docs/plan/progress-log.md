@@ -80,11 +80,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 35. Scores run each system's output through the app's own checks, now a pure `sort_output`, so the benchmark measures what would be stored; precision counts an item only when its kind, date, person and direction are right.
 36. Oracle scores 100% and null stores nothing; 8 deliberate breakages of the scorer are each caught, and one test exposed that the snapshot kept only the time zone offset, so the model system now converts to the named zone as the app does. The real measurement needs provider keys (#20).
 
+### Replaying held and failed dumps (M2, #28)
+
+37. A DBOS schedule every 10 minutes finds held and failed extractions through `replayable_extractions()` (a narrow lookup returning ids, status codes and time zones) and queues each again once its reason has gone: a ZDR route or provider keys now exist, a new UTC day for the budget, or 10 minutes after a failure, at most 3 attempts; crisis, skipped and finished dumps never run again.
+38. Missing provider keys now hold a dump instead of failing it, so dumps captured before keys exist are sorted once keys are set; migration 0008 stores the time zone and attempt count on each extraction.
+39. Verified by 9 tests and 11 deliberate breakages (two first slipped through: nothing checked that a paused dump stays paused if the crisis list changes, or that a late failure cannot overwrite a finished extraction).
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 258 tests; CI green on `main`.
+- 267 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

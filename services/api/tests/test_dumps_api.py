@@ -5,12 +5,14 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 import httpx2
 import pytest
 from api_harness import Api
+from dbos import DBOS
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -20,7 +22,7 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_api.workflows import enqueue_extraction
+from pa_sakha_api.workflows import enqueue_extraction, find_replays, replay_extractions
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -200,3 +202,59 @@ async def test_unknown_time_zones_and_unconfirmed_users_are_refused(dumps: DumpA
         "/v1/dumps", headers=unconfirmed, json={"text": "x", "timezone": KTM}
     )
     assert refused.status_code == 403
+
+
+async def _age(owner_engine: AsyncEngine, dump_id: str, *, attempts: int | None = None) -> None:
+    """Pretend the last attempt finished an hour ago, as the sweep would later see it."""
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE extractions SET finished_at = now() - interval '1 hour',"
+                " attempts = coalesce(:attempts, attempts) WHERE event_id = :id"
+            ),
+            {"id": dump_id, "attempts": attempts},
+        )
+
+
+async def test_the_sweep_replays_a_failed_dump_once_it_can_succeed(
+    dumps: DumpApi, owner_engine: AsyncEngine
+) -> None:
+    headers = await dumps.api.adult("user_replayed")
+    dumps.error = "provider down"
+    try:
+        queued = await _post(dumps.api, headers, DUMP)
+        assert (await _settled(dumps.api, headers, queued["id"]))["status"] == "failed"
+    finally:
+        dumps.error = None
+    assert queued["id"] not in [event for _, event, _, _ in await find_replays()]  # too soon
+    await _age(owner_engine, queued["id"])
+    assert (UUID(queued["id"]), 2) in [(UUID(e), n) for _, e, _, n in await find_replays()]
+    await replay_extractions(datetime.now(UTC), None)
+    deadline, body = time.monotonic() + 30, dict[str, Any]()
+    while time.monotonic() < deadline:
+        body = (await dumps.api.client.get(f"/v1/dumps/{queued['id']}", headers=headers)).json()
+        if body["status"] == "done":
+            break
+        await asyncio.sleep(0.2)
+    assert (body["status"], body["message"]) == ("done", "Got it: 1 task, 1 note.")
+    assert b"sita" not in await _workflow_store(owner_engine)
+
+
+async def test_the_sweep_gives_up_after_three_failures(
+    dumps: DumpApi, owner_engine: AsyncEngine
+) -> None:
+    headers = await dumps.api.adult("user_given_up")
+    dumps.error = "provider down"
+    try:
+        queued = await _post(dumps.api, headers, "Buy milk")
+        await _settled(dumps.api, headers, queued["id"])
+    finally:
+        dumps.error = None
+    await _age(owner_engine, queued["id"], attempts=3)
+    assert queued["id"] not in [event for _, event, _, _ in await find_replays()]
+
+
+async def test_the_sweep_is_scheduled_every_ten_minutes(dumps: DumpApi) -> None:
+    del dumps
+    schedule = await DBOS.get_schedule_async("replay-extractions")
+    assert schedule is not None and schedule["schedule"] == "0 */10 * * * *"
