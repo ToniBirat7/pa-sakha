@@ -455,6 +455,7 @@ class UserSettings(Base):
     quiet_end: Mapped[time] = mapped_column(Time, server_default="07:00")
     nudge_budget: Mapped[int] = mapped_column(Integer, server_default="3")
     muted: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

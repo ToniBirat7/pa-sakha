@@ -112,11 +112,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 52. Settings (`/v1/me/settings`), today's rituals with one-tap accept, done, drop and snooze on items, and nudge feedback with mute; unsolicited nudges share a daily budget and quiet hours, reminders the user asked for do not count.
 53. Verified by 10 tests (including #29's acceptance: concurrent and repeated sweeps make one ritual, a DBOS sweep run twice sends one) and 14 deliberate breakages; three first slipped through (a 05:00 Kathmandu morning is the previous day in UTC, a stale reminder check hidden by test order, and reminders counting against the budget) and one is equivalent because row-level security already blocks it.
 
+### Onboarding interview (M2, #27)
+
+54. Eight questions in under five minutes (name, what fills the days, ritual times, up to three goals, up to five people, how to help, weekly review day); a first draft that the M1 interviews (#22) should revise.
+55. Answers become facts at user trust with no model in between (personal answers stored as sensitive), settings come from the chosen times, and the first morning plan is made at once for the user's own local day; crisis language in any answer sets nothing up and gets the crisis message.
+56. Verified by 7 tests and 8 deliberate breakages; one first slipped through (a plan dated by the UTC day, not the user's).
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 309 tests; CI green on `main`.
+- 316 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.
