@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-09-26 - Day 2: sign-in, model registry, tracing
+## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise
 
@@ -140,14 +140,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 65. `@pa-sakha/ui`: semantic colour tokens for light and dark (warm paper and a Himalayan blue accent), spacing, radius and type in one TypeScript source the apps can reuse; `themeCss()` turns them into CSS variables that follow the system theme unless the page forces one.
 66. A contrast test in CI checks 13 text and fill pairs in both themes against WCAG AA (4.5:1); all pass. Core web components: capture pill, ritual card, approval card (untrusted arguments marked), item row and fact row with correct, delete, why and confirm.
 
-### End of day
+### End of day (work ran past midnight into 2026-09-27)
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
-- All 21 ADRs Accepted.
-- 387 Python and 5 TypeScript tests; CI green on `main`.
-- Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
-- Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
-- Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.
+- M2: 5 of 16 issues closed (#27 onboarding, #29 rituals, #34 user safety, #35 agent safety, #86 conversation turns); the memory store (#30), dump extraction (#28), "What Sakha knows" (#32), the web app (#87) and the design system (#38) are partly done.
+- The API now runs the whole text core loop: onboarding, brain dumps sorted by a DBOS workflow, conversation with memory and guarded tools, rituals and reminders, approvals and audit, "What Sakha knows" with export and delete, crisis and minor-signal safety, and browser sign-in.
+- All 21 ADRs Accepted; migrations 0007 to 0013 added.
+- 387 Python and 34 TypeScript tests; CI green on `main`.
+- Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0) earlier in the day: policy drafts, concierge pilot bot, SakhaMemBench v0.
+- Next session, in order: the web app pages and Playwright end-to-end tests (#87, finishing #38); consolidation and compiled pages (#31); the decider (#36); regression evals in CI (#37); Google Calendar read (#33); the WorkOS deletion outbox (#65); debug capture (#70).
+- Waiting on the founder: provider keys (#20) for the extraction precision run and the memory baselines; WorkOS, Logfire and AWS accounts; counsel (#1) including Q-21; interviews (#22), which should revise the onboarding questions.
 
 ## 2026-09-25 - Day 1: research, plan, repository, M0 data layer
 

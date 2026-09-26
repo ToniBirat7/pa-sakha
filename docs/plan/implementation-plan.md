@@ -11,13 +11,14 @@ Prove that people keep doing a daily follow-through ritual with Sakha before bui
 Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
 The hard gates are retention, safety, and cost per user, not feature count.
 
-## Status (2026-09-26, end of day 2)
+## Status (2026-09-27, end of day 2)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2-M7 | M2 started: memory v1 store (#30, ADR 0021 Accepted); brain dump capture on DBOS with replay (#28), precision not yet measured; "What Sakha knows" API (#32); agent safety baseline (#35); conversation turns (#86); rituals and reminders (#29); onboarding (#27); user safety baseline (#34) | - | unchanged | Follow-ups added: #65 WorkOS deletion outbox, #70 debug capture, #71 reporting role |
+| M2 Core loop (text) | API core loop built; web app next | 5 / 16 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" API (#32), browser sign-in and generated client (#87), design system (#38). Open: consolidation (#31), calendar (#33), decider (#36), evals in CI (#37), #65, #70 |
+| M3-M7 | Not started | - | unchanged | Follow-up added: #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
 The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.
