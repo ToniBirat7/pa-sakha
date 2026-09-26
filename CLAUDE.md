@@ -6,8 +6,9 @@ Early build (M0). Start at docs/research/00-synthesis.md; plan and status in doc
 
 Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packages/core-py, services/api); TypeScript is a pnpm workspace (packages/ts-core, apps/* later).
 
-- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check conftest.py && .venv/bin/ruff format packages services evals tools/license-check conftest.py && .venv/bin/pyright`
+- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check tools/openapi conftest.py && .venv/bin/ruff format packages services evals tools/license-check tools/openapi conftest.py && .venv/bin/pyright`
 - `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
+- `pnpm generate:api` after any API change: exports `packages/ts-core/openapi.json` and regenerates `src/schema.ts` (CI fails on drift)
 - `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
 - `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
 - `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)

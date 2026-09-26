@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "vitest": "5.0.1"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
   }
 }
