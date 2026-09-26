@@ -35,6 +35,7 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 ## Gotchas
 
 - User-scoped tables need RLS enabled and forced, a policy on `app.user_id`, and grants to `pa_sakha_app` in the same migration (ADR 0017); access them only through `user_session`.
+- Memory content is sealed with no search index in Postgres (ADR 0021): retrieval decrypts and ranks in `pa_sakha_core.memory.retrieve`; never add a plaintext tsvector or embedding column.
 - Row ids are app-generated UUIDv7 because sealed content binds to its row id; never re-home a sealed blob without decrypt and re-seal.
 
 - Repo is on NTFS (ntfs3): `.venv` is a symlink to `~/.cache/pa-sakha/venv`. Recreate with `uv venv --python 3.14 ~/.cache/pa-sakha/venv && ln -sfn ~/.cache/pa-sakha/venv .venv`.

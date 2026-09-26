@@ -1,0 +1,316 @@
+"""Curated memory writes (ADR 0006, ADR 0021): gate, reconcile, version, seal.
+
+Automated writers (`actor` extractor or consolidator) never delete: a candidate is added,
+reinforces a matching fact, supersedes an older value, or is flagged as a conflict. A user's
+own `forget` deletes the fact and its versions. All calls take a session from `user_session`.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID, uuid7
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Actor, Entity, EntityType, Fact, FactStatus, FactVersion
+from pa_sakha_core.memory.gate import (
+    SELF,
+    TRUST_RANK,
+    Candidate,
+    FactContent,
+    gate,
+    status_for,
+)
+from pa_sakha_core.memory.text import normalize
+
+Action = Literal["added", "reinforced", "superseded", "conflict", "rejected"]
+LIVE: tuple[FactStatus, ...] = ("active", "pending", "conflict")
+
+
+class EntityContent(BaseModel):
+    name: str
+    aliases: list[str] = []
+
+
+class VersionContent(BaseModel):
+    fact: FactContent
+    reason: str
+
+
+@dataclass(frozen=True)
+class Outcome:
+    action: Action
+    fact_id: UUID | None
+    status: FactStatus | None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class StoredFact:
+    row: Fact
+    content: FactContent
+
+
+class Sealer:
+    """Seals and opens memory blobs for one user, unwrapping each key version once."""
+
+    def __init__(self, session: AsyncSession, keyring: Keyring, user_id: UUID) -> None:
+        self._session, self._keyring, self.user_id = session, keyring, user_id
+        self._keys: dict[int, bytes] = {}
+        self._current: int | None = None
+
+    async def seal(self, table: str, row_id: UUID, model: BaseModel) -> bytes:
+        if self._current is None:
+            self._current, key = await self._keyring.current(self._session, self.user_id)
+            self._keys[self._current] = key
+        aad = field_aad(self.user_id, table, "content", row_id)
+        return seal(
+            self._keys[self._current], self._current, model.model_dump_json().encode(), aad=aad
+        )
+
+    async def open[M: BaseModel](self, model: type[M], table: str, row_id: UUID, blob: bytes) -> M:
+        version = key_version_of(blob)
+        if version not in self._keys:
+            self._keys[version] = await self._keyring.get(self._session, self.user_id, version)
+        aad = field_aad(self.user_id, table, "content", row_id)
+        return model.model_validate_json(open_sealed(self._keys[version], blob, aad=aad))
+
+
+async def load_entities(
+    sealer: Sealer, session: AsyncSession
+) -> list[tuple[Entity, EntityContent]]:
+    rows = await session.scalars(select(Entity).where(Entity.user_id == sealer.user_id))
+    return [(e, await sealer.open(EntityContent, "entities", e.id, e.content)) for e in rows]
+
+
+async def load_facts(
+    sealer: Sealer, session: AsyncSession, statuses: tuple[FactStatus, ...] = LIVE
+) -> list[StoredFact]:
+    rows = await session.scalars(
+        select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+    )
+    return [StoredFact(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
+
+
+def _names(content: EntityContent) -> set[str]:
+    return {normalize(n) for n in (content.name, *content.aliases)}
+
+
+async def resolve_entity(
+    sealer: Sealer,
+    session: AsyncSession,
+    name: str,
+    entity_type: EntityType,
+    aliases: tuple[str, ...] = (),
+) -> UUID | None:
+    """The entity called `name` (or one of its aliases), created if new; None for the user."""
+    if normalize(name) == SELF:
+        return None
+    wanted = {normalize(n) for n in (name, *aliases)}
+    for entity, content in await load_entities(sealer, session):
+        if entity.type == entity_type and wanted & _names(content):
+            missing = [a for a in aliases if normalize(a) not in _names(content)]
+            if missing:
+                content.aliases.extend(missing)
+                entity.content = await sealer.seal("entities", entity.id, content)
+                entity.updated_at = datetime.now(UTC)
+            return entity.id
+    entity_id = uuid7()
+    content = EntityContent(name=name, aliases=list(aliases))
+    session.add(
+        Entity(
+            id=entity_id,
+            user_id=sealer.user_id,
+            type=entity_type,
+            content=await sealer.seal("entities", entity_id, content),
+        )
+    )
+    await session.flush()
+    return entity_id
+
+
+async def _version(
+    sealer: Sealer, session: AsyncSession, fact: Fact, content: FactContent, actor: Actor,
+    change: str, reason: str,
+) -> None:  # fmt: skip
+    session.add(
+        FactVersion(
+            fact_id=fact.id,
+            version=fact.version,
+            user_id=sealer.user_id,
+            actor=actor,
+            change=change,
+            content=await sealer.seal(
+                "fact_versions", fact.id, VersionContent(fact=content, reason=reason)
+            ),
+        )
+    )
+    await session.flush()
+
+
+async def remember(
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    candidate: Candidate,
+    *,
+    actor: Actor,
+    now: datetime | None = None,
+) -> Outcome:
+    """Gate the candidate, then add, reinforce, supersede, or flag a conflict."""
+    now = now or datetime.now(UTC)
+    verdict = gate(candidate)
+    if verdict.status is None:
+        return Outcome("rejected", None, None, verdict.reason)
+    sealer = Sealer(session, keyring, user_id)
+    c = candidate.content
+    subject_id = await resolve_entity(sealer, session, c.subject, candidate.subject_type)
+    object_id = (
+        await resolve_entity(sealer, session, c.object, candidate.object_type) if c.object else None
+    )
+    same_slot = [
+        f
+        for f in await load_facts(sealer, session)
+        if f.row.subject_entity_id == subject_id
+        and normalize(f.content.predicate) == normalize(c.predicate)
+    ]
+    for existing in same_slot:
+        if normalize(existing.content.value) == normalize(c.value):
+            return await _reinforce(sealer, session, existing, candidate, actor, now)
+    current = [f for f in same_slot if f.row.status == "active"]
+    if candidate.single_valued and current:
+        old = max(current, key=lambda f: f.row.recorded_at)
+        if TRUST_RANK[candidate.trust] >= TRUST_RANK[old.row.trust] and verdict.status == "active":
+            fact_id = await _insert(
+                sealer, session, candidate, "active", subject_id, object_id, actor
+            )
+            old.row.status, old.row.superseded_by = "superseded", fact_id
+            old.row.valid_to = candidate.valid_from or now
+            old.row.version += 1
+            old.row.updated_at = now
+            await _version(
+                sealer, session, old.row, old.content, actor, "supersede", "a newer value"
+            )
+            return Outcome("superseded", fact_id, "active")
+        fact_id = await _insert(
+            sealer, session, candidate, "conflict", subject_id, object_id, actor
+        )
+        return Outcome("conflict", fact_id, "conflict", "contradicts a stronger or confirmed value")
+    fact_id = await _insert(
+        sealer, session, candidate, verdict.status, subject_id, object_id, actor
+    )
+    return Outcome("added", fact_id, verdict.status)
+
+
+async def _insert(
+    sealer: Sealer, session: AsyncSession, candidate: Candidate, status: FactStatus,
+    subject_id: UUID | None, object_id: UUID | None, actor: Actor,
+) -> UUID:  # fmt: skip
+    fact_id = uuid7()
+    fact = Fact(
+        id=fact_id,
+        user_id=sealer.user_id,
+        kind=candidate.kind,
+        trust=candidate.trust,
+        status=status,
+        scope=candidate.scope,
+        confidence=_confidence(candidate.confidence),
+        subject_entity_id=subject_id,
+        object_entity_id=object_id,
+        valid_from=candidate.valid_from,
+        valid_to=candidate.valid_to,
+        evidence_event_ids=list(candidate.evidence_event_ids),
+        version=1,
+        content=await sealer.seal("facts", fact_id, candidate.content),
+    )
+    session.add(fact)
+    await session.flush()
+    await _version(sealer, session, fact, candidate.content, actor, "add", status)
+    return fact_id
+
+
+async def _reinforce(
+    sealer: Sealer, session: AsyncSession, existing: StoredFact, candidate: Candidate,
+    actor: Actor, now: datetime,
+) -> Outcome:  # fmt: skip
+    row = existing.row
+    combined = 1 - (1 - float(row.confidence)) * (1 - candidate.confidence)  # noisy-or
+    row.confidence = _confidence(combined)
+    row.evidence_event_ids = list(
+        dict.fromkeys([*row.evidence_event_ids, *candidate.evidence_event_ids])
+    )
+    if TRUST_RANK[candidate.trust] > TRUST_RANK[row.trust]:
+        row.trust = candidate.trust
+    if row.status == "pending":
+        row.status = status_for(row.trust, combined, existing.content.sensitivity)
+    row.version += 1
+    row.updated_at = now
+    await _version(sealer, session, row, existing.content, actor, "reinforce", candidate.trust)
+    return Outcome("reinforced", row.id, row.status)  # pyright: ignore[reportArgumentType]
+
+
+def _confidence(value: float) -> Decimal:
+    return Decimal(str(round(min(max(value, 0.0), 0.999), 3)))
+
+
+async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID) -> None:
+    """The user says a pending or conflicting fact is right; it becomes active and confirmed."""
+    sealer = Sealer(session, keyring, user_id)
+    fact = await session.get(Fact, fact_id)
+    if fact is None or fact.status not in ("pending", "conflict"):
+        return
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    now = datetime.now(UTC)
+    rivals = await session.scalars(
+        select(Fact).where(
+            Fact.user_id == user_id,
+            Fact.status == "active",
+            Fact.subject_entity_id.is_not_distinct_from(fact.subject_entity_id),
+            Fact.id != fact.id,
+        )
+    )
+    for rival in rivals:
+        rival_content = await sealer.open(FactContent, "facts", rival.id, rival.content)
+        if normalize(rival_content.predicate) == normalize(content.predicate):
+            rival.status, rival.superseded_by, rival.valid_to = "superseded", fact.id, now
+            rival.version += 1
+            await _version(sealer, session, rival, rival_content, "user", "supersede", "confirmed")
+    fact.status, fact.trust, fact.updated_at = "active", "user_confirmed", now
+    fact.version += 1
+    await _version(sealer, session, fact, content, "user", "confirm", "confirmed by the user")
+
+
+async def correct(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, value: str
+) -> Outcome:
+    """The user fixes a fact: the corrected value supersedes it at user trust."""
+    sealer = Sealer(session, keyring, user_id)
+    fact = await session.get(Fact, fact_id)
+    if fact is None:
+        return Outcome("rejected", None, None, "no such fact")
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    fixed = Candidate(
+        kind=fact.kind,  # pyright: ignore[reportArgumentType]
+        content=content.model_copy(update={"value": value}),
+        trust="user_direct",
+        confidence=1.0,
+        single_valued=True,
+    )
+    if fact.status != "active":
+        fact.status = "superseded"  # a corrected pending or conflicting fact is settled too
+    return await remember(session, keyring, user_id, fixed, actor="user")
+
+
+async def forget(session: AsyncSession, user_id: UUID, fact_id: UUID) -> bool:
+    """The user deletes a fact: the row and every version go (ADR 0021)."""
+    fact = await session.get(Fact, fact_id)
+    if fact is None or fact.user_id != user_id:
+        return False
+    await session.delete(fact)  # versions cascade; links from older facts are set to null
+    await session.flush()
+    return True

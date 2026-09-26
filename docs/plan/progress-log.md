@@ -60,11 +60,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 24. [Speech benchmark](../../evals/README.md): a reading sheet of 24 planning prompts (Nepali, Nepali-English, English, Hindi), CER and WER scoring against the closest of several references, and adapters for Deepgram Nova-3, ElevenLabs Scribe v2 and v3, Sarvam Saaras v3 (plain and code-mix), Gemini 3.8 Flash and Flash TTS, and Azure `ne-NP` voices, each checked against the vendor's API reference and tested against a mock of its documented request and response.
 25. Vendor research found that Deepgram, ElevenLabs and Sarvam can train on inputs by default: the harness always sends Deepgram's opt-out, and the README makes the ElevenLabs and Sarvam account opt-outs and a paid Gemini key preconditions for a run.
 
+### Memory v1 store (M2, #30)
+
+26. Migration 0006 adds `entities`, `facts` and `fact_versions` with every meaning-bearing field sealed under the user's key and forced row-level security; [ADR 0021](../adr/0021-sealed-memory-store-and-in-app-retrieval.md) (Proposed) records why there is no search index in the database.
+27. `pa_sakha_core.memory`: a write gate (untrusted content never becomes a preference, routine, rule or boundary; instruction-shaped text from it is refused), reconcile (add, reinforce, supersede, conflict, with a version for every change), confirm, correct, the user's forget, and in-app retrieval across Devanagari and Latin with a sensitivity filter against cross-domain leakage.
+28. Verified by 26 tests and 9 deliberate breakages (one first slipped through and exposed that candidates could not carry an end date); retrieval over 2,000 facts measured at 81 to 123 ms.
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 20 ADRs Accepted.
-- 205 tests; CI green on `main`.
+- 231 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.
