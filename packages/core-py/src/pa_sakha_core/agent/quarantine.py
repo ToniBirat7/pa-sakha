@@ -63,6 +63,17 @@ class Quarantine:
                 provenance[key] = "user"
         return resolved, provenance
 
+    def render(self, text: str) -> str:
+        """Show the user the values behind handles in a reply; this path runs no tools."""
+
+        def value(match: re.Match[str]) -> str:
+            try:
+                return str(self._value(match))
+            except KeyError:
+                return match.group(0)
+
+        return _HANDLE.sub(value, text)
+
     def _value(self, match: re.Match[str]) -> Any:
         index, name = int(match.group(1)) - 1, match.group(2)
         if index >= len(self._reads) or name not in self._reads[index]:

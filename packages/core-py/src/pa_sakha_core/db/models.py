@@ -406,3 +406,24 @@ class AuditEntry(Base):
         ForeignKey("approvals.id", ondelete="SET NULL")
     )
     content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# Conversation (#86): one thread per user; text, citations and approvals are sealed.
+MessageRole = Literal["user", "assistant"]
+MESSAGE_ROLES: tuple[str, ...] = get_args(MessageRole)
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (
+        _check("role", MESSAGE_ROLES),
+        Index("ix_messages_user_id_created_at", "user_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    disclosed: Mapped[bool] = mapped_column(server_default=text("false"))  # carried the AI notice
+    crisis: Mapped[bool] = mapped_column(server_default=text("false"))
+    content: Mapped[bytes] = mapped_column(LargeBinary)

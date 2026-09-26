@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
 from pa_sakha_api.auth import AuthProvider, create_provider
-from pa_sakha_api.routes import approvals, auth, dumps, events, me, memory
+from pa_sakha_api.routes import approvals, auth, chat, dumps, events, me, memory
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.keys import create_key_wrapper
@@ -52,12 +52,13 @@ def create_app(
         else:
             engine = None
             app.state.sessions = sessions
+        llm = runtime
+        if llm is None:
+            registry = load_registry(settings.model_registry)
+            router = Router(registry, settings, provider_builder(settings))
+            llm = LlmRuntime(router, app.state.sessions, tracer_provider)
+        app.state.runtime = llm
         if run_workflows:
-            llm = runtime
-            if llm is None:
-                registry = load_registry(settings.model_registry)
-                router = Router(registry, settings, provider_builder(settings))
-                llm = LlmRuntime(router, app.state.sessions, tracer_provider)
             deps = workflows.Deps(llm, app.state.sessions, app.state.keyring)
             await workflows.start(settings, deps)
         try:
@@ -86,4 +87,5 @@ def create_app(
     app.include_router(dumps.router)
     app.include_router(memory.router)
     app.include_router(approvals.router)
+    app.include_router(chat.router)
     return app
