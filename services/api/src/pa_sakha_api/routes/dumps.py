@@ -24,7 +24,8 @@ from pa_sakha_core.dump.extract import (
     result_of,
     summary,
 )
-from pa_sakha_core.safety import crisis_message, is_crisis
+from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal
+from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
 router = APIRouter(tags=["dumps"])
 DumpStatus = Literal["queued", "done", "held", "paused", "skipped", "failed"]
@@ -83,15 +84,26 @@ async def create_dump(
     body: DumpIn, principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
 ) -> DumpOut:
     crisis = is_crisis(body.text)
+    minor = not crisis and is_minor_signal(body.text)
     async with user_session(sessions, principal.user_id) as session:
         event_id = await append_event(
-            session, keyring, principal.user_id, source=body.source, trust="user_direct",
+            session,
+            keyring,
+            principal.user_id,
+            source=body.source,
+            trust="user_direct",
             text=body.text,
-        )  # fmt: skip
+        )
         if crisis:
             await record_paused(session, principal.user_id, event_id)
+            await record_crisis(session, "dump", "rules")
+        if minor:
+            await record_paused(session, principal.user_id, event_id, "minor")
+            await restrict_minor(session, principal.user_id)
     if crisis:
         return DumpOut(id=event_id, status="paused", message=crisis_message(None))
+    if minor:
+        return DumpOut(id=event_id, status="paused", message=MINOR_REPLY)
     await workflows.enqueue_extraction(principal.user_id, event_id, body.timezone)
     return DumpOut(id=event_id, status="queued", message="Got it.")
 
@@ -108,7 +120,10 @@ async def get_dump(
     if row is None:
         return DumpOut(id=event_id, status="queued", message="Got it.")
     result = result_of(row)
-    message = crisis_message(None) if result.status == "paused" else summary(result)
+    if result.status == "paused":
+        message = MINOR_REPLY if result.reason == "minor" else crisis_message(None)
+    else:
+        message = summary(result)
     return DumpOut(
         id=event_id,
         status=result.status,

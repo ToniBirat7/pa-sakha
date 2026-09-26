@@ -23,7 +23,8 @@ from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import remember
 from pa_sakha_core.rituals import run_ritual
-from pa_sakha_core.safety import crisis_message, is_crisis, is_personal
+from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal, is_personal
+from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
 Style = Literal["brief", "detailed"]
 
@@ -102,7 +103,13 @@ async def complete(
     said = " ".join([answers.name, answers.role, *answers.goals, *answers.people])
     if is_crisis(said):
         # Nothing is set up from an answer like that; the person comes first.
+        async with user_session(sessions, user_id) as db:
+            await record_crisis(db, "onboarding", "rules")
         return Welcome(crisis_message(None), True, 0, None)
+    if is_minor_signal(said):
+        async with user_session(sessions, user_id) as db:
+            await restrict_minor(db, user_id)
+        return Welcome(MINOR_REPLY, False, 0, None)
     weekly_day = DAYS.index(answers.weekly_day) if answers.weekly_day in DAYS else 6
     settings = {
         "timezone": timezone,

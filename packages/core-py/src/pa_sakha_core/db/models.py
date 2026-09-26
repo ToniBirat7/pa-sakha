@@ -41,6 +41,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 18+ confirmation (ADR 0011); nothing but sign-in works until it is set.
     adult_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the user's own words suggest they are under 18; product routes stop until they
+    # confirm again that they are an adult (ADR 0011).
+    restricted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Random id that traces use instead of `id` (ADR 0020); gone when the user is deleted.
     telemetry_subject: Mapped[UUID] = mapped_column(
         unique=True, server_default=text("gen_random_uuid()")
@@ -493,3 +496,15 @@ class Nudge(Base):
     local_day: Mapped[date] = mapped_column(Date)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     outcome: Mapped[str] = mapped_column(Text, server_default="sent")
+
+
+class CrisisActivation(Base):
+    """Crisis protocol activations per day, surface and layer, for SB 243 reporting.
+    No user, no content: aggregate counts only (report 07 section 2.5)."""
+
+    __tablename__ = "crisis_activations_daily"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    surface: Mapped[str] = mapped_column(Text, primary_key=True)  # chat, dump, onboarding
+    layer: Mapped[str] = mapped_column(Text, primary_key=True)  # rules or model
+    count: Mapped[int] = mapped_column(Integer, server_default="0")

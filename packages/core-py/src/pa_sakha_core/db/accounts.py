@@ -60,12 +60,16 @@ async def account_for_identity(
 
 
 async def confirm_adult(sessions: async_sessionmaker[AsyncSession], user_id: UUID) -> None:
-    """Record the 18+ confirmation once (ADR 0011); later calls keep the first timestamp."""
+    """Record the 18+ confirmation once (ADR 0011); later calls keep the first timestamp and
+    lift a minor-signal restriction (the person confirmed again)."""
     async with user_session(sessions, user_id) as session:
         await session.execute(
             update(User)
-            .where(User.id == user_id, User.adult_confirmed_at.is_(None))
-            .values(adult_confirmed_at=func.now())
+            .where(User.id == user_id)
+            .values(
+                adult_confirmed_at=func.coalesce(User.adult_confirmed_at, func.now()),
+                restricted_at=None,
+            )
         )
 
 

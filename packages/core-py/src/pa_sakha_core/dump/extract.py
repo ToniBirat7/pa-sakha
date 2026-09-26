@@ -193,9 +193,11 @@ async def load_items(
     ]
 
 
-async def record_paused(session: AsyncSession, user_id: UUID, event_id: UUID) -> None:
-    """Crisis language on the hot path: nothing is sorted or scheduled (crisis protocol)."""
-    session.add(Extraction(event_id=event_id, user_id=user_id, status="paused", reason="crisis"))
+async def record_paused(
+    session: AsyncSession, user_id: UUID, event_id: UUID, reason: str = "crisis"
+) -> None:
+    """Stopped on the hot path (crisis language, or a minor signal): nothing is sorted."""
+    session.add(Extraction(event_id=event_id, user_id=user_id, status="paused", reason=reason))
     await session.flush()
 
 

@@ -75,9 +75,8 @@ async def current_principal(
         user = await session.get(User, user_id)
     if user is None:
         raise _unauthorized("unknown account")
-    return Principal(
-        user_id, claims.subject, claims.session_id, user.adult_confirmed_at is not None
-    )
+    adult = user.adult_confirmed_at is not None and user.restricted_at is None
+    return Principal(user_id, claims.subject, claims.session_id, adult)
 
 
 async def adult_principal(principal: Annotated[Principal, Depends(current_principal)]) -> Principal:

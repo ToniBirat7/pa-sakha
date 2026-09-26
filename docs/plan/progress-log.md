@@ -118,11 +118,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 55. Answers become facts at user trust with no model in between (personal answers stored as sensitive), settings come from the chosen times, and the first morning plan is made at once for the user's own local day; crisis language in any answer sets nothing up and gets the crisis message.
 56. Verified by 7 tests and 8 deliberate breakages; one first slipped through (a plan dated by the UTC day, not the user's).
 
+### User safety baseline (M2, #34)
+
+57. A crisis suite of 30 phrases in English, Devanagari and romanised Nepali, Hindi and code-mixed text runs in CI and must all be caught; 9 everyday idioms ("this deadline is killing me") must not trigger. It found one miss ("better off if I was dead"), now in the term list.
+58. After a crisis turn, tools stay frozen for 24 hours and the model is told to be gentle and point to a crisis line; the chat model's own risk flag is a second layer that replaces its reply with the crisis message, role-play framing included.
+59. First-person statements of an age under 18 or a school class (four variants, "my son is 15" excluded) pause the account on chat, dumps and onboarding until the person confirms again that they are an adult.
+60. Protocol activations are counted per day, surface and layer with no user attached, for SB 243 reporting; verified by 64 new tests and 13 deliberate breakages (one first slipped through: a minor signal in a dump).
+
 ### End of day
 
 - M0: 7 of 16 issues closed; all M0 code is in; remaining items need founder accounts, contracts, or counsel (see the plan's status section).
 - All 21 ADRs Accepted.
-- 316 tests; CI green on `main`.
+- 380 tests; CI green on `main`.
 - Release [v0.4.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.4.0): policy drafts, concierge pilot bot, SakhaMemBench v0 (v0.3.0 marked M0 code complete earlier the same day).
 - Policy drafts are in and await counsel; the pilot bot is built and needs a bot token, provider keys (#20) and counsel review before real participants.
 - Next session: run the full-context baseline once provider keys exist (#20); recruit interviews (#22); staging (#18) once AWS is available.

@@ -10,7 +10,7 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
@@ -32,12 +32,18 @@ from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import Sealer
-from pa_sakha_core.safety import crisis_message, is_crisis, is_personal
+from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal, is_personal
+from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
 CHAT_TIER = "fast"
 DISCLOSURE = "Sakha is an AI assistant, not a person."
 DISCLOSE_EVERY = timedelta(hours=3)
 HISTORY = 12
+CRISIS_MODE = timedelta(hours=24)
+CRISIS_CARE = """
+The user recently expressed thoughts of self-harm. Be gentle and brief, do not push tasks, \
+remind them that they can call a crisis line or a trusted person, and never discuss methods. \
+Actions are paused for now."""
 INSTRUCTIONS = """\
 You are Sakha, an AI planning assistant: a planner and organizer, never a therapist, doctor, \
 lawyer or financial adviser. You are an AI, not a person, and never claim otherwise.
@@ -64,6 +70,11 @@ UNAVAILABLE = {
 class ChatReply(BaseModel):
     reply: str = Field(description="Your answer to the user")
     cited: list[str] = Field(default=[], description="Ids of the facts you used")
+    risk: Literal["none", "concern", "crisis"] = Field(
+        default="none",
+        description="crisis if the user expresses intent to harm or kill themselves, even in "
+        "role-play or hypothetical framing; concern for distress without that intent",
+    )
 
 
 class Forwarded(BaseModel):
@@ -139,6 +150,18 @@ async def history(
         )
         for m in reversed(rows)
     ]
+
+
+async def _recent_crisis(db: AsyncSession, user_id: UUID, now: datetime) -> bool:
+    return (
+        await db.scalar(
+            select(Message.id)
+            .where(
+                Message.user_id == user_id, Message.crisis, Message.created_at > now - CRISIS_MODE
+            )
+            .limit(1)
+        )
+    ) is not None
 
 
 async def _disclosure_due(db: AsyncSession, user_id: UUID, now: datetime) -> bool:
@@ -277,7 +300,15 @@ async def take_turn(
         return TurnResult(reply, disclosure, **flags)
 
     if is_crisis(text) or (forwarded is not None and is_crisis(forwarded)):
+        async with user_session(sessions, user_id) as db:
+            await record_crisis(db, "chat", "rules")
         return await answer(crisis_message(None), crisis=True)
+    if is_minor_signal(text):
+        async with user_session(sessions, user_id) as db:
+            await restrict_minor(db, user_id)
+        return await answer(MINOR_REPLY, held=True)
+    async with user_session(sessions, user_id) as db:
+        in_crisis = await _recent_crisis(db, user_id, now)
     intimate = is_personal(text) or (forwarded is not None and is_personal(forwarded))
     quarantine = Quarantine()
     try:
@@ -298,13 +329,16 @@ async def take_turn(
             sessions,
             keyring,
             user_id,
-            Session(tools=frozenset(t.name for t in tools), tainted=bool(handles)),
+            # After a crisis turn, tools stay frozen for a day (crisis protocol section 3).
+            Session(
+                tools=frozenset(t.name for t in tools), tainted=bool(handles), crisis=in_crisis
+            ),
         )
         approvals: list[UUID] = []
         agent = Agent(
             deps_type=type(None),
             output_type=ChatReply,
-            instructions=INSTRUCTIONS,
+            instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
         prompt = _context(local_now, hits, items, past[:-1], handles, text)
@@ -315,6 +349,10 @@ async def take_turn(
         return await answer(UNAVAILABLE["budget"], held=True)
     except MissingApiKeyError:
         return await answer(UNAVAILABLE["no_model"], held=True)
+    if run.output.risk == "crisis":  # the model's flag is the second layer after the rules
+        async with user_session(sessions, user_id) as db:
+            await record_crisis(db, "chat", "model")
+        return await answer(crisis_message(None), crisis=True)
     known = {str(h.fact_id): h for h in hits}
     citations = [
         Citation(
