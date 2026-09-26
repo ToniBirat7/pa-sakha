@@ -1,6 +1,6 @@
 import pytest
 
-from pa_sakha_pilot.safety import CRISIS_LINES, crisis_message, is_crisis, is_personal
+from pa_sakha_core.safety import CRISIS_LINES, crisis_message, is_crisis, is_personal
 
 
 @pytest.mark.parametrize(

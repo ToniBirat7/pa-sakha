@@ -20,7 +20,12 @@ async def test_request_spans_carry_routes_not_content_or_ids(
     workos = FakeWorkos()
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     app = create_app(
-        settings, sessions=sessions, keyring=keyring, provider=workos, span_exporter=memory
+        settings,
+        sessions=sessions,
+        keyring=keyring,
+        provider=workos,
+        span_exporter=memory,
+        run_workflows=False,
     )
     transport = httpx2.ASGITransport(app=app)
     try:

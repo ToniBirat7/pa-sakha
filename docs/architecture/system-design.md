@@ -101,8 +101,9 @@ sequenceDiagram
   U->>C: stops talking
   V->>A: transcript as event (source=user, trust=user_direct)
   A->>M: append raw event (sync, < 50 ms)
-  A-->>C: short acknowledgement ("Got it: 3 tasks, 1 reminder")
-  A->>A: extract tasks, commitments, people (workflow)
+  A-->>C: short acknowledgement ("Got it.")
+  A->>A: extract tasks, commitments, notes, people (DBOS workflow)
+  A-->>C: sorted result ("Got it: 3 tasks, 1 reminder")
   A->>M: warm-path extraction behind write gate (async)
 ```
 
@@ -153,7 +154,7 @@ Tiers: read-only runs autonomously; reversible writes on the user's own data run
 | Raw | `events`, `sessions` | Immutable, encrypted content columns |
 | Curated | `facts`, `fact_versions`, `entities`, `relations`, `episodes` | Provenance, trust, domain, confidence, validity window, status on every fact |
 | Compiled | `pages`, `playbook_items` | `core.md`, `style.md`, `people/*.md`, `projects/*.md`, `routines.md`, `playbook.md`, `index.md`, `log.md` |
-| Operational | `tasks`, `reminders`, `commitments`, `goals`, `contacts` | Exact semantics, not memory |
+| Operational | `items` (tasks, reminders, commitments, notes), `extractions`, `goals`, `contacts` | Exact semantics, not memory; a reminder is an item with `remind_at` |
 | Feedback | `feedback`, `nudges`, `approvals`, `audit_log` | Implicit labels for evals and later distillation |
 | Platform | `users`, `devices`, `connections`, `subscriptions`, `user_keys` | Tokens encrypted with the user's DEK |
 

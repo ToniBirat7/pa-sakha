@@ -8,11 +8,15 @@ from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_api import workflows
 from pa_sakha_api.auth import AuthProvider, create_provider
-from pa_sakha_api.routes import auth, events, me
+from pa_sakha_api.routes import auth, dumps, events, me
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.keys import create_key_wrapper
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.router import Router, provider_builder
+from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.telemetry import configure_tracing
 
@@ -29,9 +33,11 @@ def create_app(
     keyring: Keyring | None = None,
     provider: AuthProvider | None = None,
     span_exporter: SpanExporter | None = None,
+    runtime: LlmRuntime | None = None,
+    run_workflows: bool = True,
 ) -> FastAPI:
-    """The API. Tests inject sessions, keyring, provider and a span exporter; otherwise they
-    come from settings."""
+    """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
+    otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
     settings = settings or Settings()
     tracer_provider = configure_tracing(settings, span_exporter)
 
@@ -46,9 +52,19 @@ def create_app(
         else:
             engine = None
             app.state.sessions = sessions
+        if run_workflows:
+            llm = runtime
+            if llm is None:
+                registry = load_registry(settings.model_registry)
+                router = Router(registry, settings, provider_builder(settings))
+                llm = LlmRuntime(router, app.state.sessions, tracer_provider)
+            deps = workflows.Deps(llm, app.state.sessions, app.state.keyring)
+            await workflows.start(settings, deps)
         try:
             yield
         finally:
+            if run_workflows:
+                workflows.stop()
             if engine is not None:
                 await engine.dispose()
             if tracer_provider is not None:
@@ -67,4 +83,5 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(me.router)
     app.include_router(events.router)
+    app.include_router(dumps.router)
     return app

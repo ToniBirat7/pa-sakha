@@ -45,7 +45,9 @@ class Api:
 async def api(sessions: async_sessionmaker[AsyncSession], keyring: Keyring) -> AsyncIterator[Api]:
     workos = FakeWorkos()
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    app = create_app(
+        settings, sessions=sessions, keyring=keyring, provider=workos, run_workflows=False
+    )
     transport = httpx2.ASGITransport(app=app)
     async with (
         app.router.lifespan_context(app),
