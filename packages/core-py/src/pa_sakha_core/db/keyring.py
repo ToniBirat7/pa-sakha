@@ -1,3 +1,6 @@
+import asyncio
+import time
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -11,14 +14,27 @@ def _wrap_aad(user_id: UUID, version: int) -> bytes:
     return f"user_keys|{user_id}|{version}".encode()
 
 
+# Unwrapped keys from a remote wrapper (KMS) are kept this long, so a request does not pay a
+# KMS round trip for every sealed row. A shred evicts them here at once; another process keeps
+# its copy at most this long, and by then the account's ciphertext rows are gone as well.
+CACHE_SECONDS = 60.0
+CACHE_LIMIT = 10_000
+
+
 class Keyring:
     """Creates, unwraps and shreds per-user data keys (ADR 0017)."""
 
-    def __init__(self, wrapper: KeyWrapper) -> None:
+    def __init__(self, wrapper: KeyWrapper, clock: Callable[[], float] = time.monotonic) -> None:
         self._wrapper = wrapper
+        self._clock = clock
+        self._cache: dict[tuple[UUID, int], tuple[float, bytes]] = {}
 
     async def create(self, session: AsyncSession, user_id: UUID, version: int = 1) -> None:
-        wrapped = self._wrapper.wrap(new_dek(), aad=_wrap_aad(user_id, version))
+        aad = _wrap_aad(user_id, version)
+        if self._wrapper.remote:
+            wrapped = await asyncio.to_thread(self._wrapper.wrap, new_dek(), aad=aad)
+        else:
+            wrapped = self._wrapper.wrap(new_dek(), aad=aad)
         session.add(
             UserKey(
                 user_id=user_id,
@@ -38,16 +54,31 @@ class Keyring:
         )
         if key is None:
             raise KeyShreddedError(f"no data key for user {user_id}")
-        return key.version, self._unwrap(key)
+        return key.version, await self._unwrap(key)
 
     async def get(self, session: AsyncSession, user_id: UUID, version: int) -> bytes:
         key = await session.get(UserKey, (user_id, version))
         if key is None:
             raise KeyShreddedError(f"no data key v{version} for user {user_id}")
-        return self._unwrap(key)
+        return await self._unwrap(key)
 
     async def shred(self, session: AsyncSession, user_id: UUID) -> None:
         await session.execute(delete(UserKey).where(UserKey.user_id == user_id))
+        for cached in [k for k in self._cache if k[0] == user_id]:
+            del self._cache[cached]
 
-    def _unwrap(self, key: UserKey) -> bytes:
-        return self._wrapper.unwrap(key.wrapped_dek, aad=_wrap_aad(key.user_id, key.version))
+    async def _unwrap(self, key: UserKey) -> bytes:
+        aad = _wrap_aad(key.user_id, key.version)
+        if not self._wrapper.remote:
+            return self._wrapper.unwrap(key.wrapped_dek, aad=aad)
+        now = self._clock()
+        hit = self._cache.get((key.user_id, key.version))
+        if hit is not None and hit[0] > now:
+            return hit[1]
+        dek = await asyncio.to_thread(self._wrapper.unwrap, key.wrapped_dek, aad=aad)
+        if len(self._cache) >= CACHE_LIMIT:
+            self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
+            if len(self._cache) >= CACHE_LIMIT:
+                self._cache.clear()
+        self._cache[(key.user_id, key.version)] = (now + CACHE_SECONDS, dek)
+        return dek
