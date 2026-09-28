@@ -2,7 +2,7 @@
 # Prices are USD per million tokens from the official pages on the `checked` date; re-check
 # monthly (docs/research/10-model-registry.md section 3). Bump `version` on every change.
 # `zdr = true` only once our organization's zero-data-retention agreement is confirmed.
-version = 2
+version = 3
 
 [budgets]  # USD per user per UTC day; placeholders until beta usage data sets them
 free = { soft_usd = "0.10", hard_usd = "0.20" }
@@ -92,8 +92,20 @@ retention_days = 3650  # no published limit; treat as indefinite
 checked = 2026-09-26
 source = "https://api-docs.deepseek.com/quick_start/pricing"
 
+[endpoints.jev]  # TypeSafe Jev: typed answers with calibrated probabilities, never prose; early access
+provider = "typesafe"
+model = "jev-latest"  # pin a versioned id (jev-x.y.z) once thresholds are tuned against it
+price = { input = "0.042", output = "0" }
+context_window = 64_000
+max_input_tokens = 32_000  # per question
+reports_as = "jev-\\d+\\.\\d+\\.\\d+"  # the versioned id the alias resolves to
+zdr = false  # no published retention terms; intimate turns never reach it
+retention_days = 3650  # no published limit; treat as indefinite
+checked = 2026-09-25
+source = "https://typesafe.ai/blog/introducing-system-one-models-and-jev"
+
 [tiers]
-decider = { chain = ["luna", "flash_lite"] }
+decider = { chain = ["luna", "flash_lite"], trial = ["jev"] }
 fast = { chain = ["luna", "gemini_flash", "haiku45"] }
 agent = { chain = ["sonnet5", "gpt6_sol"] }
 deep = { chain = ["opus55", "sonnet5"] }

@@ -34,6 +34,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 15. Verified by 23 new Python tests, an end-to-end test (delete a fact, watch it leave `core.md`) and 8 deliberate breakages; the first trigger breakage slipped past the correction test, because reading pages recompiles them anyway, so the test now checks what the next conversation sees.
 16. Left for a model-backed pass once provider keys exist (#20): merging duplicates, stated-versus-revealed divergence questions, `playbook.md` from feedback, and the batch API.
 
+### Decider (#36)
+
+17. Pydantic AI 2.50 ships decision models: typed questions answered with probabilities, and a hand-off error when unsure that `FallbackModel` passes to the language model behind; so Jev became a registry endpoint (`provider = "typesafe"`) in a new per-tier `trial` chain, tried first only when `PA_SAKHA_MODEL_TRIALS` is on.
+18. `LlmRuntime.decide` now returns the answer, per-field confidence and the model that answered, and falls back to the caller's default when no model can answer (no keys, no budget, no ZDR route, every model failing), so a decision is never an outage.
+19. Metering matches Jev's versioned names (`jev-1.13.0`) to the `jev-latest` endpoint through a `reports_as` pattern, so trial calls are priced and never booked as unknown.
+20. First decision, turn routing (`needs_agent`), with a labelled set of 44 turns in four styles and a calibration that finds the lowest threshold holding 0.9 precision; nothing routes on it until a model run holds the bar.
+21. Verified by 17 new tests (a fake decision model for Jev: confidence read-out, metering, hand-off to the language model when it fails) and 4 deliberate breakages; a debugging detour found that decision models, unlike the function test model, honour `ALLOW_MODEL_REQUESTS`.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

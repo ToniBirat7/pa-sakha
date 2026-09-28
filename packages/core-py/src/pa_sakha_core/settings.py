@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    typesafe_api_key: SecretStr | None = None
+    # Put each tier's `trial` endpoints ahead of its chain (ADR 0004: Jev behind a flag).
+    model_trials: bool = False
     # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
     allow_non_zdr_intimate: bool = False
 

@@ -3,16 +3,16 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID, uuid7
 
 from opentelemetry import trace
 from opentelemetry.trace import TracerProvider
-from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.messages import ModelResponse
+from pydantic_ai.models.decision import DecisionModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
 from sqlalchemy import select
@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db.models import ModelCall, User, UserDailySpend
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost
-from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router
 
 log = logging.getLogger(__name__)
 type BudgetState = Literal["ok", "soft", "hard"]
@@ -31,16 +31,31 @@ DECIDER_INSTRUCTIONS = (
 )
 
 
+@dataclass(frozen=True)
+class Decision[T]:
+    answer: T
+    decided: bool  # False: no model answered, and `answer` is the caller's default
+    # Per field, from 0 at the threshold to 1 at certainty; only decision models report it.
+    confidence: dict[str, float] = dataclasses.field(default_factory=dict[str, float])
+    model: str | None = None
+
+
+def read_decision(result: AgentRunResult[Any]) -> tuple[dict[str, float], str | None]:
+    """Per-field confidence (decision models only) and the model that answered."""
+    answered = next(
+        (m for m in reversed(result.all_messages()) if isinstance(m, ModelResponse)), None
+    )
+    if answered is None:
+        return {}, None
+    confidence = (answered.provider_details or {}).get("confidence")
+    if not isinstance(confidence, dict):
+        return {}, answered.model_name
+    pairs = cast(dict[str, Any], confidence).items()
+    return {k: float(v) for k, v in pairs if isinstance(v, int | float)}, answered.model_name
+
+
 class BudgetExceededError(RuntimeError):
     """The user reached today's hard spend cap; the turn does not run."""
-
-
-class TurnRoute(BaseModel):
-    """The Decider's first question; runs unchanged on an LLM or on Jev."""
-
-    tier: Literal["fast", "agent", "deep"] = Field(
-        description="The cheapest tier that can answer this turn well"
-    )
 
 
 @dataclass(frozen=True)
@@ -188,16 +203,36 @@ class LlmRuntime:
         output_type: type[DecisionT],
         prompt: str,
         *,
+        default: DecisionT,
         user_id: UUID,
+        instructions: str = DECIDER_INSTRUCTIONS,
+        boolean_threshold: float | None = None,
         plan: str = "free",
         intimate: bool = False,
-    ) -> DecisionT:
-        """A typed small decision on the decider tier (ADR 0004 Decider)."""
-        agent = Agent(output_type=output_type, instructions=DECIDER_INSTRUCTIONS)
-        result = await self.run(
-            agent, prompt, user_id=user_id, tier="decider", plan=plan, intimate=intimate
-        )
-        return result.output
+    ) -> Decision[DecisionT]:
+        """A typed small decision on the decider tier (ADR 0004 Decider).
+
+        `output_type` is a model of `bool`, `Literal` and bounded-number fields, which a
+        language model answers as structured output and a decision model (Jev, on trial) as
+        typed questions with probabilities. `boolean_threshold` is how likely a yes must be
+        before a decision model says True. A decision never breaks its caller: with no model
+        to ask, no budget left, or every model failing, `default` comes back, undecided.
+        """
+        settings: DecisionModelSettings = {}
+        if boolean_threshold is not None:
+            settings["decision_boolean_threshold"] = boolean_threshold
+        agent = Agent(output_type=output_type, instructions=instructions, model_settings=settings)
+        try:
+            result = await self.run(
+                agent, prompt, user_id=user_id, tier="decider", plan=plan, intimate=intimate
+            )
+        except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
+            return Decision(default, decided=False)
+        except Exception as exc:  # a failed decision falls back; it is never an outage
+            log.warning("decision fell back to its default: %s", type(exc).__name__)
+            return Decision(default, decided=False)
+        confidence, model = read_decision(result)
+        return Decision(result.output, decided=True, confidence=confidence, model=model)
 
     def _input_cap(self, chain: list[str]) -> int | None:
         """Stay under every endpoint's long-context threshold, where requests cost more."""
