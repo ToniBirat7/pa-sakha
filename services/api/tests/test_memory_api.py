@@ -128,3 +128,24 @@ async def test_deleting_a_dump_and_exporting(
         "groups": [],
         "to_confirm": [],
     }
+
+
+async def test_compiled_pages_are_served_and_exported(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers, _, _ = await _seed(api, sessions, keyring, "user_pages")
+    response = await api.client.get("/v1/memory/pages", headers=headers)
+    assert response.status_code == 200, response.text
+    pages = {p["path"]: p for p in response.json()}
+    assert list(pages) == ["core.md", "people/sita.md", "index.md", "log.md"]
+    assert pages["core.md"]["markdown"] == "# About you\n\n## Who you are\n- lives in: Pokhara\n"
+    assert pages["people/sita.md"]["markdown"] == "# Sita\n\n- likes: mangoes\n"
+    assert "knee" not in response.text  # highly sensitive, and pending: never in a page
+    exported = (await api.client.get("/v1/export", headers=headers)).json()
+    assert [p["path"] for p in exported["pages"]] == list(pages)
+    markdown = (await api.client.get("/v1/export?format=markdown", headers=headers)).text
+    assert "### people/sita.md\n\n### Sita\n\n- likes: mangoes" in markdown
+    stranger = await api.adult("user_no_pages")
+    assert [
+        p["path"] for p in (await api.client.get("/v1/memory/pages", headers=stranger)).json()
+    ] == ["log.md"]

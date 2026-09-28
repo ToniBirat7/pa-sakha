@@ -4,6 +4,7 @@ Deletes are the user's own and take effect at once (ADR 0021): a fact goes with 
 and a captured event goes with the items and the facts built only from it.
 """
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
 from pa_sakha_core.db.models import Fact
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import confirm, correct, forget
 from pa_sakha_core.rights import (
     Export,
@@ -65,6 +67,25 @@ async def what_sakha_knows(
         groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
         to_confirm=[f for f in facts if f.status == "pending"],
     )
+
+
+class PageOut(BaseModel):
+    path: str
+    markdown: str
+    cites: list[UUID]
+    version: int
+    compiled_at: datetime
+
+
+@router.get("/v1/memory/pages")
+async def compiled_pages(
+    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> list[PageOut]:
+    """The markdown pages compiled from active facts (#31): core.md, style.md, routines.md,
+    one page per person or project, index.md and log.md."""
+    async with user_session(sessions, principal.user_id) as session:
+        pages = await read_pages(session, keyring, principal.user_id)
+    return [PageOut(**vars(p)) for p in pages]
 
 
 @router.get("/v1/memory/facts/{fact_id}/why")

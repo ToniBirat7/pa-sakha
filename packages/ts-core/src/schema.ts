@@ -492,6 +492,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compiled Pages
+         * @description The markdown pages compiled from active facts (#31): core.md, style.md, routines.md,
+         *     one page per person or project, index.md and log.md.
+         */
+        get: operations["compiled_pages_v1_memory_pages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nudges/{nudge_id}": {
         parameters: {
             query?: never;
@@ -950,6 +971,22 @@ export interface components {
             answers: components["schemas"]["Answers"];
             /** Timezone */
             timezone: string;
+        };
+        /** PageOut */
+        PageOut: {
+            /** Cites */
+            cites: string[];
+            /**
+             * Compiled At
+             * Format: date-time
+             */
+            compiled_at: string;
+            /** Markdown */
+            markdown: string;
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
         };
         /** Priority */
         Priority: {
@@ -2201,6 +2238,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Why"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compiled_pages_v1_memory_pages_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOut"][];
                 };
             };
             /** @description Validation Error */

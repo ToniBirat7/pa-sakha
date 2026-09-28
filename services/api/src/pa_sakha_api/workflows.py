@@ -1,4 +1,5 @@
-"""Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28).
+"""Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28), rituals (#29) and
+nightly consolidation (#31).
 
 DBOS checkpoints workflow inputs, step outputs and step errors in its own `dbos` schema,
 unsealed and outside crypto-shred. So workflows take ids and a time zone only, steps return a
@@ -15,6 +16,8 @@ from uuid import UUID
 from dbos import DBOS, SetWorkflowID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.consolidate import consolidate, due_night
+from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
 from pa_sakha_core.dump.extract import (
@@ -39,6 +42,7 @@ from pa_sakha_core.settings import Settings
 QUEUE = "extract"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
+NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
 
 
 class StepError(RuntimeError):
@@ -200,6 +204,38 @@ async def ritual_sweep(scheduled_at: datetime, context: object) -> None:
             )
 
 
+@DBOS.step()
+async def find_nights() -> list[tuple[str, str]]:
+    """User ids and local days due a consolidation; nothing else leaves the database."""
+    now = datetime.now(UTC)
+    rows = await night_roster(_get().sessions)
+    return [(str(r.user_id), day.isoformat()) for r in rows if (day := due_night(r, now))]
+
+
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=30.0)
+async def run_night(user_id: str, day: str) -> bool:
+    deps = _get()
+    try:
+        run = await consolidate(deps.sessions, deps.keyring, UUID(user_id), date.fromisoformat(day))
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+    return run is not None
+
+
+@DBOS.workflow()
+async def night(user_id: str, day: str) -> bool:
+    return await run_night(user_id, day)
+
+
+@DBOS.workflow()
+async def consolidation_sweep(scheduled_at: datetime, context: object) -> None:
+    """Every 15 minutes: queue tonight's consolidation for users in their night window."""
+    del scheduled_at, context
+    for user_id, day in await find_nights():
+        with SetWorkflowID(f"night-{user_id}-{day}"):
+            await DBOS.enqueue_workflow_async(QUEUE, night, user_id, day)
+
+
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
     """Launch DBOS on the application database (schema `dbos`, as the database owner)."""
     global _deps
@@ -227,6 +263,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "ritual-sweep",
                 "workflow_fn": ritual_sweep,
                 "schedule": RITUALS_EVERY,
+            },
+            {
+                "schedule_name": "consolidation-sweep",
+                "workflow_fn": consolidation_sweep,
+                "schedule": NIGHTS_EVERY,
             },
         ]
     )
