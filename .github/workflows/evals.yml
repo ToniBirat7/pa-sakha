@@ -1,0 +1,50 @@
+name: Evals
+
+# The model-backed regression gate (#37): real models, synthetic data only (A-15), compared
+# with evals/baseline.json. It costs tokens, so it runs weekly, by hand, and on changes to
+# prompts, models or the registry. Without provider keys it is skipped with a notice.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 1 * * 1"  # Mondays 01:30 UTC
+  pull_request:
+    paths:
+      - "packages/core-py/src/pa_sakha_core/llm/**"
+      - "packages/core-py/src/pa_sakha_core/chat.py"
+      - "packages/core-py/src/pa_sakha_core/dump/**"
+      - "packages/core-py/src/pa_sakha_core/memory/**"
+      - "evals/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PA_SAKHA_OPENAI_API_KEY: ${{ secrets.PA_SAKHA_OPENAI_API_KEY }}
+      PA_SAKHA_GEMINI_API_KEY: ${{ secrets.PA_SAKHA_GEMINI_API_KEY }}
+      PA_SAKHA_ANTHROPIC_API_KEY: ${{ secrets.PA_SAKHA_ANTHROPIC_API_KEY }}
+    steps:
+      - name: Provider keys
+        id: keys
+        run: |
+          if [ -n "$PA_SAKHA_OPENAI_API_KEY" ] && [ -n "$PA_SAKHA_GEMINI_API_KEY" ] && [ -n "$PA_SAKHA_ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Live evals skipped: provider keys are not configured (#20)."
+          fi
+      - if: steps.keys.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.keys.outputs.present == 'true'
+        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - if: steps.keys.outputs.present == 'true'
+        run: uv sync --locked
+      - if: steps.keys.outputs.present == 'true'
+        name: Regression gate
+        run: .venv/bin/python -m pa_sakha_evals.gate
