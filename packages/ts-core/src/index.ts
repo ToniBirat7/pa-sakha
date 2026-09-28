@@ -8,3 +8,4 @@ export {
   kindLabel,
   tomorrowMorning,
 } from './items'
+export { dayLabel, domainTitle, historyLine, sourceLine } from './memory'

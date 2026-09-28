@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto'
 import { base64url, codeFrom, type Platform, REDIRECT_URI, Session, SignInError } from './session'
 
-type Call = { path: string; body: Record<string, unknown> | null; auth: string | null }
+type Call = {
+  method: string
+  path: string
+  body: Record<string, unknown> | null
+  auth: string | null
+}
 
 /** A fake API: WorkOS sign-in through our broker, refresh rotation, 18+, dumps. */
 function fakeApi() {
@@ -23,7 +28,7 @@ function fakeApi() {
     const text = await request.text()
     const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
     const auth = request.headers.get('Authorization')
-    calls.push({ path, body, auth })
+    calls.push({ method: request.method, path, body, auth })
     const bearer = auth === `Bearer ${state.access}` && !state.expired
     const item = path.match(/^\/v1\/items\/([^/]+)\/(done|snooze|drop)$/)
     if (item) {
@@ -31,6 +36,12 @@ function fakeApi() {
       if (item[1] === 'missing') return json(404, { detail: 'not found' })
       state.items = state.items.filter((i) => i.id !== item[1])
       return json(200, { id: item[1], status: item[2] })
+    }
+    if (path.startsWith('/v1/memory')) {
+      if (!bearer) return json(401, {})
+      if (path === '/v1/memory') return json(200, { groups: [], to_confirm: [] })
+      if (path.endsWith('/why')) return json(200, { fact: {}, sources: [], history: [] })
+      return request.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, {})
     }
     if (path.startsWith('/v1/rituals/') && path.endsWith('/accept')) {
       return bearer ? json(200, {}) : json(401, {})
@@ -301,5 +312,29 @@ describe('today', () => {
     const { session } = await signedIn()
     const dump = await session.capture('pay rent friday')
     expect((await session.settle(dump)).message).toBe('Sorted 1 item.')
+  })
+})
+
+describe('memory', () => {
+  it('reads, explains, corrects, confirms and deletes facts', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    expect(await session.knowledge()).toEqual({ groups: [], to_confirm: [] })
+    await session.why('f1')
+    await session.correct('f1', 'Nepa Retail')
+    await session.confirm('f2')
+    await session.deleteFact('f1')
+    expect(api.calls.slice(-5).map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /v1/memory',
+      'GET /v1/memory/facts/f1/why',
+      'PATCH /v1/memory/facts/f1',
+      'POST /v1/memory/facts/f2/confirm',
+      'DELETE /v1/memory/facts/f1',
+    ])
+    expect(api.calls.at(-3)?.body).toEqual({ value: 'Nepa Retail' })
   })
 })

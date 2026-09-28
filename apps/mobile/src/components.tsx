@@ -1,7 +1,7 @@
 import type { Schemas } from '@pa-sakha/ts-core'
 import { itemMeta } from '@pa-sakha/ts-core'
-import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { type ReactNode, useState } from 'react'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import { useTheme } from './theme'
 
 // The web kit's components (packages/ui) redrawn with native views on the same tokens.
@@ -187,6 +187,97 @@ export function ItemRow({
           accessibilityLabel={`Drop: ${item.title}`}
           onPress={onDrop}
         />
+      </View>
+    </View>
+  )
+}
+
+/** One remembered fact with why, correct and delete, and "Right" when it is only a guess. */
+export function FactRow({
+  fact,
+  onWhy,
+  onCorrect,
+  onDelete,
+  onConfirm,
+}: {
+  fact: Schemas['FactView']
+  onWhy: () => void
+  onCorrect: (value: string) => void
+  onDelete: () => void
+  onConfirm?: () => void
+}) {
+  const { color, font, radius, space } = useTheme()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(fact.value)
+  const label = `${fact.subject}, ${fact.predicate}`
+  return (
+    <View style={{ paddingVertical: space.sm, borderTopColor: color.border, borderTopWidth: 1 }}>
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{label}</Text>
+      {editing ? (
+        <TextInput
+          accessibilityLabel={`Correct ${label}`}
+          value={draft}
+          onChangeText={setDraft}
+          style={{
+            borderWidth: 1,
+            borderColor: color.border,
+            borderRadius: radius.sm,
+            color: color.text,
+            padding: space.sm,
+            fontSize: font.size.md,
+          }}
+        />
+      ) : (
+        <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '600' }}>
+          {fact.value}
+          {fact.sensitivity === 'high' ? (
+            <Text style={{ color: color.warning, fontWeight: '400' }}> sensitive</Text>
+          ) : null}
+          {fact.status === 'conflict' ? (
+            <Text style={{ color: color.danger, fontWeight: '400' }}> conflict</Text>
+          ) : null}
+        </Text>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+        {editing ? (
+          <>
+            <Button
+              label="Save"
+              onPress={() => {
+                onCorrect(draft)
+                setEditing(false)
+              }}
+            />
+            <Button variant="quiet" label="Cancel" onPress={() => setEditing(false)} />
+          </>
+        ) : (
+          <>
+            {onConfirm ? (
+              <Button label="Right" accessibilityLabel={`Confirm ${label}`} onPress={onConfirm} />
+            ) : null}
+            <Button
+              variant="quiet"
+              label="Why"
+              accessibilityLabel={`Why ${label}`}
+              onPress={onWhy}
+            />
+            <Button
+              variant="quiet"
+              label="Correct"
+              accessibilityLabel={`Correct ${label}`}
+              onPress={() => {
+                setDraft(fact.value)
+                setEditing(true)
+              }}
+            />
+            <Button
+              variant="quiet"
+              label="Delete"
+              accessibilityLabel={`Delete ${label}`}
+              onPress={onDelete}
+            />
+          </>
+        )}
       </View>
     </View>
   )

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { StyleSheet, Switch, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Button } from './components'
+import { Memory, type MemorySession } from './Memory'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
 
 export type SessionLike = TodaySession &
+  MemorySession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut'>
 
 type Step = 'loading' | 'sign-in' | 'adult' | 'today'
@@ -23,6 +25,7 @@ export function Home({ session }: { session: SessionLike }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
+  const [tab, setTab] = useState<'today' | 'memory'>('today')
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -42,7 +45,43 @@ export function Home({ session }: { session: SessionLike }) {
 
   const view = viewFor(status)
   if (view === 'today') {
-    return <Today session={session} onSignOut={() => void run(() => session.signOut())} />
+    const tabs = [
+      { key: 'today', label: 'Today' },
+      { key: 'memory', label: 'Memory' },
+    ] as const
+    return (
+      <View style={{ flex: 1, backgroundColor: color.bg }}>
+        {tab === 'today' ? (
+          <Today session={session} onSignOut={() => void run(() => session.signOut())} />
+        ) : (
+          <Memory session={session} />
+        )}
+        <View
+          accessibilityRole="tablist"
+          style={{ flexDirection: 'row', borderTopColor: color.border, borderTopWidth: 1 }}
+        >
+          {tabs.map((t) => (
+            <Pressable
+              key={t.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === t.key }}
+              onPress={() => setTab(t.key)}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: space.md, minHeight: 48 }}
+            >
+              <Text
+                style={{
+                  color: tab === t.key ? color.accent : color.textMuted,
+                  fontSize: font.size.md,
+                  fontWeight: tab === t.key ? '700' : '400',
+                }}
+              >
+                {t.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    )
   }
 
   const styles = StyleSheet.create({

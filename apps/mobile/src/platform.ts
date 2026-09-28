@@ -22,5 +22,6 @@ export const devicePlatform: Platform = {
   timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 }
 
-/** The API; an emulator reaches the host's localhost at 10.0.2.2. */
-export const API_URL = process.env.EXPO_PUBLIC_PA_SAKHA_API ?? 'http://10.0.2.2:8000'
+/** The API. Phones and emulators reach this machine's port through `adb reverse`, so
+ * 127.0.0.1 works on both; set EXPO_PUBLIC_PA_SAKHA_API when Metro starts to change it. */
+export const API_URL = process.env.EXPO_PUBLIC_PA_SAKHA_API ?? 'http://127.0.0.1:8000'

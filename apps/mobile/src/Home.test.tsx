@@ -33,6 +33,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let items = [item('i1', 'Pay rent'), item('i2', 'Idea for the talk', 'note')]
   let ritual = morning
   let events: Schemas['CalendarEventOut'][] = []
+  let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
     signIn: jest.fn(() => set({ signedIn: true })),
@@ -55,6 +56,42 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       return Promise.resolve({ items: 1, facts: 2, facts_kept: 0, people: 1 })
     }),
     today: jest.fn(() => Promise.resolve({ rituals: [ritual], items, events })),
+    knowledge: jest.fn(() =>
+      Promise.resolve({
+        groups: facts.filter((f) => f.status !== 'pending').length
+          ? [{ domain: 'work', facts: facts.filter((f) => f.status !== 'pending') }]
+          : [],
+        to_confirm: facts.filter((f) => f.status === 'pending'),
+      }),
+    ),
+    why: jest.fn((id: string) =>
+      Promise.resolve({
+        fact: facts.find((f) => f.id === id) ?? fact(id, '?'),
+        sources: [
+          {
+            event_id: 'e1',
+            text: 'I started at Nepa Wholesale in June',
+            occurred_at: '2026-09-20T10:00:00Z',
+            source: 'android',
+          },
+        ],
+        history: [
+          { version: 1, at: '2026-09-20T10:00:00Z', change: 'add', actor: 'system', reason: '' },
+        ],
+      }),
+    ),
+    correct: jest.fn((id: string, value: string) => {
+      facts = facts.map((f) => (f.id === id ? { ...f, value } : f))
+      return Promise.resolve()
+    }),
+    confirm: jest.fn((id: string) => {
+      facts = facts.map((f) => (f.id === id ? { ...f, status: 'active' } : f))
+      return Promise.resolve()
+    }),
+    deleteFact: jest.fn((id: string) => {
+      facts = facts.filter((f) => f.id !== id)
+      return Promise.resolve()
+    }),
     showEvents: (next: Schemas['CalendarEventOut'][]) => {
       events = next
     },
@@ -70,6 +107,25 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   }
   return session
 }
+
+const fact = (id: string, value: string, status = 'active'): Schemas['FactView'] => ({
+  id,
+  subject: 'you',
+  predicate: id === 'f1' ? 'works at' : 'runs on',
+  value,
+  status,
+  domain: id === 'f1' ? 'work' : 'daily_routine',
+  kind: 'attribute',
+  object: null,
+  sensitivity: 'normal',
+  confidence: 0.9,
+  trust: 'user',
+  attribution: 'self',
+  recorded_at: '2026-09-20T10:00:00Z',
+  valid_from: null,
+  valid_to: null,
+  sources: [],
+})
 
 const signedIn = { signedIn: true, adult: true }
 
@@ -200,5 +256,62 @@ describe('the last capture and the calendar', () => {
     expect(screen.getByText(/Supervisor meeting/)).toBeOnTheScreen()
     expect(screen.getByText(/\(Room 4\)/)).toBeOnTheScreen()
     expect(screen.getByText(/All day/)).toBeOnTheScreen()
+  })
+})
+
+describe('Memory', () => {
+  async function openMemory(session = fakeSession(signedIn)) {
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    expect(await screen.findByText('What Sakha knows')).toBeOnTheScreen()
+    return session
+  }
+
+  it('lists facts by domain and asks about guesses', async () => {
+    await openMemory()
+    expect(screen.getByText('Is this right?')).toBeOnTheScreen()
+    expect(screen.getByText('Work')).toBeOnTheScreen()
+    expect(screen.getByText('Nepa Wholesale')).toBeOnTheScreen()
+    expect(screen.getByRole('tab', { name: 'Memory' })).toBeSelected()
+  })
+
+  it('confirms a guess', async () => {
+    const session = await openMemory()
+    fireEvent.press(screen.getByRole('button', { name: 'Confirm you, runs on' }))
+    expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
+    expect(session.confirm).toHaveBeenCalledWith('f2')
+    expect(screen.queryByText('Is this right?')).toBeNull()
+  })
+
+  it('shows the words a fact came from', async () => {
+    await openMemory()
+    fireEvent.press(screen.getByRole('button', { name: 'Why you, works at' }))
+    expect(await screen.findByText('Why Sakha knows this')).toBeOnTheScreen()
+    expect(screen.getByText('I started at Nepa Wholesale in June')).toBeOnTheScreen()
+    expect(screen.getByText(/\(android\)$/)).toBeOnTheScreen()
+    expect(screen.getByText(/Learned by Sakha$/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByText('Why Sakha knows this')).toBeNull()
+  })
+
+  it('corrects a fact in place', async () => {
+    const session = await openMemory()
+    fireEvent.press(screen.getByRole('button', { name: 'Correct you, works at' }))
+    fireEvent.changeText(screen.getByLabelText('Correct you, works at'), 'Nepa Retail')
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Corrected.')).toBeOnTheScreen()
+    expect(session.correct).toHaveBeenCalledWith('f1', 'Nepa Retail')
+    expect(screen.getByText('Nepa Retail')).toBeOnTheScreen()
+  })
+
+  it('deletes a fact, and closes its why card', async () => {
+    const session = await openMemory()
+    fireEvent.press(screen.getByRole('button', { name: 'Why you, works at' }))
+    await screen.findByText('Why Sakha knows this')
+    fireEvent.press(screen.getByRole('button', { name: 'Delete you, works at' }))
+    expect(await screen.findByText('Deleted. Sakha no longer knows that.')).toBeOnTheScreen()
+    expect(session.deleteFact).toHaveBeenCalledWith('f1')
+    expect(screen.queryByText('Nepa Wholesale')).toBeNull()
+    expect(screen.queryByText('Why Sakha knows this')).toBeNull()
   })
 })

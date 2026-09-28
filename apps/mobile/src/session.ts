@@ -184,6 +184,42 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
+  /** What Sakha knows: active facts by domain, and guesses waiting for the person. */
+  async knowledge(): Promise<Schemas['KnowledgeOut']> {
+    return need(await this.authed(() => this.api.GET('/v1/memory')))
+  }
+
+  /** The words a fact came from, and its history. */
+  async why(factId: string): Promise<Schemas['Why']> {
+    const params = { path: { fact_id: factId } }
+    return need(await this.authed(() => this.api.GET('/v1/memory/facts/{fact_id}/why', { params })))
+  }
+
+  async correct(factId: string, value: string): Promise<void> {
+    const params = { path: { fact_id: factId } }
+    const result = await this.authed(() =>
+      this.api.PATCH('/v1/memory/facts/{fact_id}', { params, body: { value } }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
+  async confirm(factId: string): Promise<void> {
+    const params = { path: { fact_id: factId } }
+    const result = await this.authed(() =>
+      this.api.POST('/v1/memory/facts/{fact_id}/confirm', { params }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
+  /** Deletes the fact for good (ADR 0021): Sakha no longer knows it. */
+  async deleteFact(factId: string): Promise<void> {
+    const params = { path: { fact_id: factId } }
+    const result = await this.authed(() =>
+      this.api.DELETE('/v1/memory/facts/{fact_id}', { params }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   async signOut(): Promise<Status> {
     if (this.access) await this.api.POST('/v1/auth/logout')
     this.access = null

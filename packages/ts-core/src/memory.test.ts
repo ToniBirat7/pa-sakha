@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { domainTitle, historyLine, sourceLine } from './memory'
+
+describe('memory text', () => {
+  it('titles a domain', () => {
+    expect(domainTitle('daily_routine')).toBe('Daily routine')
+    expect(domainTitle('work')).toBe('Work')
+  })
+  it('says who changed a fact and how', () => {
+    const at = '2026-09-12T10:00:00Z'
+    expect(historyLine({ version: 1, at, change: 'confirm', actor: 'user', reason: '' })).toMatch(
+      /: Confirmed from you$/,
+    )
+    expect(historyLine({ version: 2, at, change: 'add', actor: 'system', reason: '' })).toMatch(
+      /: Learned by Sakha$/,
+    )
+  })
+  it('credits the words to when and where they were said', () => {
+    const line = sourceLine({
+      event_id: 'e1',
+      text: 'I run on Saturdays',
+      occurred_at: '2026-09-12T10:00:00Z',
+      source: 'android',
+    })
+    expect(line.startsWith('You said this on ')).toBe(true)
+    expect(line.endsWith('(android)')).toBe(true)
+  })
+})

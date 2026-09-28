@@ -1,3 +1,4 @@
+import { dayLabel, domainTitle, historyLine, sourceLine } from '@pa-sakha/ts-core'
 import { Button, Card, FactRow } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
@@ -7,17 +8,6 @@ type Knowledge = Schemas['KnowledgeOut']
 type Why = Schemas['Why']
 type Audit = Schemas['AuditOut']
 type PageOut = Schemas['PageOut']
-
-const day = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(at))
-const CHANGE: Record<string, string> = {
-  add: 'Learned',
-  reinforce: 'Heard again',
-  supersede: 'Replaced by a newer value',
-  confirm: 'Confirmed',
-}
-const title = (domain: string) =>
-  domain.charAt(0).toUpperCase() + domain.slice(1).replaceAll('_', ' ')
 
 export function Memory() {
   const [known, setKnown] = useState<Knowledge | null>(null)
@@ -129,9 +119,7 @@ export function Memory() {
           {why.sources.map((s) => (
             <blockquote key={s.event_id} className="app-quote">
               <p>{s.text}</p>
-              <p className="ps-muted ps-small">
-                You said this on {day(s.occurred_at)} ({s.source})
-              </p>
+              <p className="ps-muted ps-small">{sourceLine(s)}</p>
             </blockquote>
           ))}
           {why.sources.length ? null : (
@@ -139,8 +127,7 @@ export function Memory() {
           )}
           {why.history.map((h) => (
             <p key={h.version} className="ps-muted ps-small">
-              {day(h.at)}: {CHANGE[h.change] ?? h.change}{' '}
-              {h.actor === 'user' ? 'from you' : 'by Sakha'}
+              {historyLine(h)}
             </p>
           ))}
         </Card>
@@ -151,7 +138,11 @@ export function Memory() {
         </Card>
       ) : null}
       {known?.groups.map((group) => (
-        <Card key={group.domain} title={title(group.domain)} label={title(group.domain)}>
+        <Card
+          key={group.domain}
+          title={domainTitle(group.domain)}
+          label={domainTitle(group.domain)}
+        >
           <ul className="ps-list">{group.facts.map(row)}</ul>
         </Card>
       ))}
@@ -167,7 +158,7 @@ export function Memory() {
                   <li key={`${a.at}-${a.tool}`} className="ps-item">
                     <span>{a.tool.replaceAll('_', ' ')}</span>
                     <span className="ps-muted ps-small">
-                      {a.outcome}, {day(a.at)}
+                      {a.outcome}, {dayLabel(a.at)}
                     </span>
                   </li>
                 ))}

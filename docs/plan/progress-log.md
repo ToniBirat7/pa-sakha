@@ -142,6 +142,12 @@ The waveform moved from first to the voice step: the pill already draws with the
 80. The calendar time span and the deletion summary moved into `@pa-sakha/ts-core`, used by both apps.
 81. Verified by 3 new jest-expo tests, 2 shared-helper tests, a deliberate breakage, the web end-to-end suite on the shared text and the Android bundle.
 
+### Android app, part four (#39)
+
+82. "What Sakha knows" on Android, in a second tab next to Today: facts grouped by domain, guesses under "Is this right?" with a one-tap confirm, and on every fact Why (the words it came from, where and when, and its history), Correct in place and Delete; deleting a fact also closes its Why card.
+83. Domain titles, history lines and source lines moved into `@pa-sakha/ts-core`, used by the web Memory page too.
+84. Verified by 6 new jest-expo tests, 3 shared-helper tests, a deliberate breakage, and the web end-to-end suite on the shared text.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise
