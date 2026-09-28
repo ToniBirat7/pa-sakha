@@ -22,14 +22,28 @@ export function Connections() {
   const outcome = new URLSearchParams(window.location.search).get('calendar') ?? ''
 
   useEffect(() => {
+    // Right after connecting, the first sync runs in the background: check back until it
+    // lands, so "Last updated" appears without a reload.
     let current = true
-    must(api.GET('/v1/connectors'))
-      .then((list) => current && setCalendar(list[0] ?? null))
-      .catch((e: unknown) => current && setError(errorText(e)))
+    let tries = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = () =>
+      must(api.GET('/v1/connectors'))
+        .then((list) => {
+          if (!current) return
+          const found = list[0] ?? null
+          setCalendar(found)
+          const syncing =
+            outcome === 'connected' && found?.status === 'connected' && !found.synced_at
+          if (syncing && tries++ < 40) timer = setTimeout(() => void load(), 1500)
+        })
+        .catch((e: unknown) => current && setError(errorText(e)))
+    void load()
     return () => {
       current = false
+      clearTimeout(timer)
     }
-  }, [])
+  }, [outcome])
 
   const disconnect = async () => {
     try {

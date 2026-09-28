@@ -81,6 +81,8 @@ test('connecting Google Calendar puts the day on Today', async ({ page }) => {
   await expect(page).toHaveURL(/\/settings\?calendar=connected$/)
   await expect(card.getByRole('status')).toContainText('Google Calendar is connected')
   await expect(card.getByText('connected', { exact: true })).toBeVisible()
+  // The first sync runs in the background; the card says when it has landed.
+  await expect(card.getByText(/Last updated/)).toBeVisible({ timeout: 30_000 })
   await page.getByRole('link', { name: 'Today' }).click()
   const calendar = page.getByRole('region', { name: 'Calendar' })
   await expect(calendar).toContainText('Team offsite')

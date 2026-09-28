@@ -1,11 +1,14 @@
 import base64
+from typing import TYPE_CHECKING
 
 import boto3
 from botocore.exceptions import ClientError
-from mypy_boto3_kms import KMSClient
 
 from pa_sakha_core.crypto import KEY_BYTES, DecryptionError, KeyWrapper, LocalKeyWrapper
 from pa_sakha_core.settings import Settings
+
+if TYPE_CHECKING:  # stubs are a development dependency; the image does not have them
+    from mypy_boto3_kms import KMSClient
 
 
 class RootKeyNotConfiguredError(RuntimeError):
