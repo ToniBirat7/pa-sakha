@@ -18,6 +18,7 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 - `.venv/bin/python tools/license-check/check_licenses.py python` and `python3 tools/license-check/check_licenses.py node` - ADR 0014 gate
 - `.venv/bin/python -m pa_sakha_evals.membench run --system null|oracle|full-context`, `-m pa_sakha_evals.membench dumps --system null|oracle|model`, `-m pa_sakha_evals.decider --system null|oracle|model [--trial]`, `-m pa_sakha_evals.gate [--limit N] [--write-baseline]` (live regression gate, #37) and `-m pa_sakha_evals.speech sheet|stt|tts` - evals (evals/README.md)
 - `.venv/bin/python -m pa_sakha_core.debug read <capture id> --operator <name> --reason <why>` - break-glass read of a consented debug capture (#70); recorded and shown to the user
+- `.venv/bin/python -m pa_sakha_core.kpi` - launch-gate KPIs (#48), run as the metadata-only `pa_sakha_reporting` role
 - `python3 tools/cost-model/cost_model.py` - unit economics per user; update prices monthly
 - `.venv/bin/python -m pa_sakha_core.llm.smoke` - ping every tiered model endpoint (needs provider API keys; spends a few tokens)
 

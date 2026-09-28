@@ -7,14 +7,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
 from pa_sakha_core.db.models import DailyRitual, Item, Nudge, UserSettings
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.store import Sealer
-from pa_sakha_core.rituals import Priority, RitualContent
+from pa_sakha_core.rituals import Priority, RitualContent, mark_engaged
 
 router = APIRouter(tags=["rituals"])
 
@@ -124,7 +124,10 @@ async def accept_ritual(
         done = await db.scalar(
             update(DailyRitual)
             .where(DailyRitual.id == ritual_id)
-            .values(status="accepted")
+            .values(
+                status="accepted",
+                completed_at=func.coalesce(DailyRitual.completed_at, datetime.now(UTC)),
+            )
             .returning(DailyRitual.id)
         )
     if done is None:
@@ -139,6 +142,8 @@ async def _set_item(sessions: SessionsDep, user_id: UUID, item_id: UUID, **value
             .values(updated_at=datetime.now(UTC), **values)
             .returning(Item.id)
         )
+        if changed is not None:
+            await mark_engaged(db, user_id, datetime.now(UTC))
     if changed is None:
         raise _missing("open item")
 

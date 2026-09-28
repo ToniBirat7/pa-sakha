@@ -1,0 +1,214 @@
+"""The KPI report (#48) and the reporting role and spend roll-up (#71), in a database of their
+own, since the report counts every user."""
+
+import os
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, make_url, select, text
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from pa_sakha_core.db.accounts import create_account, delete_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import UsageDailyGlobal
+from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
+from pa_sakha_core.kpi import REPORTING_ROLE, report
+from pa_sakha_core.rituals import mark_engaged
+from pa_sakha_core.settings import Settings
+
+ADMIN = os.environ.get(
+    "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
+)
+DATABASE = "pasakha_kpi_test"
+INI = Path(__file__).parents[1] / "alembic.ini"
+NOW = datetime(2026, 9, 28, 12, 0, tzinfo=UTC)
+SIGNUP = NOW - timedelta(days=10)
+
+
+class Db:
+    owner: AsyncEngine
+    reporting: AsyncEngine
+    sessions: async_sessionmaker[AsyncSession]
+
+
+@pytest.fixture(scope="module")
+async def db() -> AsyncIterator[Db]:
+    admin = create_engine(ADMIN, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {DATABASE}"))
+    admin.dispose()
+    url = make_url(ADMIN).set(database=DATABASE).render_as_string(hide_password=False)
+    config = Config(str(INI))
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+    out = Db()
+    out.owner = create_async_engine(url)
+    out.reporting = create_async_engine(url, connect_args={"options": f"-c role={REPORTING_ROLE}"})
+    app = create_app_engine(Settings(database_url=url, environment="test"))
+    out.sessions = create_sessionmaker(app)
+    yield out
+    for engine in (out.owner, out.reporting, app):
+        await engine.dispose()
+
+
+async def _insert(db: Db, table: str, **values: Any) -> None:
+    columns = ", ".join(values)
+    params = ", ".join(f":{k}" for k in values)
+    async with db.owner.begin() as connection:
+        await connection.execute(text(f"INSERT INTO {table} ({columns}) VALUES ({params})"), values)
+
+
+async def _user(db: Db, keyring: Keyring, zone: str | None, created: datetime) -> UUID:
+    user = await create_account(db.sessions, keyring)
+    async with db.owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE users SET created_at = :c WHERE id = :u"), {"c": created, "u": user}
+        )
+    if zone:
+        await _insert(db, "user_settings", user_id=user, timezone=zone)
+    return user
+
+
+async def _ritual(
+    db: Db, user: UUID, kind: str, day: date, created: datetime, done: datetime | None
+) -> None:
+    await _insert(
+        db, "rituals", id=uuid7(), user_id=user, kind=kind, local_day=day, created_at=created,
+        completed_at=done, content=b"sealed",
+    )  # fmt: skip
+
+
+async def test_the_report_answers_the_launch_gate(db: Db, keyring: Keyring) -> None:
+    asha = await _user(db, keyring, "Asia/Kathmandu", SIGNUP)
+    await _user(db, keyring, "Europe/London", SIGNUP)  # signed up, never activated
+    day0 = SIGNUP.date()
+    await _ritual(
+        db, asha, "morning", day0, SIGNUP + timedelta(hours=1), SIGNUP + timedelta(hours=2)
+    )
+    for n in (0, 1):  # two evening check-ins in the first 3 days: activated
+        at = SIGNUP + timedelta(days=n, hours=10)
+        await _ritual(db, asha, "evening", day0 + timedelta(days=n), at, at + timedelta(minutes=5))
+    week = date(2026, 9, 21)  # a Monday: three completed rituals that week
+    for n in range(3):
+        at = datetime.combine(week + timedelta(days=n), datetime.min.time(), UTC) + timedelta(
+            hours=9
+        )
+        await _ritual(db, asha, "morning", week + timedelta(days=n), at, at)
+    for n, day in enumerate((1, 7)):  # active on day 1 and day 7 after signup
+        await _insert(
+            db, "messages", id=uuid7(), user_id=asha, role="user", kind="chat",
+            created_at=SIGNUP + timedelta(days=day, minutes=n), content=b"sealed",
+        )  # fmt: skip
+    for outcome in ("sent", "sent", "muted", "snoozed"):
+        await _insert(
+            db, "nudges", id=uuid7(), user_id=asha, kind="evening", local_day=NOW.date(),
+            sent_at=NOW - timedelta(days=1), outcome=outcome,
+        )  # fmt: skip
+    await _insert(
+        db, "model_calls", id=uuid7(), user_id=asha, at=NOW - timedelta(days=2), tier="fast",
+        endpoint="luna", model="gpt-6-luna", input_tokens=1000, cache_read_tokens=0,
+        cache_write_tokens=0, output_tokens=100, cost_usd=Decimal("0.0010"), registry_version=3,
+        fallback=False, zdr=False,
+    )  # fmt: skip
+
+    out = await report(db.reporting, weeks=8, now=NOW)
+    # The signup week counts too: its morning plan and two evening check-ins make three.
+    assert out.weekly_ritual_users == [("2026-09-14", 1), ("2026-09-21", 1)]
+    nepal = next(r for r in out.retention if r.cohort == "nepal")
+    world = next(r for r in out.retention if r.cohort == "global")
+    assert (nepal.signups, nepal.activated, nepal.d1, nepal.d7, nepal.d30) == (1, 1, 1.0, 1.0, None)
+    assert (world.signups, world.activated, world.d1) == (1, 0, None)
+    (evening,) = out.nudges
+    assert (evening.sent, evening.muted, evening.snoozed) == (4, 0.25, 0.25)
+    assert out.monthly_active == 1 and out.cogs_per_active_user_usd == Decimal("0.0010")
+    # A trailing 7 days from noon on the 28th: the 22nd and 23rd count, the 21st at 09:00 does not.
+    assert out.rituals_per_ritual_user_week == 2.0
+    assert "Weekly Ritual Users" in out.lines()
+
+
+async def test_the_reporting_role_never_reads_content(db: Db) -> None:
+    for table in ("rituals", "messages", "events", "facts", "items"):
+        async with db.reporting.connect() as connection:
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                await connection.execute(text(f"SELECT content FROM {table} LIMIT 1"))
+    async with db.reporting.connect() as connection:
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            await connection.execute(text("DELETE FROM usage_daily_global"))
+
+
+async def test_deleting_an_account_keeps_its_spend_without_the_user(
+    db: Db, keyring: Keyring
+) -> None:
+    user = await _user(db, keyring, "Asia/Kathmandu", NOW)
+    for cost in ("0.002", "0.003"):
+        await _insert(
+            db, "model_calls", id=uuid7(), user_id=user, at=datetime(2026, 9, 1, 8, tzinfo=UTC),
+            tier="agent", endpoint="sonnet5", model="claude-sonnet-5", input_tokens=500,
+            cache_read_tokens=0, cache_write_tokens=0, output_tokens=50,
+            cost_usd=Decimal(cost), registry_version=3, fallback=False, zdr=True,
+        )  # fmt: skip
+    await delete_account(db.sessions, keyring, user)
+    async with db.owner.connect() as connection:
+        rows = list(await connection.execute(select(UsageDailyGlobal)))
+        left = await connection.scalar(
+            text("SELECT count(*) FROM model_calls WHERE user_id = :u"), {"u": user}
+        )
+    assert [(r.day, r.tier, r.calls, r.output_tokens, r.cost_usd) for r in rows] == [
+        (date(2026, 9, 1), "agent", 2, 100, Decimal("0.00500000"))
+    ]
+    assert left == 0
+
+
+async def test_old_ledger_rows_retire_into_the_aggregate(db: Db, keyring: Keyring) -> None:
+    user = await _user(db, keyring, None, NOW)
+    old = datetime.now(UTC) - timedelta(days=400)
+    await _insert(
+        db, "model_calls", id=uuid7(), user_id=user, at=old, tier="batch", endpoint="gemini_flash",
+        model="gemini-3.8-flash", input_tokens=10, cache_read_tokens=0, cache_write_tokens=0,
+        output_tokens=1, cost_usd=Decimal("0.0001"), registry_version=3, fallback=False,
+        zdr=False,
+    )  # fmt: skip
+    async with db.sessions() as session:
+        retired = await session.scalar(text("SELECT retire_old_ledger()"))
+        await session.commit()
+    assert retired == 1
+    async with db.owner.connect() as connection:
+        kept = await connection.scalar(
+            text("SELECT calls FROM usage_daily_global WHERE tier = 'batch'")
+        )
+    assert kept == 1
+
+
+async def test_a_reply_after_an_evening_check_in_completes_it(db: Db, keyring: Keyring) -> None:
+    user = await _user(db, keyring, "Asia/Kathmandu", NOW - timedelta(days=1))
+    sent = NOW - timedelta(hours=1)
+    local_today = NOW.astimezone(ZoneInfo("Asia/Kathmandu")).date()
+    await _ritual(db, user, "evening", local_today, sent, None)
+
+    async def completed() -> datetime | None:
+        async with db.owner.connect() as connection:
+            return await connection.scalar(
+                text("SELECT completed_at FROM rituals WHERE user_id = :u"), {"u": user}
+            )
+
+    async with user_session(db.sessions, user) as session:
+        await mark_engaged(session, user, sent - timedelta(minutes=5))  # before it arrived
+    assert await completed() is None
+    async with user_session(db.sessions, user) as session:
+        await mark_engaged(session, user, NOW)
+    assert await completed() == NOW
