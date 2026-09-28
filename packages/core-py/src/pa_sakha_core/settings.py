@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     workos_api_key: SecretStr | None = None
     workos_client_id: str | None = None
     workos_issuer: str = "https://api.workos.com/"
+    workos_webhook_secret: SecretStr | None = None  # signs POST /v1/webhooks/workos
     # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
     # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
     mobile_redirect_uri: str = "app.pasakha:/oauth/callback"

@@ -1006,6 +1006,19 @@
         "title": "QuestionOut",
         "type": "object"
       },
+      "Received": {
+        "properties": {
+          "received": {
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "received"
+        ],
+        "title": "Received",
+        "type": "object"
+      },
       "RefreshIn": {
         "properties": {
           "refresh_token": {
@@ -2625,7 +2638,7 @@
     },
     "/v1/me": {
       "delete": {
-        "description": "Crypto-shred and delete everything we hold, then remove the WorkOS user.\n\nOur data is gone before the WorkOS call, so a WorkOS failure never leaves readable data.\nA retrying outbox for the WorkOS side is issue #65.",
+        "description": "Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.\n\nOur data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;\nthe queued workflow retries until WorkOS confirms (#65).",
         "operationId": "delete_me_v1_me_delete",
         "parameters": [
           {
@@ -3466,6 +3479,49 @@
         "summary": "Accept Ritual",
         "tags": [
           "rituals"
+        ]
+      }
+    },
+    "/v1/webhooks/workos": {
+      "post": {
+        "operationId": "workos_webhook_v1_webhooks_workos_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "WorkOS-Signature",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Workos-Signature",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Received"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workos Webhook",
+        "tags": [
+          "webhooks"
         ]
       }
     }

@@ -1,0 +1,167 @@
+"""Account deletion end to end (#65): our data first, then WorkOS, retried through outages;
+and the other way round, a user deleted in the WorkOS dashboard through the signed webhook."""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+from collections.abc import AsyncIterator, Callable, Mapping
+from dataclasses import dataclass
+
+import httpx2
+import pytest
+from api_harness import Api
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from workos import WorkOSError
+from workos.webhooks._verification import verify_header  # the SDK's own check, for parity
+from workos_fake import FakeWorkos
+
+from pa_sakha_api import workflows
+from pa_sakha_api.app import create_app
+from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes.webhooks import verified_event
+from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.settings import Settings
+
+SECRET = "whsec_test"
+Sessions = async_sessionmaker[AsyncSession]
+
+
+@dataclass
+class FlakyWorkos(FakeWorkos):
+    """WorkOS that fails the next `failures` deletions, as in an outage."""
+
+    failures: int = 0
+    attempts: int = 0
+
+    async def delete_user(self, subject: str) -> None:
+        self.attempts += 1
+        if self.failures:
+            self.failures -= 1
+            raise WorkOSError("service unavailable")
+        await super().delete_user(subject)
+
+
+@pytest.fixture(scope="module")
+async def deleting(database_url: str, sessions: Sessions) -> AsyncIterator[Api]:
+    """The API with DBOS running, fast retries, and a webhook secret."""
+    saved = (workflows.WORKOS_FIRST_RETRY, workflows.WORKOS_MAX_RETRY, workflows.WORKOS_ALERT_AFTER)
+    workflows.WORKOS_FIRST_RETRY, workflows.WORKOS_MAX_RETRY = 0.1, 0.2
+    workflows.WORKOS_ALERT_AFTER = 0.25
+    workos = FlakyWorkos()
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=database_url,
+        workos_webhook_secret=SecretStr(SECRET),
+    )
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    transport = httpx2.ASGITransport(app=app)
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            yield Api(client, workos, app)
+    finally:
+        workflows.WORKOS_FIRST_RETRY, workflows.WORKOS_MAX_RETRY = saved[:2]
+        workflows.WORKOS_ALERT_AFTER = saved[2]
+
+
+async def _until(check: Callable[[], bool], seconds: float = 15) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if check():
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("condition never held")
+
+
+async def test_deleting_the_account_cuts_off_tokens_and_deletes_the_workos_user(
+    deleting: Api,
+) -> None:
+    tokens = await deleting.sign_in("user_leaving")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+    # The access token has not expired yet, but the account no longer exists.
+    assert (await deleting.client.get("/v1/me", headers=headers)).status_code == 401
+    refresh = {"refresh_token": tokens["refresh_token"]}
+    assert (await deleting.client.post("/v1/auth/native/refresh", json=refresh)).status_code == 401
+    await _until(lambda: "user_leaving" in deleting.workos.deleted)
+    assert "session_user_leaving" in deleting.workos.revoked
+
+
+async def test_a_workos_outage_is_retried_until_it_passes_and_alerts_once(
+    deleting: Api, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert isinstance(deleting.workos, FlakyWorkos)
+    deleting.workos.failures, deleting.workos.attempts = 5, 0
+    headers = await deleting.adult("user_during_outage")
+    with caplog.at_level(logging.ERROR, logger="pa_sakha_api.workflows"):
+        assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+        await _until(lambda: "user_during_outage" in deleting.workos.deleted)
+    assert deleting.workos.attempts == 6
+    alerts = [r.getMessage() for r in caplog.records if "pending" in r.getMessage()]
+    assert len(alerts) == 1 and "user_during_outage" not in alerts[0]
+
+
+def _signed(event: Mapping[str, object], *, secret: str = SECRET, age: float = 0) -> dict[str, str]:
+    body = json.dumps(event)
+    issued = str(int((time.time() - age) * 1000))
+    digest = hmac.new(secret.encode(), f"{issued}.{body}".encode(), hashlib.sha256).hexdigest()
+    return {"body": body, "WorkOS-Signature": f"t={issued}, v1={digest}"}
+
+
+async def _post(api: Api, signed: dict[str, str]) -> httpx2.Response:
+    headers = {"WorkOS-Signature": signed["WorkOS-Signature"], "content-type": "application/json"}
+    return await api.client.post("/v1/webhooks/workos", content=signed["body"], headers=headers)
+
+
+async def test_a_user_deleted_in_workos_loses_their_data(deleting: Api, sessions: Sessions) -> None:
+    headers = await deleting.adult("user_gone_in_dashboard")
+    assert await find_identity(sessions, PROVIDER, "user_gone_in_dashboard") is not None
+    event = {"id": "event_1", "event": "user.deleted", "data": {"id": "user_gone_in_dashboard"}}
+    response = await _post(deleting, _signed(event))
+    assert (response.status_code, response.json()) == (200, {"received": True})
+    assert await find_identity(sessions, PROVIDER, "user_gone_in_dashboard") is None
+    assert (await deleting.client.get("/v1/me", headers=headers)).status_code == 401
+    # WorkOS retries deliveries: a second one, or one for a stranger, is a quiet no-op.
+    assert (await _post(deleting, _signed(event))).status_code == 200
+    stranger = {"event": "user.deleted", "data": {"id": "user_never_seen"}}
+    assert (await _post(deleting, _signed(stranger))).status_code == 200
+
+
+async def test_unsigned_forged_or_stale_webhooks_are_refused(
+    deleting: Api, sessions: Sessions
+) -> None:
+    await deleting.adult("user_targeted")
+    event = {"event": "user.deleted", "data": {"id": "user_targeted"}}
+    forged = _signed(event, secret="whsec_attacker")
+    stale = _signed(event, age=600)
+    unsigned = {"body": json.dumps(event), "WorkOS-Signature": ""}
+    for attempt in (forged, stale, unsigned):
+        assert (await _post(deleting, attempt)).status_code == 401
+    assert await find_identity(sessions, PROVIDER, "user_targeted") is not None
+
+
+async def test_without_a_secret_the_webhook_is_off(api: Api) -> None:
+    event = {"event": "user.deleted", "data": {"id": "user_x"}}
+    assert (await _post(api, _signed(event))).status_code == 503
+
+
+def test_our_signature_check_agrees_with_the_sdk() -> None:
+    signed = _signed({"event": "user.created", "data": {"id": "user_y"}})
+    body, header = signed["body"].encode(), signed["WorkOS-Signature"]
+    verify_header(event_body=body, event_signature=header, secret=SECRET)  # raises if wrong
+    assert verified_event(body, header, SECRET, time.time()) is not None
+    tampered = body.replace(b"user_y", b"user_z")
+    with pytest.raises(ValueError, match="Signature hash"):
+        verify_header(event_body=tampered, event_signature=header, secret=SECRET)
+    assert verified_event(tampered, header, SECRET, time.time()) is None

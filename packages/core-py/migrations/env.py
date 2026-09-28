@@ -8,7 +8,9 @@ from pa_sakha_core.settings import Settings
 
 config = context.config
 if config.config_file_name:
-    fileConfig(config.config_file_name)
+    # Keep loggers that exist already: migrating in-process (tests, the e2e server) must not
+    # silence the app's own warnings.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 url = config.get_main_option("sqlalchemy.url") or Settings().database_url
 
 

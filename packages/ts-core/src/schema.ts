@@ -374,10 +374,10 @@ export interface paths {
         post?: never;
         /**
          * Delete Me
-         * @description Crypto-shred and delete everything we hold, then remove the WorkOS user.
+         * @description Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.
          *
-         *     Our data is gone before the WorkOS call, so a WorkOS failure never leaves readable data.
-         *     A retrying outbox for the WorkOS side is issue #65.
+         *     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
+         *     the queued workflow retries until WorkOS confirms (#65).
          */
         delete: operations["delete_me_v1_me_delete"];
         options?: never;
@@ -579,6 +579,23 @@ export interface paths {
         put?: never;
         /** Accept Ritual */
         post: operations["accept_ritual_v1_rituals__ritual_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhooks/workos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Workos Webhook */
+        post: operations["workos_webhook_v1_webhooks_workos_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1010,6 +1027,11 @@ export interface components {
             kind: string;
             /** Prompt */
             prompt: string;
+        };
+        /** Received */
+        Received: {
+            /** Received */
+            received: boolean;
         };
         /** RefreshIn */
         RefreshIn: {
@@ -2433,6 +2455,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workos_webhook_v1_webhooks_workos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "WorkOS-Signature"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Received"];
+                };
             };
             /** @description Validation Error */
             422: {
