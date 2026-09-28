@@ -83,7 +83,11 @@ def python_licenses() -> dict[str, str]:
 
 def node_licenses() -> dict[str, str]:
     output = subprocess.run(
-        ["pnpm", "licenses", "list", "--json"], check=True, capture_output=True, text=True
+        ["pnpm", "licenses", "list", "--json"],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout
     listing: dict[str, list[dict[str, object]]] = json.loads(output)
     return {str(pkg["name"]): license for license, pkgs in listing.items() for pkg in pkgs}
@@ -97,6 +101,7 @@ def rust_licenses() -> dict[str, str]:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout
     packages: list[dict[str, object]] = json.loads(output)["packages"]
     # Older crates write "MIT/Apache-2.0" for "MIT OR Apache-2.0".
