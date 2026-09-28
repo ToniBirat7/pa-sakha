@@ -32,6 +32,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   }
   let items = [item('i1', 'Pay rent'), item('i2', 'Idea for the talk', 'note')]
   let ritual = morning
+  let events: Schemas['CalendarEventOut'][] = []
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
     signIn: jest.fn(() => set({ signedIn: true })),
@@ -40,10 +41,23 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     capture: jest.fn(() =>
       Promise.resolve({ id: 'd1', status: 'queued' as const, message: 'Got it.' }),
     ),
-    settle: jest.fn(() =>
-      Promise.resolve({ id: 'd1', status: 'done' as const, message: 'Sorted 1 item.' }),
-    ),
-    today: jest.fn(() => Promise.resolve({ rituals: [ritual], items })),
+    settle: jest.fn(() => {
+      items = [...items, item('i3', 'Call Sita about rent')]
+      return Promise.resolve({
+        id: 'd1',
+        status: 'done' as const,
+        message: 'Sorted 1 item.',
+        items: [item('i3', 'Call Sita about rent')],
+      })
+    }),
+    forget: jest.fn(() => {
+      items = items.filter((i) => i.id !== 'i3')
+      return Promise.resolve({ items: 1, facts: 2, facts_kept: 0, people: 1 })
+    }),
+    today: jest.fn(() => Promise.resolve({ rituals: [ritual], items, events })),
+    showEvents: (next: Schemas['CalendarEventOut'][]) => {
+      events = next
+    },
     act: jest.fn((id: string) => {
       items = items.filter((i) => i.id !== id)
       return Promise.resolve()
@@ -144,5 +158,47 @@ describe('Today', () => {
       'Done: Pay rent',
       'Done: Idea for the talk',
     ])
+  })
+})
+
+describe('the last capture and the calendar', () => {
+  it('shows what a capture became, and deletes it with what came from it', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.changeText(await screen.findByLabelText('Capture'), 'call Sita about rent')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Last capture')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Done: Call Sita about rent' })).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Delete what I said' }))
+    expect(
+      await screen.findByText('Deleted what you said, with 1 item and 2 memories from it.'),
+    ).toBeOnTheScreen()
+    expect(session.forget).toHaveBeenCalledWith('d1')
+    expect(screen.queryByText('Last capture')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Done: Call Sita about rent' })).toBeNull()
+  })
+
+  it('shows the calendar only when the day has events', async () => {
+    const empty = fakeSession(signedIn)
+    const { unmount } = render(<Home session={empty} />)
+    await screen.findByText('Morning plan')
+    expect(screen.queryByText('Calendar')).toBeNull()
+    unmount()
+    const busy = fakeSession(signedIn)
+    busy.showEvents([
+      {
+        title: 'Supervisor meeting',
+        location: 'Room 4',
+        start: '2026-09-29T03:15:00Z',
+        end: '2026-09-29T04:15:00Z',
+        all_day: false,
+      },
+      { title: 'Dashain', location: '', start: '', end: '', all_day: true },
+    ])
+    render(<Home session={busy} />)
+    expect(await screen.findByText('Calendar')).toBeOnTheScreen()
+    expect(screen.getByText(/Supervisor meeting/)).toBeOnTheScreen()
+    expect(screen.getByText(/\(Room 4\)/)).toBeOnTheScreen()
+    expect(screen.getByText(/All day/)).toBeOnTheScreen()
   })
 })

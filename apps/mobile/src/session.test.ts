@@ -37,6 +37,9 @@ function fakeApi() {
     }
     if (path.startsWith('/v1/dumps/')) {
       if (!bearer) return json(401, {})
+      if (request.method === 'DELETE') {
+        return json(200, { items: 1, facts: 2, facts_kept: 1, people: 0 })
+      }
       state.sortedAfter -= 1
       const status = state.sortedAfter > 0 ? 'queued' : 'done'
       return json(200, {
@@ -88,6 +91,18 @@ function fakeApi() {
                 priorities: [{ item_id: 'i1', title: 'Pay rent', why: 'due today' }],
                 status: 'sent',
                 text: 'Good morning.',
+              },
+            ])
+          : json(401, {})
+      case '/v1/calendar/today':
+        return bearer
+          ? json(200, [
+              {
+                title: 'Standup',
+                location: null,
+                start: '2026-09-29T03:15:00Z',
+                end: '2026-09-29T03:30:00Z',
+                all_day: false,
               },
             ])
           : json(401, {})
@@ -258,6 +273,13 @@ describe('today', () => {
     const today = await session.today()
     expect(today.rituals.map((r) => r.kind)).toEqual(['morning'])
     expect(today.items.map((i) => i.title)).toEqual(['Pay rent'])
+    expect(today.events.map((e) => e.title)).toEqual(['Standup'])
+  })
+
+  it('deletes a capture and says what went with it', async () => {
+    const { api, session } = await signedIn()
+    expect(await session.forget('d1')).toEqual({ items: 1, facts: 2, facts_kept: 1, people: 0 })
+    expect(api.calls.at(-1)?.path).toBe('/v1/dumps/d1')
   })
 
   it('shares one refresh between calls that expire together', async () => {

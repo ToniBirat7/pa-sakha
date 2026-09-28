@@ -22,7 +22,11 @@ export type Platform = {
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
-export type Today = { rituals: Schemas['RitualOut'][]; items: Schemas['ItemOut'][] }
+export type Today = {
+  rituals: Schemas['RitualOut'][]
+  items: Schemas['ItemOut'][]
+  events: Schemas['CalendarEventOut'][]
+}
 export type ItemAction = 'done' | 'snooze' | 'drop'
 
 const SORTING_FOR_MS = 60_000
@@ -143,13 +147,20 @@ export class Session {
     return current
   }
 
-  /** Today's rituals and every open item. */
+  /** Today's rituals, every open item, and the day's calendar (empty until connected). */
   async today(): Promise<Today> {
-    const [rituals, items] = await Promise.all([
+    const [rituals, items, events] = await Promise.all([
       this.authed(() => this.api.GET('/v1/rituals/today')),
       this.authed(() => this.api.GET('/v1/items')),
+      this.authed(() => this.api.GET('/v1/calendar/today')),
     ])
-    return { rituals: need(rituals), items: need(items) }
+    return { rituals: need(rituals), items: need(items), events: need(events) }
+  }
+
+  /** "Delete what I said": the capture, its items, and memories only it supported. */
+  async forget(dumpId: string): Promise<Schemas['DeletedOut']> {
+    const params = { path: { event_id: dumpId } }
+    return need(await this.authed(() => this.api.DELETE('/v1/dumps/{event_id}', { params })))
   }
 
   async act(itemId: string, action: ItemAction, now: Date = new Date()): Promise<void> {

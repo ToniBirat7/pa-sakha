@@ -1,4 +1,4 @@
-import { itemMeta, kindLabel, tomorrowMorning } from '@pa-sakha/ts-core'
+import { deletedSummary, eventSpan, itemMeta, kindLabel, tomorrowMorning } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas, zone } from '../api'
@@ -7,12 +7,6 @@ type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']
 type Dump = Schemas['DumpOut']
 type CalendarEvent = Schemas['CalendarEventOut']
-
-const clock = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
-const span = (e: CalendarEvent) => (e.all_day ? 'All day' : `${clock(e.start)} - ${clock(e.end)}`)
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -91,9 +85,7 @@ export function Today() {
         api.DELETE('/v1/dumps/{event_id}', { params: { path: { event_id: id } } }),
       )
       setDump(null)
-      setUndone(
-        `Deleted what you said, with ${plural(gone.items, 'item', 'items')} and ${plural(gone.facts, 'memory', 'memories')} from it.`,
-      )
+      setUndone(deletedSummary(gone))
       await load()
     } catch (e) {
       setError(errorText(e))
@@ -157,7 +149,7 @@ export function Today() {
                   {e.title}
                   {e.location ? <span className="ps-muted"> ({e.location})</span> : null}
                 </span>
-                <span className="ps-muted ps-small">{span(e)}</span>
+                <span className="ps-muted ps-small">{eventSpan(e)}</span>
               </li>
             ))}
           </ul>

@@ -1,19 +1,25 @@
-import type { Schemas } from '@pa-sakha/ts-core'
+import { deletedSummary, eventSpan, kindLabel, type Schemas } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshControl, ScrollView, Text, TextInput } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
 
-export type TodaySession = Pick<Session, 'today' | 'act' | 'accept' | 'capture' | 'settle'>
+export type TodaySession = Pick<
+  Session,
+  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget'
+>
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Capture at the top, then today's rituals, then everything still open. */
+/** Capture at the top, then the last capture, the calendar, today's rituals, and everything
+ * still open. */
 export function Today({ session, onSignOut }: { session: TodaySession; onSignOut: () => void }) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
   const [items, setItems] = useState<Schemas['ItemOut'][]>([])
+  const [events, setEvents] = useState<Schemas['CalendarEventOut'][]>([])
+  const [dump, setDump] = useState<Schemas['DumpOut'] | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [text, setText] = useState('')
@@ -26,6 +32,7 @@ export function Today({ session, onSignOut }: { session: TodaySession; onSignOut
       const today = await session.today()
       setRituals(today.rituals)
       setItems(today.items)
+      setEvents(today.events)
       setLoaded(true)
       setError('')
     } catch (e) {
@@ -49,10 +56,11 @@ export function Today({ session, onSignOut }: { session: TodaySession; onSignOut
     setBusy(true)
     setError('')
     try {
-      const dump = await session.capture(value)
+      const saved = await session.capture(value)
       setText('')
-      setNote(dump.message)
-      setNote((await session.settle(dump)).message)
+      setNote('')
+      setDump(saved)
+      setDump(await session.settle(saved))
       await load()
     } catch (e) {
       // The words stay in the box so they can be sent again.
@@ -72,6 +80,18 @@ export function Today({ session, onSignOut }: { session: TodaySession; onSignOut
       void load()
     } catch (e) {
       setItems((now) => [...now.slice(0, index), item, ...now.slice(index)])
+      setError(message(e))
+    }
+  }
+
+  const forget = async (id: string) => {
+    setError('')
+    try {
+      const gone = await session.forget(id)
+      setDump(null)
+      setNote(deletedSummary(gone))
+      await load()
+    } catch (e) {
       setError(message(e))
     }
   }
@@ -133,6 +153,50 @@ export function Today({ session, onSignOut }: { session: TodaySession; onSignOut
         <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
           {error}
         </Text>
+      ) : null}
+      {dump ? (
+        <Card
+          title={dump.status === 'queued' ? 'Sorting' : 'Last capture'}
+          actions={
+            dump.status === 'queued' ? null : (
+              <Button
+                variant="secondary"
+                label="Delete what I said"
+                onPress={() => void forget(dump.id)}
+              />
+            )
+          }
+        >
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{
+              color: dump.status === 'paused' ? color.danger : color.text,
+              fontSize: font.size.md,
+            }}
+          >
+            {dump.message}
+          </Text>
+          {dump.items?.map((item) => (
+            <Text key={item.id} style={{ color: color.text, fontSize: font.size.md }}>
+              <Text style={{ color: color.accent, fontWeight: '600' }}>{kindLabel(item.kind)}</Text>{' '}
+              {item.title}
+            </Text>
+          ))}
+        </Card>
+      ) : null}
+      {events.length ? (
+        <Card title="Calendar">
+          {events.map((e) => (
+            <Text
+              key={`${e.start}-${e.title}`}
+              style={{ color: color.text, fontSize: font.size.md }}
+            >
+              <Text style={{ color: color.textMuted }}>{eventSpan(e)} </Text>
+              {e.title}
+              {e.location ? <Text style={{ color: color.textMuted }}> ({e.location})</Text> : null}
+            </Text>
+          ))}
+        </Card>
       ) : null}
       {rituals.map((r) => (
         <RitualCard key={r.id} ritual={r} onAccept={() => void accept(r.id)} />

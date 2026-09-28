@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from './api'
-import { itemMeta, kindLabel, tomorrowMorning } from './items'
+import { deletedSummary, eventSpan, itemMeta, kindLabel, tomorrowMorning } from './items'
 
 const item = (over: Partial<Schemas['ItemOut']>): Schemas['ItemOut'] => ({
   id: 'i1',
@@ -34,6 +34,23 @@ describe('items', () => {
     const at = new Date(tomorrowMorning(new Date(2026, 8, 30, 22, 15)))
     expect([at.getFullYear(), at.getMonth(), at.getDate(), at.getHours(), at.getMinutes()]).toEqual(
       [2026, 9, 1, 9, 0],
+    )
+  })
+})
+
+describe('calendar and deletion text', () => {
+  it('spans an event, or says all day', () => {
+    const event = { title: 'Standup', location: '', all_day: false }
+    const span = eventSpan({ ...event, start: '2026-09-29T03:15:00Z', end: '2026-09-29T03:45:00Z' })
+    expect(span).toMatch(/^\S.* - \S.*$/)
+    expect(eventSpan({ ...event, all_day: true, start: '', end: '' })).toBe('All day')
+  })
+  it('counts what a deletion took, in words', () => {
+    expect(deletedSummary({ items: 1, facts: 2, facts_kept: 0, people: 0 })).toBe(
+      'Deleted what you said, with 1 item and 2 memories from it.',
+    )
+    expect(deletedSummary({ items: 0, facts: 1, facts_kept: 3, people: 1 })).toBe(
+      'Deleted what you said, with 0 items and 1 memory from it.',
     )
   })
 })

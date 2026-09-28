@@ -32,3 +32,18 @@ export function tomorrowMorning(now: Date = new Date()): string {
   at.setHours(9, 0, 0, 0)
   return at.toISOString()
 }
+
+const clock = (at: string) =>
+  new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
+
+/** "All day", or the start and end times in the device's own clock. */
+export function eventSpan(event: Schemas['CalendarEventOut']): string {
+  return event.all_day ? 'All day' : `${clock(event.start)} - ${clock(event.end)}`
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** What "Delete what I said" took with it. */
+export function deletedSummary(gone: Schemas['DeletedOut']): string {
+  return `Deleted what you said, with ${plural(gone.items, 'item', 'items')} and ${plural(gone.facts, 'memory', 'memories')} from it.`
+}

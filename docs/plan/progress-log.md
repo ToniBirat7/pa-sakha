@@ -135,6 +135,13 @@ The waveform moved from first to the voice step: the pill already draws with the
 76. The item labels and the "tomorrow morning" time moved into `@pa-sakha/ts-core`, so the web app and the Android app say the same thing.
 77. Verified by 7 new jest-expo tests (session: today, the shared refresh, snooze time, refused actions, waiting for sorting; screen: the plan and accept, a sort then reload, a done row leaving before the API answers, a refused row coming back in place), 3 shared-helper tests, 2 deliberate breakages, the web end-to-end suite on the shared helpers and the Android bundle.
 
+### Android app, part three (#39)
+
+78. A second pasted review was checked first: its memory endpoints were wrong (they live under `/v1/memory/facts/{id}`, and a correction is a `PATCH` with the new value), its disk clean-up would also have removed the images and build cache of other projects on this machine, so it was not run, and the Android scope still includes notifications, the widget, voice and the assistant role (#40 to #43).
+79. Today on Android now keeps the last capture in a card with the items it became and "Delete what I said", which removes the capture, its items and the memories only it supported, and says what went with it; the day's calendar appears as a card when there are events and takes no room otherwise.
+80. The calendar time span and the deletion summary moved into `@pa-sakha/ts-core`, used by both apps.
+81. Verified by 3 new jest-expo tests, 2 shared-helper tests, a deliberate breakage, the web end-to-end suite on the shared text and the Android bundle.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise
