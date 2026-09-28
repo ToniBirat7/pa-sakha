@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     database_app_role: str = "pa_sakha_app"
     # Base64 32-byte root key for the local key wrapper (dev and test only; KMS elsewhere).
     local_root_key: SecretStr | None = None
+    # AWS KMS key (id, ARN or alias) that wraps data keys in staging and production.
+    kms_key_id: str | None = None
 
     # Sign-in (ADR 0016). "dev" trusts `dev:<subject>` bearer tokens and is refused outside
     # local and test; "workos" verifies AuthKit JWTs.

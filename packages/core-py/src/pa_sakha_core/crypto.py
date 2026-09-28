@@ -32,6 +32,12 @@ class KeyWrapper(Protocol):
     @property
     def key_id(self) -> str: ...
 
+    @property
+    def remote(self) -> bool:
+        """True when wrapping is a network call (KMS): the keyring runs it off the event loop
+        and caches unwrapped keys briefly."""
+        ...
+
     def wrap(self, dek: bytes, *, aad: bytes) -> bytes: ...
 
     def unwrap(self, wrapped: bytes, *, aad: bytes) -> bytes: ...
@@ -49,6 +55,10 @@ class LocalKeyWrapper:
     @property
     def key_id(self) -> str:
         return self._key_id
+
+    @property
+    def remote(self) -> bool:
+        return False
 
     def wrap(self, dek: bytes, *, aad: bytes) -> bytes:
         nonce = os.urandom(_NONCE_BYTES)

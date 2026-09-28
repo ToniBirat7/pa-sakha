@@ -79,6 +79,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 42. Starting containers and generating keys on this machine was refused by the local permission settings, so the stack is verified in CI instead.
 43. The AWS shape is [ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md), Proposed (Q-24): ECS Fargate, RDS for PostgreSQL 18, Secrets Manager and KMS, in OpenTofu; the infrastructure code waits for it and the AWS account.
 
+### KMS key wrapper (#18, part two)
+
+44. Staging and production now wrap user data keys with an AWS KMS key (`PA_SAKHA_KMS_KEY_ID`); each wrap is bound to its user and key version through KMS encryption context, so a wrapped key moved to another user's row does not unwrap.
+45. KMS calls run off the event loop, and unwrapped keys are cached for 60 seconds so a request does not pay a KMS round trip per sealed row; a key row is always looked up first, so a shred takes effect at once in every process.
+46. Verified against a mocked KMS (moto) by 3 tests and 2 deliberate breakages.
+47. The disk of this machine filled up during the session (another project's image builds) and stopped the dev database; it recovered cleanly, and only this session's own images and browser build were removed to make room.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

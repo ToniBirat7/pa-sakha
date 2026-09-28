@@ -10,6 +10,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "cryptography>=45",
   "httpx2>=2.13",
+  "boto3>=1.43",
   "alembic>=1.16",
   "pydantic-ai-slim[anthropic,openai,google,typesafe]>=2.50",
   "opentelemetry-sdk>=1.44",
