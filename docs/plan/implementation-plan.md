@@ -17,7 +17,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2 Core loop (text) | API core loop, web app, consolidation and decider built | 8 / 16 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come). Open: calendar (#33), evals in CI (#37), model-backed consolidation (#101), #65, #70 |
+| M2 Core loop (text) | API core loop, web app, consolidation, decider and deletion outbox built | 9 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come). Open: calendar (#33), evals in CI (#37), model-backed consolidation (#101), #70 |
 | M3-M7 | Not started | - | unchanged | Follow-up added: #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
@@ -25,7 +25,7 @@ The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) pass
 
 Founder actions that now gate progress:
 
-1. WorkOS project, keys and redirect URIs (#15); product domain and app ids (#66).
+1. WorkOS project, keys and redirect URIs (#15), plus a webhook endpoint for `user.deleted` at `/v1/webhooks/workos` with its secret in `PA_SAKHA_WORKOS_WEBHOOK_SECRET` (#65); product domain and app ids (#66).
 2. Logfire EU project and write token (#17); Logfire lists custom DPAs only on Enterprise, so ask sales which plan includes one ([12 section 5](../research/12-legal-drafting-facts.md)).
 3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
 4. Provider API keys for the live model smoke test; ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed. Also request TypeSafe Jev early access for the decider trial (#36).

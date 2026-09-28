@@ -21,6 +21,7 @@ from pa_sakha_api.routes import (
     memory,
     onboarding,
     rituals,
+    webhooks,
 )
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core.db.keyring import Keyring
@@ -72,7 +73,7 @@ def create_app(
             llm = LlmRuntime(router, app.state.sessions, tracer_provider)
         app.state.runtime = llm
         if run_workflows:
-            deps = workflows.Deps(llm, app.state.sessions, app.state.keyring)
+            deps = workflows.Deps(llm, app.state.sessions, app.state.keyring, app.state.provider)
             await workflows.start(settings, deps)
         try:
             yield
@@ -110,4 +111,5 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(rituals.router)
     app.include_router(onboarding.router)
+    app.include_router(webhooks.router)
     return app

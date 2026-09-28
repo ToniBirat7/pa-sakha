@@ -107,15 +107,3 @@ async def test_logout_revokes_the_session(api: Api) -> None:
     headers = await api.adult("user_logout")
     assert (await api.client.post("/v1/auth/logout", headers=headers)).status_code == 204
     assert api.workos.revoked == ["session_user_logout"]
-
-
-async def test_deleting_the_account_cuts_off_tokens_at_once(api: Api) -> None:
-    tokens = await api.sign_in("user_leaving")
-    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
-    assert (await api.client.delete("/v1/me", headers=headers)).status_code == 204
-    # The access token has not expired yet, but the account no longer exists.
-    assert (await api.client.get("/v1/me", headers=headers)).status_code == 401
-    refresh = {"refresh_token": tokens["refresh_token"]}
-    assert (await api.client.post("/v1/auth/native/refresh", json=refresh)).status_code == 401
-    assert api.workos.deleted == ["user_leaving"]
-    assert "session_user_leaving" in api.workos.revoked

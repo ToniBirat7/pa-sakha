@@ -42,6 +42,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 20. First decision, turn routing (`needs_agent`), with a labelled set of 44 turns in four styles and a calibration that finds the lowest threshold holding 0.9 precision; nothing routes on it until a model run holds the bar.
 21. Verified by 17 new tests (a fake decision model for Jev: confidence read-out, metering, hand-off to the language model when it fails) and 4 deliberate breakages; a debugging detour found that decision models, unlike the function test model, honour `ALLOW_MODEL_REQUESTS`.
 
+### Account deletion outbox (#65)
+
+22. `DELETE /v1/me` still crypto-shreds our data first, then queues a DBOS workflow that revokes the session and deletes the WorkOS user, retrying with durable sleeps (30 seconds doubling to an hour) until WorkOS confirms or reports the user gone; its input is the WorkOS user id alone, which leads to nothing of ours once the account is shredded.
+23. A deletion pending for over 24 hours logs one error-level alert that names no user.
+24. `POST /v1/webhooks/workos` checks the HMAC signature (at most three minutes old) and crypto-shreds the account of a user deleted in the WorkOS dashboard; repeated or unknown deliveries are quiet no-ops, and without `PA_SAKHA_WORKOS_WEBHOOK_SECRET` the endpoint answers 503.
+25. A bug found on the way: Alembic's `fileConfig` disabled every logger that already existed, so any in-process migration (the test run, the e2e server) silenced the app's own warnings; it now keeps them.
+26. Verified by 6 new tests (a simulated outage of five failures, forged, stale and unsigned webhooks, parity with the WorkOS SDK's own signature check) and 4 deliberate breakages.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

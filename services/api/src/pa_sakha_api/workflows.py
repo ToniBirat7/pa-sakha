@@ -1,5 +1,5 @@
-"""Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28), rituals (#29) and
-nightly consolidation (#31).
+"""Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28), rituals (#29),
+nightly consolidation (#31) and the WorkOS side of account deletion (#65).
 
 DBOS checkpoints workflow inputs, step outputs and step errors in its own `dbos` schema,
 unsealed and outside crypto-shred. So workflows take ids and a time zone only, steps return a
@@ -7,6 +7,8 @@ status code, and step errors are replaced by their type name before DBOS stores 
 """
 
 import asyncio
+import contextlib
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -15,7 +17,9 @@ from uuid import UUID
 
 from dbos import DBOS, SetWorkflowID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from workos import WorkOSError
 
+from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.db.keyring import Keyring
@@ -39,6 +43,7 @@ from pa_sakha_core.rituals import (
 )
 from pa_sakha_core.settings import Settings
 
+log = logging.getLogger(__name__)
 QUEUE = "extract"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
@@ -54,6 +59,7 @@ class Deps:
     runtime: LlmRuntime
     sessions: async_sessionmaker[AsyncSession]
     keyring: Keyring
+    provider: AuthProvider
 
 
 _deps: Deps | None = None
@@ -234,6 +240,52 @@ async def consolidation_sweep(scheduled_at: datetime, context: object) -> None:
     for user_id, day in await find_nights():
         with SetWorkflowID(f"night-{user_id}-{day}"):
             await DBOS.enqueue_workflow_async(QUEUE, night, user_id, day)
+
+
+# WorkOS side of an account deletion: our data is already gone; the workflow input is the
+# WorkOS user id and session id, which no longer lead to anything of ours.
+WORKOS_FIRST_RETRY = 30.0  # seconds, doubling to WORKOS_MAX_RETRY
+WORKOS_MAX_RETRY = 3600.0
+WORKOS_ALERT_AFTER = 24 * 3600.0
+
+
+@DBOS.step()
+async def delete_in_workos(subject: str, session_id: str) -> bool:
+    """True once WorkOS has no such user (deleted now, or already gone)."""
+    provider = _get().provider
+    with contextlib.suppress(WorkOSError):  # the session may have expired or gone with the user
+        await provider.revoke(session_id)
+    try:
+        await provider.delete_user(subject)
+    except WorkOSError:
+        return False
+    return True
+
+
+@DBOS.step()
+async def alert_pending_deletion() -> None:
+    # An error-level record is the alert; it names no user.
+    log.error("a WorkOS user deletion has been pending for over 24 hours (#65)")
+
+
+@DBOS.workflow()
+async def forget_in_workos(subject: str, session_id: str) -> bool:
+    """Retry until WorkOS confirms, with durable sleeps that survive restarts."""
+    delay, waited, alerted = WORKOS_FIRST_RETRY, 0.0, False
+    while not await delete_in_workos(subject, session_id):
+        if waited >= WORKOS_ALERT_AFTER and not alerted:
+            await alert_pending_deletion()
+            alerted = True
+        await DBOS.sleep_async(delay)
+        waited += delay
+        delay = min(delay * 2, WORKOS_MAX_RETRY)
+    return True
+
+
+async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
+    """Once per WorkOS user: the workflow id is derived from the subject."""
+    with SetWorkflowID(f"workos-delete-{subject}"):
+        await DBOS.enqueue_workflow_async(QUEUE, forget_in_workos, subject, session_id)
 
 
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
