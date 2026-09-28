@@ -7,7 +7,9 @@
 
 pub mod api;
 pub mod auth;
+pub mod settings;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -15,22 +17,17 @@ use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
 use api::{Api, ApiError, Dump};
+use settings::{DEFAULT_HOTKEY, Settings, parse_hotkey};
 
 const VAULT: &str = "app.pasakha.desktop";
 const PILL: &str = "pill";
-/// Tentative default: M4 picks the shipping default by testing against common app and system
-/// shortcuts, and users can change it (vision, Surfaces).
-const HOTKEY_LABEL: &str = "Ctrl+Alt+Space";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
-
-fn hotkey() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
-}
 
 fn api_url() -> &'static str {
     option_env!("PA_SAKHA_API_URL").unwrap_or("http://127.0.0.1:8000")
@@ -42,10 +39,17 @@ struct Session {
     adult: bool,
 }
 
+struct Hotkey {
+    shortcut: Shortcut,
+    label: String,
+}
+
 struct AppState {
     api: Api,
     session: Mutex<Session>,
     muted: AtomicBool,
+    hotkey: std::sync::Mutex<Hotkey>,
+    settings_path: PathBuf,
 }
 
 #[derive(Serialize)]
@@ -53,7 +57,8 @@ struct Status {
     signed_in: bool,
     adult: bool,
     muted: bool,
-    hotkey: &'static str,
+    hotkey: String,
+    starts_at_login: bool,
 }
 
 fn vault(name: &str) -> Option<keyring::Entry> {
@@ -103,20 +108,48 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     Ok(tokens.access_token)
 }
 
-async fn current(state: &AppState) -> Status {
+async fn current(app: &AppHandle, state: &AppState) -> Status {
     let mut session = state.session.lock().await;
     let signed_in = access(state, &mut session).await.is_ok();
     Status {
         signed_in,
         adult: signed_in && session.adult,
         muted: state.muted.load(Ordering::Relaxed),
-        hotkey: HOTKEY_LABEL,
+        hotkey: state.hotkey.lock().expect("hotkey lock").label.clone(),
+        starts_at_login: app.autolaunch().is_enabled().unwrap_or(false),
     }
 }
 
 #[tauri::command]
-async fn status(state: State<'_, AppState>) -> Result<Status, String> {
-    Ok(current(&state).await)
+async fn status(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
+    Ok(current(&app, &state).await)
+}
+
+/// Swaps the capture shortcut: the new one is registered before the old one is let go, so a
+/// shortcut another app holds leaves the current one working.
+#[tauri::command]
+async fn set_hotkey(
+    accelerator: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Status, String> {
+    let (shortcut, label) = parse_hotkey(&accelerator)?;
+    let old = state.hotkey.lock().expect("hotkey lock").shortcut;
+    if shortcut != old {
+        app.global_shortcut()
+            .register(shortcut)
+            .map_err(|_| format!("{label} is taken by another app or the system. Try another."))?;
+        let _ = app.global_shortcut().unregister(old);
+        *state.hotkey.lock().expect("hotkey lock") = Hotkey {
+            shortcut,
+            label: label.clone(),
+        };
+        let saved = Settings { hotkey: label };
+        saved
+            .save(&state.settings_path)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(current(&app, &state).await)
 }
 
 #[tauri::command]
@@ -154,18 +187,18 @@ async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<Status, S
         access: Some(tokens.access_token),
         adult: tokens.adult_confirmed,
     };
-    Ok(current(&state).await)
+    Ok(current(&app, &state).await)
 }
 
 #[tauri::command]
-async fn confirm_adult(state: State<'_, AppState>) -> Result<Status, String> {
+async fn confirm_adult(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     {
         let mut session = state.session.lock().await;
         let token = access(&state, &mut session).await.map_err(message)?;
         state.api.confirm_adult(&token).await.map_err(message)?;
         session.adult = true;
     }
-    Ok(current(&state).await)
+    Ok(current(&app, &state).await)
 }
 
 #[tauri::command]
@@ -189,7 +222,7 @@ async fn capture(text: String, state: State<'_, AppState>) -> Result<Dump, Strin
 }
 
 #[tauri::command]
-async fn sign_out(state: State<'_, AppState>) -> Result<Status, String> {
+async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     {
         let mut session = state.session.lock().await;
         if let Some(token) = session.access.take() {
@@ -197,7 +230,7 @@ async fn sign_out(state: State<'_, AppState>) -> Result<Status, String> {
         }
         forget("refresh");
     }
-    Ok(current(&state).await)
+    Ok(current(&app, &state).await)
 }
 
 #[tauri::command]
@@ -207,33 +240,38 @@ fn hide(app: AppHandle) {
     }
 }
 
-fn toggle(app: &AppHandle) {
+fn show(app: &AppHandle, event: &str) {
     let Some(window) = app.get_webview_window(PILL) else {
         return;
     };
-    if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
-    } else {
-        let _ = window.center();
-        let _ = window.show();
-        let _ = window.set_focus();
-        let _ = app.emit_to(PILL, "pill-shown", ());
+    let _ = window.center();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit_to(PILL, event, ());
+}
+
+fn toggle(app: &AppHandle) {
+    match app.get_webview_window(PILL) {
+        Some(window) if window.is_visible().unwrap_or(false) => {
+            let _ = window.hide();
+        }
+        _ => show(app, "pill-shown"),
     }
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(
-        app,
-        "open",
-        format!("Capture ({HOTKEY_LABEL})"),
-        true,
-        None::<&str>,
-    )?;
+    let open = MenuItem::with_id(app, "open", "Capture", true, None::<&str>)?;
     let mute = CheckMenuItem::with_id(app, "mute", "Mute listening", true, false, None::<&str>)?;
+    let shortcut = MenuItem::with_id(app, "hotkey", "Change shortcut", true, None::<&str>)?;
+    let starts = app.autolaunch().is_enabled().unwrap_or(false);
+    let login = CheckMenuItem::with_id(app, "login", "Start at login", true, starts, None::<&str>)?;
     let out = MenuItem::with_id(app, "sign_out", "Sign out", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Sakha", true, None::<&str>)?;
     let gap = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &mute, &gap, &out, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &mute, &gap, &shortcut, &login, &gap, &out, &quit],
+    )?;
     let mut builder = TrayIconBuilder::with_id("sakha")
         .tooltip("Sakha")
         .menu(&menu);
@@ -249,10 +287,24 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 let muted = !state.muted.load(Ordering::Relaxed);
                 state.muted.store(muted, Ordering::Relaxed);
             }
+            "hotkey" => show(app, "pill-hotkey"),
+            "login" => {
+                // The check mark flips on click; make the system match it, or put it back.
+                let launcher = app.autolaunch();
+                let result = if launcher.is_enabled().unwrap_or(false) {
+                    launcher.disable()
+                } else {
+                    launcher.enable()
+                };
+                if let Err(error) = result {
+                    eprintln!("start at login could not be changed: {error}");
+                }
+                let _ = login.set_checked(launcher.is_enabled().unwrap_or(false));
+            }
             "sign_out" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = sign_out(app.state::<AppState>()).await;
+                    let _ = sign_out(app.clone(), app.state::<AppState>()).await;
                     let _ = app.emit_to(PILL, "pill-shown", ());
                 });
             }
@@ -267,30 +319,45 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if shortcut == &hotkey() && event.state() == ShortcutState::Pressed {
+                    let ours = app
+                        .state::<AppState>()
+                        .hotkey
+                        .lock()
+                        .expect("hotkey lock")
+                        .shortcut;
+                    if shortcut == &ours && event.state() == ShortcutState::Pressed {
                         toggle(app);
                     }
                 })
                 .build(),
         )
-        .manage(AppState {
-            api: Api::new(api_url()),
-            session: Mutex::new(Session::default()),
-            muted: AtomicBool::new(false),
-        })
         .setup(|app| {
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let saved = Settings::load(&settings_path);
+            let (shortcut, label) = parse_hotkey(&saved.hotkey)
+                .or_else(|_| parse_hotkey(DEFAULT_HOTKEY))
+                .expect("the default shortcut parses");
+            app.manage(AppState {
+                api: Api::new(api_url()),
+                session: Mutex::new(Session::default()),
+                muted: AtomicBool::new(false),
+                hotkey: std::sync::Mutex::new(Hotkey { shortcut, label }),
+                settings_path,
+            });
             tray(app.handle())?;
             // On Wayland a global hotkey may be refused; the tray still opens the pill.
-            if let Err(error) = app.global_shortcut().register(hotkey()) {
+            if let Err(error) = app.global_shortcut().register(shortcut) {
                 eprintln!("the capture hotkey is unavailable: {error}");
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             status,
+            set_hotkey,
             sign_in,
             confirm_adult,
             capture,

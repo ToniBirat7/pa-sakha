@@ -107,7 +107,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 58. `tools/check.sh` runs the same steps locally: docs, Python and TypeScript by default (88 seconds on this machine), and the slow `web`, `desktop` and `stack` stages when a change touches them; `tools/docs-check/check_docs.py` replaces the lychee link action, with no dependencies.
 59. Changes now go straight to `main` after the gate passes; the eval gate runs by hand once provider keys exist.
 60. PR #110 (the desktop pill) was merged before its Windows job finished; that job had failed only at the license step, reading `cargo metadata` output in the Windows code page, and the fix (UTF-8) is unverified on Windows.
-61. Replanned the work that does not wait on the founder into a build queue in the [implementation plan](implementation-plan.md): the waveform (#38), the pill's hotkey and start at login (#44), the Expo app (#39), desktop voice (#45), then the installer and updater (#47).
+61. Replanned the work that does not wait on the founder into a build queue in the [implementation plan](implementation-plan.md): the pill's hotkey and start at login (#44), the Expo app (#39), desktop voice with the waveform (#45, #38), then the installer and updater (#47).
+The waveform moved from first to the voice step: the pill already draws with the shared tokens, and a waveform with no audio to show would be a component nobody uses.
+
+### Desktop pill, part two (#44)
+
+62. The capture shortcut is now the user's: "Change shortcut" in the tray opens the pill, which records the next key press; Rust registers the new shortcut before releasing the old one, so a shortcut another app holds leaves the current one working, and saves it in `settings.json` in the app's config directory.
+63. A shortcut needs Ctrl, Alt or the Windows key, so typing never opens Sakha; a missing or unreadable settings file falls back to the default.
+64. "Start at login" in the tray uses the official autostart plugin (2.6.0, Apache-2.0 or MIT) and is off until the user turns it on.
+65. Verified by 3 new Rust tests (shortcut labels that parse back, refused shortcuts, settings round trip), 2 new frontend tests (key presses to shortcuts), 2 deliberate breakages and the desktop stage of the gate (clippy, 491 crates licensed, the native sign-in flow); the recorder and the tray items were not driven here, for the Wayland reasons in item 56.
 
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 

@@ -39,3 +39,8 @@ body {
   font-size: var(--ps-font-sm);
   color: var(--ps-text-muted);
 }
+
+.pill-recorder {
+  min-height: 48px;
+  outline: none;
+}
