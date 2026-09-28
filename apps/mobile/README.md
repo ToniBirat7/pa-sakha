@@ -1,0 +1,29 @@
+# Sakha for Android (M3)
+
+Expo 57 app on the shared TypeScript client (`@pa-sakha/ts-core`) and design tokens.
+Unit tests and the JavaScript bundle need no Android SDK: `pnpm --filter @pa-sakha/mobile test` and `tools/check.sh mobile`.
+
+## The Android toolchain on this machine
+
+Everything (JDK 17, Android SDK 36 with build-tools 35 and 36, NDK 27.1, CMake 3.22.1, the emulator and its Android 36 image, the `sakha-36` virtual device, the Gradle cache and all native build output) lives in one folder on the Windows drive, so the main disk stays clean: `/run/media/tonibirat/EA1AD7931AD75AE1/pa-sakha-android` (about 18 GB).
+Delete that folder to remove all of it; adb alone keeps its key in `~/.android` (a few kilobytes).
+
+- `source /run/media/tonibirat/EA1AD7931AD75AE1/pa-sakha-android/env.sh` before any Android command; it sets `JAVA_HOME`, `ANDROID_HOME`, `GRADLE_USER_HOME` and friends to that folder.
+- A Gradle init script there (`gradle/init.d/pa-sakha-build-dirs.gradle`) turns every module's `build` folder (the app and the libraries in `node_modules`) into a symlink to that drive and points CMake's staging folder there directly; without it one debug build writes about 12 GB into the repo.
+- `react-native.config.js` keeps Reanimated, Worklets and Gesture Handler (optional peers of expo-router the app does not use) out of the native build.
+
+## Run the app on a device
+
+1. `docker compose -f infra/docker-compose.yml up -d` (Postgres), then from the repo root `.venv/bin/python services/api/tests/e2e_server.py --port 8011` (a fresh `pasakha_e2e` database, a fake sign-in page and a fake model).
+2. From `apps/mobile`: `CI=1 EXPO_PUBLIC_PA_SAKHA_API=http://127.0.0.1:8011 pnpm exec expo start --port 8081` (Metro serves the JavaScript to the debug build).
+3. A device: `emulator -avd sakha-36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 &`, or a phone over USB with USB debugging on; `adb devices` lists it (an offline `emulator-5554` is another service's port 5555, ignore it).
+4. `adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8011 tcp:8011`: the app then reaches Metro and the API at 127.0.0.1 on both phones and emulators.
+5. Build and install: `CI=1 pnpm exec expo prebuild --platform android --no-install` (only after native dependencies or `app.json` change; `android/` is generated and not committed), then `cd android && ./gradlew assembleDebug` (about 20 minutes the first time, 3 to 5 after) and `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+6. `scripts/droid.sh` drives the device from the shell: `tap "<text>"`, `type "<text>"`, `key 66`, `dump`, `shot <name>`.
+
+On a fresh emulator, Chrome asks to sign in once ("Use without an account") and a Google account screen can appear; press back to leave it.
+The yellow "Open debugger to view warnings" note on the emulator is React Native's debugger socket trying `10.0.2.2:8081`; it does not affect the app.
+
+## Stop and free resources
+
+`adb emu kill`, `(cd android && ./gradlew --stop)`, `adb kill-server`, stop Metro and the e2e server, and `docker compose -f infra/docker-compose.yml stop`.

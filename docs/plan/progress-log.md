@@ -148,6 +148,21 @@ The waveform moved from first to the voice step: the pill already draws with the
 83. Domain titles, history lines and source lines moved into `@pa-sakha/ts-core`, used by the web Memory page too.
 84. Verified by 6 new jest-expo tests, 3 shared-helper tests, a deliberate breakage, and the web end-to-end suite on the shared text.
 
+### Android toolchain and the first device run (#39)
+
+85. On the founder's instruction the Android toolchain lives in one deletable folder on the Windows drive, `/run/media/tonibirat/EA1AD7931AD75AE1/pa-sakha-android` (about 18 GB): JDK 17, SDK 36, NDK 27.1, CMake, the emulator with an Android 36 image, the Gradle cache and all native build output; setup and daily use are in [apps/mobile/README.md](../../apps/mobile/README.md).
+86. The founder freed the main disk first (22 GB free after Docker's build cache and the Rust build folder went); the main disk now has 16 GB free, and the growth seen during the session came from other projects on this machine.
+87. The first debug build filled the repo drive: Gradle builds every React Native library inside its folder in `node_modules` (12 GB). The build output was deleted, and a Gradle init script in the toolchain folder now makes each module's `build` folder a symlink to that drive (autolinking hard-codes those paths) and points CMake there directly (CMake loops behind a symlink). Reanimated, Worklets and Gesture Handler, optional peers of expo-router the app does not use and the largest native builds, are removed and kept out of linking.
+88. On the emulator, end to end against the e2e server: sign-in through Chrome's Custom Tab and the fake sign-in page, 18+, restore after the app restarts (the refresh token came back from the Keystore), capture sorted into a task, Done, the Memory tab, sign-out and sign-in again.
+89. The device run found a bug no unit test could: Expo Router also opened the sign-in redirect `app.pasakha://oauth/callback` as a page and showed "Unmatched Route". `app/+native-intent.tsx` now keeps that link away from the router (the browser session reads it); signing in again after the fix landed on Today.
+90. Dark mode works on the device. The strips behind the status and navigation bars stayed light grey in both themes and the clock was hard to read: `expo-system-ui` was added (prebuild asked for it for the automatic theme), and the stack now paints the theme there and sets the status bar style. That last change is not verified: after it, the app did not come to the front on relaunch (no crash in the log), and the session stopped there.
+
+### Resume here (2026-09-29)
+
+1. Start the device setup from [apps/mobile/README.md](../../apps/mobile/README.md) (Postgres, e2e server, Metro, emulator, `adb reverse`), rebuild once (`expo-system-ui` is new native code), and check the system-bar theming from item 90 in both themes.
+2. Run the same flow on the founder's phone over USB (USB debugging on; `adb devices`).
+3. Then the build queue: the audit log and compiled pages on the Android Memory tab, then ritual notifications (#39), then desktop voice (#45).
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise
