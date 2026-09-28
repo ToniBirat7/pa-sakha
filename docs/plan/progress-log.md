@@ -127,6 +127,14 @@ The waveform moved from first to the voice step: the pill already draws with the
 71. Verified by 11 jest-expo tests (PKCE and state, a cancelled or forged redirect, refresh rotation, restore on launch, a refused refresh token, sign-out, and the screen flow including a failed send keeping its words), 2 license-gate tests and a planted GPL package that the gate caught, a Metro bundle for Android (the new `mobile` stage), and the typescript, web end-to-end and desktop stages after the layout change.
 72. Not verified here: a device or emulator run, which needs the Android toolchain; the stack smoke test, since starting containers was refused on this machine earlier (item 42).
 
+### Android app, part two (#39)
+
+73. A pasted review of the day's work was checked against the repository first: it named item endpoints that do not exist (they are `/v1/items/{id}/done|snooze|drop`, and snooze takes an explicit `until`), suggested Expo Go for device tests (Expo Go runs apps under its own `exp://` scheme, so the sign-in redirect cannot come back to the app), gave a Hyprland binding that would start a new app on every press, and misstated why the stack test did not run here (item 42).
+74. Today on Android: capture at the top, which waits while the dump is sorted and then reloads; the ritual cards with Accept for a morning plan; and every open item with Done, Later (9:00 tomorrow, local time) and Drop, where the row leaves at once and comes back in place with the reason if the API refuses; pull to refresh.
+75. Calls that find an expired token together now share one refresh: refresh tokens rotate, so a second refresh with the old token would have been refused and signed the person out.
+76. The item labels and the "tomorrow morning" time moved into `@pa-sakha/ts-core`, so the web app and the Android app say the same thing.
+77. Verified by 7 new jest-expo tests (session: today, the shared refresh, snooze time, refused actions, waiting for sorting; screen: the plan and accept, a sort then reload, a done row leaving before the API answers, a refused row coming back in place), 3 shared-helper tests, 2 deliberate breakages, the web end-to-end suite on the shared helpers and the Android bundle.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

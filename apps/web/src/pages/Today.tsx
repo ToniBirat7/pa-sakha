@@ -1,3 +1,4 @@
+import { itemMeta, kindLabel, tomorrowMorning } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas, zone } from '../api'
@@ -10,32 +11,6 @@ type CalendarEvent = Schemas['CalendarEventOut']
 const clock = (at: string) =>
   new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
 const span = (e: CalendarEvent) => (e.all_day ? 'All day' : `${clock(e.start)} - ${clock(e.end)}`)
-
-const KIND = { task: 'Task', commitment: 'Promise', note: 'Note' } as Record<string, string>
-
-export function when(item: Item): string | undefined {
-  if (!item.due_at) return undefined
-  const options: Intl.DateTimeFormatOptions = item.all_day
-    ? { dateStyle: 'medium' }
-    : { dateStyle: 'medium', timeStyle: 'short' }
-  return new Intl.DateTimeFormat(undefined, options).format(new Date(item.due_at))
-}
-
-function meta(item: Item): string {
-  const person = item.person
-    ? item.direction === 'they_owe'
-      ? `${item.person} owes you`
-      : item.person
-    : undefined
-  return [KIND[item.kind] ?? item.kind, person, when(item)].filter(Boolean).join(' · ')
-}
-
-function tomorrowMorning(): string {
-  const at = new Date()
-  at.setDate(at.getDate() + 1)
-  at.setHours(9, 0, 0, 0)
-  return at.toISOString()
-}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -166,7 +141,7 @@ export function Today() {
             <ul className="app-sorted">
               {dump.items.map((item) => (
                 <li key={item.id}>
-                  <Badge tone="accent">{KIND[item.kind] ?? item.kind}</Badge> {item.title}
+                  <Badge tone="accent">{kindLabel(item.kind)}</Badge> {item.title}
                 </li>
               ))}
             </ul>
@@ -205,7 +180,7 @@ export function Today() {
               <ItemRow
                 key={item.id}
                 title={item.title}
-                meta={meta(item)}
+                meta={itemMeta(item)}
                 onDone={() => void act(item, 'done')}
                 {...(item.kind === 'note' ? {} : { onSnooze: () => void act(item, 'snooze') })}
                 onDrop={() => void act(item, 'drop')}

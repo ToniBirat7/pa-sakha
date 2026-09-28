@@ -6,7 +6,15 @@ type Call = { path: string; body: Record<string, unknown> | null; auth: string |
 /** A fake API: WorkOS sign-in through our broker, refresh rotation, 18+, dumps. */
 function fakeApi() {
   const calls: Call[] = []
-  const state = { access: 'access-1', refresh: 'refresh-1', adult: false, expired: false }
+  const state = {
+    access: 'access-1',
+    refresh: 'refresh-1',
+    adult: false,
+    expired: false,
+    refreshes: 0,
+    sortedAfter: 2,
+    items: [{ id: 'i1', title: 'Pay rent' }],
+  }
   let authorizeState = ''
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -17,6 +25,26 @@ function fakeApi() {
     const auth = request.headers.get('Authorization')
     calls.push({ path, body, auth })
     const bearer = auth === `Bearer ${state.access}` && !state.expired
+    const item = path.match(/^\/v1\/items\/([^/]+)\/(done|snooze|drop)$/)
+    if (item) {
+      if (!bearer) return json(401, {})
+      if (item[1] === 'missing') return json(404, { detail: 'not found' })
+      state.items = state.items.filter((i) => i.id !== item[1])
+      return json(200, { id: item[1], status: item[2] })
+    }
+    if (path.startsWith('/v1/rituals/') && path.endsWith('/accept')) {
+      return bearer ? json(200, {}) : json(401, {})
+    }
+    if (path.startsWith('/v1/dumps/')) {
+      if (!bearer) return json(401, {})
+      state.sortedAfter -= 1
+      const status = state.sortedAfter > 0 ? 'queued' : 'done'
+      return json(200, {
+        id: 'd1',
+        status,
+        message: status === 'done' ? 'Sorted 1 item.' : 'Got it.',
+      })
+    }
     switch (path) {
       case '/v1/auth/native/authorize':
         authorizeState = String(body?.state)
@@ -31,6 +59,7 @@ function fakeApi() {
         })
       case '/v1/auth/native/refresh': {
         if (body?.refresh_token !== state.refresh) return json(401, { detail: 'refresh refused' })
+        state.refreshes += 1
         state.access = `${state.access}+`
         state.refresh = `${state.refresh}+`
         state.expired = false
@@ -49,6 +78,35 @@ function fakeApi() {
       case '/v1/dumps':
         if (!bearer) return json(401, {})
         return json(202, { id: 'd1', status: 'queued', message: 'Got it.' })
+      case '/v1/rituals/today':
+        return bearer
+          ? json(200, [
+              {
+                id: 'r1',
+                kind: 'morning',
+                local_day: '2026-09-29',
+                priorities: [{ item_id: 'i1', title: 'Pay rent', why: 'due today' }],
+                status: 'sent',
+                text: 'Good morning.',
+              },
+            ])
+          : json(401, {})
+      case '/v1/items':
+        return bearer
+          ? json(
+              200,
+              state.items.map((i) => ({
+                ...i,
+                kind: 'task',
+                status: 'open',
+                person: null,
+                due_at: null,
+                all_day: false,
+                remind_at: null,
+                direction: null,
+              })),
+            )
+          : json(401, {})
       case '/v1/auth/logout':
         return new Response(null, { status: 204 })
       default:
@@ -131,7 +189,7 @@ describe('a signed-in session', () => {
     const { platform, vault } = fakePlatform(
       async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
     )
-    const session = new Session('http://api.test', platform, api.fetchImpl)
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
     await session.signIn()
     return { api, platform, vault, session }
   }
@@ -181,5 +239,45 @@ describe('a signed-in session', () => {
     expect(await session.signOut()).toEqual({ signedIn: false, adult: false })
     expect(vault.has('refresh')).toBe(false)
     expect(api.calls.at(-1)?.path).toBe('/v1/auth/logout')
+  })
+})
+
+describe('today', () => {
+  async function signedIn() {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    return { api, session }
+  }
+
+  it('loads the rituals and open items', async () => {
+    const { session } = await signedIn()
+    const today = await session.today()
+    expect(today.rituals.map((r) => r.kind)).toEqual(['morning'])
+    expect(today.items.map((i) => i.title)).toEqual(['Pay rent'])
+  })
+
+  it('shares one refresh between calls that expire together', async () => {
+    const { api, session } = await signedIn()
+    api.state.expired = true
+    await session.today()
+    expect(api.state.refreshes).toBe(1)
+  })
+
+  it('snoozes to nine tomorrow and reports a refused action', async () => {
+    const { api, session } = await signedIn()
+    await session.act('i1', 'snooze', new Date(2026, 8, 29, 21, 0))
+    const until = new Date(String(api.calls.at(-1)?.body?.until))
+    expect([until.getDate(), until.getHours()]).toEqual([30, 9])
+    await expect(session.act('missing', 'done')).rejects.toThrow('Sakha refused that (404).')
+  })
+
+  it('waits while a capture is being sorted', async () => {
+    const { session } = await signedIn()
+    const dump = await session.capture('pay rent friday')
+    expect((await session.settle(dump)).message).toBe('Sorted 1 item.')
   })
 })

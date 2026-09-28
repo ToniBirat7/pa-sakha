@@ -1,4 +1,4 @@
-import { type ApiClient, createApi, type Schemas } from '@pa-sakha/ts-core'
+import { type ApiClient, createApi, type Schemas, tomorrowMorning } from '@pa-sakha/ts-core'
 
 // Native sign-in (ADR 0019, RFC 8252): the system browser, PKCE, and our private-use scheme
 // redirect; the API brokers the exchange. The refresh token lives in the platform's secure
@@ -22,6 +22,11 @@ export type Platform = {
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
+export type Today = { rituals: Schemas['RitualOut'][]; items: Schemas['ItemOut'][] }
+export type ItemAction = 'done' | 'snooze' | 'drop'
+
+const SORTING_FOR_MS = 60_000
+const POLL_MS = 600
 
 export class SignInError extends Error {}
 
@@ -52,11 +57,13 @@ export class Session {
   readonly api: ApiClient
   private access: string | null = null
   private adult = false
+  private refreshing: Promise<boolean> | null = null
 
   constructor(
     baseUrl: string,
     private readonly platform: Platform,
     fetchImpl?: typeof fetch,
+    private readonly wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
   ) {
     this.api = createApi({
       baseUrl,
@@ -122,6 +129,50 @@ export class Session {
     return data
   }
 
+  /** Waits while the dump is being sorted into items, up to a minute. */
+  async settle(dump: Schemas['DumpOut']): Promise<Schemas['DumpOut']> {
+    let current = dump
+    const deadline = Date.now() + SORTING_FOR_MS
+    while (current.status === 'queued' && Date.now() < deadline) {
+      await this.wait(POLL_MS)
+      const path = { event_id: current.id }
+      current = need(
+        await this.authed(() => this.api.GET('/v1/dumps/{event_id}', { params: { path } })),
+      )
+    }
+    return current
+  }
+
+  /** Today's rituals and every open item. */
+  async today(): Promise<Today> {
+    const [rituals, items] = await Promise.all([
+      this.authed(() => this.api.GET('/v1/rituals/today')),
+      this.authed(() => this.api.GET('/v1/items')),
+    ])
+    return { rituals: need(rituals), items: need(items) }
+  }
+
+  async act(itemId: string, action: ItemAction, now: Date = new Date()): Promise<void> {
+    const params = { path: { item_id: itemId } }
+    const result = await this.authed(() => {
+      if (action === 'snooze') {
+        const body = { until: tomorrowMorning(now) }
+        return this.api.POST('/v1/items/{item_id}/snooze', { params, body })
+      }
+      if (action === 'done') return this.api.POST('/v1/items/{item_id}/done', { params })
+      return this.api.POST('/v1/items/{item_id}/drop', { params })
+    })
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
+  async accept(ritualId: string): Promise<void> {
+    const params = { path: { ritual_id: ritualId } }
+    const result = await this.authed(() =>
+      this.api.POST('/v1/rituals/{ritual_id}/accept', { params }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   async signOut(): Promise<Status> {
     if (this.access) await this.api.POST('/v1/auth/logout')
     this.access = null
@@ -130,14 +181,25 @@ export class Session {
     return this.status()
   }
 
-  /** Runs a call; if the access token expired while the app slept, refreshes once and retries. */
+  /** Runs a call; if the access token expired while the app slept, refreshes once and retries.
+   * Calls that fail together share one refresh: refresh tokens rotate, so a second refresh
+   * with the old token would be refused and sign the person out. */
   private async authed<T extends { response: Response }>(call: () => Promise<T>): Promise<T> {
+    const sent = this.access
     const first = await call()
-    if (first.response.status !== 401 || !(await this.refresh())) return first
-    return call()
+    if (first.response.status !== 401) return first
+    const renewed = (this.access !== null && this.access !== sent) || (await this.refresh())
+    return renewed ? call() : first
   }
 
-  private async refresh(): Promise<boolean> {
+  private refresh(): Promise<boolean> {
+    this.refreshing ??= this.rotate().finally(() => {
+      this.refreshing = null
+    })
+    return this.refreshing
+  }
+
+  private async rotate(): Promise<boolean> {
     const stored = await this.platform.vault.get('refresh')
     this.access = null
     if (!stored) return false
@@ -152,4 +214,16 @@ export class Session {
     this.access = data.access_token
     return true
   }
+}
+
+function failure(response: Response): string {
+  if (response.status === 401) return 'Signed out. Sign in again.'
+  return response.status >= 500 || response.status === 0
+    ? 'Sakha is unreachable. Try again.'
+    : `Sakha refused that (${response.status}).`
+}
+
+function need<T>(result: { data?: T; response: Response }): T {
+  if (result.data === undefined) throw new Error(failure(result.response))
+  return result.data
 }
