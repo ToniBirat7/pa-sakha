@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, SIGNED_OUT } from './api'
+import { AdultGate } from './pages/AdultGate'
+import { Chat } from './pages/Chat'
+import { Memory } from './pages/Memory'
+import { Onboarding } from './pages/Onboarding'
+import { Settings } from './pages/Settings'
+import { SignIn } from './pages/SignIn'
+import { Today } from './pages/Today'
+import { Link, navigate, usePath } from './router'
+
+type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready'
+
+const PAGES = [
+  { path: '/today', label: 'Today' },
+  { path: '/chat', label: 'Chat' },
+  { path: '/memory', label: 'Memory' },
+  { path: '/settings', label: 'Settings' },
+] as const
+
+export function App() {
+  const [stage, setStage] = useState<Stage>('loading')
+  const [notice, setNotice] = useState('')
+  const path = usePath()
+
+  const refresh = useCallback(async () => {
+    const me = await api.GET('/v1/me')
+    if (!me.data) return setStage('signed-out')
+    if (!me.data.adult_confirmed) return setStage('adult')
+    const interview = await api.GET('/v1/onboarding')
+    setStage(interview.data?.done ? 'ready' : 'onboarding')
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    const signedOut = () => setStage('signed-out')
+    window.addEventListener(SIGNED_OUT, signedOut)
+    return () => window.removeEventListener(SIGNED_OUT, signedOut)
+  }, [refresh])
+
+  useEffect(() => {
+    if (stage === 'ready' && !PAGES.some((p) => p.path === path)) navigate('/today')
+  }, [stage, path])
+
+  const leave = (message: string) => {
+    setNotice(message)
+    setStage('signed-out')
+  }
+
+  return (
+    <>
+      <header className="app-header">
+        <div className="app-header-inner">
+          <span className="app-brand">Sakha</span>
+          {stage === 'ready' ? (
+            <nav className="app-nav" aria-label="Main">
+              {PAGES.map((p) => (
+                <Link key={p.path} to={p.path}>
+                  {p.label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+        </div>
+      </header>
+      <main className="app-main">
+        {stage === 'loading' ? <p className="ps-muted">Loading</p> : null}
+        {stage === 'signed-out' ? <SignIn notice={notice} /> : null}
+        {stage === 'adult' ? <AdultGate onDone={refresh} /> : null}
+        {stage === 'onboarding' ? <Onboarding onDone={refresh} /> : null}
+        {stage === 'ready' && path === '/today' ? <Today /> : null}
+        {stage === 'ready' && path === '/chat' ? <Chat /> : null}
+        {stage === 'ready' && path === '/memory' ? <Memory /> : null}
+        {stage === 'ready' && path === '/settings' ? <Settings onLeave={leave} /> : null}
+      </main>
+    </>
+  )
+}

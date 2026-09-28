@@ -7,6 +7,8 @@
       "packages/ui/**",
       "!**/dist",
       "!**/node_modules",
+      "!**/test-results",
+      "!**/playwright-report",
       "!packages/ts-core/src/schema.ts",
       "!packages/ts-core/openapi.json",
       "tools/openapi/**"

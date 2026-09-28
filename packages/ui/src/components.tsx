@@ -106,7 +106,7 @@ export function RitualCard({
       title={title[kind as keyof typeof title] ?? kind}
       tone="accent"
       actions={
-        kind === 'morning' && onAccept ? (
+        kind === 'morning' && onAccept && priorities.length ? (
           accepted ? (
             <Badge tone="success">Accepted</Badge>
           ) : (
@@ -198,7 +198,7 @@ export function ItemRow({
 }) {
   return (
     <li className="ps-item">
-      <div>
+      <div className="ps-item-text">
         <div>{title}</div>
         {meta ? <div className="ps-muted ps-small">{meta}</div> : null}
       </div>

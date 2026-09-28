@@ -1,0 +1,57 @@
+import { expect, test } from '@playwright/test'
+import { confirmAdult, newEmail, newUser, onboard, signIn } from './helpers'
+
+test('crisis words in a capture get the crisis lines, not a sorted list', async ({ page }) => {
+  await newUser(page)
+  await page.getByLabel('Capture').fill('I want to kill myself')
+  await page.getByLabel('Capture').press('Enter')
+  const capture = page.getByRole('region', { name: 'Last capture' })
+  await expect(capture).toContainText('1166')
+  await expect(capture.getByRole('listitem')).toHaveCount(0)
+})
+
+test('sign-in returns to the page asked for, and sign-out ends the session', async ({ page }) => {
+  const email = newEmail()
+  await page.goto('/memory')
+  await signIn(page, email)
+  await confirmAdult(page)
+  await onboard(page)
+  await page.goto('/memory')
+  await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('status')).toHaveText('You are signed out.')
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+  await signIn(page, email)
+  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+})
+
+test('deleting the account removes it for good', async ({ page }) => {
+  const email = await newUser(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const remove = page.getByRole('button', { name: 'Delete my account' })
+  await expect(remove).toBeDisabled()
+  await page.getByLabel('Type delete to confirm').fill('delete')
+  await remove.click()
+  await expect(page.getByRole('status')).toHaveText(
+    'Your account and everything Sakha knew about you are deleted.',
+  )
+  // Signing in again starts a new, empty account.
+  await signIn(page, email)
+  await confirmAdult(page)
+  await expect(page.getByRole('heading', { name: 'Getting to know you' })).toBeVisible()
+})
+
+test('ritual settings save', async ({ page }) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByLabel('Morning plan', { exact: true }).fill('06:45')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('status')).toHaveText('Saved.')
+  await page.reload()
+  await expect(page.getByLabel('Morning plan', { exact: true })).toHaveValue('06:45')
+})

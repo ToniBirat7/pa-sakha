@@ -1,0 +1,208 @@
+/* Page layout for the web app. Components and colours come from @pa-sakha/ui. */
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ps-bg);
+  border-bottom: 1px solid var(--ps-border);
+}
+
+.app-header-inner {
+  max-width: 720px;
+  min-height: 52px;
+  margin: 0 auto;
+  padding: var(--ps-space-sm) var(--ps-space-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ps-space-sm) var(--ps-space-lg);
+}
+
+.app-brand {
+  font-size: var(--ps-font-lg);
+  font-weight: 650;
+  color: var(--ps-accent);
+}
+
+.app-nav {
+  display: flex;
+  gap: var(--ps-space-xs);
+}
+
+.app-nav a {
+  color: var(--ps-text-muted);
+  text-decoration: none;
+  padding: var(--ps-space-xs) var(--ps-space-md);
+  border-radius: var(--ps-radius-pill);
+}
+
+.app-nav a:hover {
+  color: var(--ps-text);
+}
+
+.app-nav a[aria-current="page"] {
+  background: var(--ps-accent-soft);
+  color: var(--ps-accent);
+}
+
+.app-main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--ps-space-xl) var(--ps-space-lg) var(--ps-space-xxl);
+}
+
+.app-title {
+  font-size: var(--ps-font-xl);
+  margin: 0 0 var(--ps-space-lg);
+}
+
+.app-section {
+  margin-bottom: var(--ps-space-lg);
+}
+
+.app-error {
+  color: var(--ps-danger);
+}
+
+.app-link-button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.app-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ps-space-xs);
+  margin-bottom: var(--ps-space-lg);
+}
+
+.app-label {
+  font-weight: 500;
+}
+
+.app-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ps-space-sm);
+  margin: var(--ps-space-sm) 0 var(--ps-space-md);
+  min-height: 32px;
+}
+
+.app-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ps-accent);
+}
+
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  column-gap: var(--ps-space-lg);
+}
+
+.app-choices {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-sorted {
+  margin: var(--ps-space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-sorted li {
+  padding: var(--ps-space-xs) 0;
+  overflow-wrap: anywhere;
+}
+
+.app-sorted .ps-badge {
+  margin-left: 0;
+  margin-right: var(--ps-space-xs);
+}
+
+.app-quote {
+  margin: var(--ps-space-md) 0;
+  padding-left: var(--ps-space-md);
+  border-left: 3px solid var(--ps-border);
+}
+
+.app-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.chat-log {
+  list-style: none;
+  margin: 0 0 var(--ps-space-lg);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ps-space-sm);
+}
+
+.chat-bubble {
+  max-width: 85%;
+  padding: var(--ps-space-sm) var(--ps-space-md);
+  border-radius: var(--ps-radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.chat-bubble p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.chat-bubble p + p {
+  margin-top: var(--ps-space-xs);
+}
+
+.chat-user {
+  align-self: flex-end;
+  background: var(--ps-accent);
+  color: var(--ps-accent-text);
+  border-bottom-right-radius: var(--ps-radius-sm);
+}
+
+.chat-sakha {
+  align-self: flex-start;
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-bottom-left-radius: var(--ps-radius-sm);
+}
+
+.chat-crisis {
+  background: var(--ps-danger-soft);
+  border-color: var(--ps-danger);
+}
+
+.chat-composer {
+  position: sticky;
+  bottom: var(--ps-space-lg);
+}
+
+/* Brand and all four pages on one row down to 320px wide. */
+@media (max-width: 480px) {
+  .app-header-inner {
+    column-gap: var(--ps-space-sm);
+  }
+
+  .app-nav {
+    gap: 0;
+  }
+
+  .app-nav a {
+    padding: var(--ps-space-xs) var(--ps-space-sm);
+  }
+}

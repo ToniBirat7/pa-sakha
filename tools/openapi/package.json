@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Generates packages/ts-core/src/schema.ts from the API's OpenAPI document. openapi-typescript needs the TypeScript 5 compiler API, which the repo's TypeScript 7 does not have, so this package pins TypeScript 5 for generation only.",
   "scripts": {
-    "generate": "openapi-typescript ../../packages/ts-core/openapi.json -o ../../packages/ts-core/src/schema.ts"
+    "generate": "openapi-typescript ../../packages/ts-core/openapi.json -o ../../packages/ts-core/src/schema.ts --default-non-nullable false"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",
