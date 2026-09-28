@@ -51,6 +51,24 @@ Known limits of v0:
 - "On Friday" said on a Friday means next week; a model that reads it as today is marked wrong.
 - Times are morning hours only, so "10 baje" is never ambiguous between morning and night.
 
+## Decider turn routing v0
+
+Scores the first typed decision (`pa_sakha_core.llm.decisions.TurnRoute`, #36): does a message need the agent tier, or is the fast tier enough?
+44 synthetic turns in English, romanised Nepali, Devanagari Nepali and Hindi, 20 labelled as needing the agent (rescheduling many things, planning a week, weighing options against goals) and 24 not (a greeting, one capture, one lookup).
+
+A wrong "needs agent" sends a quick message to the expensive tier, while a wrong "fast" only gives it the fast model, which has the same tools, so the bar is precision.
+The report gives accuracy by language and the lowest threshold whose precision is at least 0.9; a decision model's confidence is turned back into a probability for this (`yes_probability`), a language model's answer counts as certain.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.decider --system null            # floor: never the agent
+.venv/bin/python -m pa_sakha_evals.decider --system oracle          # scorer check
+.venv/bin/python -m pa_sakha_evals.decider --system model           # the decider tier, costs tokens
+.venv/bin/python -m pa_sakha_evals.decider --system model --trial   # Jev in front (TypeSafe early access key)
+```
+
+No code path uses the decision yet; chat keeps the fast tier until a model run holds the bar.
+Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SAKHA_MODEL_TRIALS` is set, never sees intimate turns (no ZDR), and hands every step it is unsure of to the language models behind it.
+
 ## Nepali speech benchmark
 
 Scores speech-to-text engines on your own recordings and renders the same prompts with text-to-speech engines for rating by ear (M1; report 05 found no recent independent Nepali comparison).

@@ -6,10 +6,12 @@ from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.models.typesafe import TypeSafeModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.deepseek import DeepSeekProvider
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers.typesafe import TypeSafeProvider
 
 from pa_sakha_core.llm.registry import Endpoint, Registry, Tier
 from pa_sakha_core.settings import Settings
@@ -48,6 +50,9 @@ def provider_builder(settings: Settings) -> ModelBuilder:
             case "deepseek":
                 provider = DeepSeekProvider(api_key=key("deepseek", settings.deepseek_api_key))
                 return OpenAIChatModel(endpoint.model, provider=provider)
+            case "typesafe":
+                provider = TypeSafeProvider(api_key=key("typesafe", settings.typesafe_api_key))
+                return TypeSafeModel(endpoint.model, provider=provider)
 
     return build
 
@@ -58,13 +63,15 @@ class Router:
     def __init__(self, registry: Registry, settings: Settings, build: ModelBuilder) -> None:
         self.registry = registry
         self._build = build
+        self._trials = settings.model_trials
         self._allow_non_zdr = settings.allow_non_zdr_intimate and settings.environment in (
             "local",
             "test",
         )
 
     def chain(self, tier: Tier, *, intimate: bool) -> list[str]:
-        chain = self.registry.tiers[tier].chain
+        config = self.registry.tiers[tier]
+        chain = [*config.trial, *config.chain] if self._trials else config.chain
         if intimate and not self._allow_non_zdr:
             chain = [name for name in chain if self.registry.endpoints[name].zdr]
             if not chain:

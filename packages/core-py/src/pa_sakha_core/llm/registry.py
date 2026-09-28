@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, HttpUrl, NonNegativeInt, PositiveInt, mod
 from pydantic_ai.usage import RequestUsage, RunUsage
 
 type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
-type ProviderName = Literal["anthropic", "openai", "google", "deepseek"]
+type ProviderName = Literal["anthropic", "openai", "google", "deepseek", "typesafe"]
 TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
 _MILLION = Decimal(1_000_000)
 # Providers may report a dated snapshot of a model, for example claude-sonnet-5-20260901.
@@ -32,6 +32,7 @@ class Endpoint(BaseModel, frozen=True):
     price: Price
     context_window: PositiveInt
     max_input_tokens: PositiveInt | None = None
+    reports_as: str | None = None  # regex for the names an alias resolves to (jev-latest)
     zdr: bool
     retention_days: NonNegativeInt
     checked: date
@@ -40,6 +41,9 @@ class Endpoint(BaseModel, frozen=True):
 
 class TierConfig(BaseModel, frozen=True):
     chain: list[str] = Field(min_length=1)
+    # Endpoints on trial, tried ahead of the chain only when `model_trials` is on; the chain
+    # behind them takes every step they hand off or fail, so a trial is never load-bearing.
+    trial: list[str] = []
 
 
 class Budget(BaseModel, frozen=True):
@@ -64,14 +68,16 @@ class Registry(BaseModel, frozen=True):
         if missing := [t for t in TIERS if t not in self.tiers]:
             raise ValueError(f"tiers missing: {missing}")
         for tier, config in self.tiers.items():
-            if unknown := [e for e in config.chain if e not in self.endpoints]:
+            if unknown := [e for e in config.chain + config.trial if e not in self.endpoints]:
                 raise ValueError(f"tier {tier} names unknown endpoints: {unknown}")
         return self
 
     def endpoint_for_model(self, model_name: str) -> tuple[str, Endpoint] | None:
         """Registry entry for a provider-reported model name (exact, or a dated variant)."""
         for key, endpoint in self.endpoints.items():
-            if re.fullmatch(re.escape(endpoint.model) + _DATED_SUFFIX, model_name):
+            if re.fullmatch(re.escape(endpoint.model) + _DATED_SUFFIX, model_name) or (
+                endpoint.reports_as and re.fullmatch(endpoint.reports_as, model_name)
+            ):
                 return key, endpoint
         return None
 

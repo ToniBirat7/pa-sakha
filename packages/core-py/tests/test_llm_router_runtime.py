@@ -18,13 +18,13 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT, TurnRoute
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router, provider_builder
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     LlmRuntime,
     MeteredCall,
-    TurnRoute,
     record_calls,
     spent_today,
 )
@@ -186,11 +186,13 @@ async def test_cost_limit_stops_a_runaway_tool_loop_and_still_records_spend(
 
 async def test_decider_returns_a_typed_answer(sessions: Sessions, keyring: Keyring) -> None:
     build = _builder(
-        {"gpt-6-luna": TestModel(model_name="gpt-6-luna", custom_output_args={"tier": "agent"})}
+        {"gpt-6-luna": TestModel(model_name="gpt-6-luna", custom_output_args={"needs_agent": True})}
     )
     user = await create_account(sessions, keyring)
-    route = await _runtime(sessions, build).decide(TurnRoute, "Plan my week", user_id=user)
-    assert route == TurnRoute(tier="agent")
+    route = await _runtime(sessions, build).decide(
+        TurnRoute, "Plan my week", default=TURN_ROUTE_DEFAULT, user_id=user
+    )
+    assert route.answer == TurnRoute(needs_agent=True) and route.decided
     assert [c.tier for c in await _ledger(sessions, user)] == ["decider"]
 
 
