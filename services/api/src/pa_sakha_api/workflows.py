@@ -24,6 +24,7 @@ from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
+from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.dump.extract import (
     EXTRACT_TIER,
     due_for_replay,
@@ -48,6 +49,7 @@ QUEUE = "extract"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
+PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 
 
 class StepError(RuntimeError):
@@ -282,6 +284,18 @@ async def forget_in_workos(subject: str, session_id: str) -> bool:
     return True
 
 
+@DBOS.step()
+async def purge_expired_captures() -> int:
+    return await purge_debug(_get().sessions)
+
+
+@DBOS.workflow()
+async def debug_purge(scheduled_at: datetime, context: object) -> None:
+    """Daily: consented debug captures are deleted when they expire (#70)."""
+    del scheduled_at, context
+    await purge_expired_captures()
+
+
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
     """Once per WorkOS user: the workflow id is derived from the subject."""
     with SetWorkflowID(f"workos-delete-{subject}"):
@@ -320,6 +334,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "consolidation-sweep",
                 "workflow_fn": consolidation_sweep,
                 "schedule": NIGHTS_EVERY,
+            },
+            {
+                "schedule_name": "debug-capture-purge",
+                "workflow_fn": debug_purge,
+                "schedule": PURGE_EVERY,
             },
         ]
     )

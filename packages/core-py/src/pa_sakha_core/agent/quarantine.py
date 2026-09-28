@@ -93,5 +93,8 @@ async def read_untrusted[M: BaseModel](
     """Read `fields` out of `content` with a tool-less model; returns the handle prefix."""
     agent: Agent[None, M] = Agent(output_type=fields, instructions=INSTRUCTIONS)
     prompt = f"<untrusted>\n{content}\n</untrusted>"
-    result = await runtime.run(agent, prompt, user_id=user_id, tier="fast", intimate=intimate)
+    # Never kept for debugging, even when the user shares: the text is someone else's.
+    result = await runtime.run(
+        agent, prompt, user_id=user_id, tier="fast", intimate=intimate, capture=False
+    )
     return quarantine.put(result.output)

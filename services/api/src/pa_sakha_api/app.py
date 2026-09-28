@@ -70,7 +70,7 @@ def create_app(
         if llm is None:
             registry = load_registry(settings.model_registry)
             router = Router(registry, settings, provider_builder(settings))
-            llm = LlmRuntime(router, app.state.sessions, tracer_provider)
+            llm = LlmRuntime(router, app.state.sessions, tracer_provider, app.state.keyring)
         app.state.runtime = llm
         if run_workflows:
             deps = workflows.Deps(llm, app.state.sessions, app.state.keyring, app.state.provider)

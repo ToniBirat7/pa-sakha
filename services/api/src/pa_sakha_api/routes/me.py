@@ -1,11 +1,16 @@
-"""The signed-in user: status, 18+ confirmation, and account deletion."""
+"""The signed-in user: status, 18+ confirmation, account deletion and debug sharing."""
+
+from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import KeyringDep, PrincipalDep, SessionsDep
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, PrincipalDep, SessionsDep
 from pa_sakha_core.db.accounts import confirm_adult, delete_account
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.debug import MAX_DAYS, grant, revoke, sharing
 
 router = APIRouter(prefix="/v1/me", tags=["me"])
 
@@ -33,3 +38,54 @@ async def delete_me(principal: PrincipalDep, sessions: SessionsDep, keyring: Key
     """
     await delete_account(sessions, keyring, principal.user_id)
     await workflows.enqueue_workos_deletion(principal.subject, principal.session_id)
+
+
+class ReadOut(BaseModel):
+    operator: str
+    reason: str
+    at: datetime
+
+
+class SharingOut(BaseModel):
+    """Debug sharing (#70): until when, how many turns are kept, and every read of them."""
+
+    sharing_until: datetime | None
+    captures: int
+    reads: list[ReadOut]
+
+
+class ShareIn(BaseModel):
+    days: int = Field(default=7, ge=1, le=MAX_DAYS)
+
+
+async def _sharing(sessions: SessionsDep, user_id: UUID) -> SharingOut:
+    async with user_session(sessions, user_id) as db:
+        state = await sharing(db, user_id, datetime.now(UTC))
+    return SharingOut(
+        sharing_until=state.expires_at,
+        captures=state.captures,
+        reads=[ReadOut(operator=r.operator, reason=r.reason, at=r.at) for r in state.reads],
+    )
+
+
+@router.get("/debug")
+async def debug_sharing(principal: AdultPrincipalDep, sessions: SessionsDep) -> SharingOut:
+    return await _sharing(sessions, principal.user_id)
+
+
+@router.post("/debug")
+async def share_for_debugging(
+    body: ShareIn, principal: AdultPrincipalDep, sessions: SessionsDep
+) -> SharingOut:
+    """Keep this user's model turns, sealed with their key, for a bounded window (#70)."""
+    async with user_session(sessions, principal.user_id) as db:
+        await grant(db, principal.user_id, body.days, datetime.now(UTC))
+    return await _sharing(sessions, principal.user_id)
+
+
+@router.delete("/debug")
+async def stop_sharing(principal: AdultPrincipalDep, sessions: SessionsDep) -> SharingOut:
+    """Stop sharing and delete every kept turn at once."""
+    async with user_session(sessions, principal.user_id) as db:
+        await revoke(db, principal.user_id, datetime.now(UTC))
+    return await _sharing(sessions, principal.user_id)

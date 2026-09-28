@@ -148,13 +148,14 @@ def main() -> None:
         web_redirect_uri=f"{args.web_origin}/v1/auth/web/callback",
     )
     sessions = create_sessionmaker(create_app_engine(settings))
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
     workos = E2eWorkos(f"http://127.0.0.1:{args.port}")
     app = create_app(
         settings,
         sessions=sessions,
-        keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        keyring=keyring,
         provider=workos,
-        runtime=LlmRuntime(Router(load_registry(), settings, build), sessions),
+        runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
     )
     app.mount("/e2e", sign_in_page(workos))
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

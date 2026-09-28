@@ -1006,6 +1006,30 @@
         "title": "QuestionOut",
         "type": "object"
       },
+      "ReadOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "reason",
+          "at"
+        ],
+        "title": "ReadOut",
+        "type": "object"
+      },
       "Received": {
         "properties": {
           "received": {
@@ -1163,6 +1187,54 @@
           "timezone"
         ],
         "title": "SettingsIn",
+        "type": "object"
+      },
+      "ShareIn": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "title": "ShareIn",
+        "type": "object"
+      },
+      "SharingOut": {
+        "description": "Debug sharing (#70): until when, how many turns are kept, and every read of them.",
+        "properties": {
+          "captures": {
+            "title": "Captures",
+            "type": "integer"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/ReadOut"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "sharing_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Until"
+          }
+        },
+        "required": [
+          "sharing_until",
+          "captures",
+          "reads"
+        ],
+        "title": "SharingOut",
         "type": "object"
       },
       "SnoozeIn": {
@@ -2763,6 +2835,161 @@
           }
         },
         "summary": "Adult Confirmation",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/debug": {
+      "delete": {
+        "description": "Stop sharing and delete every kept turn at once.",
+        "operationId": "stop_sharing_v1_me_debug_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Sharing",
+        "tags": [
+          "me"
+        ]
+      },
+      "get": {
+        "operationId": "debug_sharing_v1_me_debug_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Debug Sharing",
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "description": "Keep this user's model turns, sealed with their key, for a bounded window (#70).",
+        "operationId": "share_for_debugging_v1_me_debug_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share For Debugging",
         "tags": [
           "me"
         ]
