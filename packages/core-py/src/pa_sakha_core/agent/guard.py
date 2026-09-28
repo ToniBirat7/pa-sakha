@@ -89,6 +89,8 @@ class Guard:
             await self._finish(call, decision, "failed", None)
             return Outcome("failed", type(exc).__name__)
         await self._finish(call, decision, "executed", None)
+        if tool.untrusted_output:  # its output is now in the planner's context
+            self.session = dataclasses.replace(self.session, tainted=True)
         return Outcome("executed", decision.reason, result)
 
     async def _request_approval(self, tool: Tool[Any], call: Call, decision: Decision) -> UUID:

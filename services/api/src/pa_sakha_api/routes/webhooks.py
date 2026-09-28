@@ -1,4 +1,5 @@
-"""WorkOS webhooks (#65): a user deleted in the WorkOS dashboard loses their pa-sakha data.
+"""Webhooks. WorkOS (#65): a user deleted in the WorkOS dashboard loses their pa-sakha data.
+Google Calendar (#33): a push notification queues a sync; nothing in it is content.
 
 The body is trusted only after its signature checks out: `WorkOS-Signature: t=<ms>, v1=<hex>`,
 an HMAC-SHA256 of `<t>.<body>` under the endpoint secret, at most three minutes old (WorkOS
@@ -14,8 +15,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from pydantic import BaseModel
 
+from pa_sakha_api import workflows
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.deps import KeyringDep, SessionsDep, SettingsDep
+from pa_sakha_core.connectors.calendar import channel_owner
 from pa_sakha_core.db.accounts import delete_account, find_identity
 
 router = APIRouter(tags=["webhooks"])
@@ -62,4 +65,24 @@ async def workos_webhook(
         user_id = await find_identity(sessions, PROVIDER, subject)
         if user_id is not None:  # None: already deleted, here or through DELETE /v1/me
             await delete_account(sessions, keyring, user_id)
+    return Received(received=True)
+
+
+@router.post("/v1/webhooks/google-calendar")
+async def google_calendar_webhook(
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    channel_id: Annotated[str, Header(alias="X-Goog-Channel-ID")] = "",
+    channel_token: Annotated[str, Header(alias="X-Goog-Channel-Token")] = "",
+    resource_state: Annotated[str, Header(alias="X-Goog-Resource-State")] = "",
+) -> Received:
+    """Google says something changed; the channel's token (sealed with the user's key) proves
+    the message is for a channel we opened. Unknown or forged channels get the same 200, so
+    the endpoint says nothing about who is connected."""
+    if resource_state == "sync" or not channel_id:
+        return Received(received=True)  # the channel just opened
+    user_id = await channel_owner(sessions, keyring, channel_id, channel_token)
+    if user_id is not None:
+        minute = int(time.time() // 60)  # a burst of notifications becomes one sync
+        await workflows.enqueue_calendar_sync(user_id, f"push-{minute}")
     return Received(received=True)

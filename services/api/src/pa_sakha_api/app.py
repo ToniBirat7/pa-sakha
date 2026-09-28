@@ -2,6 +2,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import httpx2
 import opentelemetry.instrumentation.fastapi as otel_fastapi  # pyright: ignore[reportMissingTypeStubs]
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +16,7 @@ from pa_sakha_api.routes import (
     approvals,
     auth,
     chat,
+    connectors,
     dumps,
     events,
     me,
@@ -24,6 +26,7 @@ from pa_sakha_api.routes import (
     webhooks,
 )
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
+from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.keys import create_key_wrapper
@@ -39,6 +42,14 @@ class Health(BaseModel):
     environment: str
 
 
+def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | None:
+    """Our own OAuth client (ADR 0012), when configured; otherwise the calendar is off."""
+    if settings.google_client_id is None or settings.google_client_secret is None:
+        return None
+    secret = settings.google_client_secret.get_secret_value()
+    return HttpGoogleCalendar(settings.google_client_id, secret, http)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -48,6 +59,7 @@ def create_app(
     span_exporter: SpanExporter | None = None,
     runtime: LlmRuntime | None = None,
     run_workflows: bool = True,
+    google: GoogleCalendar | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -60,6 +72,8 @@ def create_app(
         app.state.provider = provider or create_provider(settings)
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
         app.state.cookies = CookieSealer(settings)
+        http = httpx2.AsyncClient(timeout=10)
+        app.state.google = google or _google(settings, http)
         if sessions is None:
             engine = create_app_engine(settings)
             app.state.sessions = create_sessionmaker(engine)
@@ -73,13 +87,21 @@ def create_app(
             llm = LlmRuntime(router, app.state.sessions, tracer_provider, app.state.keyring)
         app.state.runtime = llm
         if run_workflows:
-            deps = workflows.Deps(llm, app.state.sessions, app.state.keyring, app.state.provider)
+            deps = workflows.Deps(
+                llm,
+                app.state.sessions,
+                app.state.keyring,
+                app.state.provider,
+                app.state.google,
+                settings.google_calendar_webhook,
+            )
             await workflows.start(settings, deps)
         try:
             yield
         finally:
             if run_workflows:
                 workflows.stop()
+            await http.aclose()
             if engine is not None:
                 await engine.dispose()
             if tracer_provider is not None:
@@ -112,4 +134,5 @@ def create_app(
     app.include_router(rituals.router)
     app.include_router(onboarding.router)
     app.include_router(webhooks.router)
+    app.include_router(connectors.router)
     return app

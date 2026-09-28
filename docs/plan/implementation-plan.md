@@ -17,7 +17,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox and debug capture built | 10 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals in CI (#37: deterministic suites on every PR and the live gate built; baseline waits for provider keys, trajectory replays for #33). Open: calendar (#33), model-backed consolidation (#101) |
+| M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built | 11 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70), Google Calendar read (#33). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals in CI (#37: deterministic suites on every PR and the live gate built; baseline waits for provider keys; trajectory replays can now use the calendar fake). Open: model-backed consolidation (#101) |
 | M3-M7 | Not started | - | unchanged | Follow-up added: #71 reporting role |
 
 Day-by-day record: [progress-log.md](progress-log.md).
@@ -29,8 +29,9 @@ Founder actions that now gate progress:
 2. Logfire EU project and write token (#17); Logfire lists custom DPAs only on Enterprise, so ask sales which plan includes one ([12 section 5](../research/12-legal-drafting-facts.md)).
 3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
 4. Provider API keys for the live model smoke test, also as repository secrets for the weekly eval gate (#37); ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed. Also request TypeSafe Jev early access for the decider trial (#36).
-5. Review the policy drafts in [docs/legal](../legal/README.md) (#21), then the concierge pilot (#22, #23).
-6. Take the [counsel brief](../legal/counsel-brief-nepal.md) to a Kathmandu corporate and forex lawyer (#1); team and budget (#10); DeepSeek decision (#68).
+5. Google Cloud project: an OAuth client (web) with the redirect URI `/v1/connectors/google/callback`, the `calendar.events.readonly` scope and brand verification, then `PA_SAKHA_GOOGLE_CLIENT_ID` and `PA_SAKHA_GOOGLE_CLIENT_SECRET`; unverified apps are capped at 100 users and Testing-mode refresh tokens expire after 7 days ([06 section 1.1](../research/06-connectors-and-data.md)) (#33).
+6. Review the policy drafts in [docs/legal](../legal/README.md) (#21), then the concierge pilot (#22, #23).
+7. Take the [counsel brief](../legal/counsel-brief-nepal.md) to a Kathmandu corporate and forex lawyer (#1); team and budget (#10); DeepSeek decision (#68).
 
 ## Timeline
 

@@ -12,6 +12,7 @@ import argparse
 import html
 import os
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -29,6 +30,8 @@ from sqlalchemy import create_engine, make_url, text
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
+from pa_sakha_core.connectors.google import GoogleEvent
+from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
@@ -134,6 +137,35 @@ def sign_in_page(workos: E2eWorkos) -> FastAPI:
     return page
 
 
+def google_page(google: FakeGoogleCalendar) -> FastAPI:
+    """Google's consent screen stand-in: one Allow link back to our callback."""
+    page = FastAPI()
+
+    @page.get("/consent")
+    def consent(redirect_uri: str, state: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        query = urlencode({"code": google.issue_code(), "state": state})
+        link = html.escape(f"{redirect_uri}?{query}")
+        return HTMLResponse(
+            "<!doctype html><title>Test Google consent</title>"
+            f'<p>Sakha wants to see your calendar events.</p><a href="{link}">Allow</a>'
+        )
+
+    return page
+
+
+def fake_calendar(api_origin: str) -> FakeGoogleCalendar:
+    google = FakeGoogleCalendar(consent_url=f"{api_origin}/e2e/google/consent")
+    today = datetime.now(UTC).date()
+    first = datetime(today.year, today.month, today.day, tzinfo=UTC) - timedelta(days=1)
+    # Three days, so it covers "today" in any time zone the browser is in.
+    google.put(
+        GoogleEvent(
+            "offsite", False, "Team offsite", "Pokhara", first, first + timedelta(days=3), True
+        )
+    )
+    return google
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="e2e_server")
     parser.add_argument("--port", type=int, default=8011)
@@ -146,17 +178,21 @@ def main() -> None:
         database_url=fresh_database(),
         web_origin=args.web_origin,
         web_redirect_uri=f"{args.web_origin}/v1/auth/web/callback",
+        google_redirect_uri=f"{args.web_origin}/v1/connectors/google/callback",
     )
     sessions = create_sessionmaker(create_app_engine(settings))
     keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
     workos = E2eWorkos(f"http://127.0.0.1:{args.port}")
+    google = fake_calendar(f"http://127.0.0.1:{args.port}")
     app = create_app(
         settings,
         sessions=sessions,
         keyring=keyring,
         provider=workos,
         runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
+        google=google,
     )
+    app.mount("/e2e/google", google_page(google))
     app.mount("/e2e", sign_in_page(workos))
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
