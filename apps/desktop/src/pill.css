@@ -1,0 +1,41 @@
+/* The window is transparent; only the pill is drawn. */
+html,
+body {
+  background: transparent;
+  margin: 0;
+  overflow: hidden;
+}
+
+.pill {
+  margin: 8px;
+  padding: var(--ps-space-sm);
+  border-radius: var(--ps-radius-lg);
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+.pill .ps-capture {
+  border: none;
+  padding: 0;
+}
+
+.pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-space-md);
+  padding: var(--ps-space-xs) var(--ps-space-sm);
+}
+
+.pill-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ps-space-sm);
+}
+
+.pill-note {
+  margin: var(--ps-space-xs) var(--ps-space-sm) 0;
+  font-size: var(--ps-font-sm);
+  color: var(--ps-text-muted);
+}

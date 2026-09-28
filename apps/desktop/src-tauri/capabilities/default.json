@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The pill may call Sakha's own commands and listen for being shown; nothing else.",
+  "windows": ["pill"],
+  "permissions": ["core:default", "core:event:default"]
+}

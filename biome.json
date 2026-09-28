@@ -7,6 +7,8 @@
       "packages/ui/**",
       "!**/dist",
       "!**/node_modules",
+      "!**/src-tauri/gen",
+      "!**/src-tauri/target",
       "!**/test-results",
       "!**/playwright-report",
       "!packages/ts-core/src/schema.ts",

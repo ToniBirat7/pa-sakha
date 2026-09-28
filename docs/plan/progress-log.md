@@ -94,6 +94,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 51. A test that failed only in the evening was traced to ritual steps retrying permanent key errors three times each, which held every queue worker; permanent key errors now fail at once.
 52. Verified by 7 new tests and 2 deliberate breakages; the Logfire half of #71 waits for the Logfire account (#17).
 
+### Desktop capture pill (#44, part one)
+
+53. `apps/desktop` is a Tauri 2 app with a React pill on the shared design system: a global hotkey (tentatively Ctrl+Alt+Space, to be settled by testing on Windows) opens a small always-on-top frameless pill, Enter sends the text to Sakha as a dump, and the pill tucks itself away; a tray menu opens it, holds a mute switch for the voice to come (#45), signs out and quits.
+54. Sign-in follows ADR 0019 and RFC 8252: the system browser, PKCE, and a one-shot loopback listener on 127.0.0.1, with the API brokering the exchange; the refresh token lives in the operating system's credential store and the access token only in memory, and all API calls happen in Rust, so the webview never sees a token.
+55. Verified by Rust unit tests (PKCE, callback parsing and state checks, the loopback listener), an integration test that signs in against the e2e server's fake WorkOS page, confirms 18+, sends a capture and refreshes the token, and new CI jobs on Linux and Windows (format, clippy, tests) plus the Linux integration run; the license gate gained a Rust mode (489 crates, two recorded permissive exceptions).
+56. Not verified here: the window itself, because this machine runs Wayland (Hyprland), where global hotkeys are refused and Playwright cannot drive a Tauri webview; the non-activating panel style on Windows (`WS_EX_NOACTIVATE`) and the 300 ms hotkey budget need a Windows machine.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise
