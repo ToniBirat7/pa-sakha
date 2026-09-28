@@ -10,6 +10,7 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 - `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
 - `pnpm --filter @pa-sakha/web dev` - web app on :5173, proxying `/v1` to the API on :8000 (`PA_SAKHA_API` to change); `pnpm --filter @pa-sakha/web e2e` - Playwright against a fresh `pasakha_e2e` database, a fake WorkOS page and a fake model (`services/api/tests/e2e_server.py`); first run `pnpm --filter @pa-sakha/web exec playwright install chromium`
 - `pnpm generate:api` after any API change: exports `packages/ts-core/openapi.json` and regenerates `src/schema.ts` (CI fails on drift)
+- `infra/stack-smoke.sh` - build the API and web images, run the production-shaped stack (`infra/compose.stack.yml`) and smoke-test it (CI job `stack`)
 - `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
 - `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
 - `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)

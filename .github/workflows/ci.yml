@@ -83,3 +83,11 @@ jobs:
       - run: pnpm --filter @pa-sakha/web exec playwright install --with-deps chromium
       - name: Web app end to end (#87)
         run: pnpm --filter @pa-sakha/web e2e
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Images and the production-shaped stack (#18)
+        run: infra/stack-smoke.sh

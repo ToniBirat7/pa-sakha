@@ -1,0 +1,12 @@
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+.venv
+.git
+.github
+.playwright-mcp
+**/test-results
+**/playwright-report
+apps/web/dist
+recordings
+docs

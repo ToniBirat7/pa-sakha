@@ -4,10 +4,11 @@ from typing import Literal
 
 import httpx2
 import opentelemetry.instrumentation.fastapi as otel_fastapi  # pyright: ignore[reportMissingTypeStubs]
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.sdk.trace.export import SpanExporter
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
@@ -118,6 +119,19 @@ def create_app(
 
     @app.get("/health")
     def health() -> Health:  # pyright: ignore[reportUnusedFunction]
+        """Liveness: the process answers. Cheap, and never touches the database."""
+        return Health(status="ok", environment=settings.environment)
+
+    @app.get("/ready", responses={503: {"description": "Not ready to take traffic"}})
+    async def ready() -> Health:  # pyright: ignore[reportUnusedFunction]
+        """Readiness: the database answers and, where workflows run, DBOS is launched."""
+        try:
+            async with app.state.sessions() as db:
+                await db.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database") from exc
+        if run_workflows and not workflows.running():
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "workflows")
         return Health(status="ok", environment=settings.environment)
 
     if tracer_provider is not None:

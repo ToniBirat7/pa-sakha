@@ -1,0 +1,60 @@
+# The production shape on one machine (#18): the deployable images, migrations as a one-off
+# job before the API starts, and the web proxy in front. Local mode (dev sign-in, a local root
+# key) until staging has KMS and WorkOS. From the repository root:
+#   docker build -f services/api/Dockerfile -t pa-sakha-api . && docker build -f apps/web/Dockerfile -t pa-sakha-web .
+#   PA_SAKHA_LOCAL_ROOT_KEY=$(openssl rand -base64 32) PA_SAKHA_COOKIE_SECRET=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())") \
+#     docker compose -f infra/compose.stack.yml up -d
+# Then open http://localhost:8080.
+name: pa-sakha-stack
+
+x-app: &app
+  image: pa-sakha-api
+  environment:
+    PA_SAKHA_ENVIRONMENT: local
+    PA_SAKHA_DATABASE_URL: postgresql+psycopg://pasakha:pasakha@db:5432/pasakha
+    PA_SAKHA_LOCAL_ROOT_KEY: ${PA_SAKHA_LOCAL_ROOT_KEY:?generate one, see the header}
+    PA_SAKHA_COOKIE_SECRET: ${PA_SAKHA_COOKIE_SECRET:?generate one, see the header}
+    PA_SAKHA_WEB_ORIGIN: http://localhost:8080
+    PA_SAKHA_WEB_REDIRECT_URI: http://localhost:8080/v1/auth/web/callback
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg18
+    environment:
+      POSTGRES_USER: pasakha
+      POSTGRES_PASSWORD: pasakha
+      POSTGRES_DB: pasakha
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pasakha"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["python", "-m", "alembic", "-c", "/app/migrate/alembic.ini", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    stop_grace_period: 30s  # the API drains in 20
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: pa-sakha-web
+    environment:
+      PA_SAKHA_API: api:8000
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db:

@@ -28,3 +28,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0019](0019-native-auth-broker-and-mobile-redirect.md) | Native sign-in brokered by our API; mobile private-use scheme first (refines 0016) | Accepted |
 | [0020](0020-metadata-only-tracing.md) | Metadata-only GenAI tracing to Logfire EU; cost from the Postgres ledger | Accepted |
 | [0021](0021-sealed-memory-store-and-in-app-retrieval.md) | Sealed memory store, in-app retrieval, user forget deletes (refines 0006) | Accepted |
+| [0022](0022-staging-on-ecs-fargate-with-opentofu.md) | Staging and production on ECS Fargate and RDS, in OpenTofu | Proposed |

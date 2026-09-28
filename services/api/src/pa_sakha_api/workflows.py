@@ -400,6 +400,10 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     )
 
 
+def running() -> bool:
+    return _deps is not None
+
+
 def stop() -> None:
     global _deps
     DBOS.destroy()

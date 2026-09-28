@@ -1626,6 +1626,7 @@
   "paths": {
     "/health": {
       "get": {
+        "description": "Liveness: the process answers. Cheap, and never touches the database.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -1640,6 +1641,28 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/ready": {
+      "get": {
+        "description": "Readiness: the database answers and, where workflows run, DBOS is launched.",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "Not ready to take traffic"
+          }
+        },
+        "summary": "Ready"
       }
     },
     "/v1/approvals": {
