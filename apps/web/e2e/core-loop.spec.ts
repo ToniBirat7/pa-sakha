@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test'
+import { DUMP, newUser } from './helpers'
+
+// #87 acceptance: a new user signs in, confirms 18+, dumps, sees sorted items, chats and
+// deletes a memory, all in the browser.
+test('the text core loop, from sign-in to forgetting', async ({ page }) => {
+  await newUser(page)
+  await expect(page.getByRole('region', { name: 'Morning plan' })).toBeVisible()
+
+  await page.getByLabel('Capture').fill(DUMP)
+  await page.getByLabel('Capture').press('Enter')
+  const capture = page.getByRole('region', { name: 'Last capture' })
+  await expect(capture.getByRole('listitem')).toHaveText([
+    'Task Call Sita didi tomorrow at 9',
+    'Note a tea stall app',
+  ])
+  const open = page.getByRole('region', { name: 'Open items' })
+  await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
+  await open.getByRole('button', { name: 'Done: Call Sita didi tomorrow at 9' }).click()
+  await expect(open.getByText('Call Sita didi tomorrow at 9')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Chat' }).click()
+  await page.getByLabel('Message').fill('What should I do first?')
+  await page.getByLabel('Message').press('Enter')
+  const log = page.getByRole('list', { name: 'Conversation' })
+  await expect(log.getByText('What should I do first?')).toBeVisible()
+  await expect(log.getByText(/Start with the first thing on your list/)).toBeVisible()
+  await expect(page.getByText('Sakha is an AI assistant, not a person.')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Memory' }).click()
+  await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
+  await expect(page.getByText('Asha', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Why you, name' }).click()
+  await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toContainText(
+    'you, name: Asha',
+  )
+  await page.getByRole('button', { name: 'Delete you, name' }).click()
+  await expect(page.getByRole('status')).toHaveText('Deleted. Sakha no longer knows that.')
+  await expect(page.getByText('Asha', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
+  await expect(page.getByText('Asha', { exact: true })).toHaveCount(0)
+})
+
+test('a memory can be corrected, and a capture deleted with what came from it', async ({
+  page,
+}) => {
+  await newUser(page)
+  await page.getByLabel('Capture').fill(DUMP)
+  await page.getByLabel('Capture').press('Enter')
+  const capture = page.getByRole('region', { name: 'Last capture' })
+  await expect(capture.getByRole('listitem')).toHaveCount(2)
+  await capture.getByRole('button', { name: 'Delete what I said' }).click()
+  await expect(page.getByRole('status')).toHaveText(
+    'Deleted what you said, with 2 items and 0 memories from it.',
+  )
+  await expect(
+    page.getByRole('region', { name: 'Open items' }).getByText('Call Sita didi'),
+  ).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('button', { name: 'Correct you, goal this month' }).click()
+  await page.getByRole('textbox', { name: 'Correct you, goal this month' }).fill('Ship the pilot')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Ship the pilot', { exact: true })).toBeVisible()
+  await expect(page.getByText('Finish the grant report', { exact: true })).toHaveCount(0)
+})

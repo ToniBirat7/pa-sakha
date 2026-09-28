@@ -602,41 +602,41 @@ export interface components {
              * Format: time
              * @default 21:00:00
              */
-            evening_at: string;
+            evening_at?: string;
             /**
              * Goals
              * @default []
              */
-            goals: string[];
+            goals?: string[];
             /**
              * Morning At
              * Format: time
              * @default 07:30:00
              */
-            morning_at: string;
+            morning_at?: string;
             /** Name */
             name: string;
             /**
              * People
              * @default []
              */
-            people: string[];
+            people?: string[];
             /**
              * Role
              * @default
              */
-            role: string;
+            role?: string;
             /**
              * Style
              * @default brief
              * @enum {string}
              */
-            style: "brief" | "detailed";
+            style?: "brief" | "detailed";
             /**
              * Weekly Day
              * @default Sunday
              */
-            weekly_day: string;
+            weekly_day?: string;
         };
         /** AuditOut */
         AuditOut: {
@@ -722,7 +722,7 @@ export interface components {
              * Timezone
              * @default UTC
              */
-            timezone: string;
+            timezone?: string;
         };
         /** DecisionOut */
         DecisionOut: {
@@ -757,7 +757,7 @@ export interface components {
              * Source
              * @default app
              */
-            source: string;
+            source?: string;
             /** Text */
             text: string;
             /**
@@ -777,7 +777,7 @@ export interface components {
              * Items
              * @default []
              */
-            items: components["schemas"]["ItemOut"][];
+            items?: components["schemas"]["ItemOut"][];
             /** Message */
             message: string;
             /**
@@ -961,7 +961,7 @@ export interface components {
              * Why
              * @default
              */
-            why: string;
+            why?: string;
         };
         /** QuestionOut */
         QuestionOut: {
@@ -1016,40 +1016,40 @@ export interface components {
              * Format: time
              * @default 21:00:00
              */
-            evening_at: string;
+            evening_at?: string;
             /**
              * Morning At
              * Format: time
              * @default 07:30:00
              */
-            morning_at: string;
+            morning_at?: string;
             /**
              * Muted
              * @default []
              */
-            muted: string[];
+            muted?: string[];
             /**
              * Nudge Budget
              * @default 3
              */
-            nudge_budget: number;
+            nudge_budget?: number;
             /**
              * Quiet End
              * Format: time
              * @default 07:00:00
              */
-            quiet_end: string;
+            quiet_end?: string;
             /**
              * Quiet Start
              * Format: time
              * @default 22:00:00
              */
-            quiet_start: string;
+            quiet_start?: string;
             /**
              * Rituals On
              * @default true
              */
-            rituals_on: boolean;
+            rituals_on?: boolean;
             /** Timezone */
             timezone: string;
             /**
@@ -1057,7 +1057,7 @@ export interface components {
              * @description Monday is 0
              * @default 6
              */
-            weekly_day: number;
+            weekly_day?: number;
         };
         /** SnoozeIn */
         SnoozeIn: {

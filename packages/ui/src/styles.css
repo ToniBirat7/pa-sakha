@@ -146,6 +146,16 @@ body {
   padding: var(--ps-space-sm);
 }
 
+.ps-capture:focus-within {
+  outline: 2px solid var(--ps-focus);
+  outline-offset: 2px;
+}
+
+/* The pill shows focus for its field, so the field itself draws no second ring. */
+.ps-capture-input:focus-visible {
+  outline: none;
+}
+
 .ps-capture-input,
 .ps-input {
   font: inherit;
@@ -159,6 +169,7 @@ body {
 }
 
 .ps-input {
+  min-height: 40px;
   border: 1px solid var(--ps-border);
   border-radius: var(--ps-radius-sm);
   background: var(--ps-surface);
@@ -203,6 +214,13 @@ body {
   flex-wrap: wrap;
 }
 
+.ps-item:last-child,
+.ps-fact:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ps-item-text,
 .ps-fact-text {
   flex: 1;
   min-width: 12rem;

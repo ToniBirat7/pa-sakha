@@ -1,0 +1,39 @@
+import { defineConfig, devices } from '@playwright/test'
+
+// Real API, Postgres and DBOS behind a fake WorkOS page and a fake model
+// (services/api/tests/e2e_server.py), and the real web app in front. Needs the dev database:
+// docker compose -f infra/docker-compose.yml up -d
+const API_PORT = 8011
+const WEB = 'http://localhost:5183'
+
+export default defineConfig({
+  testDir: 'e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  reporter: 'list',
+  use: {
+    baseURL: WEB,
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'phone', use: { ...devices['Pixel 7'] } },
+  ],
+  webServer: [
+    {
+      command: `../../.venv/bin/python ../../services/api/tests/e2e_server.py --port ${API_PORT} --web-origin ${WEB}`,
+      url: `http://127.0.0.1:${API_PORT}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    {
+      // Straight to the binary: a pnpm wrapper puts Vite in its own process group, which
+      // Playwright cannot stop, so the run never ends.
+      command: './node_modules/.bin/vite --port 5183 --strictPort',
+      url: WEB,
+      env: { PA_SAKHA_API: `http://127.0.0.1:${API_PORT}` },
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
+})

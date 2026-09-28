@@ -1,0 +1,164 @@
+"""The API for the web app's Playwright tests (#87): real Postgres, DBOS and routes, with a
+fake WorkOS sign-in page and a fake model, so a browser can walk the whole text core loop.
+
+Run by apps/web/playwright.config.ts; by hand:
+  .venv/bin/python services/api/tests/e2e_server.py --port 8011 --web-origin http://localhost:5183
+
+Every start drops and re-creates the `pasakha_e2e` database. Test code only: it serves a
+sign-in page that trusts whatever email it is given.
+"""
+
+import argparse
+import html
+import os
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic_ai import models
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import create_engine, make_url, text
+from workos_fake import FakeWorkos
+
+from pa_sakha_api.app import create_app
+from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.settings import Settings
+
+ADMIN_URL = os.environ.get(
+    "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
+)
+DATABASE = "pasakha_e2e"
+ALEMBIC_INI = Path(__file__).parents[3] / "packages" / "core-py" / "alembic.ini"
+UUID = re.compile(r"\[([0-9a-f-]{36})\] \w+: (.+?)(?:, due .*)?$", re.MULTILINE)
+REPLY = "Start with the first thing on your list; I will keep the rest in mind."
+
+
+def fresh_database() -> str:
+    admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {DATABASE}"))
+    admin.dispose()
+    url = make_url(ADMIN_URL).set(database=DATABASE).render_as_string(hide_password=False)
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+    return url
+
+
+def _prompt(messages: list[ModelMessage]) -> str:
+    request = next(m for m in reversed(messages) if isinstance(m, ModelRequest))
+    return "\n".join(str(p.content) for p in request.parts if p.part_kind == "user-prompt")
+
+
+def sort_dump(prompt: str) -> dict[str, Any]:
+    """One item per sentence, quoting it exactly: "Idea: ..." is a note, the rest are tasks."""
+    dump = prompt.split("<dump>\n", 1)[1].rsplit("\n</dump>", 1)[0]
+    out: dict[str, list[dict[str, Any]]] = {"tasks": [], "notes": []}
+    for sentence in (s for s in re.split(r"(?<=[.!?])\s+", dump.strip()) if s):
+        if sentence.startswith("Idea:"):
+            out["notes"].append({"text": sentence[5:].strip(" ."), "quote": sentence})
+        else:
+            out["tasks"].append({"title": sentence.rstrip(" ."), "quote": sentence})
+    return out
+
+
+def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
+    fields = info.output_tools[0].parameters_json_schema.get("properties", {})
+    prompt = _prompt(messages)
+    if "tasks" in fields:
+        return sort_dump(prompt)
+    if "priorities" in fields:
+        found = UUID.findall(prompt)[:3]
+        return {"priorities": [{"item_id": i, "title": t, "why": "on your list"} for i, t in found]}
+    if "reply" in fields:
+        return {"reply": REPLY}
+    return {"summary": "Forwarded content"}
+
+
+def build(endpoint: Endpoint) -> Model:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        output = answer(messages, info)
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, output)], model_name=endpoint.model
+        )
+
+    return FunctionModel(respond, model_name=endpoint.model)
+
+
+class E2eWorkos(FakeWorkos):
+    """AuthKit's hosted page stand-in: asks for an email and signs in as that person."""
+
+    def __init__(self, api_origin: str) -> None:
+        super().__init__()
+        self.api_origin = api_origin
+
+    def authorization_url(self, *, redirect_uri: str, code_challenge: str, state: str) -> str:
+        query = {"redirect_uri": redirect_uri, "code_challenge": code_challenge, "state": state}
+        return f"{self.api_origin}/e2e/authorize?{urlencode(query)}"
+
+
+def sign_in_page(workos: E2eWorkos) -> FastAPI:
+    page = FastAPI()
+
+    @page.get("/authorize")
+    def authorize(redirect_uri: str, state: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        fields = "".join(
+            f'<input type="hidden" name="{k}" value="{html.escape(v)}">'
+            for k, v in (("redirect_uri", redirect_uri), ("state", state))
+        )
+        return HTMLResponse(
+            "<!doctype html><title>Test sign-in</title><form action=approve>"
+            f'<label>Email <input name="email" type="email" required></label>{fields}'
+            "<button>Continue</button></form>"
+        )
+
+    @page.get("/approve")
+    def approve(email: str, redirect_uri: str, state: str) -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
+        code = workos.issue_code(f"user_{email}")
+        return RedirectResponse(f"{redirect_uri}?{urlencode({'code': code, 'state': state})}")
+
+    return page
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="e2e_server")
+    parser.add_argument("--port", type=int, default=8011)
+    parser.add_argument("--web-origin", default="http://localhost:5183")
+    args = parser.parse_args()
+    models.ALLOW_MODEL_REQUESTS = False  # only the fake model below may answer
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=fresh_database(),
+        web_origin=args.web_origin,
+        web_redirect_uri=f"{args.web_origin}/v1/auth/web/callback",
+    )
+    sessions = create_sessionmaker(create_app_engine(settings))
+    workos = E2eWorkos(f"http://127.0.0.1:{args.port}")
+    app = create_app(
+        settings,
+        sessions=sessions,
+        keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        provider=workos,
+        runtime=LlmRuntime(Router(load_registry(), settings, build), sessions),
+    )
+    app.mount("/e2e", sign_in_page(workos))
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
