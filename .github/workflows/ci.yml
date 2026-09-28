@@ -91,3 +91,66 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Images and the production-shaped stack (#18)
         run: infra/stack-smoke.sh
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - name: WebKitGTK and friends (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev
+      - run: pnpm install --frozen-lockfile --filter @pa-sakha/desktop...
+      - name: The pill's web build (embedded in the app)
+        run: pnpm --filter @pa-sakha/desktop build
+      - name: Format, lint and test the Rust side (M4)
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Licenses (ADR 0014)
+        run: python3 tools/license-check/check_licenses.py rust
+
+  desktop-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:0.8.1-pg18
+        env:
+          POSTGRES_USER: pasakha
+          POSTGRES_PASSWORD: pasakha
+          POSTGRES_DB: pasakha
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U pasakha"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev
+      - run: uv sync --locked
+      - run: pnpm install --frozen-lockfile --filter @pa-sakha/desktop...
+      - run: pnpm --filter @pa-sakha/desktop build
+      - name: Desktop sign-in and capture against the API (fake WorkOS)
+        run: |
+          .venv/bin/python services/api/tests/e2e_server.py --port 8011 &
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:8011/health && break; sleep 1; done
+          cd apps/desktop/src-tauri
+          PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --locked --test native_flow

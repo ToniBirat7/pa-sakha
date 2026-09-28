@@ -1,0 +1,72 @@
+//! The desktop sign-in and capture against a running API with the fake WorkOS page
+//! (services/api/tests/e2e_server.py). Skipped unless PA_SAKHA_E2E_API is set, for example:
+//!   PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --test native_flow
+
+use pa_sakha_desktop_lib::{api::Api, auth};
+use tokio::net::TcpListener;
+
+#[tokio::test]
+async fn sign_in_confirm_and_capture_against_the_api() {
+    let Ok(base) = std::env::var("PA_SAKHA_E2E_API") else {
+        eprintln!("PA_SAKHA_E2E_API is not set; skipping");
+        return;
+    };
+    let api = Api::new(&base);
+    let pkce = auth::pkce();
+    let state = auth::state();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let redirect = format!(
+        "http://127.0.0.1:{}/callback",
+        listener.local_addr().unwrap().port()
+    );
+    let consent = api
+        .authorize(&redirect, &pkce.challenge, &state)
+        .await
+        .unwrap();
+    let waiting = tokio::spawn({
+        let state = state.clone();
+        async move { auth::receive_code(listener, &state).await }
+    });
+
+    // The "browser": the fake AuthKit page's form, which redirects to our loopback address.
+    let page = url::Url::parse(&consent).unwrap();
+    let pairs: Vec<(String, String)> = page.query_pairs().into_owned().collect();
+    let pick = |key: &str| pairs.iter().find(|(k, _)| k == key).unwrap().1.clone();
+    let approve = format!(
+        "{}://{}/e2e/approve?{}",
+        page.scheme(),
+        page.host_str().unwrap().to_owned()
+            + &page.port().map(|p| format!(":{p}")).unwrap_or_default(),
+        url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("email", "desktop@example.com")
+            .append_pair("redirect_uri", &pick("redirect_uri"))
+            .append_pair("state", &pick("state"))
+            .finish()
+    );
+    let landed = reqwest::get(approve).await.unwrap();
+    assert!(
+        landed.status().is_success(),
+        "the loopback page answered {}",
+        landed.status()
+    );
+
+    let code = waiting.await.unwrap().unwrap();
+    let tokens = api.token(&code, &pkce.verifier, None).await.unwrap();
+    assert!(tokens.device_id.is_some());
+    api.confirm_adult(&tokens.access_token).await.unwrap();
+    assert!(api.adult(&tokens.access_token).await.unwrap());
+    let dump = api
+        .dump(
+            &tokens.access_token,
+            "Call the bank tomorrow.",
+            "Asia/Kathmandu",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (dump.status.as_str(), dump.message.as_str()),
+        ("queued", "Got it.")
+    );
+    let renewed = api.refresh(&tokens.refresh_token).await.unwrap();
+    assert_ne!(renewed.refresh_token, tokens.refresh_token);
+}

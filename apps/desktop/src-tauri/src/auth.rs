@@ -1,0 +1,164 @@
+//! Native sign-in (ADR 0019, RFC 8252): the system browser, PKCE, and a one-shot loopback
+//! listener on 127.0.0.1 that receives the authorization code. The API brokers the exchange,
+//! so this app never holds a WorkOS secret.
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::Rng;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use url::Url;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum CallbackError {
+    #[error("not a sign-in callback")]
+    NotACallback,
+    #[error("sign-in was cancelled or refused")]
+    Refused,
+    #[error("the sign-in did not come from this app (state mismatch)")]
+    WrongState,
+}
+
+pub struct Pkce {
+    pub verifier: String,
+    pub challenge: String,
+}
+
+fn random_token(bytes: usize) -> String {
+    let mut buffer = vec![0u8; bytes];
+    rand::rng().fill_bytes(&mut buffer);
+    URL_SAFE_NO_PAD.encode(buffer)
+}
+
+/// RFC 7636: a verifier of 86 URL-safe characters and its S256 challenge.
+pub fn pkce() -> Pkce {
+    let verifier = random_token(64);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    Pkce {
+        verifier,
+        challenge,
+    }
+}
+
+/// An unguessable `state`, checked when the browser comes back.
+pub fn state() -> String {
+    random_token(32)
+}
+
+/// The code from the callback's request line, `GET /callback?code=..&state=.. HTTP/1.1`.
+pub fn parse_callback(request_line: &str, expected_state: &str) -> Result<String, CallbackError> {
+    let target = request_line
+        .strip_prefix("GET ")
+        .and_then(|rest| rest.split(' ').next())
+        .ok_or(CallbackError::NotACallback)?;
+    let url = Url::parse(&format!("http://127.0.0.1{target}"))
+        .map_err(|_| CallbackError::NotACallback)?;
+    if url.path() != "/callback" {
+        return Err(CallbackError::NotACallback);
+    }
+    let value = |key: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+    };
+    if value("state").as_deref() != Some(expected_state) {
+        return Err(CallbackError::WrongState);
+    }
+    value("code")
+        .filter(|code| !code.is_empty())
+        .ok_or(CallbackError::Refused)
+}
+
+/// Waits for the browser's one request, answers it with a page to close, and returns the code.
+/// Requests for anything else (a favicon) are answered and ignored.
+pub async fn receive_code(
+    listener: TcpListener,
+    expected_state: &str,
+) -> Result<String, CallbackError> {
+    loop {
+        let Ok((mut stream, _)) = listener.accept().await else {
+            return Err(CallbackError::NotACallback);
+        };
+        let mut buffer = vec![0u8; 8192];
+        let read = stream.read(&mut buffer).await.unwrap_or(0);
+        let request = String::from_utf8_lossy(&buffer[..read]);
+        let line = request.lines().next().unwrap_or_default();
+        let result = parse_callback(line, expected_state);
+        let body = match &result {
+            Ok(_) => "Signed in to Sakha. You can close this tab.",
+            Err(CallbackError::NotACallback) => "",
+            Err(_) => "Sakha could not sign you in. Close this tab and try again.",
+        };
+        let status = if body.is_empty() {
+            "404 Not Found"
+        } else {
+            "200 OK"
+        };
+        let page = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(page.as_bytes()).await;
+        if result != Err(CallbackError::NotACallback) {
+            return result;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pkce_is_rfc_7636_s256() {
+        let pair = pkce();
+        assert_eq!(pair.verifier.len(), 86);
+        assert!(
+            pair.verifier
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
+        let expected = URL_SAFE_NO_PAD.encode(Sha256::digest(pair.verifier.as_bytes()));
+        assert_eq!(pair.challenge, expected);
+        assert_eq!(pair.challenge.len(), 43);
+        assert_ne!(pkce().verifier, pair.verifier);
+    }
+
+    #[test]
+    fn the_callback_gives_its_code_only_with_our_state() {
+        let ok = parse_callback("GET /callback?code=abc&state=s1 HTTP/1.1", "s1");
+        assert_eq!(ok, Ok("abc".to_string()));
+        let forged = parse_callback("GET /callback?code=abc&state=evil HTTP/1.1", "s1");
+        assert_eq!(forged, Err(CallbackError::WrongState));
+        let refused = parse_callback("GET /callback?error=access_denied&state=s1 HTTP/1.1", "s1");
+        assert_eq!(refused, Err(CallbackError::Refused));
+        let other = parse_callback("GET /favicon.ico HTTP/1.1", "s1");
+        assert_eq!(other, Err(CallbackError::NotACallback));
+        assert_eq!(
+            parse_callback("POST /callback HTTP/1.1", "s1"),
+            Err(CallbackError::NotACallback)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_loopback_listener_returns_the_code_and_ignores_other_requests() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { receive_code(listener, "s1").await });
+        for path in ["/favicon.ico", "/callback?code=xyz&state=s1"] {
+            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            stream
+                .write_all(format!("GET {path} HTTP/1.1\r\nhost: x\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut reply = String::new();
+            stream.read_to_string(&mut reply).await.unwrap();
+            assert!(reply.starts_with("HTTP/1.1"));
+        }
+        assert_eq!(server.await.unwrap(), Ok("xyz".to_string()));
+    }
+}

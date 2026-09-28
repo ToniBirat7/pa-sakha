@@ -56,8 +56,12 @@ export function CapturePill({
   const send = async () => {
     const value = text.trim()
     if (!value || busy) return
-    await onSubmit(value)
-    setText('')
+    try {
+      await onSubmit(value)
+      setText('')
+    } catch {
+      // The caller showed why; the words stay so they can be sent again.
+    }
   }
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {

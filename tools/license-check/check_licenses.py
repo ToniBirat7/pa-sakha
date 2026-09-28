@@ -3,6 +3,7 @@
 Usage:
   .venv/bin/python tools/license-check/check_licenses.py python   # packages in this interpreter
   python3 tools/license-check/check_licenses.py node              # pnpm workspace packages
+  python3 tools/license-check/check_licenses.py rust              # the desktop app's crates
 
 Anything not on the allowlist fails, including LGPL and unknown licenses: those need an ADR
 or an entry in EXCEPTIONS with the reason.
@@ -36,6 +37,9 @@ EXCEPTIONS: dict[str, str] = {
     # Metadata says only "Dual License"; its LICENSE file puts all code under BSD-3-Clause and
     # contributions after 2017-12-01 also under Apache-2.0, both allowed. Needed by DBOS.
     "python-dateutil": "BSD-3-Clause AND Apache-2.0 per its LICENSE file",
+    # Desktop app (Rust, build time and bundled).
+    "target-lexicon": "Apache-2.0 WITH LLVM-exception: the exception only adds permissions",
+    "webpki-root-certs": "CDLA-Permissive-2.0: permissive terms for the Mozilla root CA data",
 }
 OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
 
@@ -85,11 +89,29 @@ def node_licenses() -> dict[str, str]:
     return {str(pkg["name"]): license for license, pkgs in listing.items() for pkg in pkgs}
 
 
+def rust_licenses() -> dict[str, str]:
+    """Every crate the desktop app builds with, for every platform (cargo metadata)."""
+    manifest = "apps/desktop/src-tauri/Cargo.toml"
+    output = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--manifest-path", manifest],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    packages: list[dict[str, object]] = json.loads(output)["packages"]
+    # Older crates write "MIT/Apache-2.0" for "MIT OR Apache-2.0".
+    return {
+        str(pkg["name"]): str(pkg.get("license") or "UNKNOWN").replace("/", " OR ")
+        for pkg in packages
+    }
+
+
 def main() -> int:
-    if sys.argv[1:] not in (["python"], ["node"]):
+    sources = {"python": python_licenses, "node": node_licenses, "rust": rust_licenses}
+    if len(sys.argv) != 2 or sys.argv[1] not in sources:
         print(__doc__)
         return 2
-    licenses = python_licenses() if sys.argv[1] == "python" else node_licenses()
+    licenses = sources[sys.argv[1]]()
     failures = [
         f"{name}: {license}"
         for name, license in sorted(licenses.items())
