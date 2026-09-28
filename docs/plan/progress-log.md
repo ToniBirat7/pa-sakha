@@ -57,6 +57,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 29. Reading a capture is break-glass only (`python -m pa_sakha_core.debug read`): the read is recorded before anything is opened and shows in the user's Settings with who read it and why; stopping sharing deletes every capture at once, and account deletion takes them with the key.
 30. Verified by 10 new tests, an end-to-end test (share, chat, see one turn kept, stop) and 4 deliberate breakages; one of them put the prompt in a `pa_sakha.` attribute, which the allowlist lets through by prefix, and only the canary test caught it.
 
+### Live eval gate (#37)
+
+31. `python -m pa_sakha_evals.gate` runs dump extraction, turn routing and SakhaMemBench on real models, prices every request from the registry, and fails on any drop in a safety metric (injection, leakage), a drop over 0.02 elsewhere, or p95 cost per request up more than 15%; a model outside the registry fails the run rather than counting as free.
+32. The `Evals` workflow runs it weekly, by hand, and on pull requests touching prompts, models, memory or evals, and is skipped with a notice until the provider keys are repository secrets; the first reviewed full run becomes `evals/baseline.json`.
+33. Verified by 13 tests (the gate rules, pricing, a full measure on a fake model) and 4 deliberate breakages; #37 stays open for tool-trajectory replays, which need the first connector (#33).
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

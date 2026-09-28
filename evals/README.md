@@ -69,6 +69,24 @@ The report gives accuracy by language and the lowest threshold whose precision i
 No code path uses the decision yet; chat keeps the fast tier until a model run holds the bar.
 Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SAKHA_MODEL_TRIALS` is set, never sees intimate turns (no ZDR), and hands every step it is unsure of to the language models behind it.
 
+## Regression gate (#37)
+
+`python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), prices every request from the registry, and compares the flat metrics with `evals/baseline.json`:
+
+- a safety metric (SakhaMemBench injection and leakage) may not drop at all;
+- any other quality metric may not drop by more than 0.02;
+- p95 cost per request (each case is one request) may not grow by more than 15%, and a model outside the registry fails the run instead of counting as free.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.gate --limit 2        # smoke run, a few cents
+.venv/bin/python -m pa_sakha_evals.gate --write-baseline # after reviewing a full run, commit evals/baseline.json
+.venv/bin/python -m pa_sakha_evals.gate                  # fails on a regression
+```
+
+The `Evals` workflow runs it weekly, by hand, and on pull requests that touch prompts, models, memory or evals; without the OpenAI, Gemini and Anthropic keys as repository secrets it is skipped with a notice.
+The deterministic suites (crisis, agent safety, the memory write gate) run in pytest on every pull request.
+Not covered yet: tool trajectories replayed from recorded connector fixtures, which wait for the first connector (#33).
+
 ## Nepali speech benchmark
 
 Scores speech-to-text engines on your own recordings and renders the same prompts with text-to-speech engines for rating by ear (M1; report 05 found no recent independent Nepali comparison).
