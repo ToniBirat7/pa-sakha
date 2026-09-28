@@ -86,6 +86,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 46. Verified against a mocked KMS (moto) by 3 tests and 2 deliberate breakages.
 47. The disk of this machine filled up during the session (another project's image builds) and stopped the dev database; it recovered cleanly, and only this session's own images and browser build were removed to make room.
 
+### KPIs and cost reporting (#48, #71)
+
+48. `python -m pa_sakha_core.kpi` answers the M5 gate from metadata only: Weekly Ritual Users, activation and D1, D7, D30 of activated users by cohort (Nepal lab by time zone, or global), rituals per week, nudge mute and snooze rates, memory corrections, and COGS per active user.
+49. Rituals now record when they are completed: a morning plan when accepted, an evening check-in or weekly review when the user replies, captures or acts on an item the same day after it arrives; this is a product definition the founder can change.
+50. The report runs as `pa_sakha_reporting`, which reads ids, kinds, statuses, times and costs across users and is refused every sealed `content` column; deleting an account first rolls its model spend into `usage_daily_global`, which has no user in it, and ledger rows older than 13 months retire into it daily.
+51. A test that failed only in the evening was traced to ritual steps retrying permanent key errors three times each, which held every queue worker; permanent key errors now fail at once.
+52. Verified by 7 new tests and 2 deliberate breakages; the Logfire half of #71 waits for the Logfire account (#17).
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

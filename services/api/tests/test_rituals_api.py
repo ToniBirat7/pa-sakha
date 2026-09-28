@@ -3,12 +3,15 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from api_harness import Api
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.agent.tools import AddItem, user_tools
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import DailyRitual
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -61,6 +64,8 @@ async def test_settings_rituals_items_and_nudge_feedback(
     assert (await api.client.get("/v1/rituals/today", headers=headers)).json()[0]["status"] == (
         "accepted"
     )
+    async with user_session(sessions, user) as db:  # accepting completes it (#48)
+        assert await db.scalar(select(DailyRitual.completed_at)) is not None
 
     (due,) = [d for d in await due_reminders(sessions) if d.user_id == user]
     assert await deliver_reminder(sessions, keyring, due)

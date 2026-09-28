@@ -4,6 +4,7 @@ from typing import Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -476,6 +477,9 @@ class DailyRitual(Base):
     local_day: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(Text, server_default="sent")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the user engaged: a morning plan accepted, or a reply or an item acted on the same
+    # day after an evening check-in or weekly review (#48, Weekly Ritual Users).
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
@@ -647,3 +651,18 @@ class CalendarEvent(Base):
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     all_day: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class UsageDailyGlobal(Base):
+    """Model spend with no user in it (#71): what deleted accounts and retired ledger rows
+    leave behind, so gross margin history survives deletion."""
+
+    __tablename__ = "usage_daily_global"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    tier: Mapped[str] = mapped_column(Text, primary_key=True)
+    endpoint: Mapped[str] = mapped_column(Text, primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer, server_default="0")
+    input_tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")

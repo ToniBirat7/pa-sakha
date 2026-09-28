@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -269,6 +269,26 @@ async def run_ritual(
             return None
         await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now)
     return ritual_id
+
+
+async def mark_engaged(db: AsyncSession, user_id: UUID, now: datetime) -> None:
+    """A reply, a capture or an action on an item after today's evening check-in or weekly
+    review completes it (#48). Inside `user_session`."""
+    settings = await db.get(UserSettings, user_id)
+    if settings is None:
+        return
+    today = now.astimezone(ZoneInfo(settings.timezone)).date()
+    await db.execute(
+        update(DailyRitual)
+        .where(
+            DailyRitual.user_id == user_id,
+            DailyRitual.local_day == today,
+            DailyRitual.kind.in_(("evening", "weekly")),
+            DailyRitual.completed_at.is_(None),
+            DailyRitual.created_at <= now,
+        )
+        .values(completed_at=now)
+    )
 
 
 async def post_message(

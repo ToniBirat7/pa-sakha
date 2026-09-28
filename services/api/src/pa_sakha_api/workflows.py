@@ -16,6 +16,7 @@ from typing import cast
 from uuid import UUID
 
 from dbos import DBOS, SetWorkflowID
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
@@ -26,6 +27,7 @@ from pa_sakha_core.connectors.calendar import sync as calendar_sync
 from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
+from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
 from pa_sakha_core.debug import purge as purge_debug
@@ -55,6 +57,11 @@ RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
 PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
+LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
+
+
+# Errors no retry can fix: the user's data key is shredded or cannot be unwrapped.
+PERMANENT = (KeyShreddedError, DecryptionError)
 
 
 class StepError(RuntimeError):
@@ -178,6 +185,8 @@ async def make_ritual(user_id: str, kind: str, day: str) -> bool:
             cast(RitualKind, kind),
             date.fromisoformat(day),
         )
+    except PERMANENT:
+        return False  # the account's keys are gone: retrying only holds a worker
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return made is not None
@@ -194,6 +203,8 @@ async def remind(user_id: str, item_id: str, remind_at: str, timezone: str) -> b
     due = DueReminder(UUID(user_id), UUID(item_id), datetime.fromisoformat(remind_at), timezone)
     try:
         return await deliver_reminder(deps.sessions, deps.keyring, due)
+    except PERMANENT:
+        return False
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
 
@@ -347,6 +358,21 @@ async def calendar_sweep(scheduled_at: datetime, context: object) -> None:
         await enqueue_calendar_sync(UUID(user_id), f"sweep-{slot}")
 
 
+@DBOS.step()
+async def retire_ledger() -> int:
+    async with _get().sessions() as db:
+        retired = await db.scalar(text("SELECT retire_old_ledger()"))
+        await db.commit()
+    return retired or 0
+
+
+@DBOS.workflow()
+async def ledger_retention(scheduled_at: datetime, context: object) -> None:
+    """Daily: ledger rows older than 13 months become totals with no user in them (#71)."""
+    del scheduled_at, context
+    await retire_ledger()
+
+
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
     """Once per WorkOS user: the workflow id is derived from the subject."""
     with SetWorkflowID(f"workos-delete-{subject}"):
@@ -395,6 +421,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "calendar-sweep",
                 "workflow_fn": calendar_sweep,
                 "schedule": CALENDAR_EVERY,
+            },
+            {
+                "schedule_name": "ledger-retention",
+                "workflow_fn": ledger_retention,
+                "schedule": LEDGER_EVERY,
             },
         ]
     )

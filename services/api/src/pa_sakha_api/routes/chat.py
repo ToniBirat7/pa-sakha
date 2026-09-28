@@ -1,7 +1,7 @@
 """Talking to Sakha (#86). The turn logic, with its safety order, is `pa_sakha_core.chat`."""
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,6 +14,7 @@ from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import history, take_turn
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.rituals import mark_engaged
 
 router = APIRouter(tags=["chat"])
 
@@ -81,6 +82,7 @@ async def chat(
         forwarded=body.forwarded,
     )
     async with user_session(sessions, principal.user_id) as db:
+        await mark_engaged(db, principal.user_id, datetime.now(UTC))
         cards = [
             c
             for c in await pending_actions(db, keyring, principal.user_id)

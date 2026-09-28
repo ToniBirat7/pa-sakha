@@ -26,6 +26,7 @@ from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.workflows import (
     enqueue_extraction,
     find_replays,
+    make_ritual,
     replay_extractions,
     ritual_sweep,
 )
@@ -296,3 +297,20 @@ async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
     assert [r["kind"] for r in rituals] == ["morning"]
     kinds = [m["kind"] for m in (await dumps.api.client.get("/v1/chat", headers=headers)).json()]
     assert kinds == ["ritual:morning"]
+
+
+async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(
+    dumps: DumpApi, owner_engine: AsyncEngine
+) -> None:
+    """A permanent key error must not hold a queue worker through three retries."""
+    headers = await dumps.api.adult("user_shredded_midway")
+    body = {"timezone": KTM}
+    assert (await dumps.api.client.put("/v1/me/settings", headers=headers, json=body)).is_success
+    user = await find_identity(dumps.sessions, PROVIDER, "user_shredded_midway")
+    assert user is not None
+    async with owner_engine.begin() as connection:
+        await connection.execute(text("DELETE FROM user_keys WHERE user_id = :u"), {"u": user})
+    day = datetime.now(UTC).astimezone(ZoneInfo(KTM)).date().isoformat()
+    started = time.monotonic()
+    assert await make_ritual(str(user), "morning", day) is False
+    assert time.monotonic() - started < 2  # three retries would take ten seconds

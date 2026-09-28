@@ -2,11 +2,12 @@ from dataclasses import dataclass
 from uuid import UUID, uuid7
 
 from sqlalchemy import Uuid, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Identity, User
+from pa_sakha_core.db.models import Identity, ModelCall, UsageDailyGlobal, User
 from pa_sakha_core.db.session import user_session
 
 
@@ -76,7 +77,36 @@ async def confirm_adult(sessions: async_sessionmaker[AsyncSession], user_id: UUI
 async def delete_account(
     sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID
 ) -> None:
-    """Shred the user's keys, then delete the user; foreign keys cascade to their rows."""
+    """Keep the user's model spend as totals with no user in them (#71), shred the user's
+    keys, then delete the user; foreign keys cascade to their rows."""
     async with user_session(sessions, user_id) as session:
+        await roll_up_spend(session, user_id)
         await keyring.shred(session, user_id)
         await session.execute(delete(User).where(User.id == user_id))
+
+
+async def roll_up_spend(session: AsyncSession, user_id: UUID) -> None:
+    """Add the user's ledger to `usage_daily_global`, by UTC day, tier and endpoint."""
+    day = func.date(func.timezone("UTC", ModelCall.at))
+    totals = (
+        select(
+            day.label("day"),
+            ModelCall.tier,
+            ModelCall.endpoint,
+            func.count().label("calls"),
+            func.sum(ModelCall.input_tokens).label("input_tokens"),
+            func.sum(ModelCall.output_tokens).label("output_tokens"),
+            func.sum(ModelCall.cost_usd).label("cost_usd"),
+        )
+        .where(ModelCall.user_id == user_id)
+        .group_by(day, ModelCall.tier, ModelCall.endpoint)
+    )
+    columns = ["day", "tier", "endpoint", "calls", "input_tokens", "output_tokens", "cost_usd"]
+    insert = pg_insert(UsageDailyGlobal).from_select(columns, totals)
+    added = {c: getattr(UsageDailyGlobal, c) + getattr(insert.excluded, c) for c in columns[3:]}
+    await session.execute(
+        insert.on_conflict_do_update(
+            index_elements=[UsageDailyGlobal.day, UsageDailyGlobal.tier, UsageDailyGlobal.endpoint],
+            set_=added,
+        )
+    )

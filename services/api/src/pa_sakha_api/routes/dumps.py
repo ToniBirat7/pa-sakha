@@ -4,7 +4,7 @@ The hot path seals the event and queues the extraction; crisis language is caugh
 any model call, and answered with the fixed crisis message instead of a queued extraction.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -24,6 +24,7 @@ from pa_sakha_core.dump.extract import (
     result_of,
     summary,
 )
+from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
@@ -100,6 +101,8 @@ async def create_dump(
         if minor:
             await record_paused(session, principal.user_id, event_id, "minor")
             await restrict_minor(session, principal.user_id)
+        if not crisis and not minor:
+            await mark_engaged(session, principal.user_id, datetime.now(UTC))
     if crisis:
         return DumpOut(id=event_id, status="paused", message=crisis_message(None))
     if minor:
