@@ -68,7 +68,7 @@ flowchart LR
 |---|---|---|
 | Android app | Capture widget, quick settings tile, default-assistant role, push, Dump mode, rituals, memory page | Expo React Native ([0008](../adr/0008-client-stack.md)) |
 | Windows widget | Floating pill, global hotkey, opt-in wake word, Dump and Talk, active-app context (opt-in) | Tauri v2 + React, audio in Rust via LiveKit Rust SDK ([0008](../adr/0008-client-stack.md)) |
-| Web app | Onboarding, "What Sakha knows", export, settings, billing | React, shared TypeScript core ([0008](../adr/0008-client-stack.md)) |
+| Web app | Review and manage: onboarding, today (capture, rituals, items), conversation and approvals, "What Sakha knows", export, settings, account deletion, billing later | React, shared TypeScript core ([0008](../adr/0008-client-stack.md)) |
 | Telegram bot | Concierge pilot channel; later a secondary chat surface in South Asia (WhatsApp bans AI assistants) | Official Bot API ([0012](../adr/0012-data-sources-and-connectors.md)) |
 | Voice agent | VAD-gated STT, per-language vendor routing, fast front LLM with one `ask_sakha_brain` tool, streaming TTS, barge-in | LiveKit transport; Pipecat vs LiveKit Agents bake-off ([0007](../adr/0007-voice-architecture.md)) |
 | API service | REST and sync feed for clients, auth, billing webhooks, hosts DBOS workflows | FastAPI + DBOS in one deployable ([0005](../adr/0005-backend-stack.md)) |

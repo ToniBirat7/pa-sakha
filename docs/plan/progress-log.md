@@ -20,6 +20,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 7. #38 stays open: its acceptance is the same components on all three clients, and the waveform component waits for voice.
 8. A visual pass in light, dark and phone widths fixed the capture pill's double focus ring, short inputs, a border under the last row, "Accept plan" on an empty plan, "Later" on notes, raw change codes in "Why Sakha knows this", and the header wrapping below 480 px.
 
+### Surfaces and timeline
+
+9. A pasted vision note (desktop pill, Android app, web dashboard on one brain) matched ADR 0003 and ADR 0008 and is now written up in [vision.md](../product/vision.md#surfaces); four details were corrected first: no hotkey default is decided (M4 picks one by testing and it stays user-changeable), 08:00 and 20:30 are the Telegram pilot's defaults while the app uses the user's own times, iOS is M7 without a default-assistant role, and a web calendar and board is new scope (Q-22).
+10. The timeline dates M2 from its real start (2026-09-26) and starts M3 and M4 on 2026-11-02, two weeks earlier, since the shells only need what exists; the private beta date is unchanged.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

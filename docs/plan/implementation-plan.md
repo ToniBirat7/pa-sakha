@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-26 (end of day 2).
+Written: 2026-09-25. Last updated: 2026-09-28 (day 3).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -11,7 +11,7 @@ Prove that people keep doing a daily follow-through ritual with Sakha before bui
 Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
 The hard gates are retention, safety, and cost per user, not feature count.
 
-## Status (2026-09-27, end of day 2)
+## Status (2026-09-28, day 3)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
@@ -42,9 +42,9 @@ gantt
   M0 Foundations            :active, m0, 2026-09-25, 2026-10-22
   M1 Concierge and discovery:m1, 2026-10-01, 5w
   section Build
-  M2 Core loop (text)       :m2, after m0, 6w
-  M3 Android app            :m3, 2026-11-16, 6w
-  M4 Windows widget         :m4, 2026-11-16, 6w
+  M2 Core loop (text)       :active, m2, 2026-09-26, 2026-11-06
+  M3 Android app            :m3, 2026-11-02, 6w
+  M4 Windows widget         :m4, 2026-11-02, 6w
   section Market
   M5 Private beta           :m5, 2027-01-04, 6w
   M6 Public launch          :m6, after m5, 6w
@@ -52,6 +52,7 @@ gantt
 ```
 
 Dates are targets for a founder-led team; they move when a gate fails, not when a feature slips.
+On 2026-09-28 M2 was dated from its real start (the API core loop and web app were built on days 2 and 3), and M3 and M4 moved two weeks earlier because both shells only need the API, the generated client and the design system, which exist; the private beta date does not move, since it is gated by the M1 retention signal, Google verification and counsel, not by the shells.
 
 ## M0 Foundations (4 weeks; started 2026-09-25)
 
@@ -106,6 +107,7 @@ Exit: the founder and 10 internal testers use it daily for 2 weeks; extraction p
 - Expo app on the shared TypeScript core: rituals, capture, memory page, push.
 - Dump mode voice through LiveKit with on-device VAD; live transcript and waveform.
 - Home-screen widget, quick settings tile, default digital assistant role (long-press power opens Sakha).
+- Ritual notifications at the user's own times (morning plan with its three priorities, evening check-in), inside quiet hours and the nudge budget; one-tap accept, done and later from the notification.
 - Opt-in "Hello Sakha" via microphone foreground service with an honest battery notice and per-OEM battery guidance (after the wake word model exists).
 - Play Console: organization account or early closed testing (12 testers for 14 days rule for personal accounts).
 
@@ -114,6 +116,8 @@ Exit: closed testing track live; Dump voice under $0.01 per minute; crash-free s
 ## M4 Windows widget (6 weeks, parallel with M3)
 
 - Tauri v2 + React floating pill, global hotkey, tray, always-on-top non-activating panel.
+- The pill flow: hotkey, the pill expands with a waveform, speak or type, Enter sends, "Got it", the pill collapses; focus never leaves the user's app.
+- Hotkey user-changeable; the default is picked by testing against common app and system shortcuts.
 - Audio in Rust via the LiveKit Rust SDK; Dump mode; live transcript.
 - Opt-in on-device wake word with a verifier; activation audit view.
 - Auto-update channel; code signing path decided (foreign entity for Artifact Signing, CA OV certificate, or Microsoft Store MSIX).

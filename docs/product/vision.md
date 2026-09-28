@@ -34,6 +34,22 @@ Nepal is the lab (concierge, private beta, Nepali-English); the paid launch is g
 Each turn of the loop adds to memory, which makes the next plan better.
 That is the only honest version of "Sakha gets closer to you over time".
 
+## Surfaces
+
+One brain, three thin shells ([ADR 0003](../adr/0003-first-surfaces.md), [ADR 0008](../adr/0008-client-stack.md)).
+The API holds all product logic, memory and safety; each client is a display and capture shell on the shared TypeScript core (`packages/ts-core`) and design system (`packages/ui`).
+
+| Surface | Job | Time in it | How it is reached | Milestone |
+|---|---|---|---|---|
+| Desktop pill (Windows first, then macOS) | Capture without leaving the window you are in | About 5 seconds | Global hotkey from any app; tray icon; opt-in wake word | M4 |
+| Android app (iOS later) | Capture on the move, and receive the rituals | Seconds to a minute | Home-screen widget, Quick Settings tile, long-press power as the default assistant, ritual notifications | M3 |
+| Web app | Review and manage: plans, conversation, what Sakha knows, settings, export, account deletion | About 5 minutes | Any browser | M2 (built, [#87](https://github.com/ToniBirat7/pa-sakha/issues/87)) |
+
+The desktop pill is the "Grammarly-like" moment: press the hotkey, the pill expands with a waveform, you speak or type, press Enter, Sakha says "Got it" and the pill collapses; focus never leaves your app.
+The hotkey is user-changeable; its default is picked in M4 by testing against common app and system shortcuts.
+Ritual times are the user's own (the onboarding interview asks; the web app changes them); notifications arrive at those times, inside the quiet hours and nudge budget.
+iOS follows in M7 from the same Expo code, without a default-assistant role or an always-on wake word (Apple does not allow them).
+
 ## Scope by phase
 
 | Job | v1 (beta and launch) | Later | Never |
