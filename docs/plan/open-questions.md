@@ -25,6 +25,7 @@ Answered questions move to the bottom with the answer and date.
 | Q-21 | How long may an account paused for a minor signal stay before it is deleted if the person never confirms they are an adult? | Counsel (#1) | Before public launch | ADR 0011 says restrict, then delete; the pause is built (#34), the deletion waits for a period |
 | Q-22 | Should the web app get a weekly view (calendar and a board of what was done versus planned) beyond the weekly review ritual? | Founder | Before M5 scope freeze | Proposed in a pasted vision note on 2026-09-28; the plan has the weekly review as a ritual message only; a board is new scope, and a calendar view overlaps Google Calendar read (#33) |
 | Q-23 | May a crisis turn ever be kept for debugging, for example when a safety review asks for it? | Founder with counsel (#1) | Before private beta | Default built in #70: never, even while the user shares; ADR 0011 left this open |
+| Q-24 | Accept [ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md): ECS Fargate behind a load balancer, RDS for PostgreSQL 18, Secrets Manager and KMS, described in OpenTofu? | Founder | Before staging (#18) | The images and a production-shaped stack are built and smoke-tested in CI; the OpenTofu code waits for this and the AWS account |
 
 ## Answered
 

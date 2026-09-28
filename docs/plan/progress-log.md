@@ -72,6 +72,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 38. Google's documentation was checked first (OAuth web flow, scopes, sync, push); it documents no PKCE for web-server apps, so the flow relies on `state` and the client secret.
 39. Verified by 19 new tests (Google's HTTP contract on a mock transport, sync, 410, revoked access, channel renewal and ownership, taint, the morning plan, the API round trip and forged pushes), an end-to-end test (connect, see the day on Today, disconnect) and 5 deliberate breakages; the tests also caught rows added before their content was sealed, which an autoflush turned into a failed insert.
 
+### Deployable (#18, part one)
+
+40. Two images: the API with its workflows (non-root, a health check, the migrations inside for a one-off job) and the web app as static files behind Caddy, which proxies `/v1` and sets a content security policy and other headers.
+41. The API gained `/ready` (the database answers and DBOS is up, next to the cheap `/health`) and drains for 20 seconds on SIGTERM; `infra/compose.stack.yml` runs the production shape, and the CI job `stack` builds both images, signs in through the proxy, confirms 18+, onboards, sends a dump through the DBOS worker, checks the headers and a clean stop.
+42. Starting containers and generating keys on this machine was refused by the local permission settings, so the stack is verified in CI instead.
+43. The AWS shape is [ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md), Proposed (Q-24): ECS Fargate, RDS for PostgreSQL 18, Secrets Manager and KMS, in OpenTofu; the infrastructure code waits for it and the AWS account.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Smoke test of the production shape (#18), run in CI: build both images, start the stack with
+# throwaway keys, sign in through the web proxy (dev sign-in), take the core loop's first steps,
+# check the security headers and a graceful stop, then tear everything down.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+compose=(docker compose -f infra/compose.stack.yml)
+jar=$(mktemp)
+trap '"${compose[@]}" down -v >/dev/null 2>&1 || true; rm -f "$jar"' EXIT
+
+docker build -q -f services/api/Dockerfile -t pa-sakha-api . >/dev/null
+docker build -q -f apps/web/Dockerfile -t pa-sakha-web . >/dev/null
+PA_SAKHA_LOCAL_ROOT_KEY=$(python3 -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())")
+PA_SAKHA_COOKIE_SECRET=$(python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+export PA_SAKHA_LOCAL_ROOT_KEY PA_SAKHA_COOKIE_SECRET
+"${compose[@]}" up -d
+
+web=http://localhost:8080
+fail() { echo "FAIL: $*" >&2; "${compose[@]}" logs --tail 50 >&2; exit 1; }
+for _ in $(seq 1 180); do  # migrations, then the API's health check, then the web proxy
+  curl -fsS -o /dev/null "$web/" && break
+  sleep 1
+done
+
+# The page, its headers, and the SPA fallback.
+headers=$(curl -fsS -D - -o /dev/null "$web/today")
+grep -qi "content-security-policy: default-src 'self'" <<<"$headers" || fail "no CSP"
+grep -qi "x-content-type-options: nosniff" <<<"$headers" || fail "no nosniff"
+curl -fsS "$web/" | grep -q '<div id="root">' || fail "index.html not served"
+
+# Signed out, then signed in through the proxy with the session cookie.
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$web/v1/me")" = 401 ] || fail "/v1/me without a session"
+curl -fsS -c "$jar" -b "$jar" -L -o /dev/null "$web/v1/auth/web/login?next=/today" || fail "sign-in"
+curl -fsS -b "$jar" "$web/v1/me" | grep -q '"adult_confirmed":false' || fail "session"
+csrf=(-H "X-Pa-Sakha-Csrf: 1" -H "content-type: application/json")
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -X POST "$web/v1/me/adult-confirmation")" = 403 ] \
+  || fail "a change without the CSRF header must be refused"
+curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/me/adult-confirmation" || fail "18+"
+curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/onboarding" \
+  -d '{"timezone":"Asia/Kathmandu","answers":{"name":"Smoke"}}' | grep -q '"crisis":false' \
+  || fail "onboarding"
+dump=$(curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/dumps" \
+  -d '{"text":"Call the bank tomorrow.","timezone":"Asia/Kathmandu"}')
+grep -q '"status":"queued"' <<<"$dump" || fail "dump"
+id=$(python3 -c "import json, sys; print(json.loads(sys.argv[1])['id'])" "$dump")
+for _ in $(seq 1 30); do  # the DBOS worker picks it up; with no model keys it is held
+  state=$(curl -fsS -b "$jar" "$web/v1/dumps/$id")
+  grep -q '"status":"queued"' <<<"$state" || break
+  sleep 1
+done
+grep -q '"status":"held"' <<<"$state" || fail "the workflow never ran: $state"
+"${compose[@]}" exec -T api python -c \
+  "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)" \
+  || fail "not ready"
+
+# A stop drains and exits cleanly within the grace period.
+started=$(date +%s)
+"${compose[@]}" stop api >/dev/null
+code=$(docker inspect "$("${compose[@]}" ps -a -q api)" --format '{{.State.ExitCode}}')
+[ "$code" = 0 ] || fail "api exited with $code on SIGTERM"
+[ $(( $(date +%s) - started )) -lt 25 ] || fail "api took too long to stop"
+echo "stack smoke test passed"
