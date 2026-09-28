@@ -29,5 +29,5 @@ Option 1, with RDS for PostgreSQL rather than Aurora until load says otherwise.
 ## Consequences
 
 - Staging and production share one shape; option 2 would be cheaper to start but needs host patching and gives no rolling deploys.
-- The images and the compose stack are already tested in CI (`infra/stack-smoke.sh`), so the OpenTofu work is wiring, not new runtime behaviour.
+- The images and the compose stack are already smoke-tested (`infra/stack-smoke.sh`, `tools/check.sh stack`), so the OpenTofu work is wiring, not new runtime behaviour.
 - Costs for Fargate, the load balancer and RDS in ap-south-1 are to be priced into `tools/cost-model` before staging goes live.

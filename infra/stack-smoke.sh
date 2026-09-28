@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of the production shape (#18), run in CI: build both images, start the stack with
+# Smoke test of the production shape (#18), `tools/check.sh stack`: build both images, start the stack with
 # throwaway keys, sign in through the web proxy (dev sign-in), take the core loop's first steps,
 # check the security headers and a graceful stop, then tear everything down.
 set -euo pipefail

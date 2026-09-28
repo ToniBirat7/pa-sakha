@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# The local quality gate (ADR 0023): run it before every push to main.
+#
+#   tools/check.sh              docs, python, typescript (the default; a few minutes)
+#   tools/check.sh docs python  any subset of: docs python typescript web desktop stack
+#   tools/check.sh all          everything, including the slow suites
+#
+# python and web need the dev Postgres (docker compose -f infra/docker-compose.yml up -d).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/pa-sakha/cargo-target}
+
+py=(packages services evals tools/license-check tools/openapi tools/docs-check conftest.py)
+
+step() { printf '\n== %s\n' "$*"; }
+
+docs() {
+  step docs
+  python3 tools/docs-check/check_docs.py
+}
+
+python() {
+  step python
+  .venv/bin/ruff check "${py[@]}"
+  .venv/bin/ruff format --check "${py[@]}"
+  .venv/bin/pyright
+  .venv/bin/alembic -c packages/core-py/alembic.ini upgrade head
+  .venv/bin/alembic -c packages/core-py/alembic.ini check
+  .venv/bin/pytest -q
+  .venv/bin/python tools/license-check/check_licenses.py python
+}
+
+typescript() {
+  step typescript
+  pnpm lint
+  pnpm typecheck
+  pnpm test
+  pnpm generate:api
+  git diff --exit-code packages/ts-core/openapi.json packages/ts-core/src/schema.ts
+  python3 tools/license-check/check_licenses.py node
+}
+
+web() {
+  step web end to end
+  pnpm --filter @pa-sakha/web e2e
+}
+
+desktop() {
+  step desktop
+  pnpm --filter @pa-sakha/desktop build
+  (
+    cd apps/desktop/src-tauri
+    cargo fmt --check
+    cargo clippy --all-targets --locked -- -D warnings
+    cargo test --locked --lib
+  )
+  python3 tools/license-check/check_licenses.py rust
+  step desktop sign-in and capture against the e2e server
+  .venv/bin/python services/api/tests/e2e_server.py --port 8011 &
+  server=$!
+  trap 'kill $server 2>/dev/null || true' RETURN
+  for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8011/health && break; sleep 1; done
+  (cd apps/desktop/src-tauri && PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --locked --test native_flow)
+}
+
+stack() {
+  step production-shaped stack
+  infra/stack-smoke.sh
+}
+
+stages=("$@")
+[[ ${#stages[@]} -eq 0 ]] && stages=(docs python typescript)
+[[ ${stages[0]} == all ]] && stages=(docs python typescript web desktop stack)
+for stage in "${stages[@]}"; do
+  case $stage in
+    docs | python | typescript | web | desktop | stack) "$stage" ;;
+    *) echo "unknown stage: $stage" >&2; exit 2 ;;
+  esac
+done
+printf '\nall checks passed: %s\n' "${stages[*]}"

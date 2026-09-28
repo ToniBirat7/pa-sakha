@@ -3,7 +3,7 @@
 Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
 It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
 
-Status: milestone M0 (foundations): code done (scaffold, CI, license gate, encrypted row-isolated data layer, native sign-in, model registry and budgets, metadata-only tracing); live setup of WorkOS, Logfire and AWS staging remains.
+Status: milestone M0 (foundations): code done (scaffold, quality gate, license gate, encrypted row-isolated data layer, native sign-in, model registry and budgets, metadata-only tracing); live setup of WorkOS, Logfire and AWS staging remains.
 Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
 
 ## Read first
@@ -34,7 +34,7 @@ Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monore
 | `infra/` | Local Postgres + pgvector |
 | `tools/license-check/` | Dependency license gate (ADR 0014) |
 | `tools/cost-model/` | Unit economics model |
-| `.github/` | Issue and PR templates, CI |
+| `.github/` | Issue and PR templates, Dependabot |
 
 Target layout for code: [system design section 7](docs/architecture/system-design.md).
 Work is tracked in GitHub issues under milestones M0-M7; conventions in [CONTRIBUTING.md](CONTRIBUTING.md).

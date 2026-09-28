@@ -4,14 +4,16 @@ M2 in progress (text core loop). Start at docs/research/00-synthesis.md; plan an
 
 ## Commands
 
+No hosted CI (ADR 0023): `tools/check.sh` is the gate before every push to `main` (default: docs, python, typescript; add `web`, `desktop`, `stack` when touched, or `all`).
+
 Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packages/core-py, services/api); TypeScript is a pnpm workspace (packages/ts-core, packages/ui, apps/web).
 
-- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check tools/openapi conftest.py && .venv/bin/ruff format packages services evals tools/license-check tools/openapi conftest.py && .venv/bin/pyright`
+- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check tools/openapi tools/docs-check conftest.py && .venv/bin/ruff format packages services evals tools/license-check tools/openapi tools/docs-check conftest.py && .venv/bin/pyright`
 - `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
 - `pnpm --filter @pa-sakha/web dev` - web app on :5173, proxying `/v1` to the API on :8000 (`PA_SAKHA_API` to change); `pnpm --filter @pa-sakha/web e2e` - Playwright against a fresh `pasakha_e2e` database, a fake WorkOS page and a fake model (`services/api/tests/e2e_server.py`); first run `pnpm --filter @pa-sakha/web exec playwright install chromium`
 - Desktop pill (M4, `apps/desktop`, Tauri 2): `pnpm --filter @pa-sakha/desktop tauri dev` with the API on :8000 (`PA_SAKHA_API_URL` at build time to change); Rust checks in `apps/desktop/src-tauri`: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (set `CARGO_TARGET_DIR=~/.cache/pa-sakha/cargo-target` to keep builds off the NTFS volume); `PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --test native_flow` against the e2e server
-- `pnpm generate:api` after any API change: exports `packages/ts-core/openapi.json` and regenerates `src/schema.ts` (CI fails on drift)
-- `infra/stack-smoke.sh` - build the API and web images, run the production-shaped stack (`infra/compose.stack.yml`) and smoke-test it (CI job `stack`)
+- `pnpm generate:api` after any API change: exports `packages/ts-core/openapi.json` and regenerates `src/schema.ts` (the gate fails on drift)
+- `infra/stack-smoke.sh` - build the API and web images, run the production-shaped stack (`infra/compose.stack.yml`) and smoke-test it (`tools/check.sh stack`)
 - `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
 - `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
 - `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
@@ -51,4 +53,4 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 - Repo is on NTFS (ntfs3): `.venv` is a symlink to `~/.cache/pa-sakha/venv`. Recreate with `uv venv --python 3.14 ~/.cache/pa-sakha/venv && ln -sfn ~/.cache/pa-sakha/venv .venv`.
 - uv (`exclude-newer = "1 day"`) and pnpm reject packages published in the last day; pin the previous release, never add exclusions.
 - Tests use `httpx2` (Starlette deprecated `httpx` for its TestClient).
-- Docs CI fails on em or en dashes and on broken relative links.
+- The docs check fails on em or en dashes (anywhere in the repo) and on broken relative links.

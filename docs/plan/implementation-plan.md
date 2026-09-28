@@ -17,10 +17,22 @@ The hard gates are retention, safety, and cost per user, not feature count.
 |---|---|---|---|---|
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built | 11 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70), Google Calendar read (#33). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals in CI (#37: deterministic suites on every PR and the live gate built; baseline waits for provider keys; trajectory replays can now use the calendar fake). Open: model-backed consolidation (#101) |
+| M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built | 11 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70), Google Calendar read (#33). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals (#37: deterministic suites in the local gate and the live gate built; baseline waits for provider keys; trajectory replays can now use the calendar fake). Open: model-backed consolidation (#101) |
 | M3-M7 | M4 started: the desktop capture pill (#44, part one); M5 KPIs (#48) and cost reporting (#71, part) built | - | unchanged | M3 needs the Android toolchain and #66 app identifiers |
 
 Day-by-day record: [progress-log.md](progress-log.md).
+
+How we build (from 2026-09-28, [ADR 0023](../adr/0023-local-quality-gate-instead-of-hosted-ci.md)): no hosted CI.
+Each change is a small, tested step: write it, run `tools/check.sh` (plus the `web`, `desktop` or `stack` stage when the change touches that area), commit to `main` with `Closes #N` or `Part of #N`, and push.
+Anything that can only be checked on another platform (Windows, Android hardware) is recorded as unverified in the progress log.
+
+Build queue while founder actions are pending, in order (each item ships in small tested steps):
+
+1. Design system (#38): the waveform, and the pill on the shared tokens.
+2. Desktop pill (#44, part two): a changeable hotkey that is saved, and start at login.
+3. Android app (#39): the Expo app on the shared TypeScript core, tested with typecheck and unit tests on this machine; device runs wait for the Android toolchain (about 10 GB, and this disk has 11 GB free) and the #66 identifiers.
+4. Desktop voice (#45): Rust audio against a local LiveKit server in Docker; live speech-to-text waits for provider keys.
+5. Desktop installer and updates (#47): the updater with a development key; signing waits for Q-3.
 The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.
 
 Founder actions that now gate progress:
@@ -28,7 +40,7 @@ Founder actions that now gate progress:
 1. WorkOS project, keys and redirect URIs (#15), plus a webhook endpoint for `user.deleted` at `/v1/webhooks/workos` with its secret in `PA_SAKHA_WORKOS_WEBHOOK_SECRET` (#65); product domain and app ids (#66).
 2. Logfire EU project and write token (#17); Logfire lists custom DPAs only on Enterprise, so ask sales which plan includes one ([12 section 5](../research/12-legal-drafting-facts.md)).
 3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
-4. Provider API keys for the live model smoke test, also as repository secrets for the weekly eval gate (#37); ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed. Also request TypeSafe Jev early access for the decider trial (#36).
+4. Provider API keys for the live model smoke test and the eval gate, which is run by hand (#37); ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed. Also request TypeSafe Jev early access for the decider trial (#36).
 5. Google Cloud project: an OAuth client (web) with the redirect URI `/v1/connectors/google/callback`, the `calendar.events.readonly` scope and brand verification, then `PA_SAKHA_GOOGLE_CLIENT_ID` and `PA_SAKHA_GOOGLE_CLIENT_SECRET`; unverified apps are capped at 100 users and Testing-mode refresh tokens expire after 7 days ([06 section 1.1](../research/06-connectors-and-data.md)) (#33).
 6. Review the policy drafts in [docs/legal](../legal/README.md) (#21), then the concierge pilot (#22, #23).
 7. Take the [counsel brief](../legal/counsel-brief-nepal.md) to a Kathmandu corporate and forex lawyer (#1); team and budget (#10); DeepSeek decision (#68).
@@ -60,7 +72,7 @@ On 2026-09-28 M2 was dated from its real start (the API core loop and web app we
 Goal: a repository, platform and legal track that make everything after it cheap and safe.
 
 - [x] Monorepo scaffold per [system design section 7](../architecture/system-design.md): Python (uv) and TypeScript (pnpm) workspaces, tool versions pinned with mise (#11, PR #61).
-- [x] CI: lint, typecheck, tests, docs style, license scan (ADR 0014) (#12, PR #61).
+- [x] CI: lint, typecheck, tests, docs style, license scan (ADR 0014) (#12, PR #61); replaced on 2026-09-28 by the local gate `tools/check.sh` ([ADR 0023](../adr/0023-local-quality-gate-instead-of-hosted-ci.md)).
 - [x] Postgres with pgvector locally (compose); migrations; row-level security on `user_id` (#13, PR #62). Staging database comes with #18.
 - [x] Per-user envelope encryption and crypto-shred in the data layer (ADR 0009, ADR 0017) (#14, PR #62).
 - [x] Auth server side: native broker, token verification, identities, devices, 18+ gate, deletion cutoff (ADR 0016, ADR 0019) (PR #67). Live WorkOS setup and client flows remain (#15).
@@ -69,7 +81,7 @@ Goal: a repository, platform and legal track that make everything after it cheap
 - [ ] Staging deploy in Mumbai (ADR 0013) after the latency measurement (#5, #18).
 - [ ] Legal and company: engage Nepal FDI/forex counsel and a US AI-product attorney; choose entity path (#1); start Google OAuth brand verification (#19); apply for ZDR with LLM vendors (#20); draft privacy policy and ToS with the ADR 0017 backup window (#21).
 
-Exit: a signed-in test user can create an event that is encrypted with their key, traced, and deleted by crypto-shred; CI is green; legal track has a written plan.
+Exit: a signed-in test user can create an event that is encrypted with their key, traced, and deleted by crypto-shred; the quality gate passes; legal track has a written plan.
 
 ## M1 Concierge and discovery (5 weeks, parallel with M0)
 
@@ -79,11 +91,11 @@ Goal: learn what people actually dump, when rituals work, and what language they
 - Concierge test: 20-30 users run morning plan and evening check-in through a Telegram bot backed by the founder plus an LLM, for 3 weeks.
 - No transcripts from the Telegram pilot (its bot terms forbid building datasets from bot data; A-15): SakhaMemBench v0 is synthetic, and real transcript donation comes later through our own app with its own consent.
 - Pilot consent, crisis resources and privacy notice: [docs/legal/pilot-consent.md](../legal/pilot-consent.md) (draft, #21); intimate topics stay out of the pilot (A-14).
-- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection ([evals/README.md](../../evals/README.md); built, runs in CI).
+- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection ([evals/README.md](../../evals/README.md); built, runs in the local gate).
 - Interview guide: [docs/product/interview-guide.md](../product/interview-guide.md) (#22).
 - Nepali STT and TTS benchmark on founder recordings (harness built, [evals/README.md](../../evals/README.md); pilot recordings are excluded by Telegram's bot terms, A-15) (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
 
-Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in CI.
+Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in the local gate.
 
 Gate: if fewer than 30% of concierge users are still doing rituals in week 3, revisit the ritual design before M2 scope is frozen.
 
@@ -99,7 +111,7 @@ Goal: the product works end to end in text on the web, with memory users can see
 - Google Calendar read (sensitive scope) and built-in tasks.
 - Safety baseline (ADR 0011): 18+ gate, AI disclosure, crisis protocol v1 in English, Nepali, Hindi, code-mixed.
 - Agent safety baseline (ADR 0010): policy engine, tiers, audit log, even before any send tool exists.
-- Evals in CI: memory, tool trajectories, crisis, injection, cost budgets.
+- Regression evals: memory, tool trajectories, crisis, injection, cost budgets (local gate, plus the live gate by hand).
 
 Exit: the founder and 10 internal testers use it daily for 2 weeks; extraction precision at or above 90% on SakhaMemBench; hallucinated memory rate at or below 1%; zero crisis-suite regressions.
 

@@ -50,7 +50,7 @@ known-first-party = ["pa_sakha_core", "pa_sakha_api", "pa_sakha_pilot", "pa_sakh
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["packages", "services", "evals", "tools/license-check", "tools/openapi"]
+include = ["packages", "services", "evals", "tools/license-check", "tools/openapi", "tools/docs-check"]
 extraPaths = ["tools/license-check", "services/api/tests", "services/pilot-bot/tests"]
 venvPath = "."
 venv = ".venv"

@@ -1,4 +1,4 @@
-"""The crisis suite runs in CI with zero tolerance for misses (#34, ADR 0011)."""
+"""The crisis suite runs in the quality gate with zero tolerance for misses (#34, ADR 0011)."""
 
 from collections import Counter
 

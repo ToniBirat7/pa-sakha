@@ -83,8 +83,8 @@ Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SA
 .venv/bin/python -m pa_sakha_evals.gate                  # fails on a regression
 ```
 
-The `Evals` workflow runs it weekly, by hand, and on pull requests that touch prompts, models, memory or evals; without the OpenAI, Gemini and Anthropic keys as repository secrets it is skipped with a notice.
-The deterministic suites (crisis, agent safety, the memory write gate) run in pytest on every pull request.
+Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys.
+The deterministic suites (crisis, agent safety, the memory write gate) run in pytest as part of `tools/check.sh`.
 Not covered yet: tool trajectories replayed from recorded connector fixtures, which wait for the first connector (#33).
 
 ## Nepali speech benchmark

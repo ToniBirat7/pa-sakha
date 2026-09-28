@@ -1,8 +1,8 @@
 """SakhaMemBench v0: 20 synthetic personas, each with a year of dated sessions and 12 questions.
 
 Deterministic: the same seed gives byte-identical output, and the committed snapshot
-(evals/fixtures/sakhamembench-v0.jsonl) is checked against it in CI. All people, employers and
-e-mail domains are fictional; no real user data is used (A-15).
+(evals/fixtures/sakhamembench-v0.jsonl) is checked against it by the quality gate. All people,
+employers and e-mail domains are fictional; no real user data is used (A-15).
 """
 
 import random
