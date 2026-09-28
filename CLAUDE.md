@@ -1,29 +1,22 @@
 # pa-sakha
 
-M2 in progress (text core loop). Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
+M2 (text core loop) finishing, M3 (Android) and M4 (desktop) started. Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
 
 ## Commands
 
-No hosted CI (ADR 0023): `tools/check.sh` is the gate before every push to `main` (default: docs, python, typescript; add `web`, `desktop`, `stack` when touched, or `all`).
+Toolchain pinned in mise.toml (`mise install`); `uv sync` and `pnpm install`. No hosted CI (ADR 0023): `tools/check.sh` is the gate before every push to `main` (default: docs, python, typescript; add `web`, `desktop`, `mobile`, `stack` when touched, or `all`); its stages list the exact lint, test and license commands.
 
-Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packages/core-py, services/api); TypeScript is a pnpm workspace (packages/ts-core, packages/ui, apps/web).
-
-- `uv sync` then `.venv/bin/pytest -q`; lint: `.venv/bin/ruff check packages services evals tools/license-check tools/openapi tools/docs-check conftest.py && .venv/bin/ruff format packages services evals tools/license-check tools/openapi tools/docs-check conftest.py && .venv/bin/pyright`
-- `pnpm install`, `pnpm lint` (Biome), `pnpm typecheck`, `pnpm test` (vitest)
+- Single suites: `.venv/bin/pytest -q`, `pnpm test`, `pnpm lint` (Biome), `pnpm typecheck`
 - `pnpm --filter @pa-sakha/web dev` - web app on :5173, proxying `/v1` to the API on :8000 (`PA_SAKHA_API` to change); `pnpm --filter @pa-sakha/web e2e` - Playwright against a fresh `pasakha_e2e` database, a fake WorkOS page and a fake model (`services/api/tests/e2e_server.py`); first run `pnpm --filter @pa-sakha/web exec playwright install chromium`
 - Desktop pill (M4, `apps/desktop`, Tauri 2): `pnpm --filter @pa-sakha/desktop tauri dev` with the API on :8000 (`PA_SAKHA_API_URL` at build time to change); Rust checks in `apps/desktop/src-tauri`: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (set `CARGO_TARGET_DIR=~/.cache/pa-sakha/cargo-target` to keep builds off the NTFS volume); `PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --test native_flow` against the e2e server
+- Android app (M3, `apps/mobile`, Expo 57 on React 19.2 and React Native 0.86, its own React version): `pnpm --filter @pa-sakha/mobile test` (jest-expo) and `tools/check.sh mobile` (Metro bundle, no Android SDK needed); device runs need the Android toolchain
 - `pnpm generate:api` after any API change: exports `packages/ts-core/openapi.json` and regenerates `src/schema.ts` (the gate fails on drift)
-- `infra/stack-smoke.sh` - build the API and web images, run the production-shaped stack (`infra/compose.stack.yml`) and smoke-test it (`tools/check.sh stack`)
 - `docker compose -f infra/docker-compose.yml up -d` - Postgres 18 + pgvector on 127.0.0.1:5434 (tests need it; they create and migrate `pasakha_test`)
-- `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`)
-- `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
+- `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` (or `check`, `revision --autogenerate -m "..."`); `.venv/bin/python -m pa_sakha_api --reload` - API on :8000 (`/health`)
 - `.venv/bin/python -m pa_sakha_pilot` and `-m pa_sakha_pilot.admin read|report|purge` - Telegram pilot bot (#23); see services/pilot-bot/README.md
-- `.venv/bin/python tools/license-check/check_licenses.py python` and `python3 tools/license-check/check_licenses.py node` - ADR 0014 gate
 - `.venv/bin/python -m pa_sakha_evals.membench run --system null|oracle|full-context`, `-m pa_sakha_evals.membench dumps --system null|oracle|model`, `-m pa_sakha_evals.decider --system null|oracle|model [--trial]`, `-m pa_sakha_evals.gate [--limit N] [--write-baseline]` (live regression gate, #37) and `-m pa_sakha_evals.speech sheet|stt|tts` - evals (evals/README.md)
-- `.venv/bin/python -m pa_sakha_core.debug read <capture id> --operator <name> --reason <why>` - break-glass read of a consented debug capture (#70); recorded and shown to the user
-- `.venv/bin/python -m pa_sakha_core.kpi` - launch-gate KPIs (#48), run as the metadata-only `pa_sakha_reporting` role
-- `python3 tools/cost-model/cost_model.py` - unit economics per user; update prices monthly
-- `.venv/bin/python -m pa_sakha_core.llm.smoke` - ping every tiered model endpoint (needs provider API keys; spends a few tokens)
+- `.venv/bin/python -m pa_sakha_core.debug read <capture id> --operator <name> --reason <why>` - break-glass read of a consented debug capture (#70), recorded and shown to the user; `-m pa_sakha_core.kpi` - launch-gate KPIs (#48) as the metadata-only `pa_sakha_reporting` role
+- `python3 tools/cost-model/cost_model.py` - unit economics per user (update prices monthly); `.venv/bin/python -m pa_sakha_core.llm.smoke` - ping every tiered model endpoint (needs provider keys; spends a few tokens)
 
 ## Rules
 
@@ -49,7 +42,7 @@ Toolchain pinned in mise.toml (`mise install`). Python is a uv workspace (packag
 - Compiled pages (`pages`, `pa_sakha_core.memory.pages`) are a rebuildable view of active facts: never write them by hand; triggers drop every page citing a fact that is deleted or changed, and reads recompile what is missing. Highly sensitive facts never go into pages (core.md is in every prompt).
 - Connector content (calendar titles) is someone else's words: a tool that returns it sets `untrusted_output=True`, which taints the turn so later actions need approval (ADR 0010). `pa_sakha_core.connectors.google_fake` stands in for Google locally and in tests.
 - Row ids are app-generated UUIDv7 because sealed content binds to its row id; never re-home a sealed blob without decrypt and re-seal.
-
+- pnpm uses `nodeLinker: hoisted` (Expo's Metro cannot resolve peer-variant packages from the isolated store); refer to tools by resolving their package (see `apps/web/playwright.config.ts`), never `./node_modules/.bin`, and after a layout change delete every `node_modules` and reinstall.
 - Repo is on NTFS (ntfs3): `.venv` is a symlink to `~/.cache/pa-sakha/venv`. Recreate with `uv venv --python 3.14 ~/.cache/pa-sakha/venv && ln -sfn ~/.cache/pa-sakha/venv .venv`.
 - uv (`exclude-newer = "1 day"`) and pnpm reject packages published in the last day; pin the previous release, never add exclusions.
 - Tests use `httpx2` (Starlette deprecated `httpx` for its TestClient).

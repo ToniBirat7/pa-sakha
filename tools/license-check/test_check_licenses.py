@@ -1,5 +1,5 @@
 import pytest
-from check_licenses import allowed
+from check_licenses import allowed, package_license
 
 
 @pytest.mark.parametrize(
@@ -41,3 +41,16 @@ def test_copyleft_restricted_and_unknown_fail(expression: str) -> None:
 
 def test_or_passes_when_one_alternative_is_allowed() -> None:
     assert allowed("GPL-3.0 OR MIT")
+
+
+@pytest.mark.parametrize(
+    ("manifest", "expected"),
+    [
+        ({"license": "MIT"}, "MIT"),
+        ({"license": {"type": "ISC"}}, "ISC"),
+        ({"licenses": [{"type": "MIT"}, {"type": "Apache-2.0"}]}, "MIT OR Apache-2.0"),
+        ({}, "Unknown"),
+    ],
+)
+def test_package_json_license_forms(manifest: dict[str, object], expected: str) -> None:
+    assert package_license(manifest) == expected

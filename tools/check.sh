@@ -2,7 +2,7 @@
 # The local quality gate (ADR 0023): run it before every push to main.
 #
 #   tools/check.sh              docs, python, typescript (the default; a few minutes)
-#   tools/check.sh docs python  any subset of: docs python typescript web desktop stack
+#   tools/check.sh docs python  any subset of: docs python typescript web desktop mobile stack
 #   tools/check.sh all          everything, including the slow suites
 #
 # python and web need the dev Postgres (docker compose -f infra/docker-compose.yml up -d).
@@ -63,6 +63,13 @@ desktop() {
   (cd apps/desktop/src-tauri && PA_SAKHA_E2E_API=http://127.0.0.1:8011 cargo test --locked --test native_flow)
 }
 
+mobile() {
+  step android bundle
+  out=$(mktemp -d)
+  trap 'rm -rf "$out" apps/mobile/.expo' RETURN
+  (cd apps/mobile && CI=1 pnpm exec expo export --platform android --output-dir "$out")
+}
+
 stack() {
   step production-shaped stack
   infra/stack-smoke.sh
@@ -70,10 +77,10 @@ stack() {
 
 stages=("$@")
 [[ ${#stages[@]} -eq 0 ]] && stages=(docs python typescript)
-[[ ${stages[0]} == all ]] && stages=(docs python typescript web desktop stack)
+[[ ${stages[0]} == all ]] && stages=(docs python typescript web desktop mobile stack)
 for stage in "${stages[@]}"; do
   case $stage in
-    docs | python | typescript | web | desktop | stack) "$stage" ;;
+    docs | python | typescript | web | desktop | mobile | stack) "$stage" ;;
     *) echo "unknown stage: $stage" >&2; exit 2 ;;
   esac
 done

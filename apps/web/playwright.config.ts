@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 
 // Real API, Postgres and DBOS behind a fake WorkOS page and a fake model
@@ -5,6 +7,11 @@ import { defineConfig, devices } from '@playwright/test'
 // docker compose -f infra/docker-compose.yml up -d
 const API_PORT = 8011
 const WEB = 'http://localhost:5183'
+// Wherever pnpm put Vite (the workspace is hoisted for Expo).
+const VITE = join(
+  dirname(createRequire(import.meta.url).resolve('vite/package.json')),
+  'bin/vite.js',
+)
 
 export default defineConfig({
   testDir: 'e2e',
@@ -28,9 +35,9 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      // Straight to the binary: a pnpm wrapper puts Vite in its own process group, which
-      // Playwright cannot stop, so the run never ends.
-      command: './node_modules/.bin/vite --port 5183 --strictPort',
+      // Straight to Vite: a pnpm wrapper puts it in its own process group, which Playwright
+      // cannot stop, so the run never ends.
+      command: `node "${VITE}" --port 5183 --strictPort`,
       url: WEB,
       env: { PA_SAKHA_API: `http://127.0.0.1:${API_PORT}` },
       reuseExistingServer: !process.env.CI,

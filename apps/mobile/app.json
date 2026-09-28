@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Sakha",
+    "slug": "pa-sakha",
+    "scheme": "app.pasakha",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "app.pasakha"
+    },
+    "plugins": ["expo-router", "expo-secure-store", "expo-web-browser"]
+  }
+}

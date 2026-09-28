@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto'
+import { base64url, codeFrom, type Platform, REDIRECT_URI, Session, SignInError } from './session'
+
+type Call = { path: string; body: Record<string, unknown> | null; auth: string | null }
+
+/** A fake API: WorkOS sign-in through our broker, refresh rotation, 18+, dumps. */
+function fakeApi() {
+  const calls: Call[] = []
+  const state = { access: 'access-1', refresh: 'refresh-1', adult: false, expired: false }
+  let authorizeState = ''
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const handle = async (request: Request): Promise<Response> => {
+    const path = new URL(request.url).pathname
+    const text = await request.text()
+    const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
+    const auth = request.headers.get('Authorization')
+    calls.push({ path, body, auth })
+    const bearer = auth === `Bearer ${state.access}` && !state.expired
+    switch (path) {
+      case '/v1/auth/native/authorize':
+        authorizeState = String(body?.state)
+        return json(200, { url: `https://auth.example/authorize?state=${authorizeState}` })
+      case '/v1/auth/native/token':
+        return json(200, {
+          access_token: state.access,
+          refresh_token: state.refresh,
+          expires_at: '2026-09-28T00:00:00Z',
+          device_id: '0192f0c0-0000-7000-8000-000000000001',
+          adult_confirmed: state.adult,
+        })
+      case '/v1/auth/native/refresh': {
+        if (body?.refresh_token !== state.refresh) return json(401, { detail: 'refresh refused' })
+        state.access = `${state.access}+`
+        state.refresh = `${state.refresh}+`
+        state.expired = false
+        return json(200, {
+          access_token: state.access,
+          refresh_token: state.refresh,
+          expires_at: '2026-09-28T00:00:00Z',
+        })
+      }
+      case '/v1/me':
+        return bearer ? json(200, { adult_confirmed: state.adult }) : json(401, {})
+      case '/v1/me/adult-confirmation':
+        if (!bearer) return json(401, {})
+        state.adult = true
+        return new Response(null, { status: 204 })
+      case '/v1/dumps':
+        if (!bearer) return json(401, {})
+        return json(202, { id: 'd1', status: 'queued', message: 'Got it.' })
+      case '/v1/auth/logout':
+        return new Response(null, { status: 204 })
+      default:
+        return json(404, {})
+    }
+  }
+  const fetchImpl = ((input: Request) => handle(input)) as typeof fetch
+  return { calls, state, fetchImpl, authorizeState: () => authorizeState }
+}
+
+function fakePlatform(browse?: Platform['browse']) {
+  const vault = new Map<string, string>()
+  const platform: Platform = {
+    vault: {
+      get: async (key) => vault.get(key) ?? null,
+      set: async (key, value) => {
+        vault.set(key, value)
+      },
+      remove: async (key) => {
+        vault.delete(key)
+      },
+    },
+    browse: browse ?? (async () => null),
+    randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
+    sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
+    timezone: () => 'Asia/Kathmandu',
+  }
+  return { platform, vault }
+}
+
+describe('sign-in', () => {
+  it('sends an S256 challenge, checks the state and keeps only the refresh token', async () => {
+    const api = fakeApi()
+    let opened = ''
+    const { platform, vault } = fakePlatform(async (url, redirect) => {
+      opened = url
+      expect(redirect).toBe(REDIRECT_URI)
+      return `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`
+    })
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    expect(await session.signIn()).toEqual({ signedIn: true, adult: false })
+    expect(opened).toContain('auth.example')
+    const [authorize, token] = api.calls
+    const verifier = String(token?.body?.code_verifier)
+    expect(verifier).toMatch(/^[A-Za-z0-9_-]{86}$/)
+    expect(authorize?.body?.code_challenge).toBe(
+      base64url(new Uint8Array(createHash('sha256').update(verifier).digest())),
+    )
+    expect(authorize?.body?.platform).toBe('android')
+    expect(token?.body?.code).toBe('c1')
+    expect(vault.get('refresh')).toBe('refresh-1')
+    expect([...vault.values()]).not.toContain('access-1')
+  })
+
+  it('refuses a redirect with someone else state, and a cancelled browser', async () => {
+    const api = fakeApi()
+    const forged = new Session(
+      'http://api.test',
+      fakePlatform(async () => `${REDIRECT_URI}?code=c1&state=evil`).platform,
+      api.fetchImpl,
+    )
+    await expect(forged.signIn()).rejects.toThrow(SignInError)
+    const cancelled = new Session('http://api.test', fakePlatform().platform, api.fetchImpl)
+    await expect(cancelled.signIn()).rejects.toThrow('cancelled')
+    expect(api.calls.map((c) => c.path)).not.toContain('/v1/auth/native/token')
+  })
+
+  it('parses the code only with our state', () => {
+    expect(codeFrom(`${REDIRECT_URI}?code=a%2Bb&state=s1`, 's1')).toBe('a+b')
+    expect(() => codeFrom(`${REDIRECT_URI}?error=access_denied&state=s1`, 's1')).toThrow(
+      'cancelled or refused',
+    )
+    expect(() => codeFrom(`${REDIRECT_URI}?code=x`, 's1')).toThrow('did not come from Sakha')
+  })
+})
+
+describe('a signed-in session', () => {
+  async function signedIn() {
+    const api = fakeApi()
+    const { platform, vault } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    await session.signIn()
+    return { api, platform, vault, session }
+  }
+
+  it('confirms 18+ and captures with the device time zone', async () => {
+    const { api, session } = await signedIn()
+    expect(await session.confirmAdult()).toEqual({ signedIn: true, adult: true })
+    expect((await session.capture('call Sita about rent')).message).toBe('Got it.')
+    const dump = api.calls.at(-1)
+    expect(dump?.body).toEqual({
+      text: 'call Sita about rent',
+      timezone: 'Asia/Kathmandu',
+      source: 'android',
+    })
+    expect(dump?.auth).toBe('Bearer access-1')
+  })
+
+  it('refreshes once when the access token expired while the app slept', async () => {
+    const { api, session, vault } = await signedIn()
+    api.state.expired = true
+    await session.capture('buy milk')
+    expect(api.calls.slice(-3).map((c) => c.path)).toEqual([
+      '/v1/dumps',
+      '/v1/auth/native/refresh',
+      '/v1/dumps',
+    ])
+    expect(api.calls.at(-1)?.auth).toBe('Bearer access-1+')
+    expect(vault.get('refresh')).toBe('refresh-1+')
+  })
+
+  it('restores from the stored refresh token on the next launch', async () => {
+    const { api, platform } = await signedIn()
+    api.state.adult = true
+    const next = new Session('http://api.test', platform, api.fetchImpl)
+    expect(await next.restore()).toEqual({ signedIn: true, adult: true })
+  })
+
+  it('forgets a refresh token the API refuses, and signs out', async () => {
+    const { api, platform, vault, session } = await signedIn()
+    vault.set('refresh', 'revoked')
+    expect(await new Session('http://api.test', platform, api.fetchImpl).restore()).toEqual({
+      signedIn: false,
+      adult: false,
+    })
+    expect(vault.has('refresh')).toBe(false)
+    vault.set('refresh', 'refresh-1')
+    expect(await session.signOut()).toEqual({ signedIn: false, adult: false })
+    expect(vault.has('refresh')).toBe(false)
+    expect(api.calls.at(-1)?.path).toBe('/v1/auth/logout')
+  })
+})

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./tokens": "./src/tokens.ts",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
@@ -11,7 +12,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "react": "^19.3.0"
+    "react": "^19.2.0"
   },
   "devDependencies": {
     "@types/react": "19.3.0",

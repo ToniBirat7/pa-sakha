@@ -31,7 +31,12 @@ Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monore
 | `packages/core-py/` | Shared Python domain code, data layer, crypto, Alembic migrations |
 | `services/api/` | FastAPI service (DBOS workflows arrive with M0/M2) |
 | `packages/ts-core/` | Shared TypeScript core for web, Android, desktop |
-| `infra/` | Local Postgres + pgvector |
+| `packages/ui/` | Design tokens and web components |
+| `apps/web/` | Web app (React, Vite) |
+| `apps/desktop/` | Desktop capture pill (Tauri 2) |
+| `apps/mobile/` | Android app (Expo) |
+| `infra/` | Local Postgres + pgvector, images and the production-shaped stack |
+| `tools/check.sh` | The quality gate, run before every push (ADR 0023) |
 | `tools/license-check/` | Dependency license gate (ADR 0014) |
 | `tools/cost-model/` | Unit economics model |
 | `.github/` | Issue and PR templates, Dependabot |

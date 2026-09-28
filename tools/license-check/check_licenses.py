@@ -14,6 +14,10 @@ import re
 import subprocess
 import sys
 from importlib.metadata import distributions
+from pathlib import Path
+from typing import cast
+
+ROOT = Path(__file__).resolve().parents[2]
 
 ALLOWED = [
     r"MIT( License)?",
@@ -40,6 +44,10 @@ EXCEPTIONS: dict[str, str] = {
     # Desktop app (Rust, build time and bundled).
     "target-lexicon": "Apache-2.0 WITH LLVM-exception: the exception only adds permissions",
     "webpki-root-certs": "CDLA-Permissive-2.0: permissive terms for the Mozilla root CA data",
+    # Android app build tools (Expo CLI and Babel), never in the app bundle.
+    "big-integer": "Unlicense (public domain dedication), used by the Expo CLI's plist parser",
+    "stream-buffers": "Unlicense (public domain dedication), used by the Expo CLI",
+    "caniuse-lite": "CC-BY-4.0 browser data read by Babel's preset at build time, not shipped",
 }
 OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
 
@@ -81,16 +89,49 @@ def python_licenses() -> dict[str, str]:
     return found
 
 
+def package_license(manifest: dict[str, object]) -> str:
+    """The SPDX expression in a package.json, including the legacy `licenses` array form."""
+    value = manifest.get("license")
+    if isinstance(value, dict):
+        value = cast(dict[str, object], value).get("type")
+    if isinstance(value, str) and value:
+        return value
+    legacy = manifest.get("licenses")
+    if isinstance(legacy, list):
+        types = [
+            str(cast(dict[str, object], entry).get("type"))
+            for entry in cast(list[object], legacy)
+            if isinstance(entry, dict)
+        ]
+        if types:
+            return " OR ".join(types)
+    return "Unknown"
+
+
 def node_licenses() -> dict[str, str]:
-    output = subprocess.run(
-        ["pnpm", "licenses", "list", "--json"],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    ).stdout
-    listing: dict[str, list[dict[str, object]]] = json.loads(output)
-    return {str(pkg["name"]): license for license, pkgs in listing.items() for pkg in pkgs}
+    """Every installed npm package, read from its own package.json, so any pnpm layout works
+    (the workspace is hoisted for Expo; `pnpm licenses` only reads the isolated store)."""
+    found: dict[str, str] = {}
+    for manifest_path in ROOT.glob("**/node_modules/**/package.json"):
+        parts = manifest_path.relative_to(ROOT).parts
+        if "target" in parts or ".pnpm" in parts:
+            continue
+        # Only a package root: node_modules/<name>/package.json or node_modules/@scope/<name>/.
+        index = len(parts) - 1 - parts[::-1].index("node_modules")
+        tail = parts[index + 1 : -1]
+        if not (len(tail) == 1 or (len(tail) == 2 and tail[0].startswith("@"))):
+            continue
+        try:
+            loaded: object = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if not isinstance(loaded, dict):
+            continue
+        manifest = cast(dict[str, object], loaded)
+        name = manifest.get("name")
+        if isinstance(name, str) and name == "/".join(tail):
+            found[name] = package_license(manifest)
+    return found
 
 
 def rust_licenses() -> dict[str, str]:

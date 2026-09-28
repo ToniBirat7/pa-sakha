@@ -3,9 +3,9 @@
 ## Workflow
 
 1. Every change starts from an issue with a milestone and `type:`, `area:`, `priority:` labels.
-2. Branch from `main`: `<type>/<issue>-<slug>`, for example `feat/42-morning-plan`.
-3. Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
-4. Open a PR using the template; link the issue with `Closes #N`; squash-merge.
+2. Work in small, tested steps; commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) and link the issue with `Closes #N` or `Part of #N`.
+3. There is no hosted CI ([ADR 0023](docs/adr/0023-local-quality-gate-instead-of-hosted-ci.md)): run `tools/check.sh` (add the `web`, `desktop`, `mobile` or `stack` stage when the change touches it), then push to `main`.
+4. Pull requests are optional while one person builds; when used, the same gate runs before the squash-merge.
 5. Stack or architecture changes need an ADR (copy [docs/adr/0000-template.md](docs/adr/0000-template.md)).
 
 ## Labels
@@ -16,7 +16,7 @@
 
 ## Definition of done
 
-- Tests and evals pass; UI, voice and agent changes checked end to end.
+- `tools/check.sh` passes; UI, voice and agent changes checked end to end; anything that could not be checked on this machine (Windows, a real Android device) is named in the progress log.
 - Privacy impact noted for new data, new actions, or new third parties.
 - Docs and ADRs updated when behavior or decisions change.
 

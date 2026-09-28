@@ -117,6 +117,16 @@ The waveform moved from first to the voice step: the pill already draws with the
 64. "Start at login" in the tray uses the official autostart plugin (2.6.0, Apache-2.0 or MIT) and is off until the user turns it on.
 65. Verified by 3 new Rust tests (shortcut labels that parse back, refused shortcuts, settings round trip), 2 new frontend tests (key presses to shortcuts), 2 deliberate breakages and the desktop stage of the gate (clippy, 491 crates licensed, the native sign-in flow); the recorder and the tray items were not driven here, for the Wayland reasons in item 56.
 
+### Android app, part one (#39)
+
+66. `apps/mobile` is an Expo 57 app (React Native 0.86, React 19.2, the versions Expo 57 bundles, checked on npm 2026-09-28) on the shared TypeScript client and design tokens; the web components are DOM-only, so the app draws its own on the same tokens.
+67. It does what the desktop pill does: sign in through a Custom Tab with PKCE and the private-use scheme redirect (ADR 0019), the refresh token in the Android Keystore through `expo-secure-store`, the access token only in memory and refreshed once on a 401, then 18+, then capture as a dump from `android`.
+68. The scheme and package id are `app.pasakha`, the placeholder the API already accepts; #66 sets the real ones.
+69. Metro could not resolve packages that pnpm stores as peer variants, so the workspace now uses pnpm's hoisted layout, as Expo's monorepo guide advises ([Expo monorepos](https://docs.expo.dev/guides/monorepos/), checked 2026-09-28); the web end-to-end config and the license gate were changed to work with either layout, and the gate now reads each package's own `package.json` because `pnpm licenses` cannot see a hoisted install.
+70. The larger install surfaced three build-only licenses (two Unlicense packages in the Expo CLI and the CC-BY-4.0 browser data Babel reads), recorded as exceptions with reasons; none is in the app bundle.
+71. Verified by 11 jest-expo tests (PKCE and state, a cancelled or forged redirect, refresh rotation, restore on launch, a refused refresh token, sign-out, and the screen flow including a failed send keeping its words), 2 license-gate tests and a planted GPL package that the gate caught, a Metro bundle for Android (the new `mobile` stage), and the typescript, web end-to-end and desktop stages after the layout change.
+72. Not verified here: a device or emulator run, which needs the Android toolchain; the stack smoke test, since starting containers was refused on this machine earlier (item 42).
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

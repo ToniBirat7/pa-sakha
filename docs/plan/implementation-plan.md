@@ -18,7 +18,7 @@ The hard gates are retention, safety, and cost per user, not feature count.
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built | 11 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70), Google Calendar read (#33). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals (#37: deterministic suites in the local gate and the live gate built; baseline waits for provider keys; trajectory replays can now use the calendar fake). Open: model-backed consolidation (#101) |
-| M3-M7 | M4 started: the desktop capture pill (#44: capture, sign-in, a changeable shortcut, start at login); M5 KPIs (#48) and cost reporting (#71, part) built | - | unchanged | M3 needs the Android toolchain and #66 app identifiers |
+| M3-M7 | M3 started: the Expo app with sign-in, 18+ and capture (#39, part one). M4 started: the desktop capture pill (#44: capture, sign-in, a changeable shortcut, start at login). M5 KPIs (#48) and cost reporting (#71, part) built | - | unchanged | M3 device runs need the Android toolchain; the app id and scheme are placeholders until #66 |
 
 Day-by-day record: [progress-log.md](progress-log.md).
 
@@ -29,7 +29,7 @@ Anything that can only be checked on another platform (Windows, Android hardware
 Build queue while founder actions are pending, in order (each item ships in small tested steps):
 
 1. Done 2026-09-28: desktop pill part two (#44), a changeable, saved shortcut and start at login.
-2. Android app (#39): the Expo app on the shared TypeScript core, tested with typecheck and unit tests on this machine; device runs wait for the Android toolchain (about 10 GB, and this disk has 11 GB free) and the #66 identifiers.
+2. Android app (#39), in steps: sign-in, 18+ and capture (done 2026-09-28); then Today (the ritual cards and items), then Memory, then ritual notifications; each step tested with jest-expo and a Metro bundle on this machine. Device runs wait for the Android toolchain (about 10 GB; this disk has under 10 GB free) and the #66 identifiers.
 3. Desktop voice (#45) with the waveform (#38): Rust audio against a local LiveKit server in Docker; live speech-to-text waits for provider keys.
 4. Desktop installer and updates (#47): the updater with a development key; signing waits for Q-3.
 The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.

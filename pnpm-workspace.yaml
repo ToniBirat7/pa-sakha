@@ -4,3 +4,7 @@ packages:
   - packages/ui
   - tools/openapi
 
+
+# Expo resolves peer-heavy packages reliably only from a flat node_modules
+# (docs.expo.dev/guides/monorepos, checked 2026-09-28).
+nodeLinker: hoisted

@@ -41,3 +41,8 @@ data/
 recordings/
 *.gguf
 *.onnx
+
+# Expo
+.expo/
+apps/mobile/android/
+apps/mobile/ios/
