@@ -602,3 +602,48 @@ class DebugRead(Base):
     operator: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# Connectors (#33, ADR 0012). A connection is the token vault for one provider: the refresh
+# token, sync token and push-channel token are sealed with the user's key. Calendar events
+# keep their times in the clear for today's queries; titles and places are sealed.
+ConnectionStatus = Literal["active", "broken"]
+CONNECTION_STATUSES: tuple[str, ...] = get_args(ConnectionStatus)
+
+
+class Connection(Base):
+    __tablename__ = "connections"
+    __table_args__ = (
+        _check("status", CONNECTION_STATUSES),
+        CheckConstraint("provider IN ('google_calendar')", name="provider"),
+        UniqueConstraint("user_id", "provider", name="uq_connections_one_per_provider"),
+        UniqueConstraint("channel_id", name="uq_connections_channel_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="active")
+    channel_id: Mapped[str | None] = mapped_column(Text)
+    channel_resource_id: Mapped[str | None] = mapped_column(Text)
+    channel_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "external_id", name="uq_calendar_events_external"),
+        Index("ix_calendar_events_user_id_start_at", "user_id", "start_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"))
+    external_id: Mapped[str] = mapped_column(Text)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    all_day: Mapped[bool] = mapped_column(server_default=text("false"))
+    content: Mapped[bytes] = mapped_column(LargeBinary)

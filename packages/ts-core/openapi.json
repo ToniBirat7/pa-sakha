@@ -209,6 +209,41 @@
         "title": "AuthorizeOut",
         "type": "object"
       },
+      "CalendarEventOut": {
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "location",
+          "start",
+          "end",
+          "all_day"
+        ],
+        "title": "CalendarEventOut",
+        "type": "object"
+      },
       "Change": {
         "properties": {
           "actor": {
@@ -270,6 +305,37 @@
           "value"
         ],
         "title": "CitationOut",
+        "type": "object"
+      },
+      "ConnectorOut": {
+        "properties": {
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "synced_at"
+        ],
+        "title": "ConnectorOut",
         "type": "object"
       },
       "CorrectionIn": {
@@ -2011,6 +2077,59 @@
         ]
       }
     },
+    "/v1/calendar/today": {
+      "get": {
+        "operationId": "todays_events_v1_calendar_today_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarEventOut"
+                  },
+                  "title": "Response Todays Events V1 Calendar Today Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Todays Events",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/v1/chat": {
       "get": {
         "operationId": "conversation_v1_chat_get",
@@ -2130,6 +2249,235 @@
         "summary": "Chat",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/v1/connectors": {
+      "get": {
+        "operationId": "connectors_v1_connectors_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectorOut"
+                  },
+                  "title": "Response Connectors V1 Connectors Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/google": {
+      "delete": {
+        "operationId": "disconnect_google_v1_connectors_google_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Google",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/google/callback": {
+      "get": {
+        "operationId": "callback_v1_connectors_google_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Error",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Callback",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/google/connect": {
+      "get": {
+        "operationId": "connect_v1_connectors_google_connect_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "default": "/settings",
+              "title": "Next",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "connectors"
         ]
       }
     },
@@ -3706,6 +4054,70 @@
         "summary": "Accept Ritual",
         "tags": [
           "rituals"
+        ]
+      }
+    },
+    "/v1/webhooks/google-calendar": {
+      "post": {
+        "description": "Google says something changed; the channel's token (sealed with the user's key) proves\nthe message is for a channel we opened. Unknown or forged channels get the same 200, so\nthe endpoint says nothing about who is connected.",
+        "operationId": "google_calendar_webhook_v1_webhooks_google_calendar_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Goog-Channel-ID",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Goog-Channel-Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Goog-Channel-Token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Goog-Channel-Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Goog-Resource-State",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Goog-Resource-State",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Received"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Google Calendar Webhook",
+        "tags": [
+          "webhooks"
         ]
       }
     },

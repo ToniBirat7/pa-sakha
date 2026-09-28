@@ -20,6 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
 from pa_sakha_api.auth import AuthProvider
+from pa_sakha_core.connectors.calendar import due_sync
+from pa_sakha_core.connectors.calendar import roster as calendar_roster
+from pa_sakha_core.connectors.calendar import sync as calendar_sync
+from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.db.keyring import Keyring
@@ -50,6 +54,7 @@ REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
 PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
+CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 
 
 class StepError(RuntimeError):
@@ -62,6 +67,8 @@ class Deps:
     sessions: async_sessionmaker[AsyncSession]
     keyring: Keyring
     provider: AuthProvider
+    google: GoogleCalendar | None = None
+    calendar_webhook: str | None = None  # push channels only when a public URL is set
 
 
 _deps: Deps | None = None
@@ -296,6 +303,50 @@ async def debug_purge(scheduled_at: datetime, context: object) -> None:
     await purge_expired_captures()
 
 
+@DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=10.0)
+async def sync_calendar(user_id: str) -> str:
+    deps = _get()
+    if deps.google is None:
+        return "missing"
+    try:
+        return await calendar_sync(
+            deps.sessions, deps.keyring, deps.google, UUID(user_id), webhook=deps.calendar_webhook
+        )
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+
+
+@DBOS.workflow()
+async def calendar(user_id: str) -> str:
+    return await sync_calendar(user_id)
+
+
+async def enqueue_calendar_sync(user_id: UUID, key: str) -> None:
+    """One sync per user and key: pushes within a minute, or one sweep slot, coalesce."""
+    with SetWorkflowID(f"calendar-{user_id}-{key}"):
+        await DBOS.enqueue_workflow_async(QUEUE, calendar, str(user_id))
+
+
+@DBOS.step()
+async def find_calendars() -> list[str]:
+    deps = _get()
+    if deps.google is None:
+        return []
+    now, push = datetime.now(UTC), deps.calendar_webhook is not None
+    return [
+        str(r.user_id) for r in await calendar_roster(deps.sessions) if due_sync(r, now, push=push)
+    ]
+
+
+@DBOS.workflow()
+async def calendar_sweep(scheduled_at: datetime, context: object) -> None:
+    """Every 30 minutes: reconcile calendars and renew push channels before they expire."""
+    del context
+    slot = int(scheduled_at.timestamp() // 1800)
+    for user_id in await find_calendars():
+        await enqueue_calendar_sync(UUID(user_id), f"sweep-{slot}")
+
+
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
     """Once per WorkOS user: the workflow id is derived from the subject."""
     with SetWorkflowID(f"workos-delete-{subject}"):
@@ -339,6 +390,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "debug-capture-purge",
                 "workflow_fn": debug_purge,
                 "schedule": PURGE_EVERY,
+            },
+            {
+                "schedule_name": "calendar-sweep",
+                "workflow_fn": calendar_sweep,
+                "schedule": CALENDAR_EVERY,
             },
         ]
     )

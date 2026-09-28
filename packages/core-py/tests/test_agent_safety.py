@@ -42,6 +42,7 @@ PINNED = {
     "search_memory": "4d3dbacf0c60e7af", "list_items": "750c0940966e942d",
     "add_item": "85c27cf1ee1061ae", "complete_item": "296f16803fb30da8",
     "remember_fact": "166f5ececcf373b8", "forget_fact": "55bd0753205facdf",
+    "calendar_for": "f6757fb2759430df",
 }  # fmt: skip
 
 

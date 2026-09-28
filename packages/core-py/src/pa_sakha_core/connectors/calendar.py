@@ -1,0 +1,300 @@
+"""Google Calendar for the user (#33): connect, sync, and the events of a day.
+
+The connection row is the token vault: the refresh token, the sync token and the push
+channel's token are sealed with the user's key. Events keep their times in the clear so a
+day's events can be found without opening every row; titles and places are sealed. Sync is
+incremental with Google's sync token, falls back to a full sync (the past day onward) when the
+token dies, and marks the connection broken when Google revokes access, so the user is asked
+to reconnect instead of the app failing quietly. Calendar content is untrusted (ADR 0010): it
+informs plans and never becomes a preference or instruction.
+"""
+
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal
+from uuid import UUID, uuid4, uuid7
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel
+from sqlalchemy import delete, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.connectors.google import (
+    CHANNEL_LIFETIME,
+    GoogleCalendar,
+    GoogleError,
+    GoogleEvent,
+    GrantRevoked,
+    SyncTokenGone,
+)
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import CalendarEvent, Connection
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.store import Sealer
+
+PROVIDER = "google_calendar"
+FIRST_SYNC_FROM = timedelta(days=1)  # a full sync starts a day back, for today's early events
+RECONCILE_EVERY = timedelta(hours=3)  # in case a push notification was dropped
+RENEW_BEFORE = timedelta(days=1)
+SyncResult = Literal["synced", "broken", "missing"]
+
+
+class Vault(BaseModel):
+    refresh_token: str
+    sync_token: str | None = None
+    channel_token: str | None = None
+
+
+class EventContent(BaseModel):
+    title: str
+    location: str = ""
+
+
+@dataclass(frozen=True)
+class DayEvent:
+    title: str
+    location: str
+    start: datetime  # in the asked time zone
+    end: datetime
+    all_day: bool
+
+    def line(self) -> str:
+        where = f" ({self.location})" if self.location else ""
+        if self.all_day:
+            return f"all day: {self.title}{where}"
+        return f"{self.start:%H:%M}-{self.end:%H:%M} {self.title}{where}"
+
+
+@dataclass(frozen=True)
+class RosterRow:
+    user_id: UUID
+    connection_id: UUID
+    status: str
+    channel_expires_at: datetime | None
+    synced_at: datetime | None
+
+
+async def _vault(sealer: Sealer, row: Connection) -> Vault:
+    return await sealer.open(Vault, "connections", row.id, row.content)
+
+
+async def connect(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, refresh_token: str
+) -> UUID:
+    """Store (or replace) the user's Google Calendar connection; the cache starts afresh."""
+    sealer = Sealer(session, keyring, user_id)
+    row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
+    vault = Vault(refresh_token=refresh_token)
+    if row is None:
+        connection_id = uuid7()
+        sealed = await sealer.seal("connections", connection_id, vault)
+        row = Connection(id=connection_id, user_id=user_id, provider=PROVIDER, content=sealed)
+        session.add(row)
+    else:
+        await session.execute(delete(CalendarEvent).where(CalendarEvent.connection_id == row.id))
+        row.status, row.synced_at = "active", None
+        row.content = await sealer.seal("connections", row.id, vault)
+    await session.flush()
+    return row.id
+
+
+async def disconnect(
+    session: AsyncSession, keyring: Keyring, google: GoogleCalendar, user_id: UUID
+) -> bool:
+    """Revoke at Google (best effort: our copy goes either way) and delete everything."""
+    row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
+    if row is None:
+        return False
+    vault = await _vault(Sealer(session, keyring, user_id), row)
+    try:
+        if row.channel_id and row.channel_resource_id:
+            access = await google.access_token(vault.refresh_token)
+            await google.stop(
+                access, channel_id=row.channel_id, resource_id=row.channel_resource_id
+            )
+        await google.revoke(vault.refresh_token)
+    except GoogleError:
+        pass  # revoked or unreachable; the token is deleted below and unreadable after shred
+    await session.delete(row)  # the events go with it
+    await session.flush()
+    return True
+
+
+async def _apply(
+    session: AsyncSession,
+    sealer: Sealer,
+    user_id: UUID,
+    row: Connection,
+    events: list[GoogleEvent],
+) -> None:
+    stored = {
+        e.external_id: e
+        for e in await session.scalars(
+            select(CalendarEvent).where(CalendarEvent.connection_id == row.id)
+        )
+    }
+    for event in events:
+        current = stored.get(event.id)
+        if event.cancelled or event.start is None or event.end is None:
+            if current is not None:
+                await session.delete(current)
+            continue
+        content = EventContent(title=event.title, location=event.location)
+        # Seal before the row joins the session: sealing may query, and an autoflush must never
+        # meet a row without its content.
+        event_id = current.id if current is not None else uuid7()
+        sealed = await sealer.seal("calendar_events", event_id, content)
+        if current is None:
+            current = CalendarEvent(
+                id=event_id,
+                user_id=user_id,
+                connection_id=row.id,
+                external_id=event.id,
+                content=sealed,
+            )
+            session.add(current)
+            stored[event.id] = current
+        current.start_at, current.end_at, current.all_day = event.start, event.end, event.all_day
+        current.content = sealed
+
+
+async def sync(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    google: GoogleCalendar,
+    user_id: UUID,
+    *,
+    webhook: str | None,
+    now: datetime | None = None,
+) -> SyncResult:
+    """Bring the cache up to date, and keep a push channel open when a webhook is set."""
+    now = now or datetime.now(UTC)
+    async with user_session(sessions, user_id) as session:
+        row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
+        if row is None:
+            return "missing"
+        sealer = Sealer(session, keyring, user_id)
+        vault = await _vault(sealer, row)
+        try:
+            access = await google.access_token(vault.refresh_token)
+        except GrantRevoked:
+            row.status = "broken"
+            return "broken"
+        try:
+            delta = await google.changes(
+                access, sync_token=vault.sync_token, since=now - FIRST_SYNC_FROM
+            )
+        except SyncTokenGone:
+            await session.execute(
+                delete(CalendarEvent).where(CalendarEvent.connection_id == row.id)
+            )
+            await session.flush()
+            delta = await google.changes(access, sync_token=None, since=now - FIRST_SYNC_FROM)
+        await _apply(session, sealer, user_id, row, delta.events)
+        if delta.sync_token:
+            vault.sync_token = delta.sync_token
+        expiring = row.channel_expires_at is None or row.channel_expires_at < now + RENEW_BEFORE
+        if webhook and expiring:
+            if row.channel_id and row.channel_resource_id:
+                try:
+                    await google.stop(
+                        access, channel_id=row.channel_id, resource_id=row.channel_resource_id
+                    )
+                except GoogleError:
+                    pass  # it expires on its own
+            token = secrets.token_urlsafe(32)
+            channel = await google.watch(
+                access,
+                channel_id=str(uuid4()),
+                address=webhook,
+                token=token,
+                until=now + CHANNEL_LIFETIME,
+            )
+            row.channel_id, row.channel_resource_id = channel.id, channel.resource_id
+            row.channel_expires_at, vault.channel_token = channel.expires_at, token
+        row.status, row.synced_at = "active", now
+        row.content = await sealer.seal("connections", row.id, vault)
+    return "synced"
+
+
+async def events_on(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, day: date, zone: ZoneInfo
+) -> list[DayEvent]:
+    """The user's events that touch `day` in `zone`, all-day ones first. Inside user_session."""
+    start = datetime.combine(day, time(), zone)
+    end = start + timedelta(days=1)
+    midnight = datetime(day.year, day.month, day.day, tzinfo=UTC)
+    rows = await session.scalars(
+        select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            (
+                (~CalendarEvent.all_day)
+                & (CalendarEvent.start_at < end)
+                & (CalendarEvent.end_at > start)
+            )
+            | (
+                CalendarEvent.all_day
+                & (CalendarEvent.start_at <= midnight)
+                & (CalendarEvent.end_at > midnight)
+            ),
+        )
+    )
+    sealer = Sealer(session, keyring, user_id)
+    out: list[DayEvent] = []
+    for row in rows:
+        content = await sealer.open(EventContent, "calendar_events", row.id, row.content)
+        out.append(
+            DayEvent(
+                content.title,
+                content.location,
+                row.start_at.astimezone(zone),
+                row.end_at.astimezone(zone),
+                row.all_day,
+            )
+        )
+    return sorted(out, key=lambda e: (not e.all_day, e.start))
+
+
+async def status(session: AsyncSession) -> tuple[str, datetime | None] | None:
+    """(status, last sync) of the user's calendar connection, or None. Inside user_session."""
+    row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
+    return None if row is None else (row.status, row.synced_at)
+
+
+async def roster(sessions: async_sessionmaker[AsyncSession]) -> list[RosterRow]:
+    async with sessions() as db:
+        rows = await db.execute(text("SELECT * FROM calendar_roster()"))
+        return [RosterRow(*row) for row in rows]
+
+
+def due_sync(row: RosterRow, now: datetime, *, push: bool) -> bool:
+    """Reconcile every few hours, and renew a push channel a day before it expires."""
+    if row.status != "active":
+        return False
+    if row.synced_at is None or row.synced_at < now - RECONCILE_EVERY:
+        return True
+    return push and (row.channel_expires_at is None or row.channel_expires_at < now + RENEW_BEFORE)
+
+
+async def channel_owner(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    channel_id: str,
+    token: str,
+) -> UUID | None:
+    """The user a push notification is for, if its channel exists and its token matches."""
+    async with sessions() as db:
+        owner = (
+            await db.execute(text("SELECT * FROM calendar_channel_owner(:c)"), {"c": channel_id})
+        ).first()
+    if owner is None:
+        return None
+    user_id = owner[0]
+    async with user_session(sessions, user_id) as session:
+        row = await session.get(Connection, owner[1])
+        if row is None:
+            return None
+        vault = await _vault(Sealer(session, keyring, user_id), row)
+    expected = vault.channel_token or ""
+    return user_id if expected and secrets.compare_digest(expected, token) else None

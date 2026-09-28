@@ -34,12 +34,17 @@ class Tool[ArgsT: BaseModel]:
     sinks: frozenset[Sink]
     args: type[ArgsT]
     run: Callable[[ArgsT], Awaitable[str]] = field(compare=False)
+    # True when what the tool returns can carry someone else's words (a calendar invite's
+    # title); running it taints the rest of the turn, so later actions need approval.
+    untrusted_output: bool = False
 
     @property
     def schema_hash(self) -> str:
         """Pinned in tests: a changed schema is a reviewed change, never a silent one."""
         schema = json.dumps(self.args.model_json_schema(), sort_keys=True)
         blob = f"{self.name}|{self.tier}|{sorted(self.sinks)}|{schema}"
+        if self.untrusted_output:
+            blob += "|untrusted-output"
         return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 

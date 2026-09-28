@@ -63,6 +63,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 32. The `Evals` workflow runs it weekly, by hand, and on pull requests touching prompts, models, memory or evals, and is skipped with a notice until the provider keys are repository secrets; the first reviewed full run becomes `evals/baseline.json`.
 33. Verified by 13 tests (the gate rules, pricing, a full measure on a fake model) and 4 deliberate breakages; #37 stays open for tool-trajectory replays, which need the first connector (#33).
 
+### Google Calendar (#33)
+
+34. Google Calendar connects through our own OAuth client (ADR 0012) with the read-only `calendar.events.readonly` scope; the consent round trip checks `state` in a sealed cookie, and the refresh, sync and push-channel tokens live in a token vault sealed with the user's key, so crypto-shred takes them.
+35. Events sync incrementally with Google's sync token, restart from the past day when Google answers 410, and mark the connection broken (the web app asks to reconnect) on `invalid_grant`; titles and places are sealed, times are clear so a day's events are found without opening every row.
+36. With `PA_SAKHA_GOOGLE_CALENDAR_WEBHOOK` set, a push channel opens and renews a day before its week runs out, and notifications are accepted only with the channel's sealed token; without it, and as a safety net anyway, a sweep reconciles every three hours.
+37. The morning plan now lists the day's events and asks the model to fit priorities around them; chat gets a read-tier `calendar_for` tool, and because invite titles are someone else's words the policy engine gained `untrusted_output`: reading the calendar taints the turn, so any action after it needs approval.
+38. Google's documentation was checked first (OAuth web flow, scopes, sync, push); it documents no PKCE for web-server apps, so the flow relies on `state` and the client secret.
+39. Verified by 19 new tests (Google's HTTP contract on a mock transport, sync, 410, revoked access, channel renewal and ownership, taint, the morning plan, the API round trip and forged pushes), an end-to-end test (connect, see the day on Today, disconnect) and 5 deliberate breakages; the tests also caught rows added before their content was sealed, which an autoflush turned into a failed insert.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

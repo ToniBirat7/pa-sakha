@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     workos_client_id: str | None = None
     workos_issuer: str = "https://api.workos.com/"
     workos_webhook_secret: SecretStr | None = None  # signs POST /v1/webhooks/workos
+    # Google Calendar (#33): our own OAuth client; the redirect lands on the web origin.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str = "http://localhost:5173/v1/connectors/google/callback"
+    # Public HTTPS URL of POST /v1/webhooks/google-calendar; unset, sync polls instead of push.
+    google_calendar_webhook: str | None = None
     # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
     # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
     mobile_redirect_uri: str = "app.pasakha:/oauth/callback"

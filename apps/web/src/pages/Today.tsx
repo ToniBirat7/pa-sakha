@@ -5,6 +5,11 @@ import { api, errorText, must, type Schemas, zone } from '../api'
 type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']
 type Dump = Schemas['DumpOut']
+type CalendarEvent = Schemas['CalendarEventOut']
+
+const clock = (at: string) =>
+  new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
+const span = (e: CalendarEvent) => (e.all_day ? 'All day' : `${clock(e.start)} - ${clock(e.end)}`)
 
 const KIND = { task: 'Task', commitment: 'Promise', note: 'Note' } as Record<string, string>
 
@@ -38,6 +43,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function Today() {
   const [rituals, setRituals] = useState<Ritual[]>([])
+  const [events, setEvents] = useState<CalendarEvent[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [loaded, setLoaded] = useState(false)
   const [dump, setDump] = useState<Dump | null>(null)
@@ -47,12 +53,14 @@ export function Today() {
 
   const load = useCallback(async () => {
     try {
-      const [today, open] = await Promise.all([
+      const [today, open, calendar] = await Promise.all([
         must(api.GET('/v1/rituals/today')),
         must(api.GET('/v1/items')),
+        must(api.GET('/v1/calendar/today')),
       ])
       setRituals(today)
       setItems(open)
+      setEvents(calendar)
       setLoaded(true)
     } catch (e) {
       setError(errorText(e))
@@ -163,6 +171,21 @@ export function Today() {
               ))}
             </ul>
           ) : null}
+        </Card>
+      ) : null}
+      {events.length ? (
+        <Card title="Calendar" label="Calendar">
+          <ul className="ps-list">
+            {events.map((e) => (
+              <li key={`${e.start}-${e.title}`} className="ps-item">
+                <span className="ps-item-text">
+                  {e.title}
+                  {e.location ? <span className="ps-muted"> ({e.location})</span> : null}
+                </span>
+                <span className="ps-muted ps-small">{span(e)}</span>
+              </li>
+            ))}
+          </ul>
         </Card>
       ) : null}
       {rituals.map((r) => (

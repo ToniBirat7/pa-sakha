@@ -945,6 +945,7 @@ source = { editable = "packages/core-py" }
 dependencies = [
     { name = "alembic" },
     { name = "cryptography" },
+    { name = "httpx2" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
     { name = "psycopg", extra = ["binary"] },
@@ -958,6 +959,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "cryptography", specifier = ">=45" },
+    { name = "httpx2", specifier = ">=2.13" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44" },
     { name = "opentelemetry-sdk", specifier = ">=1.44" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },

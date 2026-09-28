@@ -5,7 +5,7 @@ completing items and remembering a fact are reversible writes; searching and lis
 read-only. Schemas are pinned by hash in tests.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -15,6 +15,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.policy import Tool
+from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item
 from pa_sakha_core.db.session import user_session
@@ -54,6 +55,10 @@ class RememberFact(BaseModel):
 
 class ForgetFact(BaseModel):
     fact_id: UUID
+
+
+class CalendarFor(BaseModel):
+    day: date = Field(description="The local date to look at, for example 2026-10-02")
 
 
 def user_tools(
@@ -127,6 +132,13 @@ def user_tools(
             gone = await forget(db, user_id, args.fact_id)
         return "Forgotten." if gone else "No such fact."
 
+    async def calendar_for(args: CalendarFor) -> str:
+        async with user_session(sessions, user_id) as db:
+            events = await events_on(db, keyring, user_id, args.day, zone)
+        if not events:
+            return f"Nothing on the calendar for {args.day:%A %Y-%m-%d}."
+        return "\n".join(e.line() for e in events)
+
     return [
         Tool("search_memory", "Look up what the user has told Sakha.", "read",
              frozenset({"none"}), SearchMemory, search_memory),
@@ -140,4 +152,7 @@ def user_tools(
              "write_own", frozenset({"user_data"}), RememberFact, remember_fact),
         Tool("forget_fact", "Delete one remembered fact.", "sensitive",
              frozenset({"user_data"}), ForgetFact, forget_fact),
+        Tool("calendar_for", "The user's Google Calendar events on one day (others may have "
+             "written the titles).", "read", frozenset({"none"}), CalendarFor, calendar_for,
+             untrusted_output=True),
     ]  # fmt: skip
