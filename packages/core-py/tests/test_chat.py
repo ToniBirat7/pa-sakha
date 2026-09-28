@@ -364,3 +364,35 @@ async def test_a_minor_signal_restricts_the_account_without_a_model_call(
     async with user_session(sessions, user) as db:
         restricted = await db.scalar(select(User.restricted_at).where(User.id == user))
     assert restricted is not None
+
+
+async def test_core_md_is_in_every_turn_and_its_facts_can_be_cited(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        name = await remember(
+            db,
+            keyring,
+            user,
+            Candidate(
+                kind="biographical",
+                content=FactContent(subject="me", predicate="name", value="Asha"),
+                trust="user_direct",
+                confidence=1.0,
+            ),
+            actor="user",
+        )
+    assert name.fact_id
+
+    def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        ids = re.findall(r"\[([0-9a-f-]{36})\] name: Asha", prompt)
+        return [], {"reply": "Morning, Asha.", "cited": [f"[{i}]" for i in ids]}
+
+    script = Script(plan)
+    # Nothing in the question matches the name, so only core.md can carry it.
+    result = await take_turn(
+        _runtime(sessions, script), sessions, keyring, user, "Plan my morning", KTM, now=NOW
+    )
+    assert "About the user:\n# About you" in script.prompts[0]
+    assert [(c.fact_id, c.value) for c in result.citations] == [(name.fact_id, "Asha")]

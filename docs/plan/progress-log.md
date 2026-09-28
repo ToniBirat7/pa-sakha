@@ -25,6 +25,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 9. A pasted vision note (desktop pill, Android app, web dashboard on one brain) matched ADR 0003 and ADR 0008 and is now written up in [vision.md](../product/vision.md#surfaces); four details were corrected first: no hotkey default is decided (M4 picks one by testing and it stays user-changeable), 08:00 and 20:30 are the Telegram pilot's defaults while the app uses the user's own times, iOS is M7 without a default-assistant role, and a web calendar and board is new scope (Q-22).
 10. The timeline dates M2 from its real start (2026-09-26) and starts M3 and M4 on 2026-11-02, two weeks earlier, since the shells only need what exists; the private beta date is unchanged.
 
+### Consolidation (#31)
+
+11. Memory pages are compiled from active facts rather than written by a model: `core.md`, `style.md`, `routines.md`, one page per person, project, place or thing, `index.md`, and `log.md` from the nightly runs; each line is one fact, so pages cite their facts by construction, cannot hold anything memory does not, and change only where facts changed.
+12. Pages are sealed, including their paths (a path can name a person); the fact ids they cite are not, and database triggers drop every page citing a fact the moment it is deleted, corrected or retired, so a forget reaches `core.md` whichever code path made it.
+13. `core.md` now goes into every conversation with the id of the fact behind each line, and the model can cite those facts; highly sensitive and expired facts stay out of pages.
+14. A nightly DBOS sweep consolidates each user once, in a 02:00 to 05:00 local window spread by user, only after activity; each run records counts only (pages changed and removed, lines changed as the churn metric, expired facts, conflicts, entities no fact mentions).
+15. Verified by 23 new Python tests, an end-to-end test (delete a fact, watch it leave `core.md`) and 8 deliberate breakages; the first trigger breakage slipped past the correction test, because reading pages recompiles them anyway, so the test now checks what the next conversation sees.
+16. Left for a model-backed pass once provider keys exist (#20): merging duplicates, stated-versus-revealed divergence questions, `playbook.md` from feedback, and the batch API.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

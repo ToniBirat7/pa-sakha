@@ -6,6 +6,7 @@ type Fact = Schemas['FactView']
 type Knowledge = Schemas['KnowledgeOut']
 type Why = Schemas['Why']
 type Audit = Schemas['AuditOut']
+type PageOut = Schemas['PageOut']
 
 const day = (at: string) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(at))
@@ -21,18 +22,21 @@ const title = (domain: string) =>
 export function Memory() {
   const [known, setKnown] = useState<Knowledge | null>(null)
   const [audit, setAudit] = useState<Audit[]>([])
+  const [pages, setPages] = useState<PageOut[]>([])
   const [why, setWhy] = useState<Why | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const [memory, did] = await Promise.all([
+      const [memory, did, compiled] = await Promise.all([
         must(api.GET('/v1/memory')),
         must(api.GET('/v1/audit')),
+        must(api.GET('/v1/memory/pages')),
       ])
       setKnown(memory)
       setAudit(did)
+      setPages(compiled)
     } catch (e) {
       setError(errorText(e))
     }
@@ -171,6 +175,18 @@ export function Memory() {
             ) : (
               <p className="ps-muted">No actions yet.</p>
             )}
+          </Card>
+          <Card title="Your pages" label="Your pages">
+            <p className="ps-muted">
+              What Sakha knows, written up as pages it reads before it answers. They are rebuilt
+              from the facts above, so a correction or delete shows here at once.
+            </p>
+            {pages.map((page) => (
+              <details key={page.path} className="app-page">
+                <summary>{page.path}</summary>
+                <pre>{page.markdown}</pre>
+              </details>
+            ))}
           </Card>
           <Card title="Take your data" label="Export">
             <p>Download everything Sakha holds about you.</p>

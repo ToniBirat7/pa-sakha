@@ -907,6 +907,44 @@
         "title": "OnboardingIn",
         "type": "object"
       },
+      "PageOut": {
+        "properties": {
+          "cites": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Cites",
+            "type": "array"
+          },
+          "compiled_at": {
+            "format": "date-time",
+            "title": "Compiled At",
+            "type": "string"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "markdown",
+          "cites",
+          "version",
+          "compiled_at"
+        ],
+        "title": "PageOut",
+        "type": "object"
+      },
       "Priority": {
         "properties": {
           "item_id": {
@@ -3098,6 +3136,60 @@
           }
         },
         "summary": "Why Sakha Knows",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/pages": {
+      "get": {
+        "description": "The markdown pages compiled from active facts (#31): core.md, style.md, routines.md,\none page per person or project, index.md and log.md.",
+        "operationId": "compiled_pages_v1_memory_pages_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageOut"
+                  },
+                  "title": "Response Compiled Pages V1 Memory Pages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compiled Pages",
         "tags": [
           "memory"
         ]

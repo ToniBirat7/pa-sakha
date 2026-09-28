@@ -28,6 +28,7 @@ from pa_sakha_core.db.models import (
 )
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
+from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent
 
 
@@ -255,6 +256,11 @@ class ExportedEntity(BaseModel):
     aliases: list[str]
 
 
+class ExportedPage(BaseModel):
+    path: str
+    markdown: str
+
+
 class Export(BaseModel):
     """Everything held for the user's content; accounts, keys and cost records are not content."""
 
@@ -265,6 +271,7 @@ class Export(BaseModel):
     history: dict[UUID, list[Change]]
     entities: list[ExportedEntity]
     messages: list[ExportedMessage] = []
+    pages: list[ExportedPage] = []
 
 
 async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Export:
@@ -322,6 +329,10 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
     ):
         said = await sealer.open(MessageText, "messages", m.id, m.content)
         messages.append(ExportedMessage(role=m.role, at=m.created_at, text=said.text))
+    pages = [
+        ExportedPage(path=p.path, markdown=p.markdown)
+        for p in await read_pages(session, keyring, user_id)
+    ]
     return Export(
         events=events,
         items=items,
@@ -329,6 +340,7 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         history=history,
         entities=entities,
         messages=messages,
+        pages=pages,
     )
 
 
@@ -352,4 +364,11 @@ def export_markdown(data: Export) -> str:
     lines += [f"- {m.at:%Y-%m-%d %H:%M} UTC, {m.role}: {m.text}" for m in data.messages]
     lines += ["", "## People and things", ""]
     lines += [f"- {e.name} ({e.type})" for e in data.entities]
-    return "\n".join(lines) + "\n"
+    lines += ["", "## Compiled pages", ""]
+    for page in data.pages:  # each page's own headings, pushed two levels down
+        lines += [f"### {page.path}", ""]
+        lines += [
+            f"##{line}" if line.startswith("#") else line for line in page.markdown.splitlines()
+        ]
+        lines.append("")
+    return "\n".join(lines).rstrip("\n") + "\n"

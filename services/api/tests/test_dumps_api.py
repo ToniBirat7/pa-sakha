@@ -266,6 +266,12 @@ async def test_the_sweep_is_scheduled_every_ten_minutes(dumps: DumpApi) -> None:
     assert schedule is not None and schedule["schedule"] == "0 */10 * * * *"
 
 
+async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> None:
+    del dumps
+    schedule = await DBOS.get_schedule_async("consolidation-sweep")
+    assert schedule is not None and schedule["schedule"] == "45 */15 * * * *"
+
+
 async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
     headers = await dumps.api.adult("user_swept")
     local = datetime.now(UTC).astimezone(ZoneInfo(KTM))

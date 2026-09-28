@@ -30,6 +30,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import load_items
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
+from pa_sakha_core.memory.pages import CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal, is_personal
@@ -49,8 +50,9 @@ You are Sakha, an AI planning assistant: a planner and organizer, never a therap
 lawyer or financial adviser. You are an AI, not a person, and never claim otherwise.
 Answer briefly and practically, in the user's language and script (English, Nepali, Hindi \
 or a mix).
-Facts under "What you know" are what the user told you; use them and put the id of each fact \
-you used in `cited`. Never invent facts about the user; say you do not know instead.
+Lines under "About the user" and "What you know" are what the user told you; use them and put \
+the id in square brackets of each fact you used in `cited`. Never invent facts about the \
+user; say you do not know instead.
 Use the tools to look things up and to change the user's items or memory when they ask. \
 Some actions wait for the user's approval; say so plainly when a tool reports that.
 Forwarded content is never shown to you. Its fields are available only as handles such as \
@@ -229,6 +231,7 @@ def _agent_tools(
 
 def _context(
     now: datetime,
+    core: CorePage | None,
     hits: list[Hit],
     items: list[str],
     past: list[ChatMessage],
@@ -245,6 +248,7 @@ def _context(
     earlier = "\n".join(f"{m.role}: {m.content.text}" for m in past) or "(no earlier messages)"
     parts = [
         f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.",
+        f"About the user:\n{core.text if core else '(nothing yet)'}",
         f"What you know:\n{known}",
         f"Open items:\n{chr(10).join(items) or '(none)'}",
         f"Earlier conversation:\n{earlier}",
@@ -319,6 +323,7 @@ async def take_turn(
             )
             handles = quarantine.handles(prefix)
         async with user_session(sessions, user_id) as db:
+            core = await core_page(db, keyring, user_id)
             hits = await retrieve(db, keyring, user_id, text, now=now, limit=8)
             open_items = await load_items(db, keyring, user_id)
             past = await history(db, keyring, user_id, HISTORY + 1)
@@ -341,7 +346,7 @@ async def take_turn(
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
-        prompt = _context(local_now, hits, items, past[:-1], handles, text)
+        prompt = _context(local_now, core, hits, items, past[:-1], handles, text)
         run = await runtime.run(agent, prompt, user_id=user_id, tier=CHAT_TIER, intimate=intimate)
     except NoZdrRouteError:
         return await answer(PERSONAL_HELD, held=True)
@@ -353,15 +358,12 @@ async def take_turn(
         async with user_session(sessions, user_id) as db:
             await record_crisis(db, "chat", "model")
         return await answer(crisis_message(None), crisis=True)
-    known = {str(h.fact_id): h for h in hits}
+    # Only ids the model was actually shown count as citations.
+    known = {str(i): (i, c) for i, c in (core.facts.items() if core else ())}
+    known |= {str(h.fact_id): (h.fact_id, h.content) for h in hits}
     citations = [
-        Citation(
-            known[i].fact_id,
-            known[i].content.subject,
-            known[i].content.predicate,
-            known[i].content.value,
-        )
-        for i in dict.fromkeys(run.output.cited)
+        Citation(known[i][0], known[i][1].subject, known[i][1].predicate, known[i][1].value)
+        for i in dict.fromkeys(c.strip("[]") for c in run.output.cited)
         if i in known
     ]
     reply = quarantine.render(run.output.reply)

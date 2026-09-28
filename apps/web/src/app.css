@@ -206,3 +206,29 @@ html {
     padding: var(--ps-space-xs) var(--ps-space-sm);
   }
 }
+
+.app-page {
+  border-bottom: 1px solid var(--ps-border);
+  padding: var(--ps-space-sm) 0;
+}
+
+.app-page:last-child {
+  border-bottom: none;
+}
+
+.app-page summary {
+  cursor: pointer;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: var(--ps-font-sm);
+  padding: var(--ps-space-xs) 0;
+}
+
+.app-page pre {
+  margin: var(--ps-space-sm) 0 0;
+  padding: var(--ps-space-md);
+  background: var(--ps-surface-muted);
+  border-radius: var(--ps-radius-sm);
+  font-size: var(--ps-font-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
