@@ -10,14 +10,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 1. A pasted inventory of the project was checked against the repository before acting: most of it held, but it overstated M2 as done (5 of 16 issues were closed), named a `chat_messages` table (it is `messages`), listed reminders and people as extraction outputs (they are an item field and fact entities), used the wrong compiled page names for #31, and quoted an unmeasured 25 ms dump latency.
 
-### Web app (#87, finishes #38)
+### Web app (#87)
 
 2. `apps/web` (React and Vite): sign-in through the API's browser session, the 18+ gate, the onboarding interview, Today (capture, sorted result with "Delete what I said", rituals, open items with done, later and drop), Chat (approvals, citations, the AI disclosure, crisis replies), What Sakha knows (why, correct, confirm, delete, what Sakha did, JSON and Markdown export) and Settings (ritual times, quiet hours, theme, sign out, account deletion behind a typed confirmation).
 3. The browser only talks to its own origin: Vite proxies `/v1` to the API, so the session cookie stays first-party and the sign-in callback lands on the web origin.
 4. The generated client now marks request fields that have server defaults as optional (`--default-non-nullable false`); before, a dump without `source` did not type-check.
 5. Playwright runs the real API, Postgres and DBOS behind a fake WorkOS page and a fake model (`services/api/tests/e2e_server.py`), on desktop and phone viewports, in a new CI job: the #87 acceptance path (sign in, confirm 18+, dump, see sorted items, chat, delete a memory), correcting a memory, deleting a capture with what came from it, the crisis reply to a capture, sign-in returning to the page asked for, sign-out, account deletion, ritual settings, no sideways scroll, and dark mode.
 6. Bugs found on the way: a settings request answered twice in development overwrote what the user had started typing (stale responses are now ignored); Playwright never finished because `pnpm exec` put Vite in its own process group (the config now starts the binary); pages showed their empty state ("No actions yet", "Nothing open") before data arrived.
-7. A visual pass in light, dark and phone widths fixed the capture pill's double focus ring, short inputs, a border under the last row, "Accept plan" on an empty plan, "Later" on notes, raw change codes in "Why Sakha knows this", and the header wrapping below 480 px.
+7. #38 stays open: its acceptance is the same components on all three clients, and the waveform component waits for voice.
+8. A visual pass in light, dark and phone widths fixed the capture pill's double focus ring, short inputs, a border under the last row, "Accept plan" on an empty plan, "Later" on notes, raw change codes in "Why Sakha knows this", and the header wrapping below 480 px.
 
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
