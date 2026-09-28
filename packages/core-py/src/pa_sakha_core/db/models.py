@@ -559,3 +559,46 @@ class ConsolidationRun(Base):
     facts_expired: Mapped[int] = mapped_column(Integer, server_default="0")
     conflicts: Mapped[int] = mapped_column(Integer, server_default="0")
     orphans: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+# Consented debug capture (#70, ADR 0020 and research 11 section 6.4). Traces never carry
+# content; a user can instead share their model turns for a bounded window. Captures are
+# sealed with the user's key and expire; every break-glass read is recorded for the user.
+class DebugConsent(Base):
+    __tablename__ = "debug_consents"
+    __table_args__ = (Index("ix_debug_consents_user_id", "user_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DebugCapture(Base):
+    __tablename__ = "debug_captures"
+    __table_args__ = (Index("ix_debug_captures_user_id", "user_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    consent_id: Mapped[UUID] = mapped_column(ForeignKey("debug_consents.id", ondelete="CASCADE"))
+    tier: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class DebugRead(Base):
+    """A break-glass read of a capture: who, why and when; shown to the user."""
+
+    __tablename__ = "debug_reads"
+    __table_args__ = (Index("ix_debug_reads_user_id", "user_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    capture_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("debug_captures.id", ondelete="SET NULL")
+    )
+    operator: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -50,6 +50,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 25. A bug found on the way: Alembic's `fileConfig` disabled every logger that already existed, so any in-process migration (the test run, the e2e server) silenced the app's own warnings; it now keeps them.
 26. Verified by 6 new tests (a simulated outage of five failures, forged, stale and unsigned webhooks, parity with the WorkOS SDK's own signature check) and 4 deliberate breakages.
 
+### Consented debug capture (#70)
+
+27. A user can share their model turns for up to seven days (Settings, "Help fix a problem"); while they share, each successful model run is sealed with their key into `debug_captures`, expires after seven days (a daily purge), and the turn's span carries only `pa_sakha.debug_capture_id`.
+28. Never captured, even while sharing: turns the model flags as a crisis, turns in crisis mode, and the quarantined reader of forwarded content (someone else's text); a failed capture never costs the user their answer.
+29. Reading a capture is break-glass only (`python -m pa_sakha_core.debug read`): the read is recorded before anything is opened and shows in the user's Settings with who read it and why; stopping sharing deletes every capture at once, and account deletion takes them with the key.
+30. Verified by 10 new tests, an end-to-end test (share, chat, see one turn kept, stop) and 4 deliberate breakages; one of them put the prompt in a `pa_sakha.` attribute, which the allowlist lets through by prefix, and only the canary test caught it.
+
 ## 2026-09-26 - Day 2: sign-in, models, tracing, pilot, memory and the M2 core loop
 
 ### Revise

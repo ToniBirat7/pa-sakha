@@ -347,7 +347,15 @@ async def take_turn(
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
         prompt = _context(local_now, core, hits, items, past[:-1], handles, text)
-        run = await runtime.run(agent, prompt, user_id=user_id, tier=CHAT_TIER, intimate=intimate)
+        run = await runtime.run(
+            agent,
+            prompt,
+            user_id=user_id,
+            tier=CHAT_TIER,
+            intimate=intimate,
+            # Crisis turns are never kept for debugging, even when the user shares (#70).
+            capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
+        )
     except NoZdrRouteError:
         return await answer(PERSONAL_HELD, held=True)
     except BudgetExceededError:

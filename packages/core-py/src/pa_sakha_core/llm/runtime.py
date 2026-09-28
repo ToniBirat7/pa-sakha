@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -11,7 +12,7 @@ from opentelemetry.trace import TracerProvider
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.capabilities import Hooks
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models.decision import DecisionModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
@@ -19,8 +20,11 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall, User, UserDailySpend
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.debug import active_consent
+from pa_sakha_core.debug import capture as debug_capture
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router
 
@@ -127,10 +131,12 @@ class LlmRuntime:
         router: Router,
         sessions: async_sessionmaker[AsyncSession],
         tracer_provider: TracerProvider | None = None,
+        keyring: Keyring | None = None,
     ) -> None:
         self.router = router
         self.registry: Registry = router.registry
         self._sessions = sessions
+        self._keyring = keyring  # seals consented debug captures (#70); None: never capture
         self._tracer = trace.get_tracer(__name__, tracer_provider=tracer_provider)
 
     async def run[OutputT](
@@ -142,7 +148,10 @@ class LlmRuntime:
         tier: Tier,
         plan: str = "free",
         intimate: bool = False,
+        capture: Callable[[OutputT], bool] | bool = True,
     ) -> AgentRunResult[OutputT]:
+        """`capture` says whether this run may be kept for debugging while the user shares
+        (#70): False, or a test on the output, for turns that must never be kept."""
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
             spent = await spent_today(session, user_id)
@@ -176,7 +185,7 @@ class LlmRuntime:
                 )
 
             try:
-                return await agent.run(
+                result = await agent.run(
                     prompt,
                     model=self.router.model(tier, intimate=intimate),
                     capabilities=[Hooks(after_model_request=meter)],
@@ -185,6 +194,16 @@ class LlmRuntime:
                         per_request_input_tokens_limit=self._input_cap(chain),
                     ),
                 )
+                keep = capture(result.output) if callable(capture) else capture
+                if keep and self._keyring is not None:
+                    try:
+                        captured = await self._capture(user_id, tier, result)
+                    except Exception as exc:  # debugging never costs the user their answer
+                        log.warning("debug capture failed: %s", type(exc).__name__)
+                        captured = None
+                    if captured is not None:  # the id only; the content never enters a span
+                        span.set_attribute("pa_sakha.debug_capture_id", str(captured))
+                return result
             finally:
                 # Billed requests are recorded even when the run fails or hits its cost limit.
                 async with user_session(self._sessions, user_id) as session:
@@ -197,6 +216,18 @@ class LlmRuntime:
                         "pa_sakha.zdr": bool(calls) and all(c.zdr for c in calls),
                     }
                 )
+
+    async def _capture(self, user_id: UUID, tier: Tier, result: AgentRunResult[Any]) -> UUID | None:
+        assert self._keyring is not None
+        now = datetime.now(UTC)
+        async with user_session(self._sessions, user_id) as session:
+            consent = await active_consent(session, user_id, now)
+            if consent is None:
+                return None
+            messages = ModelMessagesTypeAdapter.dump_json(result.all_messages())
+            return await debug_capture(
+                session, self._keyring, user_id, consent, tier, messages, now
+            )
 
     async def decide[DecisionT](
         self,

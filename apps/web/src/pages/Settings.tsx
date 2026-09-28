@@ -2,6 +2,7 @@ import { Button, Card } from '@pa-sakha/ui'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 import { applyTheme, savedTheme, type ThemeChoice } from '../theme'
+import { DebugSharing } from './DebugSharing'
 
 type Prefs = Schemas['SettingsIn']
 
@@ -183,6 +184,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
           ))}
         </fieldset>
       </Card>
+      <DebugSharing />
       <Card
         title="Account"
         label="Account"

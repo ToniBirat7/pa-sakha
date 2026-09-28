@@ -402,6 +402,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Debug Sharing */
+        get: operations["debug_sharing_v1_me_debug_get"];
+        put?: never;
+        /**
+         * Share For Debugging
+         * @description Keep this user's model turns, sealed with their key, for a bounded window (#70).
+         */
+        post: operations["share_for_debugging_v1_me_debug_post"];
+        /**
+         * Stop Sharing
+         * @description Stop sharing and delete every kept turn at once.
+         */
+        delete: operations["stop_sharing_v1_me_debug_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/settings": {
         parameters: {
             query?: never;
@@ -1028,6 +1053,18 @@ export interface components {
             /** Prompt */
             prompt: string;
         };
+        /** ReadOut */
+        ReadOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Operator */
+            operator: string;
+            /** Reason */
+            reason: string;
+        };
         /** Received */
         Received: {
             /** Received */
@@ -1117,6 +1154,26 @@ export interface components {
              * @default 6
              */
             weekly_day?: number;
+        };
+        /** ShareIn */
+        ShareIn: {
+            /**
+             * Days
+             * @default 7
+             */
+            days?: number;
+        };
+        /**
+         * SharingOut
+         * @description Debug sharing (#70): until when, how many turns are kept, and every read of them.
+         */
+        SharingOut: {
+            /** Captures */
+            captures: number;
+            /** Reads */
+            reads: components["schemas"]["ReadOut"][];
+            /** Sharing Until */
+            sharing_until: string | null;
         };
         /** SnoozeIn */
         SnoozeIn: {
@@ -2032,6 +2089,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    debug_sharing_v1_me_debug_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_for_debugging_v1_me_debug_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_sharing_v1_me_debug_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingOut"];
+                };
             };
             /** @description Validation Error */
             422: {
