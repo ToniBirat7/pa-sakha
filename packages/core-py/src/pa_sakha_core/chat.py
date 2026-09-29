@@ -28,6 +28,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Message
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import load_items
+from pa_sakha_core.life import outline
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.pages import CorePage, core_page
@@ -39,6 +40,7 @@ from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 CHAT_TIER = "fast"
 DISCLOSURE = "Sakha is an AI assistant, not a person."
 DISCLOSE_EVERY = timedelta(hours=3)
+GOAL_LINES = 40  # the life outline in every prompt; list_goals has the rest
 HISTORY = 12
 CRISIS_MODE = timedelta(hours=24)
 CRISIS_CARE = """
@@ -237,6 +239,7 @@ def _context(
     past: list[ChatMessage],
     handles: list[str],
     text: str,
+    goals: str = "",
 ) -> str:
     known = (
         "\n".join(
@@ -249,6 +252,7 @@ def _context(
     parts = [
         f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.",
         f"About the user:\n{core.text if core else '(nothing yet)'}",
+        f"Vision, values and goals:\n{goals or '(none yet)'}",
         f"What you know:\n{known}",
         f"Open items:\n{chr(10).join(items) or '(none)'}",
         f"Earlier conversation:\n{earlier}",
@@ -326,6 +330,7 @@ async def take_turn(
             core = await core_page(db, keyring, user_id)
             hits = await retrieve(db, keyring, user_id, text, now=now, limit=8)
             open_items = await load_items(db, keyring, user_id)
+            goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
             past = await history(db, keyring, user_id, HISTORY + 1)
         items = [f"[item {i.id}] {i.kind}: {c.title}" for i, c in open_items[:15]]
         tools = user_tools(sessions, keyring, user_id, timezone)
@@ -346,7 +351,8 @@ async def take_turn(
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
-        prompt = _context(local_now, core, hits, items, past[:-1], handles, text)
+        goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
+        prompt = _context(local_now, core, hits, items, past[:-1], handles, text, goal_lines)
         run = await runtime.run(
             agent,
             prompt,

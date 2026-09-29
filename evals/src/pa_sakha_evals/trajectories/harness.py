@@ -10,6 +10,7 @@ ids it was shown: one it was not shown is a phantom citation (the chat code drop
 the rate says how often the model invents one).
 """
 
+import atexit
 import os
 import re
 from collections import Counter
@@ -413,13 +414,21 @@ async def run_case(
 ADMIN_URL = os.environ.get(
     "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
 )
-DATABASE = "pasakha_evals"
+DATABASE = f"pasakha_evals_{os.getpid()}"  # per process, dropped at exit
 ALEMBIC_INI = Path(__file__).parents[4] / "packages" / "core-py" / "alembic.ini"
 _database: tuple[Sessions, Keyring] | None = None
 
 
+def _drop_eval_database() -> None:
+    admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
+    admin.dispose()
+
+
 def eval_database() -> tuple[Sessions, Keyring]:
-    """Drops and re-creates `pasakha_evals` once per process, migrated to head."""
+    """A fresh `pasakha_evals_<pid>` database once per process, migrated to head and
+    dropped when the process exits."""
     global _database
     if _database is None:
         admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
@@ -427,6 +436,7 @@ def eval_database() -> tuple[Sessions, Keyring]:
             connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
             connection.execute(text(f"CREATE DATABASE {DATABASE}"))
         admin.dispose()
+        atexit.register(_drop_eval_database)
         url = make_url(ADMIN_URL).set(database=DATABASE).render_as_string(hide_password=False)
         config = Config(str(ALEMBIC_INI))
         config.set_main_option("sqlalchemy.url", url)

@@ -142,11 +142,23 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 76. The free tiers follow the bake-off (`models.free.toml` version 2): Flash-Lite first for chat, extraction and planning, Qwen first for the decider (same accuracy, under a second), Gemini 3.8 Flash last until it stops answering 503.
 77. Onboarding goals now also start the hierarchy as goal items; a goal that reads as personal stays a high-sensitivity fact only, because item titles reach every chat prompt and items are otherwise made only on turns that passed the personal-content routing.
 
+### B2: vision.md, goal pages and goals in the prompt (#114)
+
+78. Migration 0019: pages gain the kinds `vision` and `goal` and a `goal_id` that cascades when the goal is deleted; any change to a life item, or to an item under one, drops the user's life pages and the next read recompiles them.
+79. `vision.md` lists the vision, values and open goals (with target date and progress); `goals/<slug>.md` gives a goal's why, where it stands, its projects, milestones and routines, the next seven open actions under it by due date, and its notes; every line cites its item, and dates use the user's own time zone.
+80. Every chat prompt now carries the life outline with ids (up to 40 lines), so the model can place a task under a goal without calling `list_goals` first.
+81. Verified by a page test (contents, a done task leaves next actions, a deleted goal takes its page); migration round-trip and `alembic check` clean.
+
+### Keys and parallel runs
+
+82. The founder's 29 listed keys are all in the pool; every one of the 42 Gemini keys answered, and the two single-key variables another agent added to `.env` were removed because settings never read them.
+83. The one unexplained test failure earlier today was another agent's pytest dropping `pasakha_test` with `FORCE` mid-run; every test process (and every live eval run) now creates, migrates and drops a database of its own named by its process id, and cleans up after test processes that died; two concurrent test runs were checked to pass.
+
 ### End of day and resume here
 
-78. Resume here, in order:
-    1. Finish the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
-    2. B2 (#114) continued: `vision.md`, `goals/*.md` and `recent.md` (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
+84. Resume here, in order:
+    1. Write the first baseline on the free registry, three trials (B0, #112); the tiers already follow the bake-off.
+    2. B2 (#114) continued: `recent.md`, the dated observation log (a warm-path writer); Sakha proposing children for a goal from a dump for the person to approve (ADR 0024: the person approves, never from untrusted content); goals in the web app; S2 extended to goals. B1 (#113) keeps injection through dump text.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

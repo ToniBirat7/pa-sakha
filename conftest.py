@@ -1,5 +1,5 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
@@ -24,26 +24,47 @@ from pa_sakha_core.settings import Settings
 ADMIN_URL = os.environ.get(
     "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
 )
-TEST_DATABASE = "pasakha_test"
+# One database per process, so two test runs (or two agents) never drop each other's data.
+TEST_DATABASE = f"pasakha_test_{os.getpid()}"
 # No test may reach a real model provider; live checks use the smoke command (-m live).
 models.ALLOW_MODEL_REQUESTS = False
 
 ALEMBIC_INI = Path(__file__).parent / "packages" / "core-py" / "alembic.ini"
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 @pytest.fixture(scope="session")
-def database_url() -> str:
-    """A fresh database per test run, migrated to head."""
+def database_url() -> Iterator[str]:
+    """A fresh database for this test process, migrated to head and dropped at the end; the
+    databases of test processes that died are dropped too."""
     admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
+        names = connection.scalars(
+            text("SELECT datname FROM pg_database WHERE datname LIKE 'pasakha\\_test\\_%'")
+        )
+        for name in list(names):
+            suffix = name.removeprefix("pasakha_test_")
+            if suffix.isdigit() and not _alive(int(suffix)):
+                connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
         connection.execute(text(f"DROP DATABASE IF EXISTS {TEST_DATABASE} WITH (FORCE)"))
         connection.execute(text(f"CREATE DATABASE {TEST_DATABASE}"))
-    admin.dispose()
     url = make_url(ADMIN_URL).set(database=TEST_DATABASE).render_as_string(hide_password=False)
     config = Config(str(ALEMBIC_INI))
     config.set_main_option("sqlalchemy.url", url)
     command.upgrade(config, "head")
-    return url
+    yield url
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {TEST_DATABASE} WITH (FORCE)"))
+    admin.dispose()
 
 
 @pytest.fixture(scope="session")

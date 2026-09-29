@@ -534,7 +534,9 @@ class CrisisActivation(Base):
 # Compiled memory pages (#31, ADR 0006): a rebuildable view of active facts. The path and
 # markdown are sealed (a path can name a person); `cites` holds the fact ids a page was built
 # from, so a trigger drops the page the moment one of them is deleted, changed or retired.
-PageKind = Literal["core", "style", "routines", "entity", "index"]
+# vision.md and goal pages are compiled from the goal hierarchy (ADR 0024) and cite item ids;
+# any change to a life item drops them (migration 0019).
+PageKind = Literal["core", "style", "routines", "entity", "index", "vision", "goal"]
 PAGE_KINDS: tuple[str, ...] = get_args(PageKind)
 
 
@@ -546,6 +548,7 @@ class Page(Base):
             "user_id",
             "kind",
             "anchor",
+            "goal_id",
             name="uq_pages_one_per_anchor",
             postgresql_nulls_not_distinct=True,
         ),
@@ -555,6 +558,7 @@ class Page(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(Text)
     anchor: Mapped[UUID | None] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
+    goal_id: Mapped[UUID | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"))
     cites: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid()), server_default=text("'{}'"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     compiled_at: Mapped[datetime] = mapped_column(

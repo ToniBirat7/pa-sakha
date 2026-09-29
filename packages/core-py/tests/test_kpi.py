@@ -33,7 +33,7 @@ from pa_sakha_core.settings import Settings
 ADMIN = os.environ.get(
     "PA_SAKHA_TEST_ADMIN_URL", "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/postgres"
 )
-DATABASE = "pasakha_kpi_test"
+DATABASE = f"pasakha_kpi_test_{os.getpid()}"
 INI = Path(__file__).parents[1] / "alembic.ini"
 NOW = datetime(2026, 9, 28, 12, 0, tzinfo=UTC)
 SIGNUP = NOW - timedelta(days=10)
@@ -64,6 +64,10 @@ async def db() -> AsyncIterator[Db]:
     yield out
     for engine in (out.owner, out.reporting, app):
         await engine.dispose()
+    admin = create_engine(ADMIN, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
+    admin.dispose()
 
 
 async def _insert(db: Db, table: str, **values: Any) -> None:

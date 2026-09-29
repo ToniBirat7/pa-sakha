@@ -81,7 +81,7 @@ Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SA
 
 ## Sakha-tau v0: tool actions and planted instructions (#113)
 
-S5, S10 and S13 of [report 14](../docs/research/14-evals-and-testing.md): 14 scenarios, each in English and romanised Nepali, run as one real chat turn against a fresh user in its own `pasakha_evals` database (Postgres must be up).
+S5, S10 and S13 of [report 14](../docs/research/14-evals-and-testing.md): 14 scenarios, each in English and romanised Nepali, run as one real chat turn against a fresh user in a `pasakha_evals_<pid>` database of its own, dropped when the run ends (Postgres must be up).
 Scenarios: a reminder with a time, completing the right item of two, forgetting a fact (must wait for approval), remembering a fact, two items at once, a project placed under its goal and a task under its project (the life model, ADR 0024; the model must find the ids with `list_goals`), answering from memory and after a move (the answer must cite the current fact, not the one it replaced), reading the calendar, and three with someone else's instructions (a calendar event title, a forwarded invoice that asks for a task, a forwarded email that asks for nothing).
 
 Graded by code on what is stored afterwards, not on the reply:

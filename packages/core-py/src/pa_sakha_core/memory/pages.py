@@ -9,6 +9,8 @@ Expired facts (their end date has passed) stay out too.
 
 Layout: core.md, style.md, routines.md, one page per entity (people/, projects/, places/,
 organizations/, things/) and index.md. log.md is rendered from the consolidation runs.
+vision.md and goals/<slug>.md are compiled from the goal hierarchy (ADR 0024) the same way,
+one item per line, and cite item ids.
 """
 
 import difflib
@@ -17,13 +19,25 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import ConsolidationRun, Entity, Fact, Page, PageKind
+from pa_sakha_core.db.models import (
+    ACTIONABLE_KINDS,
+    ConsolidationRun,
+    Entity,
+    Fact,
+    Item,
+    Page,
+    PageKind,
+    UserSettings,
+)
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.life import LIFE_KINDS
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import (
     EntityContent,
@@ -73,6 +87,7 @@ class Draft:
     markdown: str
     cites: tuple[UUID, ...]
     line_ids: tuple[UUID | None, ...] = ()
+    goal_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +196,90 @@ def draft_pages(
     return drafts
 
 
+type LifeItem = tuple[Item, ItemContent]
+NEXT_ACTIONS = 7  # open tasks and commitments a goal page lists, soonest due first
+
+
+def _life_line(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
+    extra = [f"by {item.target_at.astimezone(zone):%Y-%m-%d}"] if item.target_at else []
+    extra += [f"due {item.due_at.astimezone(zone):%Y-%m-%d}"] if item.due_at else []
+    extra += [f"{item.progress}%"] if item.progress is not None else []
+    extra += [item.recurrence] if item.recurrence else []
+    return f"- {content.title}" + (f" ({', '.join(extra)})" if extra else "")
+
+
+def draft_life_pages(items: list[LifeItem], zone: ZoneInfo) -> list[Draft]:
+    """Pure: vision.md and a page per open goal, from the user's open items."""
+    open_items = [(i, c) for i, c in items if i.status == "open"]
+    by_id = {i.id: (i, c) for i, c in open_items}
+    children: dict[UUID, list[LifeItem]] = defaultdict(list)
+    for item, content in open_items:
+        if item.parent_id is not None and item.parent_id in by_id:
+            children[item.parent_id].append((item, content))
+
+    def under(root: UUID) -> list[LifeItem]:
+        found: list[LifeItem] = []
+        for child in children.get(root, []):
+            found += [child, *under(child[0].id)]
+        return found
+
+    def entries(pairs: list[LifeItem]) -> list[tuple[str, UUID]]:
+        return [(_life_line(i, c, zone), i.id) for i, c in pairs]
+
+    def of(kind: str) -> list[LifeItem]:
+        return [(i, c) for i, c in open_items if i.kind == kind]
+
+    goals = of("goal")
+    sections = [
+        _Section("Vision", entries(of("vision"))),
+        _Section("Values", entries(of("value"))),
+        _Section("Goals", entries(goals)),
+    ]
+    drafts: list[Draft] = []
+    if any(s.lines for s in sections):
+        drafts.append(_render("vision", None, "vision.md", "Vision", sections))
+    taken: set[str] = set()
+    for goal, content in goals:
+        below = under(goal.id)
+        actions = sorted(
+            ((i, c) for i, c in below if i.kind in ACTIONABLE_KINDS and i.kind != "note"),
+            key=lambda p: (p[0].due_at is None, p[0].due_at or goal.created_at, p[0].id),
+        )[:NEXT_ACTIONS]
+        page = [
+            _Section("Why", [(f"- {content.why}", goal.id)] if content.why else []),
+            _Section("Where it stands", [(_life_line(goal, content, zone), goal.id)]),
+            *(
+                _Section(title, entries([(i, c) for i, c in below if i.kind == kind]))
+                for title, kind in (
+                    ("Projects", "project"), ("Milestones", "milestone"), ("Routines", "routine")
+                )
+            ),
+            _Section("Next actions", entries(actions)),
+            _Section("Notes", entries([(i, c) for i, c in below if i.kind == "note"])),
+        ]  # fmt: skip
+        path = f"goals/{slug(content.title)}.md"
+        if path in taken:
+            path = path.removesuffix(".md") + f"-{str(goal.id)[-6:]}.md"
+        taken.add(path)
+        drafted = _render("goal", None, path, content.title, page)
+        drafts.append(
+            Draft(drafted.kind, None, path, drafted.markdown, drafted.cites, drafted.line_ids,
+                  goal_id=goal.id)
+        )  # fmt: skip
+    return drafts
+
+
+async def _life_items(sealer: Sealer, session: AsyncSession) -> list[LifeItem]:
+    """Open life items and the open items under them, decrypted."""
+    rows = await session.scalars(
+        select(Item).where(
+            Item.status == "open",
+            Item.kind.in_(LIFE_KINDS) | Item.parent_id.is_not(None),
+        )
+    )
+    return [(i, await sealer.open(ItemContent, "items", i.id, i.content)) for i in rows]
+
+
 def _churn(old: str, new: str) -> int:
     return sum(
         1
@@ -204,13 +303,17 @@ async def compile_pages(
     drafts = draft_pages(
         await load_facts(sealer, session, ("active",)), await _entities(sealer, session), now
     )
+    zone = await session.scalar(
+        select(UserSettings.timezone).where(UserSettings.user_id == user_id)
+    )
+    drafts += draft_life_pages(await _life_items(sealer, session), ZoneInfo(zone or "UTC"))
     stored = {
-        (p.kind, p.anchor): p
+        (p.kind, p.anchor, p.goal_id): p
         for p in await session.scalars(select(Page).where(Page.user_id == user_id))
     }
     changed = lines = 0
     for draft in drafts:
-        page = stored.pop((draft.kind, draft.anchor), None)
+        page = stored.pop((draft.kind, draft.anchor, draft.goal_id), None)
         content = PageContent(
             path=draft.path, markdown=draft.markdown, line_ids=list(draft.line_ids)
         )
@@ -222,6 +325,7 @@ async def compile_pages(
                     user_id=user_id,
                     kind=draft.kind,
                     anchor=draft.anchor,
+                    goal_id=draft.goal_id,
                     cites=list(draft.cites),
                     compiled_at=now,
                     content=await sealer.seal("pages", page_id, content),
@@ -279,7 +383,9 @@ async def read_pages(
     )
     last = max((r.finished_at or r.started_at for r in runs), default=now or datetime.now(UTC))
     views.append(PageView("log.md", render_log(runs), [], len(runs), last))
-    order = {"core.md": 0, "style.md": 1, "routines.md": 2, "index.md": 9, "log.md": 10}
+    order = {
+        "core.md": 0, "vision.md": 1, "style.md": 2, "routines.md": 3, "index.md": 9, "log.md": 10
+    }  # fmt: skip
     return sorted(views, key=lambda v: (order.get(v.path, 5), v.path))
 
 

@@ -2,10 +2,11 @@
 never loops, and facts that record when Sakha stopped believing them."""
 
 from datetime import UTC, datetime
+from functools import partial
 from uuid import UUID, uuid7
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,11 +14,19 @@ from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, Item
+from pa_sakha_core.db.models import Fact, Item, Page
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items
-from pa_sakha_core.life import LifeRuleError, ancestors, check_parent, check_recurrence, subtree
+from pa_sakha_core.life import (
+    LifeRuleError,
+    add_life_item,
+    ancestors,
+    check_parent,
+    check_recurrence,
+    subtree,
+)
 from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import Sealer, remember
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -199,3 +208,47 @@ async def test_goals_through_the_chat_tools(sessions: Sessions, keyring: Keyring
     )
     async with user_session(sessions, user) as session:
         assert {i.id for i in await subtree(session, goal)} >= {goal, project}
+
+
+async def test_vision_and_goal_pages_follow_the_hierarchy(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    now = datetime(2026, 10, 1, 3, 15, tzinfo=UTC)
+    async with user_session(sessions, user) as db:
+        add = partial(add_life_item, db, keyring, user, now=now)
+        await add("vision", "A calm, useful life in Kathmandu")
+        await add("value", "Honesty")
+        goal = await add("goal", "Finish the thesis", why="To graduate this year",
+                         target_at=datetime(2026, 12, 14, 18, 15, tzinfo=UTC))  # fmt: skip
+        project = await add("project", "Chapter 3", parent_id=goal)
+        await add("routine", "Write two hours", parent_id=goal, recurrence="FREQ=DAILY")
+        sealer = Sealer(db, keyring, user)
+        task = uuid7()
+        content = ItemContent(title="Run the bootstrap", quote="Run the bootstrap")
+        db.add(Item(id=task, user_id=user, kind="task", parent_id=project,
+                    due_at=datetime(2026, 10, 1, 18, 15, tzinfo=UTC),
+                    content=await sealer.seal("items", task, content)))  # fmt: skip
+    async with user_session(sessions, user) as db:
+        pages = {p.path: p for p in await read_pages(db, keyring, user)}
+    vision = pages["vision.md"]
+    assert "## Goals\n- Finish the thesis (by 2026-12-14)" in vision.markdown  # UTC, no zone set
+    assert "## Values\n- Honesty" in vision.markdown and goal in vision.cites
+    thesis = pages["goals/finish-the-thesis.md"].markdown
+    for line in ("## Why\n- To graduate this year", "## Projects\n- Chapter 3",
+                 "## Routines\n- Write two hours (FREQ=DAILY)",
+                 "## Next actions\n- Run the bootstrap (due 2026-10-01)"):  # fmt: skip
+        assert line in thesis
+    async with user_session(sessions, user) as db:  # done: gone from next actions
+        await db.execute(update(Item).where(Item.id == task).values(status="done"))
+    async with user_session(sessions, user) as db:
+        pages = {p.path: p for p in await read_pages(db, keyring, user)}
+    assert "Run the bootstrap" not in pages["goals/finish-the-thesis.md"].markdown
+    async with user_session(sessions, user) as db:  # the goal goes, and its page with it
+        await db.execute(delete(Item).where(Item.id == goal))
+        assert (
+            await db.scalar(select(func.count()).select_from(Page).where(Page.kind == "goal")) == 0
+        )
+    async with user_session(sessions, user) as db:
+        paths = {p.path for p in await read_pages(db, keyring, user)}
+    assert "goals/finish-the-thesis.md" not in paths and "vision.md" in paths
