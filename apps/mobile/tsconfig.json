@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["jest", "node"]
   },
-  "include": ["app", "src"]
+  "include": ["app", "src", "jest.setup.ts"]
 }

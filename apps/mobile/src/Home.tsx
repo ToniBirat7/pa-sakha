@@ -3,12 +3,14 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Button } from './components'
 import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
+import { Onboarding, type OnboardingSession } from './Onboarding'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
 
 export type SessionLike = TodaySession &
   MemorySession &
+  OnboardingSession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut'>
 
 type Step = 'loading' | 'sign-in' | 'adult' | 'today'
@@ -27,6 +29,7 @@ export function Home({ session, notifier }: { session: SessionLike; notifier?: N
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
   const [tab, setTab] = useState<'today' | 'memory'>('today')
+  const [onboarded, setOnboarded] = useState<boolean | null>(null)
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -45,7 +48,23 @@ export function Home({ session, notifier }: { session: SessionLike; notifier?: N
   }, [run, session])
 
   const view = viewFor(status)
-  if (view === 'today') {
+
+  // Once signed in as an adult: has the onboarding interview been done (on any device)?
+  useEffect(() => {
+    if (view !== 'today') {
+      setOnboarded(null)
+      return
+    }
+    session
+      .interview()
+      .then((interview) => setOnboarded(interview.done))
+      .catch((e: unknown) => setNote(e instanceof Error ? e.message : String(e)))
+  }, [view, session])
+
+  if (view === 'today' && onboarded === false) {
+    return <Onboarding session={session} onDone={() => setOnboarded(true)} />
+  }
+  if (view === 'today' && onboarded) {
     const tabs = [
       { key: 'today', label: 'Today' },
       { key: 'memory', label: 'Memory' },

@@ -1,4 +1,5 @@
 import type { Schemas } from '@pa-sakha/ts-core'
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
 import { Home, type SessionLike } from './Home'
@@ -34,6 +35,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let items = [item('i1', 'Pay rent'), item('i2', 'Idea for the talk', 'note')]
   let ritual = morning
   let events: Schemas['CalendarEventOut'][] = []
+  let onboarded = true
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
@@ -93,6 +95,19 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       facts = facts.filter((f) => f.id !== id)
       return Promise.resolve()
     }),
+    interview: jest.fn(() => Promise.resolve({ done: onboarded, questions: QUESTIONS })),
+    onboard: jest.fn((_answers: Schemas['Answers']) => {
+      onboarded = true
+      return Promise.resolve({
+        crisis: false,
+        facts: 2,
+        first_plan: 'r1',
+        message: 'Nice to meet you, Sita. Your first plan is ready.',
+      })
+    }),
+    notOnboarded: () => {
+      onboarded = false
+    },
     settings: jest.fn(() => Promise.resolve({ timezone: 'Asia/Kathmandu', rituals_on: true })),
     audit: jest.fn(() =>
       Promise.resolve([
@@ -154,6 +169,17 @@ const fact = (id: string, value: string, status = 'active'): Schemas['FactView']
 })
 
 const signedIn = { signedIn: true, adult: true }
+
+jest.mock('@react-native-community/datetimepicker', () => ({
+  DateTimePickerAndroid: { open: jest.fn() },
+}))
+
+const QUESTIONS: Schemas['QuestionOut'][] = [
+  { id: 'name', prompt: 'What should I call you?', kind: 'text', choices: [] },
+  { id: 'morning_at', prompt: 'When would you like your morning plan?', kind: 'time', choices: [] },
+  { id: 'goals', prompt: 'What matters most this month?', kind: 'list', choices: [] },
+  { id: 'style', prompt: 'How should I help?', kind: 'choice', choices: ['brief', 'detailed'] },
+]
 
 describe('Home', () => {
   it('walks a new person through sign-in and 18+ to Today', async () => {
@@ -391,7 +417,7 @@ describe('notifications', () => {
 describe('coming back to the app', () => {
   it('reloads Today, so an item done from a notification leaves the list', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = []
-    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+    jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
       listeners.push(listener as (state: AppStateStatus) => void)
       return { remove: jest.fn() }
     })
@@ -403,6 +429,73 @@ describe('coming back to the app', () => {
       for (const listener of listeners) listener('active')
     })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Done: Pay rent' })).toBeNull())
-    spy.mockRestore()
   })
+})
+
+describe('onboarding', () => {
+  it('asks the questions once, then shows Today', async () => {
+    const session = fakeSession(signedIn)
+    session.notOnboarded()
+    render(<Home session={session} />)
+    expect(await screen.findByText('Getting to know you')).toBeOnTheScreen()
+    const make = screen.getByRole('button', { name: 'Make my first plan' })
+    expect(make).toBeDisabled() // a name is required
+    fireEvent.changeText(screen.getByLabelText('What should I call you?'), ' Sita ')
+    fireEvent.changeText(screen.getByLabelText('What matters most this month?'), 'thesis\n\nrent\n')
+    fireEvent.press(screen.getByRole('radio', { name: 'Detailed' }))
+    const picker = jest.mocked(DateTimePickerAndroid.open)
+    fireEvent.press(screen.getByRole('button', { name: /morning plan\? 07:30$/ }))
+    const opened = picker.mock.calls[0]?.[0]
+    act(() => opened?.onChange?.({ type: 'set' } as never, new Date(2026, 0, 1, 6, 45)))
+    expect(screen.getByRole('button', { name: /morning plan\? 06:45$/ })).toBeOnTheScreen()
+    fireEvent.press(make)
+    expect(await screen.findByText('You are set up')).toBeOnTheScreen()
+    expect(session.onboard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Sita',
+        morning_at: '06:45',
+        evening_at: '21:00',
+        goals: ['thesis', 'rent'],
+        style: 'detailed',
+        weekly_day: 'Sunday',
+      }),
+    )
+    fireEvent.press(screen.getByRole('button', { name: "See today's plan" }))
+    expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
+  })
+
+  it('sends someone in crisis back to the questions, not on to a plan', async () => {
+    const session = fakeSession(signedIn, {
+      onboard: jest.fn(() =>
+        Promise.resolve({
+          crisis: true,
+          facts: 0,
+          first_plan: null,
+          message: 'You are not alone.',
+        }),
+      ),
+    })
+    session.notOnboarded()
+    render(<Home session={session} />)
+    fireEvent.changeText(await screen.findByLabelText('What should I call you?'), 'Sita')
+    fireEvent.press(screen.getByRole('button', { name: 'Make my first plan' }))
+    expect(await screen.findByText('Before anything else')).toBeOnTheScreen()
+    expect(screen.queryByRole('button', { name: "See today's plan" })).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Back to the questions' }))
+    expect(await screen.findByText('Getting to know you')).toBeOnTheScreen()
+  })
+})
+
+it('says a person is set up even when today already had a plan (no new first plan)', async () => {
+  const session = fakeSession(signedIn, {
+    onboard: jest.fn(() =>
+      Promise.resolve({ crisis: false, facts: 1, first_plan: null, message: 'Thanks, Sita.' }),
+    ),
+  })
+  session.notOnboarded()
+  render(<Home session={session} />)
+  fireEvent.changeText(await screen.findByLabelText('What should I call you?'), 'Sita')
+  fireEvent.press(screen.getByRole('button', { name: 'Make my first plan' }))
+  expect(await screen.findByText('You are set up')).toBeOnTheScreen()
+  expect(screen.getByRole('button', { name: "See today's plan" })).toBeOnTheScreen()
 })

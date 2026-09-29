@@ -13,12 +13,16 @@
     "testMatch": [
       "<rootDir>/src/**/*.test.ts?(x)",
       "<rootDir>/app/**/*.test.ts?(x)"
+    ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/jest.setup.ts"
     ]
   },
   "dependencies": {
     "@expo/metro-runtime": "57.0.16",
     "@pa-sakha/ts-core": "workspace:*",
     "@pa-sakha/ui": "workspace:*",
+    "@react-native-community/datetimepicker": "9.1.0",
     "expo": "57.0.25",
     "expo-constants": "57.0.19",
     "expo-crypto": "57.0.3",

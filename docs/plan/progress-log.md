@@ -31,6 +31,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 12. Metro's file watcher missed edits and a new file on this NTFS drive twice; restarting Metro with `--clear` fixed both (in the mobile README).
 13. Verified by 12 new jest-expo tests (the ritual and reminder plan, quiet hours across midnight, the weekday mapping, server defaults, the device glue with the native module mocked, clearing on sign-out, a refused permission not blocking Today, reloading on return) and 3 deliberate breakages.
 
+### Onboarding on Android (#39, #27)
+
+14. A new Android user now answers the same eight onboarding questions as on the web before Today: text fields, lists one per line, choices as chips, and the ritual times through Android's own 24-hour clock dialog (`@react-native-community/datetimepicker` 9.1.0, MIT, the version Expo 57 bundles). Onboarding done on any device counts: the app asks the API.
+15. On the emulator: the questions, the clock dialog (06:30 picked), the welcome, then Today, with the phone's alarms set from the answers (the morning plan at 06:30 the next day, the evening check-in at 21:00); a relaunch goes straight to Today.
+16. The device showed that the welcome said "Before anything else", the crisis wording, whenever onboarding made no new plan because one already existed that day; the web page had the same rule. Both now use the crisis flag alone.
+17. React Native's test mock of `AppState` returns no subscription; a shared jest setup gives it one, replacing a test that restored the mock wrongly and broke the tests after it.
+18. Verified by 3 new jest-expo tests (the whole interview with the clock dialog mocked, crisis back to the questions, set up with no new plan), a deliberate breakage (crisis sent on to the plan), 10 repeated runs of the suite, and the web end-to-end suite.
+
 ## 2026-09-28 - Day 3: the web app
 
 ### Check

@@ -189,6 +189,17 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/memory')))
   }
 
+  /** The onboarding interview: its questions, and whether it is done. */
+  async interview(): Promise<Schemas['InterviewOut']> {
+    return need(await this.authed(() => this.api.GET('/v1/onboarding')))
+  }
+
+  /** Saves the answers (and so the ritual times) and makes the first plan. */
+  async onboard(answers: Schemas['Answers']): Promise<Schemas['WelcomeOut']> {
+    const body = { timezone: this.platform.timezone(), answers }
+    return need(await this.authed(() => this.api.POST('/v1/onboarding', { body })))
+  }
+
   /** Ritual times, quiet hours and the rest of the person's settings; null until onboarding
    * has saved them (the API answers 404). */
   async settings(): Promise<Schemas['SettingsIn'] | null> {

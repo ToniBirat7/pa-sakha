@@ -135,10 +135,9 @@ export function Onboarding({ onDone }: { onDone: () => Promise<void> }) {
   }
 
   if (welcome) {
-    const ready = !welcome.crisis && welcome.first_plan !== null
     return (
       <Card
-        title={ready ? 'You are set up' : 'Before anything else'}
+        title={welcome.crisis ? 'Before anything else' : 'You are set up'}
         tone={welcome.crisis ? 'danger' : 'accent'}
         label="Welcome"
         actions={
@@ -147,7 +146,7 @@ export function Onboarding({ onDone }: { onDone: () => Promise<void> }) {
               Back to the questions
             </Button>
           ) : (
-            <Button onClick={() => void onDone()}>{ready ? "See today's plan" : 'Continue'}</Button>
+            <Button onClick={() => void onDone()}>See today's plan</Button>
           )
         }
       >
