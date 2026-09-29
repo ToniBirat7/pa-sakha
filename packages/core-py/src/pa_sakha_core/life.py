@@ -6,13 +6,17 @@ rules are about meaning, so they live in code where a test can read them.
 """
 
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
 
 from dateutil.rrule import rrulestr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item, ItemKind
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.memory.store import Sealer
 
 LIFE_KINDS: tuple[ItemKind, ...] = ("vision", "value", "goal", "project", "milestone", "routine")
 # The kinds each kind may sit under; none means top level only. Values are principles that
@@ -72,3 +76,76 @@ async def ancestors(session: AsyncSession, item_id: UUID) -> list[Item]:
         if item is not None:
             chain.append(item)
     return chain
+
+
+async def parent_kind(session: AsyncSession, parent_id: UUID | None) -> str | None:
+    """The parent's kind; a parent the caller cannot see (row-level security) is an error."""
+    if parent_id is None:
+        return None
+    kind = await session.scalar(select(Item.kind).where(Item.id == parent_id))
+    if kind is None:
+        raise LifeRuleError(f"no item {parent_id}")
+    return kind
+
+
+async def add_life_item(
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    kind: ItemKind,
+    title: str,
+    *,
+    why: str | None = None,
+    parent_id: UUID | None = None,
+    target_at: datetime | None = None,
+    recurrence: str | None = None,
+    now: datetime,
+) -> UUID:
+    """A vision, value, goal, project, milestone or routine, placed under its parent. Only the
+    user's own words reach here (a tool call, onboarding); never untrusted content."""
+    if kind not in LIFE_KINDS:
+        raise LifeRuleError(f"{kind} is not part of the life model; add it as an item")
+    check_parent(kind, await parent_kind(session, parent_id))
+    if recurrence is not None and kind != "routine":
+        raise LifeRuleError("only a routine repeats")
+    rule = check_recurrence(recurrence, now) if recurrence else None
+    item_id = uuid7()
+    sealer = Sealer(session, keyring, user_id)
+    content = ItemContent(title=title, quote=title, why=why)
+    session.add(
+        Item(id=item_id, user_id=user_id, kind=kind, parent_id=parent_id, target_at=target_at,
+             recurrence=rule, content=await sealer.seal("items", item_id, content))
+    )  # fmt: skip
+    await session.flush()
+    return item_id
+
+
+async def outline(session: AsyncSession, keyring: Keyring, user_id: UUID, zone: ZoneInfo) -> str:
+    """The user's open life items as an indented outline with ids, for the model to place new
+    items and to cite the goal behind a plan."""
+    rows = list(
+        await session.scalars(
+            select(Item)
+            .where(Item.user_id == user_id, Item.status == "open", Item.kind.in_(LIFE_KINDS))
+            .order_by(Item.created_at, Item.id)
+        )
+    )
+    sealer = Sealer(session, keyring, user_id)
+    titles = {i.id: (await sealer.open(ItemContent, "items", i.id, i.content)).title for i in rows}
+    children: dict[UUID | None, list[Item]] = {}
+    known = set(titles)
+    for item in rows:
+        children.setdefault(item.parent_id if item.parent_id in known else None, []).append(item)
+    lines: list[str] = []
+
+    def walk(parent: UUID | None, depth: int) -> None:
+        for item in children.get(parent, []):
+            extra = [f"by {item.target_at.astimezone(zone):%Y-%m-%d}"] if item.target_at else []
+            extra += [f"{item.progress}%"] if item.progress is not None else []
+            extra += [item.recurrence] if item.recurrence else []
+            note = f" ({', '.join(extra)})" if extra else ""
+            lines.append(f"{'  ' * depth}[item {item.id}] {item.kind}: {titles[item.id]}{note}")
+            walk(item.id, depth + 1)
+
+    walk(None, 0)
+    return "\n".join(lines)

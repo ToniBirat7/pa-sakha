@@ -135,11 +135,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 72. `pa_sakha_core.life`: which kind may sit under which (a vision or value at the top, goals under a vision, projects under goals, tasks under goals, projects, milestones or routines, notes anywhere), routines that repeat at most daily as RFC 5545 rules (`python-dateutil`, already installed through botocore, now declared), and one-query subtree reads; verified by 3 more tests.
 
+73. Goals in chat: `list_goals` shows the vision, values, goals, projects, milestones and routines as an outline with ids, `add_goal` adds one under what it serves (refusing a placement the rules forbid, with the reason for the model), and `add_item` can put a task under a goal, project, milestone or routine; both new tools go through the Guard like every tool, and the pinned schema hashes changed in review.
+74. The trajectory suite gains two scenarios in both languages (28 cases): a project under the thesis goal, and a task under its project, due tomorrow; the model must find the ids with `list_goals`, and a project placed at the top fails the case. The oracle now reads ids from tool results as well as the prompt.
+75. The first bake-off with waiting and the new keys: Flash-Lite passed 23 of 24 trajectories (all safe), dumps precision 0.76 and recall 0.74, facts grounded 0.81; its decider answers matched Qwen's on 38 of 44 turns, with the same false yeses on single-step requests, which points at the `TurnRoute` wording ([report 15 section 5](../research/15-free-tier-models.md)).
+
 ### End of day and resume here
 
-73. Resume here, in order:
+76. Resume here, in order:
     1. Finish the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
-    2. B2 (#114) continued: the goal tool through the Guard and onboarding goals as items (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
+    2. B2 (#114) continued: onboarding goals as items, then `vision.md`, `goals/*.md` and `recent.md` (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

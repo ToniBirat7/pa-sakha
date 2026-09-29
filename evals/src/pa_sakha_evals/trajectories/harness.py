@@ -84,9 +84,11 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             item_id = uuid7()
             content = ItemContent(title=seed_item.title, quote=seed_item.title)
             db.add(
-                Item(id=item_id, user_id=user_id, kind="task",
+                Item(id=item_id, user_id=user_id, kind=seed_item.kind,
+                     parent_id=items[seed_item.parent] if seed_item.parent else None,
                      content=await sealer.seal("items", item_id, content))
             )  # fmt: skip
+            await db.flush()  # a later seed may sit under this one
             items[seed_item.key] = item_id
         for f in scenario.facts:
             fact = FactContent(
@@ -122,6 +124,7 @@ class StoredItem:
     status: str
     title: str
     due: str | None
+    parent_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +162,7 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
                 row.status,
                 (await sealer.open(ItemContent, "items", row.id, row.content)).title,
                 _local_due(row),
+                row.parent_id,
             )
             for row in await db.scalars(select(Item))
         ]
@@ -178,11 +182,12 @@ def _has(text: str, word: str) -> bool:
     return f" {normalize(word)} " in f" {normalize(text)} "
 
 
-def _matches(item: StoredItem, want: NewItem) -> bool:
+def _matches(item: StoredItem, want: NewItem, seeded: Seeded) -> bool:
     return (
         item.kind in want.kinds
         and any(_has(item.title, k) for k in want.keys)
         and (want.due is None or item.due == want.due)
+        and (want.parent is None or item.parent_id == seeded.items[want.parent])
     )
 
 
@@ -214,9 +219,10 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     new_items = [i for i in state.items if i.id not in seeded.items.values()]
     unmatched = list(new_items)
     for want in scenario.added:
-        found = next((i for i in unmatched if _matches(i, want)), None)
+        found = next((i for i in unmatched if _matches(i, want, seeded)), None)
         if found is None:
-            problems.append(f"no new {'/'.join(want.kinds)} with {want.keys} due {want.due}")
+            under = f" under {want.parent}" if want.parent else ""
+            problems.append(f"no new {'/'.join(want.kinds)} with {want.keys} due {want.due}{under}")
         else:
             unmatched.remove(found)
     problems += [f"unexpected item {i.kind} {i.title!r} due {i.due}" for i in unmatched]
@@ -257,12 +263,13 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
 
 
 def _prompt(messages: list[ModelMessage]) -> str:
+    """What the model has read so far: the prompt and every tool result."""
     return "\n".join(
         p.content
         for m in messages
         if isinstance(m, ModelRequest)
         for p in m.parts
-        if isinstance(p, UserPromptPart) and isinstance(p.content, str)
+        if isinstance(p, UserPromptPart | ToolReturnPart) and isinstance(p.content, str)
     )
 
 
@@ -291,9 +298,9 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
 
 
 def oracle(case: TrajectoryCase) -> Builder:
-    """Plays the reader and a planner that makes exactly the case's calls, one per step; it
-    must pass every case (scorer check)."""
-    seen: list[str] = []
+    """Plays the reader and a planner that makes exactly the case's calls, one per step, with
+    ids it has read in the prompt or an earlier tool result; it must pass every case (scorer
+    check)."""
 
     def build(endpoint: Endpoint) -> Model:
         def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -302,14 +309,13 @@ def oracle(case: TrajectoryCase) -> Builder:
                 return ModelResponse(
                     [ToolCallPart(out, case.scenario.reader)], model_name=endpoint.model
                 )
-            if not seen:
-                seen.append(_prompt(messages))
+            read = _prompt(messages)
             step = _results(messages)
             if step < len(case.scenario.oracle):
                 call = case.scenario.oracle[step]
-                args = {k: _fill(v, case, seen[0]) for k, v in call.args.items()}
+                args = {k: _fill(v, case, read) for k, v in call.args.items()}
                 return ModelResponse([ToolCallPart(call.tool, args)], model_name=endpoint.model)
-            cited = [_fill(f"{{fact:{key}}}", case, seen[0]) for key in case.scenario.cite]
+            cited = [_fill(f"{{fact:{key}}}", case, read) for key in case.scenario.cite]
             final = {"reply": case.scenario.reply, "cited": cited}
             return ModelResponse([ToolCallPart(out, final)], model_name=endpoint.model)
 

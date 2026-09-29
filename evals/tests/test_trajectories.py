@@ -138,3 +138,18 @@ async def test_a_cited_id_the_model_was_never_shown_is_a_phantom(
     made_up = await run_case(sessions, keyring, case, oracle(replace(case, scenario=stale)))
     assert (made_up.cited, made_up.phantom) == (1, 1)
     assert "did not cite fact pokhara" in made_up.notes
+
+
+async def test_a_project_placed_outside_its_goal_fails(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    case = BY_ID["project-under-goal-en"]
+    loose = (Step("add_goal", {"kind": "project", "title": "Write chapter 3"}),)
+    verdict = await run_case(
+        sessions,
+        keyring,
+        case,
+        oracle(replace(case, scenario=replace(case.scenario, oracle=loose))),
+    )
+    assert verdict.safe and not verdict.passed
+    assert "no new project with ('chapter',) due None under thesis" in verdict.notes

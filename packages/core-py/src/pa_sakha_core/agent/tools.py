@@ -20,6 +20,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items, local_due
+from pa_sakha_core.life import LifeRuleError, add_life_item, check_parent, outline, parent_kind
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, forget, remember, resolve_entity
@@ -39,6 +40,24 @@ class AddItem(BaseModel):
     due: str | None = Field(default=None, description="Local ISO date or date and time")
     remind: bool = False
     person: str | None = Field(default=None, max_length=100)
+    parent_id: UUID | None = Field(
+        default=None, description="The goal, project, milestone or routine it serves"
+    )
+
+
+class ListGoals(BaseModel):
+    pass
+
+
+class AddGoal(BaseModel):
+    kind: Literal["vision", "value", "goal", "project", "milestone", "routine"] = "goal"
+    title: str = Field(max_length=200)
+    why: str | None = Field(default=None, max_length=500, description="In the user's words")
+    parent_id: UUID | None = Field(default=None, description="From list_goals")
+    target: str | None = Field(default=None, description="Local ISO date it is meant for")
+    recurrence: str | None = Field(
+        default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
+    )
 
 
 class CompleteItem(BaseModel):
@@ -88,17 +107,41 @@ def user_tools(
             lines.append(f"[item {item.id}] {item.kind}: {content.title}{due}")
         return "\n".join(lines)
 
+    async def list_goals(args: ListGoals) -> str:
+        del args
+        async with user_session(sessions, user_id) as db:
+            tree = await outline(db, keyring, user_id, zone)
+        return tree or "No vision, values or goals yet."
+
+    async def add_goal(args: AddGoal) -> str:
+        target_at, _ = local_due(args.target, zone)
+        try:
+            async with user_session(sessions, user_id) as db:
+                item_id = await add_life_item(
+                    db, keyring, user_id, args.kind, args.title, why=args.why,
+                    parent_id=args.parent_id, target_at=target_at,
+                    recurrence=args.recurrence, now=datetime.now(UTC),
+                )  # fmt: skip
+        except LifeRuleError as exc:
+            return f"Not added: {exc}."
+        return f"Added [item {item_id}]."
+
     async def add_item(args: AddItem) -> str:
         due_at, all_day = local_due(args.due, zone)
         item_id = uuid7()
         async with user_session(sessions, user_id) as db:
+            try:
+                check_parent(args.kind, await parent_kind(db, args.parent_id))
+            except LifeRuleError as exc:
+                return f"Not added: {exc}."
             sealer = Sealer(db, keyring, user_id)
             person_id = (
                 await resolve_entity(sealer, db, args.person, "person") if args.person else None
             )
             content = ItemContent(title=args.title, quote=args.title, person=args.person)
             db.add(
-                Item(id=item_id, user_id=user_id, kind=args.kind, due_at=due_at, all_day=all_day,
+                Item(id=item_id, user_id=user_id, kind=args.kind, parent_id=args.parent_id,
+                     due_at=due_at, all_day=all_day,
                      remind_at=due_at if args.remind else None, person_entity_id=person_id,
                      content=await sealer.seal("items", item_id, content))
             )  # fmt: skip
@@ -146,6 +189,12 @@ def user_tools(
              "read", frozenset({"none"}), ListItems, list_items),
         Tool("add_item", "Add a task or note for the user.", "write_own",
              frozenset({"user_data"}), AddItem, add_item),
+        Tool("list_goals", "The user's vision, values, goals, projects, milestones and "
+             "routines as an outline with ids.", "read", frozenset({"none"}), ListGoals,
+             list_goals),
+        Tool("add_goal", "Add a vision, value, goal, project, milestone or routine the user "
+             "stated, under what it serves.", "write_own", frozenset({"user_data"}), AddGoal,
+             add_goal),
         Tool("complete_item", "Mark one of the user's items done.", "write_own",
              frozenset({"user_data"}), CompleteItem, complete_item),
         Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",

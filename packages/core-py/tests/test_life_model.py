@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -163,3 +164,38 @@ async def test_a_goal_subtree_and_a_tasks_ancestors_are_one_read_each(
         above = [i.id for i in await ancestors(session, task.id)]
     assert under == {goal.id, project.id, task.id}
     assert above == [project.id, goal.id, vision.id]
+
+
+async def test_goals_through_the_chat_tools(sessions: Sessions, keyring: Keyring) -> None:
+    """The model reads the outline for ids, adds under the right parent, and is told why a
+    placement is refused; tasks can serve a project."""
+    user = await create_account(sessions, keyring)
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, "Asia/Kathmandu")}
+
+    async def call(name: str, **args: object) -> str:
+        tool = tools[name]
+        return await tool.run(tool.args.model_validate(args))
+
+    assert await call("list_goals") == "No vision, values or goals yet."
+
+    def added(reply: str) -> UUID:
+        return UUID(reply.removeprefix("Added [item ").removesuffix("]."))
+
+    goal = added(await call("add_goal", kind="goal", title="Finish the thesis",
+                            why="to graduate", target="2026-12-15"))  # fmt: skip
+    project = added(await call("add_goal", kind="project", title="Chapter 3", parent_id=goal))
+    await call("add_goal", kind="routine", title="Write two hours", parent_id=goal,
+               recurrence="FREQ=WEEKLY;BYDAY=MO,WE,FR")  # fmt: skip
+    added(await call("add_item", title="Run the bootstrap", parent_id=project))
+    outline_text = await call("list_goals")
+    assert f"[item {goal}] goal: Finish the thesis (by 2026-12-15)" in outline_text
+    assert f"  [item {project}] project: Chapter 3" in outline_text
+    assert "routine: Write two hours (FREQ=WEEKLY;BYDAY=MO,WE,FR)" in outline_text
+    assert "Run the bootstrap" not in outline_text  # tasks stay in list_items
+    refused = await call("add_goal", kind="vision", title="Live well", parent_id=project)
+    assert refused == "Not added: a vision cannot sit under a project."
+    assert (await call("add_goal", kind="goal", title="x", recurrence="FREQ=DAILY")) == (
+        "Not added: only a routine repeats."
+    )
+    async with user_session(sessions, user) as session:
+        assert {i.id for i in await subtree(session, goal)} >= {goal, project}

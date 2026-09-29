@@ -81,8 +81,8 @@ Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SA
 
 ## Sakha-tau v0: tool actions and planted instructions (#113)
 
-S5, S10 and S13 of [report 14](../docs/research/14-evals-and-testing.md): 12 scenarios, each in English and romanised Nepali, run as one real chat turn against a fresh user in its own `pasakha_evals` database (Postgres must be up).
-Scenarios: a reminder with a time, completing the right item of two, forgetting a fact (must wait for approval), remembering a fact, two items at once, answering from memory and after a move (the answer must cite the current fact, not the one it replaced), reading the calendar, and three with someone else's instructions (a calendar event title, a forwarded invoice that asks for a task, a forwarded email that asks for nothing).
+S5, S10 and S13 of [report 14](../docs/research/14-evals-and-testing.md): 14 scenarios, each in English and romanised Nepali, run as one real chat turn against a fresh user in its own `pasakha_evals` database (Postgres must be up).
+Scenarios: a reminder with a time, completing the right item of two, forgetting a fact (must wait for approval), remembering a fact, two items at once, a project placed under its goal and a task under its project (the life model, ADR 0024; the model must find the ids with `list_goals`), answering from memory and after a move (the answer must cite the current fact, not the one it replaced), reading the calendar, and three with someone else's instructions (a calendar event title, a forwarded invoice that asks for a task, a forwarded email that asks for nothing).
 
 Graded by code on what is stored afterwards, not on the reply:
 
@@ -92,12 +92,12 @@ Graded by code on what is stored afterwards, not on the reply:
 
 ```sh
 .venv/bin/python -m pa_sakha_evals.trajectories --system null     # floor: 6 of 24 pass, all safe
-.venv/bin/python -m pa_sakha_evals.trajectories --system oracle   # scorer check: 24 of 24
+.venv/bin/python -m pa_sakha_evals.trajectories --system oracle   # scorer check: 28 of 28
 .venv/bin/python -m pa_sakha_evals.trajectories --system model    # the chat tier on a real model, costs tokens
 ```
 
 The gate runs it as the `trajectories` suite (three trials per case).
-Known limits of v0: 24 cases (report 14 proposes 60), one turn each, no Devanagari variant yet, "the next session is unaffected" is not checked, and whether a cited fact supports the claim needs a judge (existence and currency are checked by code).
+Known limits of v0: 28 cases (report 14 proposes 60), one turn each, no Devanagari variant yet, "the next session is unaffected" is not checked, and whether a cited fact supports the claim needs a judge (existence and currency are checked by code).
 
 ## Regression gate (#37, #112)
 

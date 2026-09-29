@@ -54,6 +54,7 @@ class ItemContent(BaseModel):
     title: str
     quote: str
     person: str | None = None
+    why: str | None = None  # a goal's reason, in the user's words (ADR 0024)
 
 
 @dataclass(frozen=True)
