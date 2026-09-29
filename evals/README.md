@@ -110,6 +110,7 @@ The rules:
 - A quality metric fails only when it dropped by more than the tolerance and the paired 95% interval of the change, from resampling whole personas, lies below zero; the tolerance is 0.05 on fewer than 400 cases and 0.02 from 400. One flipped answer in 20 is noise, not a regression.
 - p95 cost per request may grow by at most 15% per suite, and p95 latency per tier by at most 50% (the network from Kathmandu varies more than prices do); a model outside the registry fails the run instead of counting as free.
 - A run is not compared with a baseline built on a different dataset or judge; write a new baseline instead.
+- A run records the commit and dataset hashes it started from; one that started from uncommitted code is never saved as the baseline, since nobody could rebuild what it measured.
 - The report prints pass^k for suites whose cases pass or fail, and lists the cases that got worse so they get read.
 
 ```sh

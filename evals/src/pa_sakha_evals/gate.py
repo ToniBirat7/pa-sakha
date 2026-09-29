@@ -97,8 +97,8 @@ class Requests(BaseModel, frozen=True):
 
 
 class Meta(BaseModel, frozen=True):
-    commit: str
-    created: datetime
+    commit: str  # the tree the run started from; "-dirty" when it had uncommitted changes
+    created: datetime  # when the run started
     trials: int
     limit: int | None
     datasets: dict[str, str]  # suite: sha256 of its cases
@@ -355,6 +355,8 @@ async def measure(
     """Each suite `trials` times, the trials of a suite in parallel; `limit` trims each suite
     to its first N cases (or personas) for a smoke run."""
     chosen: list[Suite] = [s for s in SUITES if s in set(suites)]
+    # Read before measuring: a run takes an hour, and the tree may move on meanwhile.
+    hashes, commit, started = dataset_hashes(), git_commit(), datetime.now(UTC)
     outcomes: list[Outcome] = []
     requests: dict[str, Requests] = {}
     for suite in chosen:
@@ -364,10 +366,9 @@ async def measure(
         )
         outcomes += [o for run in runs for o in run]
         requests[suite] = requests_of(meters)
-    hashes = dataset_hashes()
     meta = Meta(
-        commit=git_commit(),
-        created=datetime.now(UTC),
+        commit=commit,
+        created=started,
         trials=trials,
         limit=limit,
         datasets={s: hashes[s] for s in chosen},
@@ -597,6 +598,8 @@ def main() -> None:
         print(f"{suite}: {requests.count} requests, {requests.input_tokens} input tokens, {cached}")
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
+        if now.meta.commit.endswith("-dirty"):  # nobody could rebuild what it measured
+            raise SystemExit("not saved as the baseline: the run started from uncommitted code")
         write_run(merged(baseline, now), args.baseline)
         print(f"wrote {args.baseline}")
         return
