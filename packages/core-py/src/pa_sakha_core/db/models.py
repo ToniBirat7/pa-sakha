@@ -310,6 +310,8 @@ ItemKind = Literal[
     "task", "commitment", "note", "vision", "value", "goal", "project", "milestone", "routine"
 ]
 ITEM_KINDS: tuple[str, ...] = get_args(ItemKind)
+# What task lists, plans and counts show; the life kinds above them are read as a tree.
+ACTIONABLE_KINDS: tuple[ItemKind, ...] = ("task", "commitment", "note")
 ItemStatus = Literal["open", "done", "dropped"]
 ITEM_STATUSES: tuple[str, ...] = get_args(ItemStatus)
 Direction = Literal["i_owe", "they_owe"]

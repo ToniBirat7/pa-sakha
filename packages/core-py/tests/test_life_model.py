@@ -13,8 +13,9 @@ from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent, load_items
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.store import Sealer, remember
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -108,3 +109,17 @@ async def test_a_superseded_fact_records_when_it_was_retired(
         await session.execute(update(Fact).where(Fact.id == old.id).values(status="active"))
         await session.refresh(old)
         assert old.retired_at is None
+
+
+async def test_task_lists_leave_the_hierarchy_out(sessions: Sessions, keyring: Keyring) -> None:
+    """A goal is not a task: lists, plans and weekly counts see only actionable kinds."""
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        sealer = Sealer(session, keyring, user)
+        for kind, title in (("goal", "Finish the thesis"), ("task", "Email the supervisor")):
+            item_id = uuid7()
+            content = await sealer.seal("items", item_id, ItemContent(title=title, quote=title))
+            session.add(Item(id=item_id, user_id=user, kind=kind, content=content))
+    async with user_session(sessions, user) as session:
+        listed = await load_items(session, keyring, user)
+    assert [(i.kind, c.title) for i, c in listed] == [("task", "Email the supervisor")]

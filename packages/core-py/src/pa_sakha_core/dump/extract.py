@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
+    ACTIONABLE_KINDS,
     Direction,
     Event,
     Extraction,
@@ -179,12 +180,12 @@ def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], b
 async def load_items(
     session: AsyncSession, keyring: Keyring, user_id: UUID, *, event_id: UUID | None = None
 ) -> list[tuple[Item, ItemContent]]:
-    """Open items, oldest first, or every item made from one event."""
+    """Open tasks, commitments and notes, oldest first, or every item made from one event."""
     query = select(Item).where(Item.user_id == user_id).order_by(Item.created_at, Item.id)
     query = (
         query.where(Item.source_event_id == event_id)
         if event_id
-        else query.where(Item.status == "open")
+        else query.where(Item.status == "open", Item.kind.in_(ACTIONABLE_KINDS))
     )
     sealer = Sealer(session, keyring, user_id)
     return [

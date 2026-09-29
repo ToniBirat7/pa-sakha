@@ -25,7 +25,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.chat import MessageContent
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DailyRitual, Item, Message, Nudge, RitualKind, UserSettings
+from pa_sakha_core.db.models import (
+    ACTIONABLE_KINDS,
+    DailyRitual,
+    Item,
+    Message,
+    Nudge,
+    RitualKind,
+    UserSettings,
+)
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
@@ -172,11 +180,16 @@ async def _weekly(db: AsyncSession, user_id: UUID, local_day: date, zone: ZoneIn
     week_start = datetime.combine(local_day - timedelta(days=6), time(), zone)
     done = await db.scalar(
         select(func.count()).where(
-            Item.user_id == user_id, Item.status == "done", Item.updated_at >= week_start
+            Item.user_id == user_id,
+            Item.status == "done",
+            Item.updated_at >= week_start,
+            Item.kind.in_(ACTIONABLE_KINDS),
         )
     )
     open_count = await db.scalar(
-        select(func.count()).where(Item.user_id == user_id, Item.status == "open")
+        select(func.count()).where(
+            Item.user_id == user_id, Item.status == "open", Item.kind.in_(ACTIONABLE_KINDS)
+        )
     )
     promises = await db.scalar(
         select(func.count()).where(
