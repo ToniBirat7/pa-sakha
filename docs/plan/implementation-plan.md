@@ -71,7 +71,7 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
    - in the Mistral Admin Console, switch off training on API data (Privacy) and find out why every request answers 429 (the plan may need activating);
    - done 2026-09-29: seven keys from separate projects added; more separate projects add more capacity, extra keys in one project add none; nine older `AQ.` keys now answer 401 (revoked or expired), one project has its prepaid credit used up (402) and one is "denied access" (403), and the pool sets those aside;
    - run relayed agents read-only or in their own git worktree: one edited this working tree during a session and broke two tests ([review](../research/review-of-antigravity-jev-and-key-pool.md));
-   - answer Q-35 (the founder's own content on free Gemini).
+   - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini.
 3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
 4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
 5. A clinician to approve the crisis rubric and rate transcripts (Q-10).

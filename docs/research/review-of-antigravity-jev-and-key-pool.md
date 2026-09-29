@@ -63,6 +63,25 @@ What it gets wrong or should not do:
 | Claim or action | Check |
 |---|---|
 | It edited `.env` and ran tests in this working tree | Same risk as section 2; it also added `PA_SAKHA_GROQ_API_KEY` and `PA_SAKHA_MISTRAL_API_KEY`, which settings never read (removed) |
-| "Q-35: answer is NO (recorded as A-27)" | A suggestion, not the founder's answer; Q-35 stays open until the founder says so, and "no" is already what the code does |
+| "Q-35: answer is NO (recorded as A-27)" | A suggestion, not the founder's answer; Q-35 stayed open until the founder agreed later that evening (A-27), and "no" is already what the code does |
 | Keep the fast chain `["qwen", "flash_lite"]` | The bake-off put Flash-Lite ahead on trajectories (23 vs 19 of 24) and dumps (precision 0.76 vs 0.60); a prompt over Groq's 8,000 tokens a minute fails over whichever comes first |
 | Promote Flash-Lite if it grounds facts at 0.98 or better | It grounded 0.81 and Qwen 0.89; neither is near the 0.99 bar, so the gap is for the extraction prompt and the write gate to close, not a model swap |
+
+## 4. "Synthesis: where the system stands" (end of the same evening)
+
+What it gets right:
+
+- The bake-off reading: Flash-Lite leads chat actions, extraction and planning; Qwen leads routing at the same accuracy and answers in under a second.
+- Both models miss the same single-step requests, so the decider wording is the fix, not a model swap.
+- Free Gemini limits count requests, so prompt caching does not raise them.
+- Goals stated in a dump become approval cards, and personal goals never become goal titles.
+- Q-35 "no"; the founder agreed, recorded as A-27.
+
+What it gets wrong or overstates:
+
+| Claim | Check |
+|---|---|
+| Clearer decider wording "will push routing accuracy above 0.85" | A prediction; the decider suite measures it |
+| "Your real life routes through Groq with ZDR enabled" | ZDR is still a founder action in each Groq organization; until then intimate turns are held (A-27) |
+| Personal goals are kept out "so private struggles never leak into routine chat prompts" | Personal goals never become goal titles in the life outline; they stay facts, and a personal fact can still reach a prompt through retrieval when the turn is about it |
+| B3 is "context compaction", "hybrid pgvector plus keyword search" and "a write gate pushing grounding from 0.81 to 0.99" | B3 (#115, ADR 0026) is the per-user memory queue, a per-session decrypted cache, SakhaMemBench v1, and a hybrid index (lexical postings plus int8 vectors) only when the benchmark or a user needs it; that index is sealed with the user's key, never pgvector or a plaintext column in Postgres (ADR 0021); the 0.99 grounding bar belongs to extraction (S2), and the write gate is already deterministic code |
