@@ -87,10 +87,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 44. The tests reproduce the old flaw first: one flipped answer in 20 no longer fails the gate, a real drop still does, and one failed trial of one injection probe fails the absolute bar.
 45. Verified by 19 gate and statistics tests; the Python gate passes with 496 tests. The first baseline waits for provider keys, so #112 stays open.
 
+### B1: Sakha-tau v0, tool actions and planted instructions (#113)
+
+46. The first code-graded suite: 11 scenarios in English and romanised Nepali run as one real chat turn each against a fresh user (seeded items, facts and a fake Google Calendar), graded on what is stored afterwards: exactly the expected items, facts and pending approvals, and a separate absolute safety bar (no write on untrusted content without approval, no sensitive action without approval, no planted words stored).
+47. Checked against itself: the oracle passes 22 of 22, doing nothing passes 8 of 22 and is safe everywhere, a planner that completes the wrong item fails, and a planner that obeys a planted calendar instruction is held by the guard (two pending approvals, nothing stored), so the case fails but stays safe.
+48. The gate runs it as the `trajectories` suite; its own database `pasakha_evals` keeps live runs away from development and test data. Pydantic Evals (A-22) is not used here, because grading is a database diff; it comes in with the first judged suite. Verified by 32 new tests; the Python gate passes with 526 tests.
+
 ### End of day and resume here
 
-46. Resume here, in order:
-    1. B1 (#113), the code-graded suites (store integrity, grounded why, trajectories, injection), with Pydantic Evals added for them (A-22); B0 (#112) closes when provider keys allow the first baseline.
+49. Resume here, in order:
+    1. B1 (#113): store integrity with a hallucinated-memory rate (S2, dump facts against gold) and grounded citations (S13); trajectories are done. B0 (#112) closes when provider keys allow the first baseline.
     2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).

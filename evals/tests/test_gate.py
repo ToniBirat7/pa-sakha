@@ -15,6 +15,7 @@ from pa_sakha_evals.gate import (
     Refused,
     Requests,
     Run,
+    Suite,
     compare,
     measure,
     merged,
@@ -270,7 +271,8 @@ async def test_measure_records_every_case_and_trial() -> None:
         )
 
     model = FunctionModel(respond, model_name="gpt-6-luna")
-    now = await measure(lambda tier: model, load_registry(), trials=2, limit=1)
+    suites: list[Suite] = ["dumps", "decider", "membench"]  # trajectories: test_trajectories
+    now = await measure(lambda tier: model, load_registry(), suites=suites, trials=2, limit=1)
     assert set(now.meta.datasets) == {"dumps", "decider", "membench"}
     by_suite = {s: [o for o in now.outcomes if o.suite == s] for s in now.meta.datasets}
     assert len(by_suite["dumps"]) == 2 and len(by_suite["decider"]) == 2

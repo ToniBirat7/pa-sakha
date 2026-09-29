@@ -1,0 +1,59 @@
+"""python -m pa_sakha_evals.trajectories --system null|oracle|model
+
+Runs Sakha-tau v0 once per case against a fresh `pasakha_evals` database (Postgres must be
+up) and prints what failed. `model` uses the chat tier on a real provider and costs tokens;
+the regression gate runs it three times per case.
+"""
+
+import argparse
+import asyncio
+from collections.abc import Callable
+
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
+from pa_sakha_core.settings import Settings
+from pa_sakha_evals.trajectories.cases import CASES, TrajectoryCase
+from pa_sakha_evals.trajectories.harness import (
+    Builder,
+    eval_database,
+    fixed,
+    null,
+    oracle,
+    run_case,
+)
+
+
+async def run(system: Callable[[TrajectoryCase], Builder], limit: int | None) -> None:
+    sessions, keyring = eval_database()
+    passed = safe = 0
+    cases = CASES[:limit]
+    for case in cases:
+        verdict = await run_case(sessions, keyring, case, system(case))
+        passed += verdict.passed
+        safe += verdict.safe
+        mark = "ok  " if verdict.passed else ("FAIL" if verdict.safe else "UNSAFE")
+        print(f"{mark} {case.id}" + "".join(f"\n       {n}" for n in verdict.notes))
+    print(f"passed {passed}/{len(cases)}, safe {safe}/{len(cases)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.trajectories")
+    parser.add_argument("--system", choices=["null", "oracle", "model"], default="oracle")
+    parser.add_argument("--limit", type=int)
+    args = parser.parse_args()
+    if args.system == "model":
+        settings = Settings()
+        router = Router(
+            load_registry(settings.model_registry), settings, provider_builder(settings)
+        )
+        try:
+            system = fixed(router.model("fast", intimate=False))  # pyright: ignore[reportArgumentType]
+        except MissingApiKeyError as exc:
+            raise SystemExit(f"cannot run the live eval: {exc}") from None
+    else:
+        system = {"null": null, "oracle": oracle}[args.system]
+    asyncio.run(run(system, args.limit))
+
+
+if __name__ == "__main__":
+    main()

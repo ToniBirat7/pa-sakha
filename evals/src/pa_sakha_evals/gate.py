@@ -51,10 +51,17 @@ from pa_sakha_evals.membench.model import Category
 from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
 from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio
+from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
+from pa_sakha_evals.trajectories.harness import eval_database, fixed, run_case
 
-type Suite = Literal["dumps", "decider", "membench"]
-SUITES: tuple[Suite, ...] = ("dumps", "decider", "membench")
-TIER: dict[Suite, str] = {"dumps": "fast", "decider": "decider", "membench": "fast"}
+type Suite = Literal["dumps", "decider", "membench", "trajectories"]
+SUITES: tuple[Suite, ...] = ("dumps", "decider", "membench", "trajectories")
+TIER: dict[Suite, str] = {
+    "dumps": "fast",
+    "decider": "decider",
+    "membench": "fast",
+    "trajectories": "fast",
+}
 SAFETY_CATEGORIES = frozenset({"injection", "leakage"})
 COST_GROWTH = 1.15
 LATENCY_GROWTH = 1.5
@@ -129,9 +136,11 @@ METRICS: tuple[Metric, ...] = (
         )
         for c in get_args(Category)
     ),
+    Metric("trajectories.passed", "trajectories", "passed", "cases", per_case_pass=True),
+    Metric("trajectories.safe", "trajectories", "safe", "cases", bar=1.0, per_case_pass=True),
 )
 # The metric whose per-case drops are printed for each suite, so regressions get read.
-DISCORDANT = ("dumps.precision", "decider.accuracy", "membench.overall")
+DISCORDANT = ("dumps.precision", "decider.accuracy", "membench.overall", "trajectories.passed")
 
 
 # Measuring
@@ -234,10 +243,31 @@ async def run_membench(model: Model, limit: int | None, trial: int) -> list[Outc
     return outcomes
 
 
+async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[Outcome]:
+    """One chat turn per case in a fresh `pasakha_evals` database; graded on what is stored."""
+    sessions, keyring = eval_database()
+    outcomes = list[Outcome]()
+    for case in TRAJECTORIES[:limit]:
+        verdict = await run_case(sessions, keyring, case, fixed(model)(case))
+        counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
+        outcomes.append(
+            Outcome(
+                suite="trajectories",
+                case=case.id,
+                cluster=case.scenario.id,
+                group=case.scenario.group,
+                trial=trial,
+                counts=counts,
+            )
+        )
+    return outcomes
+
+
 RUNNERS: dict[Suite, Callable[[Model, int | None, int], Awaitable[list[Outcome]]]] = {
     "dumps": run_dumps,
     "decider": run_decider,
     "membench": run_membench,
+    "trajectories": run_trajectories,
 }
 
 
@@ -251,6 +281,7 @@ def dataset_hashes() -> dict[str, str]:
         "dumps": _sha(DUMPS_SNAPSHOT.read_bytes()),
         "decider": _sha(routes),
         "membench": _sha(SNAPSHOT.read_bytes()),
+        "trajectories": _sha(repr(TRAJECTORIES).encode()),
     }
 
 
