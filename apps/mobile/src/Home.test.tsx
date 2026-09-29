@@ -2,7 +2,8 @@ import type { Schemas } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
-import { Home, type SessionLike } from './Home'
+import { Home, type Inbox, type SessionLike } from './Home'
+import type { Incoming } from './incoming'
 import type { Status } from './session'
 
 const item = (id: string, title: string, kind = 'task'): Schemas['ItemOut'] => ({
@@ -429,6 +430,83 @@ describe('coming back to the app', () => {
       for (const listener of listeners) listener('active')
     })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Done: Pay rent' })).toBeNull())
+  })
+})
+
+/** A stand-in for the native module: `arrive` is a share or a tile tap. */
+function fakeInbox() {
+  let waiting: Incoming | null = null
+  let notify = () => {}
+  const inbox: Inbox = {
+    take: jest.fn(() => {
+      const next = waiting
+      waiting = null
+      return next
+    }),
+    listen: (onArrival) => {
+      notify = onArrival
+      return () => {}
+    },
+  }
+  const arrive = (next: Incoming) =>
+    act(async () => {
+      waiting = next
+      notify()
+    })
+  return { inbox, arrive }
+}
+
+describe('quick capture from outside the app', () => {
+  it('puts shared text in the box for the person to check, and sends nothing', async () => {
+    const { inbox, arrive } = fakeInbox()
+    const session = fakeSession(signedIn)
+    render(<Home session={session} inbox={inbox} />)
+    const box = await screen.findByLabelText('Capture')
+    fireEvent.changeText(box, 'buy milk')
+    await arrive({ text: 'Dentist on Friday at 10' })
+    expect(screen.getByLabelText('Capture').props.value).toBe('buy milk\nDentist on Friday at 10')
+    expect(
+      screen.getByText('Shared from another app. Check it, then press Send.'),
+    ).toBeOnTheScreen()
+    expect(session.capture).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText('Sorted 1 item.')
+    expect(session.capture).toHaveBeenCalledWith('buy milk\nDentist on Friday at 10')
+  })
+
+  it('goes back to Today when a share arrives on the Memory tab', async () => {
+    const { inbox, arrive } = fakeInbox()
+    render(<Home session={fakeSession(signedIn)} inbox={inbox} />)
+    await screen.findByText('Morning plan')
+    fireEvent.press(screen.getByRole('tab', { name: 'Memory' }))
+    await screen.findByText('calendar for')
+    await arrive({ text: 'Call the bank' })
+    expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
+    expect(screen.getByLabelText('Capture')).toHaveProp('value', 'Call the bank')
+  })
+
+  it('keeps a share that arrives before sign-in until Today is open', async () => {
+    const { inbox, arrive } = fakeInbox()
+    const session = fakeSession({ signedIn: false, adult: false })
+    render(<Home session={session} inbox={inbox} />)
+    await screen.findByRole('button', { name: 'Sign in' })
+    await arrive({ text: 'Pay the electricity bill' })
+    expect(inbox.take).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent(await screen.findByLabelText('I am 18 or older'), 'valueChange', true)
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Capture')).toHaveProp('value', 'Pay the electricity bill'),
+    )
+  })
+
+  it('opens Today from the quick settings tile with the box empty', async () => {
+    const { inbox, arrive } = fakeInbox()
+    render(<Home session={fakeSession(signedIn)} inbox={inbox} />)
+    await screen.findByLabelText('Capture')
+    await arrive({ capture: true })
+    expect(screen.getByLabelText('Capture').props.value).toBe('')
+    expect(screen.queryByText(/Shared from another app/)).toBeNull()
   })
 })
 

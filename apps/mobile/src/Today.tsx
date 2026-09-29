@@ -1,7 +1,8 @@
 import { deletedSummary, eventSpan, kindLabel, type Schemas } from '@pa-sakha/ts-core'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, RefreshControl, ScrollView, Text, TextInput } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
+import type { Incoming } from './incoming'
 import type { Notifier } from './notifier'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
@@ -19,10 +20,14 @@ export function Today({
   session,
   onSignOut,
   notifier,
+  incoming,
+  onIncomingTaken,
 }: {
   session: TodaySession
   onSignOut: () => void
   notifier?: Notifier | undefined
+  incoming?: Incoming | null
+  onIncomingTaken?: () => void
 }) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
@@ -35,6 +40,19 @@ export function Today({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const box = useRef<TextInput>(null)
+
+  // Shared text is someone else's words until the person reads it and presses Send: it goes
+  // into the box, never straight to Sakha.
+  useEffect(() => {
+    if (!incoming) return
+    if ('text' in incoming) {
+      setText((now) => (now.trim() ? `${now.trimEnd()}\n${incoming.text}` : incoming.text))
+      setNote('Shared from another app. Check it, then press Send.')
+    }
+    box.current?.focus()
+    onIncomingTaken?.()
+  }, [incoming, onIncomingTaken])
 
   const load = useCallback(async () => {
     try {
@@ -139,6 +157,7 @@ export function Today({
         Today
       </Text>
       <TextInput
+        ref={box}
         accessibilityLabel="Capture"
         multiline
         placeholder="Dump anything: tasks, promises, ideas..."

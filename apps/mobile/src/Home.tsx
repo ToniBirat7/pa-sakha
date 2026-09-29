@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Button } from './components'
+import type { Incoming } from './incoming'
 import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
 import { Onboarding, type OnboardingSession } from './Onboarding'
@@ -13,6 +14,12 @@ export type SessionLike = TodaySession &
   OnboardingSession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut'>
 
+/** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
+export type Inbox = {
+  take: () => Incoming | null
+  listen: (onArrival: () => void) => () => void
+}
+
 type Step = 'loading' | 'sign-in' | 'adult' | 'today'
 
 export function viewFor(status: Status | null): Step {
@@ -22,7 +29,15 @@ export function viewFor(status: Status | null): Step {
 }
 
 /** Sign in once, confirm 18+, then Today. */
-export function Home({ session, notifier }: { session: SessionLike; notifier?: Notifier }) {
+export function Home({
+  session,
+  notifier,
+  inbox,
+}: {
+  session: SessionLike
+  notifier?: Notifier
+  inbox?: Inbox
+}) {
   const { color, space, font } = useTheme()
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
@@ -30,6 +45,8 @@ export function Home({ session, notifier }: { session: SessionLike; notifier?: N
   const [adult, setAdult] = useState(false)
   const [tab, setTab] = useState<'today' | 'memory'>('today')
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
+  const [arrivals, setArrivals] = useState(0)
+  const [incoming, setIncoming] = useState<Incoming | null>(null)
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -61,6 +78,20 @@ export function Home({ session, notifier }: { session: SessionLike; notifier?: N
       .catch((e: unknown) => setNote(e instanceof Error ? e.message : String(e)))
   }, [view, session])
 
+  useEffect(() => inbox?.listen(() => setArrivals((n) => n + 1)), [inbox])
+
+  // A share or a tile tap waits (in the native module) until Today can take it.
+  const ready = view === 'today' && onboarded === true
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
+  useEffect(() => {
+    if (!ready) return
+    const next = inbox?.take()
+    if (next) {
+      setIncoming(next)
+      setTab('today')
+    }
+  }, [ready, inbox, arrivals])
+
   if (view === 'today' && onboarded === false) {
     return <Onboarding session={session} onDone={() => setOnboarded(true)} />
   }
@@ -75,6 +106,8 @@ export function Home({ session, notifier }: { session: SessionLike; notifier?: N
           <Today
             session={session}
             notifier={notifier}
+            incoming={incoming}
+            onIncomingTaken={() => setIncoming(null)}
             onSignOut={() =>
               void run(async () => {
                 await notifier?.clear()

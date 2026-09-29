@@ -21,7 +21,14 @@ Delete that folder to remove all of it; adb alone keeps its key in `~/.android` 
 5. Build and install: `CI=1 pnpm exec expo prebuild --platform android --no-install` (only after native dependencies or `app.json` change; `android/` is generated and not committed), then `cd android && ./gradlew assembleDebug` (about 20 minutes the first time, 3 to 5 after) and `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 6. `scripts/droid.sh` drives the device from the shell: `tap "<text>"`, `type "<text>"`, `key 66`, `dump`, `shot <name>`.
 
+## Quick capture from outside the app
+
+`modules/quick-capture` is a local Expo module (Kotlin, autolinked from `modules/`): a share target for plain text and a quick settings tile.
+Both put what arrived in memory and open Sakha with a plain launch intent, so reopening from Recents never replays a share; Today puts shared text in the box for the person to check and send, and the tile focuses the box.
+On a device: `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'some text'"` opens the share chooser, and `adb shell cmd statusbar add-tile app.pasakha/app.pasakha.capture.CaptureTileService` adds the tile.
+
 Metro's file watcher can miss edits on this NTFS drive: if the device shows old behaviour after a change, restart Metro with `--clear` and relaunch the app.
+About 1 in 12 cold starts crashes in React Native's renderer (#111); relaunch.
 React Native's development warning toast sits over the tab bar and swallows taps; close it with its X.
 On a fresh emulator, Chrome asks to sign in once ("Use without an account") and a Google account screen can appear; press back to leave it.
 The yellow "Open debugger to view warnings" note on the emulator is React Native's debugger socket trying `10.0.2.2:8081`; it does not affect the app.
