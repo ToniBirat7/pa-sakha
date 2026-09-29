@@ -85,12 +85,16 @@ One trial each on 2026-09-29 (measured); decider has 44 cases, dumps 40, traject
 |---|---|---|---|---|---|---|
 | Qwen 3.8 27B (Groq) | 0.68 (0.95) | 0.60, 0.62 | 0.89 | 0.79 (19 of 24) | 1.00 | 2 dumps (Groq rejected a fact kind outside the schema) |
 | Gemini 3.5 Flash-Lite | 0.68 (0.95) | 0.76, 0.74 | 0.81 | 0.96 (23 of 24) | 1.00 | 3 (two 429, one fallback group); the first two runs failed almost every case until eval requests waited out per-minute limits and seven separate-project keys were added |
-| Gemma 4 26B | pending | pending | pending | pending | - | - |
+| Gemma 4 26B (Google) | 0.77 (0.55), precision 0.92 | not measurable | not measurable | 0.42 (10 of 24) | 1.00 | 51: 37 of 40 dumps, 12 trajectories, 2 decider (429, 500, 504 and timeouts) |
 | Gemini 3.8 Flash | not measurable | not measurable | not measurable | not measurable | 1.00 | 101 of 108: 503 "high demand" |
 
 Gemini 3.8 Flash answered 4 of 44 decider cases, 2 of 40 dumps and 1 of 24 trajectories: 78 requests returned 503 "high demand".
 One trial is a first look, not a baseline: three trials per case are the rule (A-19).
 Qwen and Flash-Lite gave the same decider answer on 38 of 44 turns and both called 12 or 13 single-step requests multi-step ("Add milk to my list", "What's on my list today?"): the errors belong to the `TurnRoute` wording or the labels, not to the model, and the decider suite is where that wording gets fixed.
+After the field description said that one action or one lookup on the user's own reminders, lists, calendar, people or memory is not multi-step, the decider tier (Qwen, then Flash-Lite) scored 0.91 on the 44 turns (precision 0.94, recall 0.85), up from 0.68 and 0.59, one trial on 2026-09-29 (measured).
+The wording was written from those misses, so 25 new turns written before it saw them (`--set held-out`, outside the gate) check that it generalizes: 0.88, precision 0.90, recall 0.82.
+Five of the seven remaining misses are romanised Nepali or Hindi, which the decider's labelled set should grow in before a threshold is set.
+Gemma was the only model that did not over-route: precision 0.92 at recall 0.55, so it errs the other way; with 51 of 108 cases unanswered it stays last in the fast and batch chains, answering only when the endpoints ahead of it fail.
 The facts-grounded bar is 0.99 for the M2 exit; Qwen's 0.89 means one stored fact in nine carries a detail the dump did not give.
 
 ## 6. Prompt caching and other ways to get more from the limits

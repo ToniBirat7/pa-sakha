@@ -68,12 +68,15 @@ Scores the first typed decision (`pa_sakha_core.llm.decisions.TurnRoute`, #36): 
 
 A wrong "needs agent" sends a quick message to the expensive tier, while a wrong "fast" only gives it the fast model, which has the same tools, so the bar is precision.
 The report gives accuracy by language and the lowest threshold whose precision is at least 0.9; a decision model's confidence is turned back into a probability for this (`yes_probability`), a language model's answer counts as certain.
+It lists the turns the system got wrong.
+25 more turns (`--set held-out`) were written after the field wording was tuned on the main set and are kept out of the gate, to check that a wording fix generalizes ([report 15 section 5](../docs/research/15-free-tier-models.md)).
 
 ```sh
 .venv/bin/python -m pa_sakha_evals.decider --system null            # floor: never the agent
 .venv/bin/python -m pa_sakha_evals.decider --system oracle          # scorer check
 .venv/bin/python -m pa_sakha_evals.decider --system model           # the decider tier, costs tokens
 .venv/bin/python -m pa_sakha_evals.decider --system model --trial   # Jev in front (TypeSafe early access key)
+.venv/bin/python -m pa_sakha_evals.decider --system model --set held-out   # the turns the wording never saw
 ```
 
 No code path uses the decision yet; chat keeps the fast tier until a model run holds the bar.

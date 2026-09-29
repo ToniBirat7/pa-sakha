@@ -10,14 +10,21 @@ from pydantic import BaseModel, Field
 
 
 class TurnRoute(BaseModel):
-    """Which tier should answer this message: the fast model, or the agent model for work that
-    takes several steps."""
+    """Which tier should answer this message. The fast model has every tool and answers one
+    action or one lookup; the agent model is for work whose later steps depend on earlier
+    ones."""
 
+    # Both free models said yes to single actions on the user's own things (a reminder, a
+    # list, a date) while this read "several steps over the user's items" (report 15 section 5).
     needs_agent: bool = Field(
         description=(
-            "True if answering takes several steps over the user's items, calendar or memory, "
-            "such as rescheduling many tasks, planning a week, or comparing options against "
-            "their goals; False for a quick answer, one capture, a greeting, or one lookup"
+            "True only if answering takes several dependent steps: reading many items and "
+            "then changing or planning them, moving a batch of tasks, building a plan across "
+            "days or weeks, weighing options against the user's goals, or reviewing a past "
+            "period. False for one action or one lookup, even on the user's own reminders, "
+            "lists, calendar, people or memory (set or snooze one reminder, capture, change "
+            "or finish one item, ask what is on a list or when or who something is), and "
+            "for greetings, thanks and general questions"
         )
     )
 

@@ -9,7 +9,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pa_sakha_evals.decider.cases import CASES, RouteCase
+from pa_sakha_evals.decider.cases import CASES, HELD_OUT, RouteCase
 from pa_sakha_evals.decider.route_eval import (
     ModelRoutes,
     NullRoutes,
@@ -26,6 +26,13 @@ def test_the_set_is_balanced_across_labels_and_languages() -> None:
     for style in ("en", "ne_mix", "ne_deva", "hi_mix"):
         assert by[(style, True)] >= 2 and by[(style, False)] >= 2, style
     assert 0.35 <= sum(c.needs_agent for c in CASES) / len(CASES) <= 0.65
+
+
+def test_the_held_out_set_is_new_and_mixed() -> None:
+    assert not {c.text for c in HELD_OUT} & {c.text for c in CASES}
+    by = Counter((c.style, c.needs_agent) for c in HELD_OUT)
+    for style in ("en", "ne_mix", "ne_deva", "hi_mix"):
+        assert by[(style, True)] >= 1 and by[(style, False)] >= 2, style
 
 
 async def test_null_and_oracle_bound_the_scale() -> None:
