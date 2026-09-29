@@ -524,7 +524,7 @@ describe('onboarding', () => {
     const picker = jest.mocked(DateTimePickerAndroid.open)
     fireEvent.press(screen.getByRole('button', { name: /morning plan\? 07:30$/ }))
     const opened = picker.mock.calls[0]?.[0]
-    act(() => opened?.onChange?.({ type: 'set' } as never, new Date(2026, 0, 1, 6, 45)))
+    act(() => opened?.onValueChange?.({} as never, new Date(2026, 0, 1, 6, 45)))
     expect(screen.getByRole('button', { name: /morning plan\? 06:45$/ })).toBeOnTheScreen()
     fireEvent.press(make)
     expect(await screen.findByText('You are set up')).toBeOnTheScreen()

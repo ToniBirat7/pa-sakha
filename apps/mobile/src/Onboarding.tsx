@@ -35,10 +35,7 @@ function pickTime(value: string, onChange: (value: string) => void) {
     mode: 'time',
     is24Hour: true,
     value: new Date(2026, 0, 1, hour, minute),
-    onChange: (event, date) => {
-      if (event.type === 'set' && date)
-        onChange(`${pad(date.getHours())}:${pad(date.getMinutes())}`)
-    },
+    onValueChange: (_event, date) => onChange(`${pad(date.getHours())}:${pad(date.getMinutes())}`),
   })
 }
 

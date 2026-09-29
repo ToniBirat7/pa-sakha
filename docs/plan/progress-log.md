@@ -46,8 +46,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 21. Shared text is someone else's words (ADR 0010), so it goes into the capture box with "Shared from another app. Check it, then press Send." and is never sent on its own; pressing Send makes it the person's own capture. The tile opens Today with the keyboard in the box.
 22. The device showed a bug the tests could not: after a share started the app, reopening Sakha from Recents once Android had ended the process filled the box again, because Android replays a task's first intent. The share and the tile now hold what arrived in memory and open Sakha with a plain launch intent; the Recents entry now records that launch intent, and the replay is gone.
 23. On the emulator: a share with the app closed, a share while on the Memory tab (Today comes back with the text), send and sort ("Got it: 1 task."), relaunch and Recents with an empty box, and the tile with the app in the background and closed.
-24. The emulator runs also found that about 1 in 12 cold starts crashes with SIGSEGV in React Native's renderer (`MountingCoordinator::pullTransaction`, 1 of 12 plain launches with no UI polling), the signature of an open react-native-screens bug; this is the Day 3 "app did not come to the front". Tracked in #111 (P0) with the next steps: a release build, then the app without expo-router.
+24. The emulator runs also found that about 1 in 12 cold starts crashes with SIGSEGV in React Native's renderer (`MountingCoordinator::pullTransaction`, 1 of 12 plain launches with no UI polling), the signature of an open react-native-screens bug; this is the Day 3 "app did not come to the front". Tracked in #111, measured below.
 25. Verified by 4 new jest-expo tests (shared text fills the box and sends nothing, a share on the Memory tab, a share before sign-in waits, the tile) and the device runs above.
+
+### The cold-start crash (#111)
+
+26. Counted over cold starts with no UI polling: the debug build crashed 3 in 24 on a Today with open items, 0 in 24 on an empty Today and 0 in 24 on onboarding; replacing expo-router's native `Stack` with `Slot` did not help (6 in 24).
+27. A release build (JavaScript bundled, no Metro) crashed 0 in 60 on the same Today with items, and 0 in 24 on onboarding: at the debug rate, 0 in 60 has a chance of about 0.03%. The crash is a debug-build problem on this emulator; #111 is lowered to P2 and stays open for the same count on a phone.
+28. The onboarding clock dialog moved from the deprecated `onChange` to `onValueChange` (Metro warned on every open); on the emulator, OK sets the time (06:30) and Cancel keeps the old one.
 
 ## 2026-09-28 - Day 3: the web app
 
