@@ -37,9 +37,11 @@ function fakeApi() {
       state.items = state.items.filter((i) => i.id !== item[1])
       return json(200, { id: item[1], status: item[2] })
     }
+    if (path === '/v1/audit') return bearer ? json(200, []) : json(401, {})
     if (path.startsWith('/v1/memory')) {
       if (!bearer) return json(401, {})
       if (path === '/v1/memory') return json(200, { groups: [], to_confirm: [] })
+      if (path === '/v1/memory/pages') return json(200, [])
       if (path.endsWith('/why')) return json(200, { fact: {}, sources: [], history: [] })
       return request.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, {})
     }
@@ -328,13 +330,15 @@ describe('memory', () => {
     await session.correct('f1', 'Nepa Retail')
     await session.confirm('f2')
     await session.deleteFact('f1')
-    expect(api.calls.slice(-5).map((c) => `${c.method} ${c.path}`)).toEqual([
+    expect(await session.audit()).toEqual([])
+    expect(await session.pages()).toEqual([])
+    expect(api.calls.slice(-7, -2).map((c) => `${c.method} ${c.path}`)).toEqual([
       'GET /v1/memory',
       'GET /v1/memory/facts/f1/why',
       'PATCH /v1/memory/facts/f1',
       'POST /v1/memory/facts/f2/confirm',
       'DELETE /v1/memory/facts/f1',
     ])
-    expect(api.calls.at(-3)?.body).toEqual({ value: 'Nepa Retail' })
+    expect(api.calls.at(-5)?.body).toEqual({ value: 'Nepa Retail' })
   })
 })

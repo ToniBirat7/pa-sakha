@@ -21,6 +21,8 @@ Delete that folder to remove all of it; adb alone keeps its key in `~/.android` 
 5. Build and install: `CI=1 pnpm exec expo prebuild --platform android --no-install` (only after native dependencies or `app.json` change; `android/` is generated and not committed), then `cd android && ./gradlew assembleDebug` (about 20 minutes the first time, 3 to 5 after) and `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 6. `scripts/droid.sh` drives the device from the shell: `tap "<text>"`, `type "<text>"`, `key 66`, `dump`, `shot <name>`.
 
+Metro's file watcher can miss edits on this NTFS drive: if the device shows old behaviour after a change, restart Metro with `--clear` and relaunch the app.
+React Native's development warning toast sits over the tab bar and swallows taps; close it with its X.
 On a fresh emulator, Chrome asks to sign in once ("Use without an account") and a Google account screen can appear; press back to leave it.
 The yellow "Open debugger to view warnings" note on the emulator is React Native's debugger socket trying `10.0.2.2:8081`; it does not affect the app.
 

@@ -92,6 +92,30 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       facts = facts.filter((f) => f.id !== id)
       return Promise.resolve()
     }),
+    audit: jest.fn(() =>
+      Promise.resolve([
+        {
+          tool: 'calendar_for',
+          outcome: 'allowed',
+          at: '2026-09-28T09:00:00Z',
+          args: {},
+          reason: '',
+          tainted: false,
+          approver: 'policy',
+        },
+      ]),
+    ),
+    pages: jest.fn(() =>
+      Promise.resolve([
+        {
+          path: 'core.md',
+          markdown: '# About you\n- works at Nepa Wholesale',
+          cites: [],
+          compiled_at: '2026-09-28T09:00:00Z',
+          version: 1,
+        },
+      ]),
+    ),
     showEvents: (next: Schemas['CalendarEventOut'][]) => {
       events = next
     },
@@ -313,5 +337,19 @@ describe('Memory', () => {
     expect(session.deleteFact).toHaveBeenCalledWith('f1')
     expect(screen.queryByText('Nepa Wholesale')).toBeNull()
     expect(screen.queryByText('Why Sakha knows this')).toBeNull()
+  })
+})
+
+describe('Memory, what Sakha did and its pages', () => {
+  it('lists actions and opens a compiled page', async () => {
+    render(<Home session={fakeSession(signedIn)} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    expect(await screen.findByText('calendar for')).toBeOnTheScreen()
+    expect(screen.getByText(/^allowed, /)).toBeOnTheScreen()
+    expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
+    expect(screen.getByText(/works at Nepa Wholesale$/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
+    expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
   })
 })

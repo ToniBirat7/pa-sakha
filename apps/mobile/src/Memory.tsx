@@ -1,13 +1,13 @@
-import { domainTitle, historyLine, type Schemas, sourceLine } from '@pa-sakha/ts-core'
+import { dayLabel, domainTitle, historyLine, type Schemas, sourceLine } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
 export type MemorySession = Pick<
   Session,
-  'knowledge' | 'why' | 'correct' | 'confirm' | 'deleteFact'
+  'knowledge' | 'why' | 'correct' | 'confirm' | 'deleteFact' | 'audit' | 'pages'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -18,13 +18,23 @@ export function Memory({ session }: { session: MemorySession }) {
   const { color, font, space } = useTheme()
   const [known, setKnown] = useState<Schemas['KnowledgeOut'] | null>(null)
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
+  const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
+  const [pages, setPages] = useState<Schemas['PageOut'][]>([])
+  const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      setKnown(await session.knowledge())
+      const [memory, did, compiled] = await Promise.all([
+        session.knowledge(),
+        session.audit(),
+        session.pages(),
+      ])
+      setKnown(memory)
+      setAudit(did)
+      setPages(compiled)
       setError('')
     } catch (e) {
       setError(message(e))
@@ -143,6 +153,52 @@ export function Memory({ session }: { session: MemorySession }) {
           {group.facts.map(row)}
         </Card>
       ))}
+      {known === null ? null : (
+        <>
+          <Card title="What Sakha did">
+            {audit.length ? (
+              audit.map((a) => (
+                <View key={`${a.at}-${a.tool}`}>
+                  <Text style={body}>{a.tool.replaceAll('_', ' ')}</Text>
+                  <Text style={muted}>
+                    {a.outcome}, {dayLabel(a.at)}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={muted}>No actions yet.</Text>
+            )}
+          </Card>
+          <Card title="Your pages">
+            <Text style={muted}>
+              What Sakha knows, written up as pages it reads before it answers. They are rebuilt
+              from the facts above, so a correction or delete shows here at once.
+            </Text>
+            {pages.map((page) => (
+              <View key={page.path}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open === page.path }}
+                  onPress={() => setOpen(open === page.path ? null : page.path)}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: color.accent, fontSize: font.size.md, fontWeight: '600' }}>
+                    {page.path}
+                  </Text>
+                </Pressable>
+                {open === page.path ? (
+                  <Text
+                    selectable
+                    style={{ ...body, fontFamily: 'monospace', fontSize: font.size.sm }}
+                  >
+                    {page.markdown}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
     </ScrollView>
   )
 }

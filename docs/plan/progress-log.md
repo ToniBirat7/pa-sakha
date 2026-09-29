@@ -4,6 +4,21 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-09-29 - Day 4: Android on the emulator
+
+### Resume
+
+1. Resumed from the Day 3 "Resume here" list: the dev database, the e2e server, Metro and the emulator came up from [apps/mobile/README.md](../../apps/mobile/README.md), and the APK rebuilt in 53 seconds with all output on the toolchain drive.
+2. The system-bar theming from Day 3 item 90 is verified: in the light theme the status bar takes the paper background with dark icons, in the dark theme the dark background with light icons. The app came to the front on every launch; the Day 3 miss was not reproduced.
+3. Sign-in on the device landed on the 18+ step with no "Unmatched Route", confirming the Day 3 fix after a cold start.
+4. No phone was connected over USB this session, so the phone run is still to do.
+
+### Android Memory: what Sakha did, and its pages (#39)
+
+5. The Memory tab now shows "What Sakha did" (every tool call with its outcome and day, from the audit log, ADR 0010) and "Your pages" (the compiled pages Sakha reads before it answers, each opening in place), matching the web page.
+6. The first device check showed the old screen: Metro's file watcher had missed the edit on the NTFS drive; restarting Metro with `--clear` served the change. This is now in the mobile README.
+7. Verified by 2 new jest-expo tests, a deliberate breakage (a page that could not close again), and on the emulator: both cards shown, `log.md` opened and closed.
+
 ## 2026-09-28 - Day 3: the web app
 
 ### Check

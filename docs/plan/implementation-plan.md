@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-28 (day 3).
+Written: 2026-09-25. Last updated: 2026-09-29 (day 4).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -11,7 +11,7 @@ Prove that people keep doing a daily follow-through ritual with Sakha before bui
 Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
 The hard gates are retention, safety, and cost per user, not feature count.
 
-## Status (2026-09-28, day 3)
+## Status (2026-09-29, day 4)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
@@ -29,7 +29,7 @@ Anything that can only be checked on another platform (Windows, Android hardware
 Build queue while founder actions are pending, in order (each item ships in small tested steps):
 
 1. Done 2026-09-28: desktop pill part two (#44), a changeable, saved shortcut and start at login.
-2. Android app (#39), in steps: sign-in, 18+ and capture, then Today with the ritual cards and open items the calendar card and deleting a capture, then What Sakha knows (all done 2026-09-28); first run on the emulator with a device-only sign-in bug fixed (2026-09-28); then the audit log and compiled pages on Memory, then ritual notifications; each step tested with jest-expo and a Metro bundle on this machine. Device runs use a local development build (Expo Go cannot return to the app's own sign-in scheme); the toolchain is installed in a folder on the Windows drive ([apps/mobile/README.md](../../apps/mobile/README.md)); store builds wait for the #66 identifiers.
+2. Android app (#39), in steps: sign-in, 18+ and capture, then Today with the ritual cards and open items the calendar card and deleting a capture, then What Sakha knows (all done 2026-09-28); first run on the emulator with a device-only sign-in bug fixed (2026-09-28), the audit log and compiled pages on Memory (2026-09-29); then then ritual notifications; each step tested with jest-expo and a Metro bundle on this machine. Device runs use a local development build (Expo Go cannot return to the app's own sign-in scheme); the toolchain is installed in a folder on the Windows drive ([apps/mobile/README.md](../../apps/mobile/README.md)); store builds wait for the #66 identifiers.
 3. Desktop voice (#45) with the waveform (#38): Rust audio against a local LiveKit server in Docker; live speech-to-text waits for provider keys.
 4. Desktop installer and updates (#47): the updater with a development key; signing waits for Q-3.
 The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.

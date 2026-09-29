@@ -189,6 +189,16 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/memory')))
   }
 
+  /** What Sakha did on the person's behalf: every tool call, with its outcome (ADR 0010). */
+  async audit(): Promise<Schemas['AuditOut'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/audit')))
+  }
+
+  /** The compiled pages Sakha reads before it answers, rebuilt from the facts. */
+  async pages(): Promise<Schemas['PageOut'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/memory/pages')))
+  }
+
   /** The words a fact came from, and its history. */
   async why(factId: string): Promise<Schemas['Why']> {
     const params = { path: { fact_id: factId } }
