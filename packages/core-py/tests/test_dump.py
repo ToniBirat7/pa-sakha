@@ -15,6 +15,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.guard import pending_actions, settle
+from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -33,6 +35,7 @@ from pa_sakha_core.dump.extract import (
     summary,
 )
 from pa_sakha_core.dump.schema import build_prompt
+from pa_sakha_core.life import outline
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -375,3 +378,34 @@ async def test_a_late_failure_never_overwrites_a_finished_extraction(
     await record_status(sessions, user, event, "failed", "error", KTM)
     row = await _extraction(sessions, user, event)
     assert row is not None and (row.status, row.attempts, row.tasks) == ("done", 1, 1)
+
+
+async def test_a_goal_in_a_dump_waits_for_the_person(sessions: Sessions, keyring: Keyring) -> None:
+    """ADR 0024: a goal read from a dump is a proposal; it joins the hierarchy on approval."""
+    said = "I want to finish the thesis by December, so I can graduate. Buy rice."
+    user, event = await _dump(sessions, keyring, said=said)
+    fake = Fake({
+        "tasks": [{"title": "Buy rice", "quote": "Buy rice"}],
+        "goals": [
+            {"title": "Finish the thesis", "why": "To graduate", "target": "2026-12-31",
+             "quote": "I want to finish the thesis by December"},
+            {"title": "Run a marathon", "quote": "I will run a marathon"},  # not in the dump
+            {"title": "Get through the divorce", "quote": "so I can graduate"},  # personal
+        ],
+    })  # fmt: skip
+    result = await extract_event(_runtime(sessions, fake), sessions, keyring, user, event, KTM)
+    assert result.status == "done" and result.counts["dropped"] == 1
+    async with user_session(sessions, user) as db:
+        (card,) = await pending_actions(db, keyring, user)
+        kinds = set(await db.scalars(select(Item.kind)))
+    assert card.tool == "add_goal" and card.reason == "a goal from your brain dump"
+    assert card.args == {"kind": "goal", "title": "Finish the thesis", "why": "To graduate",
+                         "target": "2026-12-31"}  # fmt: skip
+    assert kinds == {"task"}  # nothing in the hierarchy yet
+    tools = user_tools(sessions, keyring, user, KTM)
+    outcome = await settle(tools, sessions, keyring, user, card.id, approve=True)
+    assert outcome.status == "executed"
+    async with user_session(sessions, user) as db:
+        assert "] goal: Finish the thesis (by 2026-12-31)" in await outline(
+            db, keyring, user, ZoneInfo(KTM)
+        )

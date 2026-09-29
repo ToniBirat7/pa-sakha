@@ -8,7 +8,7 @@ record are written in one transaction, so a retry either finds the record or sta
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import cast
 from uuid import UUID, uuid7
@@ -32,7 +32,13 @@ from pa_sakha_core.db.models import (
     ItemKind,
 )
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.schema import DumpExtraction, FactOut, build_prompt, extract_agent
+from pa_sakha_core.dump.schema import (
+    DumpExtraction,
+    FactOut,
+    GoalOut,
+    build_prompt,
+    extract_agent,
+)
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
@@ -244,8 +250,9 @@ async def extract_event(
     except MissingApiKeyError:
         return await record_status(sessions, user_id, event_id, "held", "no_api_key", timezone)
     async with user_session(sessions, user_id) as session:
-        counts = await _apply(session, keyring, user_id, event_id, text, zone, run.output)
+        counts, goals = await _apply(session, keyring, user_id, event_id, text, zone, run.output)
         await _write(session, user_id, event_id, "done", None, timezone, counts)
+    await propose_goals(sessions, keyring, user_id, timezone, goals)
     return Result("done", None, counts)
 
 
@@ -266,6 +273,7 @@ class Sorted:
     items: list[Draft]
     facts: list[FactOut]
     dropped: int
+    goals: list[GoalOut] = field(default_factory=list[GoalOut])  # proposed, never stored
 
 
 def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
@@ -309,7 +317,9 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
             dropped += 1
             continue
         facts.append(fact)
-    return Sorted(items, facts, dropped)
+    goals = [g for g in out.goals if quoted(g.quote, text)]
+    dropped += len(out.goals) - len(goals)
+    return Sorted(items, facts, dropped, goals)
 
 
 def fact_candidate(fact: FactOut, event_id: UUID | None = None) -> Candidate:
@@ -333,7 +343,8 @@ def fact_candidate(fact: FactOut, event_id: UUID | None = None) -> Candidate:
 async def _apply(
     session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, text: str,
     zone: ZoneInfo, out: DumpExtraction,
-) -> dict[str, int]:  # fmt: skip
+) -> tuple[dict[str, int], list[GoalOut]]:  # fmt: skip
+    """Stores the items and facts; returns the counts and the goals to propose."""
     sorted_out = sort_output(out, text, zone)
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
@@ -365,4 +376,28 @@ async def _apply(
         if outcome.action != "rejected":
             counts["facts"] += 1
     await session.flush()
-    return counts
+    return counts, sorted_out.goals
+
+
+async def propose_goals(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID,
+    timezone: str, goals: list[GoalOut],
+) -> None:  # fmt: skip
+    """Each goal the dump states becomes an approval card; it joins the hierarchy only when
+    the person approves it (ADR 0024). A personal goal is not proposed: item titles reach
+    every chat prompt, as in onboarding."""
+    goals = [g for g in goals if not is_personal(f"{g.title} {g.why or ''}")]
+    if not goals:
+        return
+    # Imported here: the tools read items through this module.
+    from pa_sakha_core.agent.guard import Guard
+    from pa_sakha_core.agent.policy import Session
+    from pa_sakha_core.agent.tools import user_tools
+
+    tools = user_tools(sessions, keyring, user_id, timezone)
+    guard = Guard(tools, sessions, keyring, user_id, Session(tools=frozenset({"add_goal"})))
+    for goal in goals:
+        args = {"kind": "goal", "title": goal.title, "why": goal.why, "target": goal.target}
+        await guard.propose(
+            "add_goal", {k: v for k, v in args.items() if v}, "a goal from your brain dump"
+        )

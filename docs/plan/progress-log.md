@@ -156,11 +156,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 84. `recent.md`, the dated log of the last two weeks, in the user's own days, newest first: items added, done or dropped and facts learned, each line citing its row, capped near 3,000 tokens. It is rendered when read, like log.md, because it changes with every capture and would only add noise to the consolidation churn metric; highly sensitive facts stay out as in core.md, a replaced value stays out (a correction and a real change look alike in storage), and it records what happened, never how the person felt (A-24). The web memory view and the export show it; the prompt gets it with B4's layout.
 
+85. Goals from a brain dump: extraction now returns the goals a dump states, quote-checked like everything else; each becomes an approval card (`Guard.propose`, which never runs a call by itself) and joins the hierarchy only when the person approves; a personal goal is not proposed, as in onboarding. Verified end to end: a card with the exact arguments, nothing stored before approval, an invented goal dropped, and the goal in the outline after approval.
+
 ### End of day and resume here
 
-85. Resume here, in order:
+86. Resume here, in order:
     1. Write the first baseline on the free registry, three trials (B0, #112); the tiers already follow the bake-off.
-    2. B2 (#114) continued: Sakha proposing children for a goal from a dump for the person to approve (ADR 0024: the person approves, never from untrusted content); goals in the web app; S2 extended to goals. B1 (#113) keeps injection through dump text.
+    2. B2 (#114) continued: dumps v2 with gold goals so S2 covers goal proposals (after the first baseline, since it changes the dumps dataset); approval cards for goals in the web app. B1 (#113) keeps injection through dump text.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

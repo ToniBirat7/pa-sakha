@@ -19,7 +19,9 @@ Dates: resolve them against "now" and write local ISO 8601, "YYYY-MM-DD" for a d
 "YYYY-MM-DDTHH:MM" for a time; leave empty when the dump gives no date.
 People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here.
 Facts are lasting things about the user or someone they know (a birthday, where someone lives, \
-what someone likes); a one-off plan is a task, not a fact."""
+what someone likes); a one-off plan is a task, not a fact.
+Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
+December"); a step toward one is a task. A goal is only proposed to the user, never stored."""
 
 FactKindOut = Literal[
     "biographical", "stated_pref", "relationship", "routine", "goal_context", "world"
@@ -49,6 +51,13 @@ class NoteOut(BaseModel):
     quote: str = Field(description="The exact words from the dump")
 
 
+class GoalOut(BaseModel):
+    title: str = Field(description="The outcome, short, in the user's words")
+    why: str | None = Field(default=None, description="The reason, only if the dump gives one")
+    target: str | None = Field(default=None, description="Local ISO date it is meant for")
+    quote: str = Field(description="The exact words from the dump")
+
+
 class FactOut(BaseModel):
     person: str | None = Field(default=None, description="Whom it is about; empty for the user")
     predicate: str = Field(description='For example "birthday", "lives in", "likes"')
@@ -67,6 +76,7 @@ class DumpExtraction(BaseModel):
     commitments: list[CommitmentOut] = []
     notes: list[NoteOut] = []
     facts: list[FactOut] = []
+    goals: list[GoalOut] = []
 
 
 def extract_agent() -> Agent[None, DumpExtraction]:

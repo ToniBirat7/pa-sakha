@@ -93,6 +93,21 @@ class Guard:
             self.session = dataclasses.replace(self.session, tainted=True)
         return Outcome("executed", decision.reason, result)
 
+    async def propose(self, name: str, args: dict[str, Any], reason: str) -> Outcome:
+        """Sakha's own suggestion, such as a goal read from the user's dump: it never runs by
+        itself and waits for the person, whatever the policy would allow (ADR 0024)."""
+        tool = self.tools.get(name)
+        call = Call(name, args, dict.fromkeys(args, "user"))
+        if tool is None:
+            return await self._finish(call, Decision("deny", "no such tool"), "denied", None)
+        try:
+            tool.args.model_validate(args)
+        except ValidationError:
+            return await self._finish(call, Decision("deny", "invalid arguments"), "denied", None)
+        decision = Decision("approve", reason)
+        approval_id = await self._request_approval(tool, call, decision)
+        return await self._finish(call, decision, "pending", approval_id)
+
     async def _request_approval(self, tool: Tool[Any], call: Call, decision: Decision) -> UUID:
         approval_id = uuid7()
         async with user_session(self._sessions, self._user_id) as db:
