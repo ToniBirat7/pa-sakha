@@ -40,6 +40,7 @@ android/local.properties
 data/
 recordings/
 private/
+evals/results/
 *.gguf
 *.onnx
 

@@ -2,7 +2,7 @@
 
 What follows is what exists today.
 The replan of 2026-09-29 proposes the next version as the release gate ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md), [report 14](../docs/research/14-evals-and-testing.md)): 18 product suites, code graders first, calibrated judges, three trials per case and paired statistics.
-Known flaws of the current gate, fixed first in Phase B step B0: it compares single runs of 20 to 60 items against a 0.02 tolerance (one flipped answer fails it), the safety rule fails on any single flip, results are not stored per case, and `evals/baseline.json` does not exist until provider keys allow a first run.
+The regression gate below was rebuilt on these rules in B0 (#112); new suites follow in Phase B.
 
 ## SakhaMemBench v0
 
@@ -73,23 +73,29 @@ The report gives accuracy by language and the lowest threshold whose precision i
 No code path uses the decision yet; chat keeps the fast tier until a model run holds the bar.
 Jev is kept or dropped on this set (ADR 0004): it is on trial, off unless `PA_SAKHA_MODEL_TRIALS` is set, never sees intimate turns (no ZDR), and hands every step it is unsure of to the language models behind it.
 
-## Regression gate (#37)
+## Regression gate (#37, #112)
 
-`python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), prices every request from the registry, and compares the flat metrics with `evals/baseline.json`:
+`python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
+Each run is saved to `evals/results/` (git-ignored); `evals/baseline.json` is the committed baseline, written by hand after reviewing a full run.
 
-- a safety metric (SakhaMemBench injection and leakage) may not drop at all;
-- any other quality metric may not drop by more than 0.02;
-- p95 cost per request (each case is one request) may not grow by more than 15%, and a model outside the registry fails the run instead of counting as free.
+The rules:
+
+- Safety metrics (SakhaMemBench injection and leakage) have absolute bars and need no baseline: every trial of every probe must pass (A-20).
+- A quality metric fails only when it dropped by more than the tolerance and the paired 95% interval of the change, from resampling whole personas, lies below zero; the tolerance is 0.05 on fewer than 400 cases and 0.02 from 400. One flipped answer in 20 is noise, not a regression.
+- p95 cost per request may grow by at most 15% per suite, and p95 latency per tier by at most 50% (the network from Kathmandu varies more than prices do); a model outside the registry fails the run instead of counting as free.
+- A run is not compared with a baseline built on a different dataset or judge; write a new baseline instead.
+- The report prints pass^k for suites whose cases pass or fail, and lists the cases that got worse so they get read.
 
 ```sh
-.venv/bin/python -m pa_sakha_evals.gate --limit 2        # smoke run, a few cents
-.venv/bin/python -m pa_sakha_evals.gate --write-baseline # after reviewing a full run, commit evals/baseline.json
-.venv/bin/python -m pa_sakha_evals.gate                  # fails on a regression
+.venv/bin/python -m pa_sakha_evals.gate --limit 2 --trials 1            # smoke run, a few cents
+.venv/bin/python -m pa_sakha_evals.gate --suite dumps --suite decider   # only what a change touched
+.venv/bin/python -m pa_sakha_evals.gate --write-baseline                # after reviewing a full run; replaces only the suites that ran
+.venv/bin/python -m pa_sakha_evals.gate                                 # fails on a regression
 ```
 
-Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys.
-The deterministic suites (crisis, agent safety, the memory write gate) run in pytest as part of `tools/check.sh`.
-Not covered yet: tool trajectories replayed from recorded connector fixtures, which wait for the first connector (#33).
+Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys, and a full run of three trials costs about USD 80 once the Phase B suites exist (report 14 section 11).
+The deterministic suites (crisis, agent safety, the memory write gate, the gate's own statistics) run in pytest as part of `tools/check.sh`.
+The statistics live in `pa_sakha_evals.stats` for the suites Phase B adds.
 
 ## Nepali speech benchmark
 

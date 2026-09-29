@@ -81,10 +81,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 41. The founder accepted every recommendation (A-17 to A-25): the replan, ADRs 0024 to 0027, three trials per case with a budget of about USD 400 to 700 a month, absolute safety bars, content-derived labels on the person's own rows only (a note in ADR 0020), Pydantic Evals and Inspect AI, founder data in the git-ignored `private/` and `recordings/`, no emotion inference from voice, and keeping the Android toolchain. A pasted relay of the recommendations was checked first; it overstated three trials as "p < 0.05", called the privacy model "zero-knowledge" (a claim Sakha never makes) and `recent.md` "100% cache hits".
 42. On GitHub: M2 is now "M2 Core loop and brain", due 2026-11-13; Phase B issues #112 (B0) to #120 (B8) are sub-issues of the M2 epic #54.
 
+### B0: a gate that does not fail on noise (#112)
+
+43. The regression gate now records one outcome per case and trial (three trials by default), compares runs paired per case with a persona-clustered bootstrap (seeded, so a rerun gives the same verdict), holds safety metrics to absolute bars without a baseline (A-20), gates p95 latency per tier next to p95 cost, pins dataset hashes and the judge (a changed dataset refuses the comparison), prints pass^k and the cases that got worse, and runs chosen suites with `--suite`; the statistics are in `pa_sakha_evals.stats` for the suites to come.
+44. The tests reproduce the old flaw first: one flipped answer in 20 no longer fails the gate, a real drop still does, and one failed trial of one injection probe fails the absolute bar.
+45. Verified by 19 gate and statistics tests; the Python gate passes with 496 tests. The first baseline waits for provider keys, so #112 stays open.
+
 ### End of day and resume here
 
-43. Resume here, in order:
-    1. B0 (#112), the gate redesign, then B1 (#113), the code-graded suites; neither needs a new decision.
+46. Resume here, in order:
+    1. B1 (#113), the code-graded suites (store integrity, grounded why, trajectories, injection), with Pydantic Evals added for them (A-22); B0 (#112) closes when provider keys allow the first baseline.
     2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
