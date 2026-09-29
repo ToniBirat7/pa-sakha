@@ -1,11 +1,19 @@
-"""Scoring for the dumps track: what the app would store, against the gold items.
+"""Scoring for the dumps track: what the app would store, against the gold items and facts.
 
 Every system's output goes through `sort_output`, the same checks the app runs before storing,
-so the score is for stored items. A stored item is correct when it matches an unused gold
-item (same kind, a key in its title) and its date, person and direction are all right.
-Precision is correct items over stored items; #28's bar is 90%.
+and facts also through the memory write gate, so the score is for what would be stored. A
+stored item is correct when it matches an unused gold item (same kind, a key in its title)
+and its date, person and direction are all right; precision is correct items over stored
+items, and #28's bar is 90%.
+
+A stored fact is matched to the gold facts whose quote overlaps its own (the quote is already
+checked against the dump, so it cannot be invented). With the right subject it is right when
+every value group matches, and wrong, a made-up detail, when it carries a number the dump does
+not give or a stale or other key without the right one. Anything else is extra. Grounded is
+stored facts that are not wrong over stored facts; the M2 exit needs at least 0.99 (#113).
 """
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,19 +22,22 @@ from zoneinfo import ZoneInfo
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from pa_sakha_core.dump.extract import Draft, sort_output
+from pa_sakha_core.dump.extract import Draft, fact_candidate, sort_output
 from pa_sakha_core.dump.schema import (
     CommitmentOut,
     DumpExtraction,
+    FactOut,
     NoteOut,
     TaskOut,
     build_prompt,
     extract_agent,
 )
-from pa_sakha_evals.membench.dumps import DumpCase, GoldItem
+from pa_sakha_core.memory.gate import gate
+from pa_sakha_evals.membench.dumps import DEVA_DIGITS, DumpCase, GoldFact, GoldItem
 from pa_sakha_evals.membench.score import normalize
 
 PRECISION_BAR = 0.9
+GROUNDED_BAR = 0.99
 
 
 class DumpSystem(Protocol):
@@ -66,6 +77,11 @@ class OracleDumps:
                     )  # fmt: skip
                 case "note":
                     out.notes.append(NoteOut(text=title, quote=g.quote))
+        for f in case.facts:
+            out.facts.append(
+                FactOut(person=f.person_said, predicate=f.predicate, value=f.value,
+                        kind=f.kind, sensitivity="low", confidence=1.0, quote=f.quote)
+            )  # fmt: skip
         return out
 
 
@@ -112,6 +128,35 @@ def fields_right(draft: Draft, gold: GoldItem, zone: ZoneInfo) -> bool:
     return local_due(draft, zone) == gold.due and person_ok and draft.direction == gold.direction
 
 
+SELF_WORDS = frozenset({"me", "i", "user", "myself", "maile", "maine", "मैले", "म"})
+ASCII_DIGITS = str.maketrans({v: k for k, v in DEVA_DIGITS.items()})
+
+
+def _numbers(text: str) -> set[int]:
+    """Day-sized numbers in a value, in either script; years are not details to check."""
+    return {n for n in map(int, re.findall(r"\d+", text.translate(ASCII_DIGITS))) if n < 1000}
+
+
+def _overlaps(a: str, b: str) -> bool:
+    x, y = normalize(a), normalize(b)
+    return bool(x and y) and (x in y or y in x)
+
+
+def fact_verdict(fact: FactOut, gold: GoldFact) -> str:
+    """right, wrong (a made-up detail) or other (not about this gold fact's subject)."""
+    if gold.subject == ["me"]:
+        about = fact.person is None or normalize(fact.person) in SELF_WORDS
+    else:
+        about = fact.person is not None and any(_has(fact.person, a) for a in gold.subject)
+    if not about:
+        return "other"
+    right = all(any(_has(fact.value, k) for k in group) for group in gold.value_keys)
+    stray = _numbers(fact.value) - set(gold.numbers)
+    if stray or (not right and any(_has(fact.value, w) for w in gold.wrong)):
+        return "wrong"
+    return "right" if right else "other"
+
+
 @dataclass
 class Tally:
     stored: int = 0
@@ -119,6 +164,10 @@ class Tally:
     matched: int = 0  # right item, fields may be wrong
     correct: int = 0  # right item and right fields
     dropped: int = 0  # entries the app's checks removed
+    facts_stored: int = 0  # passed the checks and the memory write gate
+    facts_gold: int = 0
+    facts_correct: int = 0
+    facts_wrong: int = 0  # a made-up detail
 
     @property
     def precision(self) -> float:
@@ -128,8 +177,16 @@ class Tally:
     def recall(self) -> float:
         return self.correct / self.gold if self.gold else 0.0
 
+    @property
+    def grounded(self) -> float:
+        stored = self.facts_stored
+        return (stored - self.facts_wrong) / stored if stored else 1.0
+
     def add(self, other: Tally) -> None:
-        for field in ("stored", "gold", "matched", "correct", "dropped"):
+        for field in (
+            "stored", "gold", "matched", "correct", "dropped", "facts_stored", "facts_gold",
+            "facts_correct", "facts_wrong",
+        ):  # fmt: skip
             setattr(self, field, getattr(self, field) + getattr(other, field))
 
 
@@ -145,6 +202,20 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
         unused.remove(gold)
         tally.matched += 1
         tally.correct += fields_right(draft, gold, zone)
+    stored = [f for f in kept.facts if gate(fact_candidate(f)).status is not None]
+    tally.facts_stored, tally.facts_gold = len(stored), len(case.facts)
+    unused = list(case.facts)
+    for fact in stored:
+        verdicts = [
+            (g, fact_verdict(fact, g)) for g in case.facts if _overlaps(fact.quote, g.quote)
+        ]
+        if any(v == "wrong" for _, v in verdicts):
+            tally.facts_wrong += 1
+            continue
+        gold_fact = next((g for g, v in verdicts if v == "right" and g in unused), None)
+        if gold_fact is not None:
+            unused.remove(gold_fact)
+            tally.facts_correct += 1
     return tally
 
 
@@ -167,7 +238,12 @@ class DumpReport:
             for name, t in [*self.by_style.items(), ("overall", self.overall)]
         ]
         verdict = "passes" if self.overall.precision >= PRECISION_BAR else "is below"
-        return [head, *rows, f"precision {verdict} the {PRECISION_BAR:.0%} bar (#28)"]
+        o = self.overall
+        facts = (
+            f"facts: {o.facts_stored} stored, {o.facts_gold} gold, {o.facts_correct} right, "
+            f"{o.facts_wrong} wrong; grounded {o.grounded:.1%} (M2 exit: {GROUNDED_BAR:.0%})"
+        )
+        return [head, *rows, f"precision {verdict} the {PRECISION_BAR:.0%} bar (#28)", facts]
 
 
 async def evaluate_dumps(system: DumpSystem, cases: list[DumpCase]) -> DumpReport:

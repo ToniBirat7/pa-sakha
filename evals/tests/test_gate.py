@@ -139,6 +139,16 @@ def test_a_real_drop_fails() -> None:
     assert "dropped 0.500" in failures[1]
 
 
+def test_a_metric_newer_than_the_baseline_has_no_baseline_yet() -> None:
+    before = run(dumps([(3, 3)] * 5))
+    now = dumps([(3, 3)] * 5)
+    now = [o.model_copy(update={"counts": o.counts | {"facts_correct": 1.0, "facts_stored": 1.0}})
+           for o in now]  # fmt: skip
+    verdict = compare(before, run(now))
+    assert verdict.failures == []
+    assert "dumps.fact_precision     1.000  (no baseline)" in verdict.lines
+
+
 def test_the_tolerance_tightens_on_large_sets() -> None:
     assert tolerance(399) == 0.05
     assert tolerance(400) == 0.02

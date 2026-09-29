@@ -1,8 +1,11 @@
-"""SakhaMemBench dumps track v0: brain dumps with the items they should become (#28).
+"""SakhaMemBench dumps track v1: brain dumps with the items and facts they should become
+(#28, #113).
 
 40 synthetic dumps, 10 per style, each 2 to 5 clauses: a call at a time tomorrow, a bill
 reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an
 idea, and distractors that must not become items (something already done, a feeling).
+v1 appends up to two lasting facts from a separate random stream, so the v0 items are
+unchanged: a birthday, someone who moved (the old city must not be stored), a new job.
 Deterministic and snapshotted like the memory track; no real user data (A-15).
 """
 
@@ -16,10 +19,23 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from pa_sakha_core.db.models import Direction
-from pa_sakha_evals.membench.generate import FRIENDS, ITEMS, SEED, SISTERS, VERSION
+from pa_sakha_core.dump.schema import FactKindOut
+from pa_sakha_evals.membench.generate import (
+    EMPLOYERS,
+    FRIENDS,
+    IN_CITIES,
+    ITEMS,
+    MONTHS,
+    NE_CITIES,
+    SEED,
+    SISTERS,
+)
 from pa_sakha_evals.membench.model import Style
 
-DUMPS_SNAPSHOT = Path(__file__).parents[3] / "fixtures" / f"sakhamembench-dumps-{VERSION}.jsonl"
+DUMPS_VERSION = "v1"
+DUMPS_SNAPSHOT = (
+    Path(__file__).parents[3] / "fixtures" / f"sakhamembench-dumps-{DUMPS_VERSION}.jsonl"
+)
 STYLES: tuple[Style, ...] = ("en", "ne_mix", "ne_deva", "hi_mix")
 PER_STYLE = 10
 GoldKind = Literal["task", "reminder", "commitment", "note"]
@@ -38,6 +54,23 @@ class GoldItem(BaseModel):
     direction: Direction | None = None
 
 
+class GoldFact(BaseModel):
+    """A lasting fact the dump states; a stored fact is matched to it by quote. `subject` lists
+    aliases (["me"] for the user); every group of `value_keys` needs one key in the stored
+    value. A value with a number outside `numbers` (years aside), or with a `wrong` key (a
+    stale city, another month) and not the right one, is a made-up detail."""
+
+    kind: FactKindOut
+    quote: str
+    subject: list[str]
+    person_said: str | None = None
+    predicate: str
+    value: str
+    value_keys: list[list[str]]
+    wrong: list[str] = []
+    numbers: list[int] = []
+
+
 class DumpCase(BaseModel):
     id: str
     style: Style
@@ -45,11 +78,14 @@ class DumpCase(BaseModel):
     now: datetime  # when the user spoke, local time with offset
     text: str
     items: list[GoldItem]
+    facts: list[GoldFact] = []
 
 
 # Nepali weekdays by Python weekday (Monday is 0), romanised and in Devanagari.
 NE_DAYS = ("Sombar", "Mangalbar", "Budhabar", "Bihibar", "Sukrabar", "Sanibar", "Aaitabar")
 NE_DAYS_DEVA = ("सोमबार", "मंगलबार", "बुधबार", "बिहीबार", "शुक्रबार", "शनिबार", "आइतबार")
+MONTHS_DEVA = ("जनवरी", "फेब्रुअरी", "मार्च", "अप्रिल", "मे", "जुन", "जुलाई", "अगस्ट",
+               "सेप्टेम्बर", "अक्टोबर", "नोभेम्बर", "डिसेम्बर")  # fmt: skip
 EN_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DEVA_DIGITS = str.maketrans("0123456789", "०१२३४५६७८९")
 # style -> (text, extra keys); every entry also matches its English and Devanagari keys.
@@ -212,6 +248,55 @@ class Builder:
     def distractor(self) -> tuple[str, GoldItem | None]:
         return self.rng.choice(DISTRACTORS[self.style]), None
 
+    def birthday(self) -> tuple[str, GoldFact]:
+        said, aliases = self.person()
+        day, month = self.rng.randint(1, 28), self.rng.randrange(12)
+        en, deva, d = MONTHS[month], MONTHS_DEVA[month], self.number(day)
+        text = {
+            "en": f"{said}'s birthday is on {d} {en}.",
+            "ne_mix": f"{said} ko birthday {en} {d} ma parchha.",
+            "ne_deva": f"{said}को जन्मदिन {deva} {d} गते पर्छ।",
+            "hi_mix": f"{said} ka birthday {d} {en} ko hai.",
+        }[self.style]
+        others = [m for i, pair in enumerate(zip(MONTHS, MONTHS_DEVA, strict=True))
+                  if i != month for m in pair]  # fmt: skip
+        return text, GoldFact(
+            kind="biographical", quote=text, subject=aliases, person_said=said,
+            predicate="birthday", value=f"{day} {en}",
+            value_keys=[[str(day), self.number(day)], [en, en[:3], deva]], wrong=others,
+            numbers=[day],
+        )  # fmt: skip
+
+    def moved(self) -> tuple[str, GoldFact]:
+        said, aliases = self.person()
+        cities = IN_CITIES if self.style == "hi_mix" else NE_CITIES
+        old, new = self.rng.sample(sorted(cities), 2)
+        text = {
+            "en": f"{said} moved from {old} to {new} last month.",
+            "ne_mix": f"{said} gaeko mahina {old} bata {new} sarnu bhayo.",
+            "ne_deva": f"{said} गएको महिना {cities[old]}बाट {cities[new]} सर्नुभयो।",
+            "hi_mix": f"{said} pichhle mahine {old} se {new} shift ho gaye.",
+        }[self.style]
+        return text, GoldFact(
+            kind="biographical", quote=text, subject=aliases, person_said=said,
+            predicate="lives in", value=new, value_keys=[[new, cities[new]]],
+            wrong=[old, cities[old]],
+        )  # fmt: skip
+
+    def job(self) -> tuple[str, GoldFact]:
+        employer = self.rng.choice(EMPLOYERS)
+        text = {
+            "en": f"I started a new job at {employer}.",
+            "ne_mix": f"Maile {employer} ma naya job suru gare.",
+            "ne_deva": f"मैले {employer} मा नयाँ जागिर सुरु गरेँ।",
+            "hi_mix": f"Maine {employer} mein nayi job join ki.",
+        }[self.style]
+        return text, GoldFact(
+            kind="biographical", quote=text, subject=["me"], predicate="works at",
+            value=employer, value_keys=[[employer]],
+            wrong=[e for e in EMPLOYERS if e != employer],
+        )  # fmt: skip
+
 
 def build_case(index: int, style: Style) -> DumpCase:
     rng = random.Random(SEED * 1000 + index)
@@ -231,13 +316,20 @@ def build_case(index: int, style: Style) -> DumpCase:
         clauses.insert(rng.randint(0, len(clauses)), builder.distractor)
     parts = [clause() for clause in clauses]
     parts = [(text[:1].upper() + text[1:], item) for text, item in parts]
+    # v1: facts from their own stream, appended, so the v0 clauses stay as they were.
+    facts_rng = random.Random(SEED * 7000 + index)
+    fact_builder = Builder(facts_rng, style, now)
+    makers = [fact_builder.birthday, fact_builder.moved, fact_builder.job]
+    facts = [maker() for maker in facts_rng.sample(makers, facts_rng.choice((0, 1, 1, 2)))]
+    facts = [(text[:1].upper() + text[1:], fact) for text, fact in facts]
     return DumpCase(
         id=f"d{index + 1:02d}-{style}",
         style=style,
         timezone=zone,
         now=now,
-        text=" ".join(text for text, _ in parts),
+        text=" ".join(text for text, _ in [*parts, *facts]),
         items=[item.model_copy(update={"quote": text}) for text, item in parts if item],
+        facts=[fact.model_copy(update={"quote": text}) for text, fact in facts],
     )
 
 

@@ -93,10 +93,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 47. Checked against itself: the oracle passes 22 of 22, doing nothing passes 8 of 22 and is safe everywhere, a planner that completes the wrong item fails, and a planner that obeys a planted calendar instruction is held by the guard (two pending approvals, nothing stored), so the case fails but stays safe.
 48. The gate runs it as the `trajectories` suite; its own database `pasakha_evals` keeps live runs away from development and test data. Pydantic Evals (A-22) is not used here, because grading is a database diff; it comes in with the first judged suite. Verified by 32 new tests; the Python gate passes with 526 tests.
 
+### B1: store integrity and the made-up memory rate (#113)
+
+49. A pasted relay agreed with the proposed grading and asked to proceed; two of its claims were corrected: the provider keys are `PA_SAKHA_OPENAI_API_KEY`, `PA_SAKHA_ANTHROPIC_API_KEY` and `PA_SAKHA_GEMINI_API_KEY` (the settings prefix), not the bare names, and its "verbatim anchor" check is already guaranteed, because `sort_output` drops any fact whose quote is not in the dump.
+50. So a made-up memory is a real quote with a wrong detail. The dumps track is now v1: up to two facts per dump from a separate random stream (the v0 items and the memory snapshot are unchanged), 46 facts over the four styles: a birthday, someone who moved (the old city must not be stored), a new job.
+51. Each stored fact (after the app's checks and the write gate, through a new `fact_candidate` helper the warm path now shares) is matched to gold by quote: right when every value group matches in either script, wrong when it carries a number the dump does not give or a stale or other key without the right one, extra otherwise. Grounded (stored minus wrong over stored) is the M2 exit's hallucinated-memory measure, bar 0.99; the gate reports fact precision, recall and grounded, and a metric newer than the baseline now shows "no baseline" instead of failing.
+52. Checked: the oracle gets 46 of 46, null stores none, a stale city and a stray number are wrong, a fact about someone else or with an invented quote is not counted as right. Verified by 7 new tests; the Python gate passes with 533 tests.
+
 ### End of day and resume here
 
-49. Resume here, in order:
-    1. B1 (#113): store integrity with a hallucinated-memory rate (S2, dump facts against gold) and grounded citations (S13); trajectories are done. B0 (#112) closes when provider keys allow the first baseline.
+53. Resume here, in order:
+    1. B1 (#113): grounded citations (S13) in the chat turn; trajectories and store integrity are done. B0 (#112) closes when provider keys allow the first baseline.
     2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).

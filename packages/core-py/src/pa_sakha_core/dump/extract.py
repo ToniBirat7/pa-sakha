@@ -310,6 +310,24 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
     return Sorted(items, facts, dropped)
 
 
+def fact_candidate(fact: FactOut, event_id: UUID | None = None) -> Candidate:
+    """What the warm path asks the memory write gate to store for one extracted fact."""
+    return Candidate(
+        kind=fact.kind,
+        content=FactContent(
+            subject=fact.person or SELF,
+            predicate=fact.predicate,
+            value=fact.value,
+            attribution="user said",
+            sensitivity=fact.sensitivity,
+        ),
+        trust="inferred",  # a model's reading of what the user said, not the user's words
+        confidence=fact.confidence,
+        single_valued=not fact.many,
+        evidence_event_ids=(event_id,) if event_id else (),
+    )
+
+
 async def _apply(
     session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, text: str,
     zone: ZoneInfo, out: DumpExtraction,
@@ -340,20 +358,7 @@ async def _apply(
         key = {"task": "tasks", "commitment": "commitments", "note": "notes"}[draft.kind]
         counts["reminders" if draft.remind_at else key] += 1
     for fact in sorted_out.facts:
-        candidate = Candidate(
-            kind=fact.kind,
-            content=FactContent(
-                subject=fact.person or SELF,
-                predicate=fact.predicate,
-                value=fact.value,
-                attribution="user said",
-                sensitivity=fact.sensitivity,
-            ),
-            trust="inferred",  # a model's reading of what the user said, not the user's words
-            confidence=fact.confidence,
-            single_valued=not fact.many,
-            evidence_event_ids=(event_id,),
-        )
+        candidate = fact_candidate(fact, event_id)
         outcome = await remember(session, keyring, user_id, candidate, actor="extractor")
         if outcome.action != "rejected":
             counts["facts"] += 1

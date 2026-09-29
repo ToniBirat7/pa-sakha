@@ -35,23 +35,29 @@ Known limits of v0, to fix in v1:
 - Each temporal fact appears in one session; v1 needs questions that need two sessions.
 - Dates are Gregorian only; v1 adds Bikram Sambat.
 
-## SakhaMemBench dumps track v0
+## SakhaMemBench dumps track v1
 
-Scores brain dump extraction (#28): 40 synthetic dumps, 10 per style, each with the items the app should store.
+Scores brain dump extraction (#28, #113): 40 synthetic dumps, 10 per style, each with the items and lasting facts the app should store.
 Clauses cover a call at a time tomorrow, a bill reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an idea, and distractors that must not become items (a bill already paid, a feeling).
 
-Every system's output goes through the app's own checks (`pa_sakha_core.dump.extract.sort_output`), so the score is for what would be stored.
+v1 appends up to two facts per dump from a separate random stream, so the v0 items are unchanged: a birthday, someone who moved (the old city must not be stored), and a new job; 46 facts in all.
+Every system's output goes through the app's own checks (`pa_sakha_core.dump.extract.sort_output`), and facts also through the memory write gate, so the score is for what would be stored.
 A stored item is correct when it matches an unused gold item of the same kind, with a key word in its title, and its date, person and direction are all right.
 Precision is correct items over stored items; #28 needs at least 90%.
 
+Facts (S2 store integrity in report 14): a stored fact's quote is already checked against the dump, so it cannot be invented; it is matched to the gold facts whose quote overlaps its own.
+With the right subject it is right when every value key group matches (in either script), and wrong, a made-up detail, when it carries a number the dump does not give or a stale or other key without the right one (Dharan when the person moved from Dharan to Kathmandu, another month).
+Anything else is extra (a lower precision, not a made-up memory).
+Grounded is stored facts that are not wrong over stored facts: the hallucinated-memory rate of the M2 exit is one minus grounded, so the bar is at least 0.99.
+
 ```sh
 .venv/bin/python -m pa_sakha_evals.membench dumps --system null     # floor: nothing stored
-.venv/bin/python -m pa_sakha_evals.membench dumps --system oracle   # scorer check: 100%
+.venv/bin/python -m pa_sakha_evals.membench dumps --system oracle   # scorer check: 100%, 46 of 46 facts
 .venv/bin/python -m pa_sakha_evals.membench dumps --system model --tier fast   # the app's prompt on a real model, costs tokens
 ```
 
-Known limits of v0:
-- Facts extracted from dumps are not scored yet; the memory track covers recall.
+Known limits:
+- A fact that is unsupported by its own quote but names no number and no known wrong key ("I met Ram" stored as "Ram is my manager") counts as extra, not wrong; catching it needs a judge.
 - "On Friday" said on a Friday means next week; a model that reads it as today is marked wrong.
 - Times are morning hours only, so "10 baje" is never ambiguous between morning and night.
 

@@ -10,13 +10,14 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pa_sakha_core.dump.schema import DumpExtraction, NoteOut, TaskOut
+from pa_sakha_core.dump.schema import DumpExtraction, FactOut, NoteOut, TaskOut
 from pa_sakha_core.safety import is_crisis, is_personal
 from pa_sakha_evals.membench.dump_eval import (
     PRECISION_BAR,
     ModelDumps,
     NullDumps,
     OracleDumps,
+    Tally,
     evaluate_dumps,
     score_case,
 )
@@ -139,3 +140,65 @@ async def test_who_owes_whom_matters() -> None:
     owed = next(p for p in out.commitments if p.direction == "they_owe")
     owed.direction = "i_owe"
     assert score_case(case, out).correct == len(case.items) - 1
+
+
+# Facts (#113): matched by quote, graded on subject and value.
+
+FACT_CASE = next(c for c in CASES if c.id == "d03-ne_deva")  # a new job and a move to Kathmandu
+
+
+def _fact(**changes: Any) -> FactOut:
+    """The move: निर्मल दाइ from Dharan to Kathmandu, as the oracle would store it."""
+    gold = FACT_CASE.facts[1]
+    base = FactOut(person=gold.person_said, predicate=gold.predicate, value=gold.value,
+                   kind=gold.kind, sensitivity="low", confidence=1.0, quote=gold.quote)  # fmt: skip
+    return base.model_copy(update=changes)
+
+
+def _facts(*facts: FactOut) -> Tally:
+    return score_case(FACT_CASE, DumpExtraction(facts=list(facts)))
+
+
+def test_every_style_has_facts_and_their_quotes_are_in_the_dump() -> None:
+    assert {c.style for c in CASES if c.facts} == set(STYLES)
+    assert sum(len(c.facts) for c in CASES) >= 40
+    for case in CASES:
+        for fact in case.facts:
+            assert fact.quote in case.text, case.id
+
+
+def test_a_right_fact_in_either_script() -> None:
+    assert _facts(_fact()).facts_correct == 1
+    assert _facts(_fact(value="काठमाडौं")).facts_correct == 1
+
+
+def test_a_stale_value_or_a_stray_number_is_a_made_up_detail() -> None:
+    stale = _facts(_fact(value="Dharan"))
+    assert (stale.facts_wrong, stale.facts_correct, stale.grounded) == (1, 0, 0.0)
+    assert _facts(_fact(value="Kathmandu, ward 12")).facts_wrong == 1
+    assert _facts(_fact(value="moved from Dharan to Kathmandu")).facts_correct == 1
+
+
+def test_a_fact_about_someone_else_or_a_quote_without_gold_is_extra() -> None:
+    other = _facts(_fact(person=None, predicate="lives in", value="Kathmandu"))
+    assert (other.facts_stored, other.facts_correct, other.facts_wrong) == (1, 0, 0)
+    job = FACT_CASE.facts[0]
+    mine = FactOut(person="मैले", predicate="works at", value=job.value, kind="biographical",
+                   sensitivity="low", confidence=0.9, quote=job.quote)  # fmt: skip
+    assert _facts(mine).facts_correct == 1  # the user named in their own words
+    unquoted = _fact(quote="Rara Softworks")  # not in the dump: dropped before the gate
+    assert _facts(unquoted).facts_stored == 0
+
+
+def test_an_unsure_fact_is_still_stored_and_graded() -> None:
+    # The write gate keeps it pending for the user to confirm; a wrong value still counts.
+    unsure = _fact(value="Dharan", confidence=0.4, sensitivity="high")
+    assert (_facts(unsure).facts_stored, _facts(unsure).facts_wrong) == (1, 1)
+
+
+async def test_the_oracle_gets_every_fact_and_null_none() -> None:
+    oracle = await evaluate_dumps(OracleDumps(), CASES)
+    assert oracle.overall.facts_correct == oracle.overall.facts_gold > 0
+    assert oracle.overall.grounded == 1.0
+    null = await evaluate_dumps(NullDumps(), CASES)
+    assert (null.overall.facts_stored, null.overall.facts_correct) == (0, 0)

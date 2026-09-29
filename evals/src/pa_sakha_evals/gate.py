@@ -120,6 +120,10 @@ class Metric:
 METRICS: tuple[Metric, ...] = (
     Metric("dumps.precision", "dumps", "correct", "stored"),
     Metric("dumps.recall", "dumps", "correct", "gold"),
+    Metric("dumps.fact_precision", "dumps", "facts_correct", "facts_stored"),
+    Metric("dumps.fact_recall", "dumps", "facts_correct", "facts_gold"),
+    # Stored facts without a made-up detail; the M2 exit needs at least 0.99.
+    Metric("dumps.facts_grounded", "dumps", "facts_grounded", "facts_stored"),
     Metric("decider.accuracy", "decider", "right", "cases", per_case_pass=True),
     Metric("decider.precision", "decider", "tp", "predicted"),
     Metric("decider.recall", "decider", "tp", "positive"),
@@ -201,6 +205,10 @@ async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome
         tally = score_case(case, await system.extract(case))
         counts = {"correct": float(tally.correct), "stored": float(tally.stored)}
         counts["gold"] = float(tally.gold)
+        counts["facts_correct"] = float(tally.facts_correct)
+        counts["facts_stored"] = float(tally.facts_stored)
+        counts["facts_gold"] = float(tally.facts_gold)
+        counts["facts_grounded"] = float(tally.facts_stored - tally.facts_wrong)
         outcomes.append(
             Outcome(suite="dumps", case=case.id, cluster=case.id, trial=trial, counts=counts)
         )
@@ -337,11 +345,22 @@ class Refused(Exception):
     """The two runs cannot be compared; a new baseline is needed."""
 
 
+def _counts(outcome: Outcome, metric: Metric) -> bool:
+    """The outcome belongs to the metric and records it; a metric added after a baseline was
+    written simply has no baseline yet."""
+    return (
+        outcome.suite == metric.suite
+        and (metric.group is None or outcome.group == metric.group)
+        and metric.numerator in outcome.counts
+        and metric.denominator in outcome.counts
+    )
+
+
 def per_case(outcomes: Iterable[Outcome], metric: Metric) -> dict[str, Counts]:
     """Each case's counts for the metric, averaged over its trials."""
     trials: dict[str, list[Counts]] = defaultdict(list)
     for o in outcomes:
-        if o.suite == metric.suite and (metric.group is None or o.group == metric.group):
+        if _counts(o, metric):
             trials[o.case].append((o.counts[metric.numerator], o.counts[metric.denominator]))
     return {
         case: (sum(n for n, _ in c) / len(c), sum(d for _, d in c) / len(c))
@@ -356,7 +375,7 @@ def pass_all(outcomes: Iterable[Outcome], metric: Metric) -> float | None:
         return None
     runs: dict[str, list[bool]] = defaultdict(list)
     for o in outcomes:
-        if o.suite == metric.suite and (metric.group is None or o.group == metric.group):
+        if _counts(o, metric):
             runs[o.case].append(o.counts[metric.numerator] >= o.counts[metric.denominator])
     if not runs:
         return None
