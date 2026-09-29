@@ -1048,6 +1048,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extra = ["anthropic", "google", "openai", "typesafe"] },
     { name = "pydantic-settings" },
+    { name = "python-dateutil" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
@@ -1063,6 +1064,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai", "google", "typesafe"], specifier = ">=2.50" },
     { name = "pydantic-settings", specifier = ">=2.10" },
+    { name = "python-dateutil", specifier = ">=2.9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
 ]
 

@@ -1,6 +1,7 @@
 """The life model's storage rules (ADR 0024, #114): a goal hierarchy that stays one user's and
 never loops, and facts that record when Sakha stopped believing them."""
 
+from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 import pytest
@@ -14,6 +15,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items
+from pa_sakha_core.life import LifeRuleError, ancestors, check_parent, check_recurrence, subtree
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
 
@@ -123,3 +125,41 @@ async def test_task_lists_leave_the_hierarchy_out(sessions: Sessions, keyring: K
     async with user_session(sessions, user) as session:
         listed = await load_items(session, keyring, user)
     assert [(i.kind, c.title) for i, c in listed] == [("task", "Email the supervisor")]
+
+
+def test_each_kind_sits_only_where_it_means_something() -> None:
+    check_parent("goal", "vision")
+    check_parent("task", "project")
+    check_parent("note", "value")
+    check_parent("vision", None)  # anything may stand alone
+    for kind, parent in (("vision", "goal"), ("goal", "task"), ("project", "value")):
+        with pytest.raises(LifeRuleError, match=f"a {kind} cannot sit under a {parent}"):
+            check_parent(kind, parent)  # pyright: ignore[reportArgumentType]
+
+
+def test_a_routine_repeats_at_most_daily() -> None:
+    start = datetime(2026, 10, 1, tzinfo=UTC)
+    assert check_recurrence("rrule:freq=weekly;byday=mo,we,fr", start) == (
+        "FREQ=WEEKLY;BYDAY=MO,WE,FR"
+    )
+    with pytest.raises(LifeRuleError, match="daily, weekly"):
+        check_recurrence("FREQ=HOURLY", start)
+    with pytest.raises(LifeRuleError, match="not a recurrence rule"):
+        check_recurrence("every monday", start)
+
+
+async def test_a_goal_subtree_and_a_tasks_ancestors_are_one_read_each(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    vision = _item(user, "vision")
+    goal = _item(user, "goal", vision.id)
+    project = _item(user, "project", goal.id)
+    task = _item(user, "task", project.id)
+    other = _item(user, "goal")
+    await _add(sessions, user, vision, goal, project, task, other)
+    async with user_session(sessions, user) as session:
+        under = {i.id for i in await subtree(session, goal.id)}
+        above = [i.id for i in await ancestors(session, task.id)]
+    assert under == {goal.id, project.id, task.id}
+    assert above == [project.id, goal.id, vision.id]
