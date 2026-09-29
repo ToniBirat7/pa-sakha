@@ -1,6 +1,6 @@
 # Product vision
 
-Founder intent: [brief-original.md](brief-original.md).
+Founder intent: [brief-original.md](brief-original.md) and the second brief, [brief-2026-09-29.md](brief-2026-09-29.md).
 Evidence: [../research/00-synthesis.md](../research/00-synthesis.md).
 Decisions: [ADR 0002](../adr/0002-beachhead-and-positioning.md), [ADR 0003](../adr/0003-first-surfaces.md).
 
@@ -23,9 +23,29 @@ Not: a chatbot, a friend replacement, a therapist, a "digital clone" in marketin
 Adults 18-32, students and early-career professionals, who struggle to turn intentions into action.
 Nepal is the lab (concierge, private beta, Nepali-English); the paid launch is global English.
 
+## The idea in one paragraph (second brief, 2026-09-29)
+
+A person dumps anything, any time: plans, the day's events, rants, what they learned, a PDF, a screenshot, a link, a voice note.
+Sakha keeps one growing model of that person's life (values and vision, goals, projects, people, routines, and the dated stream of days), relates what arrives to what it already knows, asks only the question that blocks progress, proposes a plan, waits for approval before anything that matters, acts, and reviews with the person.
+Past, future and present in one loop: remember what happened, plan toward what they want, act on today.
+The founder is user zero and the reference persona: a final-year computer science student who works as an AI engineer, is applying for fully funded master's programmes, and plans a Nepali-language AI lab.
+
+## Sakha's model of your life
+
+| Layer | What it holds | Where it lives |
+|---|---|---|
+| Vision and values | What the person wants their life to be about | `vision.md`, items of kind vision and value ([ADR 0024](../adr/0024-life-model-and-goal-hierarchy.md)) |
+| Goals, projects, milestones | Yearly and quarterly aims and the work under them | Item hierarchy with parents; `goals/*.md` |
+| Tasks, commitments, reminders, routines | What happens this week and today | Items with dates and recurrence |
+| People and places | Who matters, promises, birthdays, follow-ups | Entities, facts, `people/*.md` |
+| The stream of days | What happened, what was learned, how it went | Events, episodes, `recent.md` |
+| Documents and media | PDFs, images, links the person shared | Sealed attachments and chunks ([ADR 0025](../adr/0025-universal-capture-and-document-ingestion.md)) |
+
+The person can read and correct every layer; nothing from someone else's words becomes a rule or preference.
+
 ## The core loop
 
-1. Dump: talk or type anything, any time, from the widget, the app, or a hotkey.
+1. Dump: talk or type anything, or share an image, a document or a link, any time, from the widget, the app, or a hotkey.
 2. Plan: every morning, 3 priorities that fit your calendar, one tap to accept.
 3. Check in: every evening, under 2 minutes: done, moved, one reflection.
 4. Review: every Sunday, what you did versus what you said, and one goal question.
@@ -55,6 +75,8 @@ iOS follows in M7 from the same Expo code, without a default-assistant role or a
 | Job | v1 (beta and launch) | Later | Never |
 |---|---|---|---|
 | Brain dump to tasks, commitments, people, notes | Yes | | |
+| Goals broken down into projects and tasks, with approval | Yes | | |
+| Images, PDFs, documents and links as input | Yes (extraction with provenance; untrusted unless the person wrote it) | Audio and video files | Reading other apps' screens in the background |
 | Daily plan, evening check-in, weekly review | Yes | | |
 | Reminders and deadlines | Yes | | |
 | Memory page, export, delete | Yes | | |
@@ -81,4 +103,5 @@ iOS follows in M7 from the same Expo code, without a default-assistant role or a
 ## Success
 
 North star: Weekly Ritual Users (users who complete 3+ rituals in a week).
+Quality gate: every capability ships only when its eval suite passes ([ADR 0027](../adr/0027-eval-program-as-release-gate.md)).
 Launch gate: D30 at or above 20-25% of activated users, 40%+ "very disappointed", COGS under $2 per active user per month ([implementation plan](../plan/implementation-plan.md)).

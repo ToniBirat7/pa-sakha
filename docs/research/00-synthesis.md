@@ -1,6 +1,6 @@
 # 00 - Research synthesis
 
-Date: 2026-09-25.
+Date: 2026-09-25; replan section added 2026-09-29.
 Inputs: eight research reports in this folder (3,800+ lines, sources inline), the founder brief ([../product/brief-original.md](../product/brief-original.md)), and the Antigravity draft ([inputs/antigravity-plan-digest.md](inputs/antigravity-plan-digest.md)).
 This page is the short version; each claim links to the report that carries the sources.
 Model names, prices and platform rules go stale monthly; re-verify before any contract or launch price.
@@ -18,6 +18,21 @@ Model names, prices and platform rules go stale monthly; re-verify before any co
 9. Realistic unit economics: about $2.70 / $7.40 / $23 per light / medium / heavy user per month on a balanced model mix; 55-70% blended gross margin, not 80% ([04](04-llm-and-agent-stack.md), [08](08-business-and-gtm.md)).
 10. Nepal-specific blockers are operational, not technical: company structure and outward investment, payments (no Stripe), Windows code signing, and the USD 500/year dollar-card cap ([07](07-privacy-legal-safety.md), [05](05-voice-and-clients.md), [08](08-business-and-gtm.md)).
 
+## The replan (2026-09-29)
+
+Inputs: the founder's second brief ([../product/brief-2026-09-29.md](../product/brief-2026-09-29.md)), an AI-written blueprint ([review](review-of-antigravity-blueprint.md)), and two new reports ([13](13-memory-architecture-2026.md), [14](14-evals-and-testing.md)).
+
+1. The earlier conclusions stand: layered memory on Postgres, sealed content, provenance and a write gate; no graph database, no memory SaaS, no plaintext index ([13](13-memory-architecture-2026.md)).
+2. The brief adds a per-user life model: vision, values, goals, projects, tasks, routines, people and the stream of days; today items have no hierarchy, so goals cannot be broken down ([ADR 0024](../adr/0024-life-model-and-goal-hierarchy.md)).
+3. Every modality is input (images, PDFs, documents, links); frontier multimodal models led on real Devanagari scans, and documents are untrusted unless the person wrote them ([ADR 0025](../adr/0025-universal-capture-and-document-ingestion.md)).
+4. Retrieval must change before years of history arrive: decrypting and tokenizing every fact takes 1.45 s at 100,000 facts on the founder's laptop; a sealed per-user index answers in milliseconds ([ADR 0026](../adr/0026-sealed-per-user-retrieval-index.md)).
+5. A dated observation log (`recent.md`) in the cached prompt prefix is the best public long-memory result in 2026 (84.23% on LongMemEval-S with gpt-4o, above the oracle) ([13 section 1](13-memory-architecture-2026.md)).
+6. Batch model APIs are not covered by zero data retention on Anthropic and OpenAI, so nightly work on intimate content runs synchronously; the cost model must be re-run ([13 section 7](13-memory-architecture-2026.md)).
+7. Ask-or-act has a research basis (Horvitz's mixed-initiative regimes, expected information gain): at most one question per turn, unsolicited items only at boundaries ([13 section 6](13-memory-architecture-2026.md)).
+8. The current eval gate fails on noise (20-60 items against a 0.02 tolerance) and SakhaMemBench v0 fits in any context window; public memory leaderboards are unreliable ([14 sections 1 and 2](14-evals-and-testing.md)).
+9. The eval program becomes the release gate: 18 product suites, code graders first, calibrated judges second, three trials per case, paired statistics, absolute safety bars; about USD 400-700 a month and 30-35 founder hours over six weeks ([ADR 0027](../adr/0027-eval-program-as-release-gate.md), [14 section 11](14-evals-and-testing.md)).
+10. Plan consequence: build and evaluate the brain before more surface work; the founder dogfoods it daily as user zero ([implementation plan](../plan/implementation-plan.md)).
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -30,7 +45,14 @@ Model names, prices and platform rules go stale monthly; re-verify before any co
 | 06 | [Connectors and data](06-connectors-and-data.md) | Google sensitive scopes first, Gmail read needs CASA; WhatsApp bans AI assistants; no scraping |
 | 07 | [Privacy, legal, safety](07-privacy-legal-safety.md) | Companion laws apply; 18+; zero-knowledge claim is false; per-user keys; plan-then-execute |
 | 08 | [Business and GTM](08-business-and-gtm.md) | Retention is the problem; $9.99/$19.99 global; concierge test before MVP; Weekly Ritual Users |
+| 09 | [Native sign-in](09-auth-native-clients.md) | The API brokers sign-in for native apps; private-use scheme first |
+| 10 | [Model registry](10-model-registry.md) | Tiers, prices and fallbacks as config |
+| 11 | [Tracing and privacy](11-tracing-and-privacy.md) | Metadata-only traces; cost from the Postgres ledger |
+| 12 | [Legal drafting facts](12-legal-drafting-facts.md) | Facts behind the policy drafts |
+| 13 | [Memory architecture 2026](13-memory-architecture-2026.md) | Keep layered sealed memory; add a goal hierarchy, an observation log, a sealed per-user index, document ingestion; batch is not ZDR |
+| 14 | [Evals and testing](14-evals-and-testing.md) | Fix the gate's statistics; 18 in-house suites; calibrated judges; a test pyramid per surface; founder hours |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
+| - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 
 ## Where the reports disagreed, and what was decided
 

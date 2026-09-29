@@ -30,3 +30,7 @@ No stack choice is final until it has an Accepted ADR.
 | [0021](0021-sealed-memory-store-and-in-app-retrieval.md) | Sealed memory store, in-app retrieval, user forget deletes (refines 0006) | Accepted |
 | [0022](0022-staging-on-ecs-fargate-with-opentofu.md) | Staging and production on ECS Fargate and RDS, in OpenTofu | Proposed |
 | [0023](0023-local-quality-gate-instead-of-hosted-ci.md) | A local quality gate instead of hosted CI, for now | Accepted |
+| [0024](0024-life-model-and-goal-hierarchy.md) | Life model: goal hierarchy, full bi-temporal facts, observation log (refines 0006, 0021) | Proposed |
+| [0025](0025-universal-capture-and-document-ingestion.md) | Universal capture: text, voice notes, images, documents, links (refines 0006, 0010, 0012) | Proposed |
+| [0026](0026-sealed-per-user-retrieval-index.md) | Sealed per-user retrieval index and one memory queue per user (refines 0021, 0005) | Proposed |
+| [0027](0027-eval-program-as-release-gate.md) | The eval program is the release gate (refines 0023) | Proposed |

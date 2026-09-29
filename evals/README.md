@@ -1,5 +1,9 @@
 # Evals
 
+What follows is what exists today.
+The replan of 2026-09-29 proposes the next version as the release gate ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md), [report 14](../docs/research/14-evals-and-testing.md)): 18 product suites, code graders first, calibrated judges, three trials per case and paired statistics.
+Known flaws of the current gate, fixed first in Phase B step B0: it compares single runs of 20 to 60 items against a 0.02 tolerance (one flipped answer fails it), the safety rule fails on any single flip, results are not stored per case, and `evals/baseline.json` does not exist until provider keys allow a first run.
+
 ## SakhaMemBench v0
 
 Synthetic memory benchmark (ADR 0006, [report 03 section 8.6](../docs/research/03-memory-and-personalization.md)): 20 personas, each with a year of dated sessions in English, romanised Nepali, Devanagari Nepali or romanised Hindi, and 12 questions.

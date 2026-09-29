@@ -1,7 +1,8 @@
 # System design
 
 Status: target architecture for v1 (first 6-9 months), derived from [../research/00-synthesis.md](../research/00-synthesis.md).
-Built so far (2026-09-26): the raw layer (`users`, `user_keys`, `events`) with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); sign-in (`identities`, `devices`, native broker, [ADR 0019](../adr/0019-native-auth-broker-and-mobile-redirect.md)); the model registry, router and metering (`model_calls`, `user_daily_spend`); metadata-only tracing ([ADR 0020](../adr/0020-metadata-only-tracing.md)). Everything else is still target.
+Built so far (2026-09-29): the raw layer with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); sign-in ([ADR 0019](../adr/0019-native-auth-broker-and-mobile-redirect.md)); the model registry, router, metering and decider; metadata-only tracing ([ADR 0020](../adr/0020-metadata-only-tracing.md)); the sealed memory store with write gate, in-app retrieval, consolidation and compiled pages ([ADR 0021](../adr/0021-sealed-memory-store-and-in-app-retrieval.md)); items, rituals, nudges, approvals, audit log, conversation, Google Calendar read; the web app, the Android app and the desktop pill as text-capture shells.
+Proposed on 2026-09-29 (the replan): the life loop in section 4.5 and ADRs 0024 to 0027; nothing in it is built yet.
 Every component choice links to an ADR; an ADR in Proposed state can still change this page.
 Model and vendor names here are examples; code picks them from the model registry, never by hard-coded id.
 
@@ -146,15 +147,45 @@ Tiers: read-only runs autonomously; reversible writes on the user's own data run
 - Cold path (user's local night, only after activity): merge duplicates, recompile affected pages as delta edits, update the playbook from feedback, lint for contradictions.
 - Read path: stable cached prefix (persona, `core.md`, style summary, tools), then dynamic context; pre-retrieval runs in parallel with STT finishing, under 150 ms, capped at 2-3K tokens.
 - Detail and data model: [03 section 8](../research/03-memory-and-personalization.md).
+- Proposed on 2026-09-29 ([ADR 0026](../adr/0026-sealed-per-user-retrieval-index.md)): a per-session decrypted cache now, then a sealed per-user index (postings, int8 vectors, alias map) before any user passes 5,000 facts; all writers for one user run on one queue with a concurrency of one; consolidation writes a shadow version and promotes it after checks.
+
+### 4.5 The life loop (proposed 2026-09-29)
+
+The second founder brief ([brief-2026-09-29.md](../product/brief-2026-09-29.md)) makes one loop the product: capture anything, understand it against the person's life model, clarify only what blocks, plan, get approval, act, review.
+
+```mermaid
+flowchart LR
+  CAP[Capture<br/>text, voice note, image,<br/>document, link] --> UND[Understand<br/>extract items, facts, goals;<br/>link to the life model]
+  UND --> AMB{Blocking<br/>ambiguity?}
+  AMB -- "in session" --> ASK[Ask one question<br/>with tap choices]
+  AMB -- "person left" --> DEFER[Hold for the next ritual]
+  AMB -- "no, or reversible" --> PLAN
+  ASK --> PLAN[Plan<br/>goal subtree to the day's 3]
+  DEFER --> PLAN
+  PLAN --> APPR{Needs approval?<br/>ADR 0010 tiers}
+  APPR -- yes --> CARD[Approval card<br/>canonical arguments]
+  APPR -- "no (reversible)" --> ACT[Act, with undo]
+  CARD --> ACT
+  ACT --> REV[Review<br/>evening, weekly; feedback<br/>to playbook and evals]
+  REV --> UND
+```
+
+- Capture ([ADR 0025](../adr/0025-universal-capture-and-document-ingestion.md)): one endpoint for every modality; raw bytes sealed in object storage, extracted text sealed per chunk with page and box provenance; documents, screenshots and links are untrusted content read by the quarantined reader.
+- Life model ([ADR 0024](../adr/0024-life-model-and-goal-hierarchy.md)): vision, values, goals, projects, milestones, tasks and routines as one item hierarchy; people as entities; facts bi-temporal with `retired_at`; `vision.md`, `goals/*.md` and `recent.md` pages.
+- Clarify or act: one question per turn at most, three a day outside rituals, chosen by expected information gain; unsolicited items only at boundaries (after a capture, at a ritual, after a calendar event) ([13 section 6](../research/13-memory-architecture-2026.md)).
+- Approvals render the sealed canonical arguments (recipient, full body), never a model's summary of them.
+- Prompt layout, in order: a global block shared by all users (tools, persona, safety policy), a per-user stable block (`core.md`, `style.md`, `vision.md`, `recent.md`, `index.md`), a session block (date, agenda, open commitments, active goal subtree), the conversation, and last the retrieved facts with ids and the exact time; each stable prefix must clear the provider's cache minimum (4,096 tokens on Gemini 3.x Flash and Haiku 4.5) ([13 section 4](../research/13-memory-architecture-2026.md)).
+- Every step has an eval suite and a pass bar before it ships ([ADR 0027](../adr/0027-eval-program-as-release-gate.md), [report 14 section 11](../research/14-evals-and-testing.md)).
 
 ## 5. Data model (summary)
 
 | Group | Tables | Notes |
 |---|---|---|
-| Raw | `events`, `sessions` | Immutable, encrypted content columns |
+| Raw | `events`, `sessions`, `attachments`, `document_chunks` (proposed, ADR 0025) | Immutable, encrypted content columns; file bytes sealed in object storage |
 | Curated | `facts`, `fact_versions`, `entities`, `relations`, `episodes` | Provenance, trust, domain, confidence, validity window, status on every fact |
 | Compiled | `pages`, `playbook_items` | `core.md`, `style.md`, `people/*.md`, `projects/*.md`, `routines.md`, `playbook.md`, `index.md`, `log.md` |
-| Operational | `items` (tasks, reminders, commitments, notes), `extractions`, `goals`, `contacts` | Exact semantics, not memory; a reminder is an item with `remind_at` |
+| Operational | `items` (tasks, reminders, commitments, notes; proposed: vision, values, goals, projects, milestones, routines with `parent_id`, ADR 0024), `extractions`, `contacts` | Exact semantics, not memory; a reminder is an item with `remind_at` |
+| Derived | `memory_index_segments` (proposed, ADR 0026) | Sealed, rebuildable per-user retrieval index |
 | Feedback | `feedback`, `nudges`, `approvals`, `audit_log` | Implicit labels for evals and later distillation |
 | Platform | `users`, `devices`, `connections`, `subscriptions`, `user_keys` | Tokens encrypted with the user's DEK |
 
@@ -163,7 +194,7 @@ All user tables carry `user_id` with row-level security (enabled and forced, sco
 ## 6. Scale and multi-tenancy
 
 - Per-user isolation by `user_id` plus RLS; no per-user databases.
-- Background work is activity-gated and jittered per user; nightly jobs use batch model APIs.
+- Background work is activity-gated and jittered per user; nightly jobs on intimate content use synchronous ZDR endpoints, because the Anthropic and OpenAI batch APIs are not ZDR-eligible ([13 section 7](../research/13-memory-architecture-2026.md)); batch pricing only for content that is not intimate.
 - Prompt caching depends on a stable prefix; `core.md` is regenerated only when a core fact changes.
 - Split the worker process out of the API only when measured load requires it; workflow code does not change.
 - Temporal is the upgrade path for durable execution when a team and more than about 100k active users exist ([04 section 4.4](../research/04-llm-and-agent-stack.md)).

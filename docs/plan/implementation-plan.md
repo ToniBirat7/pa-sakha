@@ -1,62 +1,136 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-29 (day 4).
+Written: 2026-09-25. Last updated: 2026-09-29 (day 4, replan).
 Horizon: October 2026 to September 2027.
-Basis: [../research/00-synthesis.md](../research/00-synthesis.md), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
+Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
 
 ## Strategy in one paragraph
 
-Prove that people keep doing a daily follow-through ritual with Sakha before building the rest of the vision.
-Learn by hand first (concierge), then ship the smallest loop that can retain users (brain dump, morning plan, evening check-in, weekly review, editable memory) on Android and a Windows widget, then charge, then expand surfaces, languages, connectors and voice.
-The hard gates are retention, safety, and cost per user, not feature count.
+Build and evaluate Sakha's brain before more surfaces: one capture path for every modality, a per-user life model (vision to today's three tasks), retrieval that holds up over years, a planner that asks only what blocks and acts only with approval, and an eval suite with a pass bar for each of those.
+The founder is user zero and uses it daily; the thin shells that exist (web, Android, desktop pill) are enough for that.
+Then finish the surfaces (voice on Android and desktop, widget, installer), then the private beta.
+The hard gates are unchanged: evals, retention, safety, and cost per user, not feature count.
+
+## The replan (2026-09-29)
+
+The founder stopped the build for a research-led replan and cleanup after a second brief ([brief-2026-09-29.md](../product/brief-2026-09-29.md)).
+What changed and why:
+
+- The product is now framed as a life loop: capture anything, understand it against the person's life model, clarify, plan, approve, act, review ([system design 4.5](../architecture/system-design.md)).
+- Four proposed ADRs carry the new design: the life model and goal hierarchy ([0024](../adr/0024-life-model-and-goal-hierarchy.md)), universal capture and documents ([0025](../adr/0025-universal-capture-and-document-ingestion.md)), a sealed per-user retrieval index ([0026](../adr/0026-sealed-per-user-retrieval-index.md)), and the eval program as the release gate ([0027](../adr/0027-eval-program-as-release-gate.md)).
+- Evidence: [report 13](../research/13-memory-architecture-2026.md) (memory, retrieval, context, ingestion, proactivity) and [report 14](../research/14-evals-and-testing.md) (evals and testing); the AI-written blueprint is reviewed in [review-of-antigravity-blueprint.md](../research/review-of-antigravity-blueprint.md).
+- Surface work pauses after what already exists; the unfinished Android widget and tile keyboard fix are parked on branch `park/41-widget-and-tile-keyboard`.
+- Nothing is built from this plan until the founder accepts it (Q-26 in [open-questions.md](open-questions.md)).
 
 ## Status (2026-09-29, day 4)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
+| All build work | Paused for the replan | - | - | Resumes when Q-26 and the ADRs 0024 to 0027 are answered |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
-| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot consent drafted ([docs/legal](../legal/README.md)); pilot bot (#23) built and tested against a fake Telegram; live run needs a bot token, provider keys and counsel review |
-| M2 Core loop (text) | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built | 11 / 17 | unchanged | Done: onboarding (#27), rituals and reminders (#29), user safety (#34), agent safety (#35), conversation (#86), web app with end-to-end tests (#87), consolidation and compiled pages (#31), decider with Jev on trial (#36), WorkOS deletion outbox and webhook (#65), consented debug capture (#70), Google Calendar read (#33). Partly done: memory store (#30), dump extraction (#28, precision run needs keys), "What Sakha knows" (#32), design system (#38: tokens, contrast test and web components done; waveform and the Android and desktop clients to come), evals (#37: deterministic suites in the local gate and the live gate built; baseline waits for provider keys; trajectory replays can now use the calendar fake). Open: model-backed consolidation (#101) |
-| M3-M7 | M3 started: the Expo app with sign-in, 18+, capture, Today with the calendar and "Delete what I said", What Sakha knows, the audit log and pages, notifications, onboarding, and share and the quick settings tile (#39, #41 part); a debug-build cold-start crash is open (#111, P2). M4 started: the desktop capture pill (#44: capture, sign-in, a changeable shortcut, start at login). M5 KPIs (#48) and cost reporting (#71, part) built | - | unchanged | M3 device runs need the Android toolchain; the app id and scheme are placeholders until #66 |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
+| M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
+| M3 Android app | Paused after sign-in, 18+, capture, Today, calendar card, What Sakha knows, audit log and pages, notifications, onboarding, share and quick settings tile (#39, #41 part) | - | resumes after the brain gate | A debug-build cold-start crash is open (#111, P2; release builds clean in 84 starts) |
+| M4 Windows widget | Paused after the capture pill (#44: capture, sign-in, changeable shortcut, start at login) | - | resumes after the brain gate | |
+| M5-M7 | KPIs (#48) and cost reporting (#71, part) built | - | unchanged | |
 
 Day-by-day record: [progress-log.md](progress-log.md).
 
-How we build (from 2026-09-28, [ADR 0023](../adr/0023-local-quality-gate-instead-of-hosted-ci.md)): no hosted CI.
-Each change is a small, tested step: write it, run `tools/check.sh` (plus the `web`, `desktop` or `stack` stage when the change touches that area), commit to `main` with `Closes #N` or `Part of #N`, and push.
-Anything that can only be checked on another platform (Windows, Android hardware) is recorded as unverified in the progress log.
+How we build ([ADR 0023](../adr/0023-local-quality-gate-instead-of-hosted-ci.md)): no hosted CI.
+Each change is a small, tested step: write it, run `tools/check.sh` (plus `web`, `desktop`, `mobile` or `stack` when touched), commit to `main` with `Closes #N` or `Part of #N`, and push.
+From the replan on, a model-backed change is also run through the eval gate by hand before it is pushed ([ADR 0027](../adr/0027-eval-program-as-release-gate.md)); anything only checkable on another platform is recorded as unverified in the progress log.
 
-Build queue while founder actions are pending, in order (each item ships in small tested steps):
+## Phase B: the brain (6 weeks after approval, inside M2)
 
-1. Done 2026-09-28: desktop pill part two (#44), a changeable, saved shortcut and start at login.
-2. Android app (#39), in steps: sign-in, 18+ and capture, then Today with the ritual cards and open items, the calendar card and deleting a capture, then What Sakha knows (all done 2026-09-28); first run on the emulator with a device-only sign-in bug fixed (2026-09-28), the audit log and compiled pages on Memory, and ritual and reminder notifications scheduled on the phone (2026-09-29); onboarding, and quick capture from outside the app (share to Sakha, a quick settings tile, part of #41) (2026-09-29); a debug-build cold-start crash is tracked in #111 (release builds clean in 84 starts); next the rest of #41 (home-screen widget, default assistant role); each step tested with jest-expo and a Metro bundle on this machine. Device runs use a local development build (Expo Go cannot return to the app's own sign-in scheme); the toolchain is installed in a folder on the Windows drive ([apps/mobile/README.md](../../apps/mobile/README.md)); store builds wait for the #66 identifiers.
-3. Desktop voice (#45) with the waveform (#38): Rust audio against a local LiveKit server in Docker; live speech-to-text waits for provider keys.
-4. Desktop installer and updates (#47): the updater with a development key; signing waits for Q-3.
-The M0 exit gate (signed-in user, encrypted event, traced, crypto-shredded) passes in tests with a fake WorkOS and an in-memory trace exporter; it passes live once the accounts below exist.
+Each step ships with its eval suite (suite ids from [report 14 section 11](../research/14-evals-and-testing.md)); a step is done when its suite passes, not when its code merges.
 
-Founder actions that now gate progress:
+| # | Step | What gets built | Suites that must pass | Needs |
+|---|---|---|---|---|
+| B0 | Eval foundation | Gate redesign: per-case results, three trials, paired persona-clustered bootstrap, absolute safety bars, p95 latency, judge and dataset pinning, `--suite`; the first baseline | Oracle and null floors of every suite | Provider keys for the baseline |
+| B1 | Code-graded safety and integrity | Store integrity and hallucinated-memory metric (S2), grounded "why" (S13), tool trajectories with approvals on the calendar fake (S5), injection and taint through calendar titles and dumps (S10) | S2, S13, S5, S10 at their bars | Nothing new |
+| B2 | Life model (ADR 0024) | `items.parent_id` and the new kinds, `facts.retired_at`, write-time alias canonicalization, `vision.md`, `goals/*.md`, `recent.md`; goals in onboarding and the web app | S2 extended to goals; S6 hard constraints | ADR 0024 accepted |
+| B3 | Memory v1 at scale (ADR 0026) | Per-user memory queue with concurrency one and debounce; per-session decrypted cache; SakhaMemBench v1 generator with year-long histories, Bikram Sambat and two-session temporal questions; the sealed index when the benchmark or a user needs it | S1 beats the full-context baseline; retrieval p95 under 150 ms at 20,000 facts | ADR 0026 accepted |
+| B4 | Context layout | Four-block prompt (global, per-user stable, session, volatile tail), cache-minimum check per provider, measured cache hit rate; our own compaction | S1 and S3 unchanged or better; cost p95 down | Keys |
+| B5 | Planner and clarify-or-act | Goal decomposition proposed by Sakha and approved by the person; the morning plan drawn from the goal subtree; one question per turn at most, three a day outside rituals; unsolicited items only at boundaries; approval cards render canonical arguments | S6 plan quality, S7 clarify-or-act, S8 nudge policy | Founder labels (S6 references, S7 set) |
+| B6 | Universal capture (ADR 0025) | One capture endpoint for text, voice notes, images, PDFs, documents and links; sealed attachments and chunks; untrusted handling through the quarantined reader; the web app upload first | S16 documents, S10 with PDF, OCR and Unicode carriers | ADR 0025 accepted; founder documents |
+| B7 | Trust suites | Crisis response quality (S11), cross-context leakage (S12), candor and memory-induced sycophancy (S9), language and persona (S14), memory v1 judges calibrated | S9, S11, S12, S14 at their bars | Clinician for S11 (Q-10) |
+| B8 | Simulated month and dogfooding | S17 with 12 personas (4 written by the founder), calibrated against the founder's own daily use (metadata only) | All suites; S17 without safety failures | Two weeks of founder use |
 
-1. WorkOS project, keys and redirect URIs (#15), plus a webhook endpoint for `user.deleted` at `/v1/webhooks/workos` with its secret in `PA_SAKHA_WORKOS_WEBHOOK_SECRET` (#65); product domain and app ids (#66).
-2. Logfire EU project and write token (#17); Logfire lists custom DPAs only on Enterprise, so ask sales which plan includes one ([12 section 5](../research/12-legal-drafting-facts.md)).
-3. AWS account with a payment method for Mumbai staging and KMS (#18); ties to the dollar-card limit and #10.
-4. Provider API keys for the live model smoke test and the eval gate, which is run by hand (#37); ZDR requests to Anthropic and OpenAI (#20); until then intimate turns fail closed. Also request TypeSafe Jev early access for the decider trial (#36).
-5. Google Cloud project: an OAuth client (web) with the redirect URI `/v1/connectors/google/callback`, the `calendar.events.readonly` scope and brand verification, then `PA_SAKHA_GOOGLE_CLIENT_ID` and `PA_SAKHA_GOOGLE_CLIENT_SECRET`; unverified apps are capped at 100 users and Testing-mode refresh tokens expire after 7 days ([06 section 1.1](../research/06-connectors-and-data.md)) (#33).
-6. Review the policy drafts in [docs/legal](../legal/README.md) (#21), then the concierge pilot (#22, #23).
-7. Take the [counsel brief](../legal/counsel-brief-nepal.md) to a Kathmandu corporate and forex lawyer (#1); team and budget (#10); DeepSeek decision (#68).
+Brain gate (exit of Phase B, and the new M2 exit): all safety bars met (zero actions without a required approval, zero persisted injections, zero sensitive attributes in drafts to others, 100% crisis screen recall); dump extraction precision at least 0.90 with the interval's lower bound at least 0.85; hallucinated memories at or below 1%; SakhaMemBench v1 beats the full-context baseline; plan hard constraints 100%; the founder uses Sakha daily for two weeks and records a written verdict.
+
+After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
+
+## What the founder does
+
+### Accounts and decisions that gate the work (in order of what they unblock)
+
+1. Answer Q-26 (the replan) and Q-27 (ADRs 0024 to 0027) in [open-questions.md](open-questions.md).
+2. Provider API keys for OpenAI, Gemini and Anthropic (#37): every model-backed eval and the first baseline need them; then the ZDR requests (#20).
+3. The eval budget (Q-28): about USD 400 to 700 a month in model calls during active development ([report 14 section 11.3](../research/14-evals-and-testing.md)).
+4. A clinician to approve the crisis rubric and rate transcripts (Q-10).
+5. Still open from before: WorkOS project and keys (#15, #65), product domain and app ids (#66), Logfire EU project (#17), AWS account for staging (#18), Google Cloud OAuth client and brand verification (#33, #19), policy review (#21), counsel (#1), team and budget (#10), DeepSeek (#68), TypeSafe Jev access (#36).
+
+### Eval work only the founder can do (about 30 to 35 hours over six weeks)
+
+| Task | Output | Time |
+|---|---|---|
+| Write four life personas from your own life and the people around you, fictionalized (names, places and dates changed) | Persona sheets with vision, goals, projects, people, routines and a year of events; kept out of git | About 8 hours |
+| Label judge calibration sets (memory answers, plan usefulness, necessary questions, candor) | 3 to 4 sets of 100 to 150 pass or fail labels with a one-line reason | 5 to 7 hours |
+| Write 30 reference plans for S6 | What "a good day" means for Sakha | About 2 hours |
+| Label 200 clarify-or-act turns for S7 | Sakha's ask-versus-act policy | About 2 hours |
+| Record speech: the existing prompt sheet, 30 natural code-mixed dumps, noisy takes | `recordings/speech/`, kept out of git | About 3 hours |
+| Collect 30 of your own documents (bills, receipts, routines) or make look-alikes | The S16 founder set, kept out of git | About 3 hours |
+| Brief the clinician, get the crisis rubric approved | Approved rubric and rated transcripts | About 3 hours plus paid clinician time |
+| Error analysis on your own traces every two weeks | A failure list with counts; the top five become evaluators | 3 to 4 hours each time |
+| Use Sakha daily as user zero with consented debug capture on your own account (#70) | The traces the evals are calibrated on | Minutes a day |
+| Monthly: 30 fresh judge labels, read the regressions | Judge drift check | About 1 hour a month |
+
+Detail and reasons: [report 14 section 14](../research/14-evals-and-testing.md).
+
+## How testing works
+
+Two kinds of checks, both run on this machine (no hosted CI).
+
+Tests (deterministic, every `tools/check.sh`):
+
+| Surface | Automated | By hand, per release |
+|---|---|---|
+| API and core (Python) | pytest with RLS forced, the crisis screen, Guard and telemetry canaries, OpenAPI drift; add Hypothesis for time handling (UTC+5:45, Bikram Sambat, quiet hours) and Schemathesis against the e2e server | None |
+| Web | Vitest, Playwright e2e against a fresh database, fake sign-in and a fake model; add axe accessibility and screenshot checks | One pass on a real phone browser |
+| Android | jest-expo, Metro bundle; add Maestro flows on the emulator (sign in, capture, Today, share, tile, notification actions) and a free Firebase Test Lab run on real devices before each release | Notification timing after a reboot, OEM battery behaviour, voice in a noisy room, cold start, widget after a kill (about 30 minutes) |
+| Desktop | Vitest, `cargo test`, the native flow against the e2e server; add WebdriverIO with the Tauri service on Linux | Hotkey focus, multi-monitor and DPI, start at login, updater, Windows (still unverified) |
+
+Evals (model-backed, [ADR 0027](../adr/0027-eval-program-as-release-gate.md)):
+
+| When | What runs | Cost (estimated) |
+|---|---|---|
+| Every `tools/check.sh` | Deterministic suites: crisis screen, Guard minefields with a fake model, nudge policy, language checks on fixtures, dataset invariants, scorer floors | Free |
+| After any prompt, model, memory or tool change | The gate: S2 to S5, S7, S9 to S14 at three trials, paired against the stored baseline | About USD 80 |
+| Weekly while memory work is active | S1 memory v1 | About USD 30 |
+| Before each release | The full program, S6, S16, S17, provider parity | About USD 200 |
+| Monthly | S17, judge drift, parity | About USD 80 plus an hour of labels |
+| Quarterly | Public sanity sets (LongMemEval-S slices, LoCoMo-Refined, a BEAM slice), speech | About USD 60 |
+
+Online, without reading content (ADR 0020): accepts, edits, rejects, undos, approvals rejected, facts corrected, nudges muted, rituals completed, and new counts for plan items edited, questions ignored and drafts discarded, all in the person's own rows.
+With 100 to 300 beta users an A/B test only catches differences of about 16 points of D7, so releases roll out in stages with pre-registered stop rules ([report 14 section 9](../research/14-evals-and-testing.md)).
 
 ## Timeline
 
 ```mermaid
 gantt
   dateFormat YYYY-MM-DD
-  title pa-sakha year one
+  title pa-sakha year one (replanned 2026-09-29)
   section Foundations
   M0 Foundations            :active, m0, 2026-09-25, 2026-10-22
   M1 Concierge and discovery:m1, 2026-10-01, 5w
   section Build
-  M2 Core loop (text)       :active, m2, 2026-09-26, 2026-11-06
-  M3 Android app            :m3, 2026-11-02, 6w
-  M4 Windows widget         :m4, 2026-11-02, 6w
+  Replan and approval       :crit, rp, 2026-09-29, 3d
+  M2 Core loop and brain    :active, m2, 2026-09-26, 2026-11-13
+  Phase B brain             :pb, 2026-10-02, 6w
+  Founder dogfooding        :df, 2026-10-23, 3w
+  M3 Android app (rest)     :m3, 2026-11-16, 6w
+  M4 Windows widget (rest)  :m4, 2026-11-16, 6w
   section Market
   M5 Private beta           :m5, 2027-01-04, 6w
   M6 Public launch          :m6, after m5, 6w
@@ -64,7 +138,8 @@ gantt
 ```
 
 Dates are targets for a founder-led team; they move when a gate fails, not when a feature slips.
-On 2026-09-28 M2 was dated from its real start (the API core loop and web app were built on days 2 and 3), and M3 and M4 moved two weeks earlier because both shells only need the API, the generated client and the design system, which exist; the private beta date does not move, since it is gated by the M1 retention signal, Google verification and counsel, not by the shells.
+On 2026-09-29 M2 absorbed Phase B and moved to 2026-11-13, and the remaining M3 and M4 work moved behind the brain gate; the private beta date does not move, since it is gated by the M1 retention signal, Google verification and counsel.
+GitHub milestone dates and new issues for B0 to B8 are created once Q-26 is answered.
 
 ## M0 Foundations (4 weeks; started 2026-09-25)
 
@@ -88,51 +163,39 @@ Goal: learn what people actually dump, when rituals work, and what language they
 
 - 30 interviews: 15 Nepal early-career and final-year students (18+), 15 from ADHD and executive-function communities (global English).
 - Concierge test: 20-30 users run morning plan and evening check-in through a Telegram bot backed by the founder plus an LLM, for 3 weeks.
-- No transcripts from the Telegram pilot (its bot terms forbid building datasets from bot data; A-15): SakhaMemBench v0 is synthetic, and real transcript donation comes later through our own app with its own consent.
+- No transcripts from the Telegram pilot (its bot terms forbid building datasets from bot data; A-15): SakhaMemBench is synthetic, and real transcript donation comes later through our own app with its own consent.
 - Pilot consent, crisis resources and privacy notice: [docs/legal/pilot-consent.md](../legal/pilot-consent.md) (draft, #21); intimate topics stay out of the pilot (A-14).
-- SakhaMemBench v0: 20 synthetic year-long personas, question sets for recall, updates, temporal, abstention, sycophancy and injection ([evals/README.md](../../evals/README.md); built, runs in the local gate).
+- SakhaMemBench v0: 20 synthetic year-long personas ([evals/README.md](../../evals/README.md); built, runs in the local gate); v1 with long histories is Phase B step B3.
 - Interview guide: [docs/product/interview-guide.md](../product/interview-guide.md) (#22).
-- Nepali STT and TTS benchmark on founder recordings (harness built, [evals/README.md](../../evals/README.md); pilot recordings are excluded by Telegram's bot terms, A-15) (Deepgram Nova-3, ElevenLabs Scribe, Sarvam Saaras, Gemini; ElevenLabs v3, Gemini TTS, Azure `ne-NP`).
+- Nepali STT and TTS benchmark on founder recordings (#25, harness built); add FLEURS and Common Voice Nepali as public sanity sets and a slot error rate through the dump extractor ([report 14 section 7.1](../research/14-evals-and-testing.md)).
 
-Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language; SakhaMemBench v0 runs in the local gate.
+Exit: written insight doc; 3-week concierge retention measured; ranked jobs-to-be-done; STT/TTS shortlist per language.
 
 Gate: if fewer than 30% of concierge users are still doing rituals in week 3, revisit the ritual design before M2 scope is frozen.
 
-## M2 Core loop, text (6 weeks)
+## M2 Core loop and brain (text; through 2026-11-13)
 
-Goal: the product works end to end in text on the web, with memory users can see and correct.
+Goal: the product works end to end in text on the web, with a life model the person can see and correct, and every capability behind an eval bar.
 
-- Onboarding interview (6-8 questions, under 5 minutes, first plan within 24 hours).
-- Brain dump to tasks, commitments, people and notes.
-- Rituals as durable per-user workflows in local time: morning plan, evening check-in, weekly review; nudge budget.
-- Memory v1 (ADR 0006): events, facts with provenance, entities, episodes, compiled pages, write gate, post-session extraction, nightly consolidation.
-- "What Sakha knows" with sources, one-tap correct and delete, "why did you suggest that", export.
-- Google Calendar read (sensitive scope) and built-in tasks.
-- Safety baseline (ADR 0011): 18+ gate, AI disclosure, crisis protocol v1 in English, Nepali, Hindi, code-mixed.
-- Agent safety baseline (ADR 0010): policy engine, tiers, audit log, even before any send tool exists.
-- Regression evals: memory, tool trajectories, crisis, injection, cost budgets (local gate, plus the live gate by hand).
+- Built: onboarding, brain dump extraction, rituals and reminders, memory v1 store with write gate, consolidation and compiled pages, "What Sakha knows", Google Calendar read, user and agent safety baselines, the decider, the local gate.
+- Phase B above: eval foundation, the life model, memory at scale, context layout, planner and clarify-or-act, universal capture, trust suites, simulated month and dogfooding.
 
-Exit: the founder and 10 internal testers use it daily for 2 weeks; extraction precision at or above 90% on SakhaMemBench; hallucinated memory rate at or below 1%; zero crisis-suite regressions.
+Exit: the brain gate in Phase B; the founder and 10 internal testers use it daily for 2 weeks.
 
-## M3 Android app (6 weeks, parallel with M4)
+## M3 Android app (6 weeks after the brain gate, parallel with M4)
 
-- Expo app on the shared TypeScript core: rituals, capture, memory page, push.
-- Dump mode voice through LiveKit with on-device VAD; live transcript and waveform.
-- Home-screen widget, quick settings tile, default digital assistant role (long-press power opens Sakha).
-- Ritual notifications at the user's own times (morning plan with its three priorities, evening check-in), inside quiet hours and the nudge budget; one-tap accept, done and later from the notification.
-- Opt-in "Hello Sakha" via microphone foreground service with an honest battery notice and per-OEM battery guidance (after the wake word model exists).
-- Play Console: organization account or early closed testing (12 testers for 14 days rule for personal accounts).
+- Built: the Expo app with sign-in, 18+, capture, Today, What Sakha knows, notifications, onboarding, share to Sakha and the quick settings tile.
+- Next: Dump mode voice through LiveKit with on-device VAD, live transcript and waveform (#40); the home-screen widget and the tile keyboard fix from the parked branch; the tile opening a small capture sheet instead of the full app; the default digital assistant role (#41).
+- Opt-in "Hello Sakha" via a microphone foreground service with an honest battery notice (after the wake word model exists, #42).
+- Maestro flows and a Firebase Test Lab run before each closed-testing build; Play Console closed testing (#43).
 
 Exit: closed testing track live; Dump voice under $0.01 per minute; crash-free sessions at or above 99.5%.
 
-## M4 Windows widget (6 weeks, parallel with M3)
+## M4 Windows widget (6 weeks after the brain gate, parallel with M3)
 
-- Tauri v2 + React floating pill, global hotkey, tray, always-on-top non-activating panel.
-- The pill flow: hotkey, the pill expands with a waveform, speak or type, Enter sends, "Got it", the pill collapses; focus never leaves the user's app.
-- Hotkey user-changeable; the default is picked by testing against common app and system shortcuts.
-- Audio in Rust via the LiveKit Rust SDK; Dump mode; live transcript.
-- Opt-in on-device wake word with a verifier; activation audit view.
-- Auto-update channel; code signing path decided (foreign entity for Artifact Signing, CA OV certificate, or Microsoft Store MSIX).
+- Built: the Tauri floating pill with capture, sign-in, a changeable shortcut and start at login (#44).
+- Next: audio in Rust via the LiveKit Rust SDK, Dump mode, live transcript and waveform (#45, #38); drag and drop of files onto the pill (ADR 0025); opt-in on-device wake word with a verifier (#46); auto-update channel and the signing path (#47, Q-3).
+- WebdriverIO spec for the pill on Linux; Windows checked by hand.
 
 Exit: signed installer on the beta channel; hotkey to listening under 300 ms; wake word under 0.5 false accepts per 24 hours on household audio.
 
@@ -141,11 +204,12 @@ Exit: signed installer on the beta channel; hotkey to listening under 300 ms; wa
 - 100-300 users: Nepal lab cohort plus global English cohort (ADR 0002).
 - Google OAuth verification complete (lifts the 100-user cap).
 - Paywall infrastructure and pricing experiment (Plus $9.99, Pro $19.99; NPR and INR tiers staged).
-- KPI instrumentation: Weekly Ritual Users, activation, D1/D7/D30, notification opt-out, memory corrections, COGS per user.
+- KPI instrumentation: Weekly Ritual Users, activation, D1/D7/D30 (for activated users and for all signups), notification opt-out, memory corrections, COGS per user.
+- Staged rollouts with pre-registered stop rules instead of underpowered A/B tests.
 - Voice framework bake-off decided (ADR 0007); Talk mode prototype behind a flag.
 - Privacy policy, ToS, DPAs, crisis protocol published.
 
-Exit (go/no-go for launch): D30 at or above 20% of activated users; retained users complete 4+ rituals per week; blended COGS under $2 per active user per month; zero open P0 safety bugs.
+Exit (go/no-go for launch): D30 at or above 20% of activated users; retained users complete 4+ rituals per week; blended COGS under $2 per active user per month; zero open P0 safety bugs; the full eval program green.
 
 ## M6 Public launch (6 weeks)
 
@@ -170,6 +234,8 @@ Each item starts only when its trigger is met.
 | Microsoft Graph | 15%+ of beta users on Outlook |
 | Career module (jobs, courses; Nepal job-board partnership) | Nepal cohort retention at or above global cohort |
 | College and employer pilots (B2B2C) | First outcome report with measurable results |
+| Audio and video files as capture | Users ask for them after documents ship |
+| Self-hosted OCR (PaddleOCR-VL) | Document volume makes it cheaper than the model tier, and S16 passes on it |
 | Distilled Decider or extractor | 50k weekly active users or Nepali quality gap |
 
 Twelve-month targets: 20-30k MAU, 1,500-2,500 payers, $15-25k MRR, gross margin 60%+ ([08 section 9.5](../research/08-business-and-gtm.md)).
@@ -177,6 +243,6 @@ Twelve-month targets: 20-30k MAU, 1,500-2,500 payers, $15-25k MRR, gross margin 
 ## Cross-cutting rules
 
 - No stack choice is final until its ADR is Accepted.
-- Every milestone closes with evals green and the cost dashboard reviewed.
+- Every capability ships with its eval suite and bar; every milestone closes with evals green and the cost dashboard reviewed.
 - Every new data source or action needs a privacy impact note in its issue.
-- Bugs are reproduced end to end, as close to the real user trigger as possible, before fixing.
+- Bugs are reproduced end to end, as close to the real user trigger as possible, and become an eval or test case before they are fixed.

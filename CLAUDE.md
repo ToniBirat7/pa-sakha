@@ -1,6 +1,6 @@
 # pa-sakha
 
-M2 (text core loop) finishing, M3 (Android) and M4 (desktop) started. Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
+Build paused on 2026-09-29 for a replan: nothing new is built until the founder answers Q-26 and Q-27 (docs/plan/open-questions.md); next is Phase B, the brain, with every capability behind an eval bar (ADR 0027). Unfinished Android widget work is on branch park/41-widget-and-tile-keyboard. Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
 
 ## Commands
 

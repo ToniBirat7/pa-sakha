@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-09-29 - Day 4: Android on the emulator
+## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume
 
@@ -54,6 +54,36 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 26. Counted over cold starts with no UI polling: the debug build crashed 3 in 24 on a Today with open items, 0 in 24 on an empty Today and 0 in 24 on onboarding; replacing expo-router's native `Stack` with `Slot` did not help (6 in 24).
 27. A release build (JavaScript bundled, no Metro) crashed 0 in 60 on the same Today with items, and 0 in 24 on onboarding: at the debug rate, 0 in 60 has a chance of about 0.03%. The crash is a debug-build problem on this emulator; #111 is lowered to P2 and stays open for the same count on a phone.
 28. The onboarding clock dialog moved from the deprecated `onChange` to `onValueChange` (Metro warned on every open); on the emulator, OK sets the time (06:30) and Cancel keeps the old one.
+
+### Home-screen widget and the tile keyboard (#41, parked)
+
+29. A home-screen widget ("Dump anything to Sakha", a 4x1 pill in light and dark from the design tokens) opens Sakha on Today with the capture box focused; it works from a cold start and while the app is open.
+30. The quick settings tile focuses the box, but after the app went to the background with the box focused, the keyboard came up in only 5 of 8 tile taps; a failing run showed no keyboard request from the app at all, so the arrival is not reaching the capture box every time. The root cause is not found; a native `showKeyboard` and a foreground event were tried and are unproven.
+31. The founder stopped the build before this was finished: the widget and keyboard work is committed on branch `park/41-widget-and-tile-keyboard` (pushed, not merged), and `main` keeps the share target and tile from item 20.
+
+### The replan (founder stopped the build)
+
+32. The founder sent a second brief ([brief-2026-09-29.md](../product/brief-2026-09-29.md), verbatim) and an AI-written blueprint, asked for deep research and a replan with evals as the first question, a cleanup, and at most two research agents.
+33. Two research agents ran: memory, retrieval, context and ingestion ([report 13](../research/13-memory-architecture-2026.md)), and evals and testing ([report 14](../research/14-evals-and-testing.md)); their claims about this repo were checked (the gate's 0.02 tolerance and missing baseline, 7 KB per SakhaMemBench persona) and five load-bearing sources were opened (HaluMem, the LoCoMo audit, K-Bench, Anthropic's retention table, Gemma 4 docs).
+34. Measured here: decrypting, parsing and tokenizing sealed facts takes 25 ms for 2,000, 277 ms for 20,000 and 1.45 s for 100,000 on this laptop, before the database fetch; retrieval must change before years of history arrive.
+35. Found: Anthropic's and OpenAI's batch APIs are not covered by zero data retention (Anthropic keeps batches 29 days), while the system design planned nightly jobs on batch; the design now routes intimate nightly work to synchronous ZDR endpoints, and the cost model needs a re-run.
+36. The blueprint was reviewed item by item ([review-of-antigravity-blueprint.md](../research/review-of-antigravity-blueprint.md), digest in [inputs](../research/inputs/antigravity-blueprint-digest.md)): kept the goal ladder, the ask-or-act regimes, dreaming as a shadow version and document provenance; corrected its test counts (49 Android and 11 web tests, not 18 and 22), stale models, the founder's Atri Code speed (5-8 tokens per second per the CV, not 14-21) and the Zep claim; dropped emotion inference from voice (EU AI Act Article 5(1)(f) and 50(3)) and founder review of user profiles.
+37. Written: four proposed ADRs (0024 life model and goal hierarchy, 0025 universal capture and documents, 0026 sealed per-user retrieval index, 0027 the eval program as the release gate), the synthesis replan section, the life loop in the system design (section 4.5), the life model in the vision, and a rewritten [implementation plan](implementation-plan.md) (Phase B, the brain gate, the founder's work with hours, how testing works).
+38. New founder questions Q-26 to Q-34 in [open-questions.md](open-questions.md); nothing new is built until Q-26 and Q-27 are answered.
+
+### Cleanup
+
+39. Stopped Metro, the e2e server, the emulator, the Gradle daemon, adb and the local Postgres container.
+40. Deleted only regenerable output that belongs to this project: the Android build output on the toolchain drive (6.8 GB) and its scratch folder, the generated `apps/mobile/android`, web and desktop `dist`, Playwright results, and Python caches; kept the SDK, emulator image, Gradle cache, `node_modules` and the virtual environment. Docker build cache and images that may belong to other projects were left alone (Q-34).
+
+### End of day and resume here
+
+41. `main` is at the replan commit; the local gate's docs stage passes.
+42. Resume here, in order:
+    1. Read the founder's answers to Q-26 to Q-34.
+    2. If the replan is accepted: create issues for Phase B steps B0 to B8 under M2, re-date the GitHub milestones, mark the accepted ADRs, and start B0 (gate redesign) and B1 (code-graded suites), which need no new decisions.
+    3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
+    4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 
 ## 2026-09-28 - Day 3: the web app
 
