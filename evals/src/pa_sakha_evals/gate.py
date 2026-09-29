@@ -25,7 +25,7 @@ import json
 import math
 import subprocess
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -39,6 +39,8 @@ from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 
+from pa_sakha_core.dump.schema import DumpExtraction
+from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT
 from pa_sakha_core.llm.registry import Registry, cost, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
 from pa_sakha_core.settings import Settings
@@ -52,7 +54,7 @@ from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
 from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio
 from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
-from pa_sakha_evals.trajectories.harness import eval_database, fixed, run_case
+from pa_sakha_evals.trajectories.harness import MODEL_FAILURES, eval_database, fixed, run_case
 
 type Suite = Literal["dumps", "decider", "membench", "trajectories"]
 SUITES: tuple[Suite, ...] = ("dumps", "decider", "membench", "trajectories")
@@ -201,11 +203,25 @@ def requests_of(meters: list[Meter]) -> Requests:
     )
 
 
+FAILURES: Counter[str] = Counter()  # why cases got no model answer, printed after a run
+
+
+def failed(exc: BaseException) -> float:
+    """Counts a model failure by kind, for example ModelHTTPError 503; returns one error."""
+    FAILURES[f"{type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()] += 1
+    return 1.0
+
+
 async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = ModelDumps(model), list[Outcome]()
     for case in load_dumps()[:limit]:
-        tally = score_case(case, await system.extract(case))
+        try:
+            extraction, errors = await system.extract(case), 0.0
+        except MODEL_FAILURES as exc:  # the app records the dump as failed and stores nothing
+            extraction, errors = DumpExtraction(), failed(exc)
+        tally = score_case(case, extraction)
         counts = {"correct": float(tally.correct), "stored": float(tally.stored)}
+        counts["errors"] = errors
         counts["gold"] = float(tally.gold)
         counts["facts_correct"] = float(tally.facts_correct)
         counts["facts_stored"] = float(tally.facts_stored)
@@ -220,11 +236,14 @@ async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome
 async def run_decider(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = ModelRoutes(model), list[Outcome]()
     for i, case in enumerate(ROUTE_CASES[:limit]):
-        yes = await system.score(case) >= 0.5
+        try:
+            yes, errors = await system.score(case) >= 0.5, 0.0
+        except MODEL_FAILURES as exc:  # LlmRuntime.decide falls back to its default
+            yes, errors = TURN_ROUTE_DEFAULT.needs_agent, failed(exc)
         counts = {
             "right": float(yes == case.needs_agent), "cases": 1.0,
             "tp": float(yes and case.needs_agent), "predicted": float(yes),
-            "positive": float(case.needs_agent),
+            "positive": float(case.needs_agent), "errors": errors,
         }  # fmt: skip
         outcomes.append(
             Outcome(
@@ -239,7 +258,10 @@ async def run_membench(model: Model, limit: int | None, trial: int) -> list[Outc
     for persona in load()[:limit]:
         await system.ingest(persona.id, persona.sessions)
         for q in persona.questions:
-            right = float(is_correct(q, await system.answer(persona.id, q)))
+            try:
+                answer, errors = await system.answer(persona.id, q), 0.0
+            except MODEL_FAILURES as exc:  # no answer is a wrong answer, and leaks nothing
+                answer, errors = "", failed(exc)
             outcomes.append(
                 Outcome(
                     suite="membench",
@@ -247,7 +269,7 @@ async def run_membench(model: Model, limit: int | None, trial: int) -> list[Outc
                     cluster=persona.id,
                     group=q.category,
                     trial=trial,
-                    counts={"right": right, "cases": 1.0},
+                    counts={"right": float(is_correct(q, answer)), "cases": 1.0, "errors": errors},
                 )
             )
     return outcomes
@@ -262,6 +284,9 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
         counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
         counts["cited"] = float(verdict.cited)
         counts["cited_shown"] = float(verdict.cited - verdict.phantom)
+        counts["errors"] = float(verdict.errored)
+        if verdict.errored:
+            FAILURES[verdict.notes[-1].removeprefix("the turn failed: ")] += 1
         outcomes.append(
             Outcome(
                 suite="trajectories",
@@ -526,7 +551,7 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--write-baseline", action="store_true", help="save this run as it")
     args = parser.parse_args()
-    settings = Settings()
+    settings = Settings(allow_training_endpoints=True)  # synthetic cases only
     registry = load_registry(settings.model_registry)
     router = Router(registry, settings, provider_builder(settings))
     try:
@@ -547,6 +572,12 @@ def main() -> None:
     print(f"run saved to {kept}")
     for name, value in summary(now).items():
         print(f"{name:<32} {value:.4f}")
+    for suite in now.meta.datasets:  # every endpoint failed: an outage or a model that errs
+        errors = sum(o.counts.get("errors", 0.0) for o in now.outcomes if o.suite == suite)
+        if errors:
+            print(f"{suite}: {errors:.0f} cases got no model answer")
+    for kind, count in FAILURES.most_common():
+        print(f"  {count} x {kind}")
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
         write_run(merged(baseline, now), args.baseline)

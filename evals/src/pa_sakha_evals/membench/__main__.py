@@ -32,7 +32,7 @@ from pa_sakha_evals.membench.systems import (
 
 
 def _model(tier: str) -> Model:
-    settings = Settings()
+    settings = Settings(allow_training_endpoints=True)  # synthetic cases only
     router = Router(load_registry(settings.model_registry), settings, provider_builder(settings))
     # Synthetic data only, so a non-ZDR route is fine here (A-15).
     return router.model(tier, intimate=False)  # pyright: ignore[reportArgumentType]

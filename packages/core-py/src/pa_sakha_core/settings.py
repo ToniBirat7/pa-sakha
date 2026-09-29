@@ -1,8 +1,8 @@
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 Environment = Literal["local", "test", "staging", "production"]
 
@@ -51,16 +51,31 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
     typesafe_api_key: SecretStr | None = None
+    # Comma-separated key lists, used in turn (llm/keys.py); the single Gemini key joins its list.
+    gemini_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    mistral_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # Put each tier's `trial` endpoints ahead of its chain (ADR 0004: Jev behind a flag).
     model_trials: bool = False
     # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
     allow_non_zdr_intimate: bool = False
+    # Lets any turn use endpoints that train on or show humans what they get (free tiers);
+    # honored only in local and test. Evals turn it on for their synthetic data; real users'
+    # words never reach such an endpoint (Gemini's free tier terms forbid personal data).
+    allow_training_endpoints: bool = False
 
     # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
     # headers as "Authorization=<write token>". Unset means no export.
     otlp_endpoint: str | None = None
     otlp_headers: SecretStr | None = None
     service_name: str = "pa-sakha-api"
+
+    @field_validator("gemini_api_keys", "groq_api_keys", "mistral_api_keys", mode="before")
+    @classmethod
+    def _split_keys(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [k.strip() for k in value.split(",") if k.strip()]
+        return value
 
     @model_validator(mode="after")
     def _auth_mode_fits_environment(self) -> Self:

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
@@ -294,3 +295,17 @@ async def test_measure_records_every_case_and_trial() -> None:
     assert compare(None, now).failures == []  # "I don't know" leaks nothing
     only = await measure(lambda tier: model, load_registry(), suites=["decider"], trials=1)
     assert set(only.meta.datasets) == {"decider"} and set(only.requests) == {"decider"}
+
+
+async def test_a_failing_model_fails_its_cases_instead_of_the_run() -> None:
+    def down(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        raise ModelHTTPError(503, "gpt-6-luna", "high demand")
+
+    model = FunctionModel(down, model_name="gpt-6-luna")
+    suites: list[Suite] = ["dumps", "decider", "membench"]
+    now = await measure(lambda tier: model, load_registry(), suites=suites, trials=1, limit=1)
+    assert now.outcomes and all(o.counts["errors"] == 1.0 for o in now.outcomes)
+    decider = next(o for o in now.outcomes if o.suite == "decider")
+    assert decider.counts["predicted"] == 0.0  # the default route, as LlmRuntime.decide
+    assert compare(None, now).failures == []  # no answer leaks nothing

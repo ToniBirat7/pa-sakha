@@ -120,6 +120,12 @@ The rules:
 ```
 
 Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys, and a full run of three trials costs about USD 80 once the Phase B suites exist (report 14 section 11).
+A case whose every endpoint failed counts as the app would handle it (the decider's default route, an empty dump, no answer, the chat turn graded on what it stored) and the report prints how many cases got no model answer, so one outage does not end a three-trial run.
+
+Until paid keys arrive, the founder's free keys run the gate (A-26, [report 15](../docs/research/15-free-tier-models.md)): set `PA_SAKHA_MODEL_REGISTRY` to `packages/core-py/src/pa_sakha_core/llm/models.free.toml` and the comma-separated `PA_SAKHA_GEMINI_API_KEYS`, `PA_SAKHA_GROQ_API_KEYS` and `PA_SAKHA_MISTRAL_API_KEYS` in `.env`.
+Each request takes the next key; a key that is rate limited or rejected rests, and a busy model fails over to the next endpoint (`pa_sakha_core.llm.keys`).
+Free Gemini and Mistral train on what they get, so the router serves them only to the eval commands, whose data is synthetic; the speech harness, the API and the pilot bot never reach them.
+A baseline written on the free registry is a baseline for those models; write a new one when the paid registry takes over.
 The deterministic suites (crisis, agent safety, the memory write gate, the gate's own statistics) run in pytest as part of `tools/check.sh`.
 The statistics live in `pa_sakha_evals.stats` for the suites Phase B adds.
 

@@ -1,0 +1,106 @@
+"""Several API keys for one endpoint, taken in turn.
+
+Free tiers limit requests per project (Gemini) or organization (Groq), not per key, so keys
+from one project share a quota; only keys from different projects add capacity. Each request
+starts on the next key. A key that answers 429 rests until its window has likely passed, and
+a key the provider rejects, or whose project has run out of prepaid credit, rests for a day.
+Anything else, including the 503 a model returns under load, is the model's problem rather
+than the key's: it goes straight to the caller, so the tier's fallback chain moves on.
+"""
+
+import time
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import asynccontextmanager
+from typing import Any
+
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import RunContext
+
+MINUTE = 60.0
+HOUR = 3600.0
+DAY = 86400.0
+
+
+def rest_for(exc: ModelHTTPError) -> float | None:
+    """How long a key rests after this error; None when the key is not at fault."""
+    if exc.status_code in (401, 402, 403):
+        return DAY
+    if exc.status_code != 429:
+        return None
+    if exc.retry_after is not None:
+        return exc.retry_after
+    # Gemini names the exhausted quota, for example GenerateRequestsPerDayPerProjectPerModel.
+    return HOUR if "PerDay" in str(exc.body) else MINUTE
+
+
+class KeyPool:
+    """Which key goes next, and which keys are resting. One pool per endpoint, shared by
+    every model built for it, so parallel runs spread over the keys together."""
+
+    def __init__(self, size: int, clock: Callable[[], float] = time.monotonic) -> None:
+        if size < 1:
+            raise ValueError("a key pool needs at least one key")
+        self._resting_until = [0.0] * size
+        self._next = 0
+        self._clock = clock
+
+    def order(self) -> list[int]:
+        """The keys to try for one request: the ones not resting, starting after the last
+        request's first key."""
+        size = len(self._resting_until)
+        start, self._next = self._next, (self._next + 1) % size
+        now = self._clock()
+        turn = [(start + i) % size for i in range(size)]
+        return [k for k in turn if self._resting_until[k] <= now]
+
+    def rest(self, key: int, seconds: float) -> None:
+        self._resting_until[key] = max(self._resting_until[key], self._clock() + seconds)
+
+
+class RotatingModel(WrapperModel):
+    """One model per key behind a pool; requests go to the next key that is not resting."""
+
+    def __init__(self, models: Sequence[Model], pool: KeyPool) -> None:
+        super().__init__(models[0])
+        self.models = list(models)
+        self.pool = pool
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        last: ModelHTTPError | None = None
+        for key in self.pool.order():
+            try:
+                return await self.models[key].request(
+                    messages, model_settings, model_request_parameters
+                )
+            except ModelHTTPError as exc:
+                seconds = rest_for(exc)
+                if seconds is None:
+                    raise
+                self.pool.rest(key, seconds)
+                last = exc
+        raise last or ModelHTTPError(429, self.model_name, "every key is resting")
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        """A stream takes the next key but never switches keys partway (no turn streams yet)."""
+        keys = self.pool.order()
+        model = self.models[keys[0]] if keys else self.wrapped
+        async with model.request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream

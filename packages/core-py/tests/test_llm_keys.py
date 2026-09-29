@@ -1,0 +1,140 @@
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from pa_sakha_core.llm import registry
+from pa_sakha_core.llm.keys import DAY, HOUR, MINUTE, KeyPool, RotatingModel, rest_for
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.router import (
+    MissingApiKeyError,
+    Router,
+    TrainingOnlyError,
+    api_keys,
+    provider_builder,
+)
+from pa_sakha_core.settings import Settings
+
+FREE = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+
+
+def _settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {"environment": "test", **overrides}
+    return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _key(name: str, log: list[str], fail: int | None = None, body: object = None) -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        log.append(name)
+        if fail is not None:
+            raise ModelHTTPError(fail, "m", body)
+        return ModelResponse(parts=[TextPart(name)], model_name="m")
+
+    return FunctionModel(respond, model_name="m")
+
+
+def test_keys_are_taken_in_turn() -> None:
+    pool = KeyPool(3)
+    assert [pool.order()[0] for _ in range(4)] == [0, 1, 2, 0]
+
+
+def test_a_resting_key_is_skipped_until_its_time_passes() -> None:
+    clock = Clock()
+    pool = KeyPool(3, clock)
+    pool.rest(1, MINUTE)
+    assert [pool.order() for _ in range(3)] == [[0, 2], [2, 0], [2, 0]]
+    clock.now = MINUTE
+    assert pool.order() == [0, 1, 2]
+    assert pool.order() == [1, 2, 0]
+
+
+def test_rest_follows_the_error() -> None:
+    assert rest_for(ModelHTTPError(429, "m", {"quotaId": "RequestsPerMinute"})) == MINUTE
+    per_day = {"details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}
+    assert rest_for(ModelHTTPError(429, "m", per_day)) == HOUR
+    told = ModelHTTPError(429, "m", None, headers={"Retry-After": "7"})
+    assert rest_for(told) == 7.0
+    assert rest_for(ModelHTTPError(401, "m")) == DAY  # a dead key
+    assert rest_for(ModelHTTPError(402, "m")) == DAY  # its project's prepaid credit ran out
+    assert rest_for(ModelHTTPError(503, "m")) is None  # the model is busy, not the key
+
+
+async def test_a_rate_limited_key_hands_the_request_to_the_next() -> None:
+    log: list[str] = []
+    pool = KeyPool(3)
+    model = RotatingModel([_key("a", log, 429), _key("b", log), _key("c", log)], pool)
+    assert (await Agent(model).run("hi")).output == "b"
+    assert (await Agent(model).run("hi")).output == "b"  # a rests; this one started on b
+    assert (await Agent(model).run("hi")).output == "c"
+    assert log == ["a", "b", "b", "c"]
+
+
+async def test_a_busy_model_fails_over_to_the_next_endpoint_not_the_next_key() -> None:
+    log: list[str] = []
+    busy = RotatingModel([_key("a", log, 503), _key("b", log, 503)], KeyPool(2))
+    model = FallbackModel(busy, _key("other endpoint", log))
+    assert (await Agent(model).run("hi")).output == "other endpoint"
+    assert log == ["a", "other endpoint"]
+
+
+async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> None:
+    log: list[str] = []
+    pool = KeyPool(2)
+    pool.rest(0, HOUR)
+    pool.rest(1, HOUR)
+    model = FallbackModel(RotatingModel([_key("a", log), _key("b", log)], pool), _key("z", log))
+    assert (await Agent(model).run("hi")).output == "z"
+    assert log == ["z"]
+
+
+def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
+    settings = _settings(
+        gemini_api_key=SecretStr("g1"), gemini_api_keys="g1, g2,,g3 ", groq_api_keys="q1"
+    )
+    assert api_keys(settings, "google") == ["g1", "g2", "g3"]
+    assert api_keys(settings, "groq") == ["q1"]
+    assert api_keys(settings, "mistral") == []
+    build = provider_builder(settings)
+    gemini = build(FREE.endpoints["flash_lite"])
+    assert isinstance(gemini, RotatingModel) and len(gemini.models) == 3
+    again = build(FREE.endpoints["flash_lite"])
+    assert isinstance(again, RotatingModel) and again.pool is gemini.pool  # one per endpoint
+    with pytest.raises(MissingApiKeyError, match="PA_SAKHA_MISTRAL_API_KEYS"):
+        build(FREE.endpoints["mistral_medium"])
+
+
+def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
+    """Free tiers may train on what they get: real users' words never reach them."""
+    build = provider_builder(_settings())
+    with pytest.raises(TrainingOnlyError):
+        Router(FREE, _settings(), build).chain("batch", intimate=False)
+    allowed = Router(FREE, _settings(allow_training_endpoints=True), build)
+    assert allowed.chain("batch", intimate=False) == ["flash_lite", "gemma"]
+    assert Router(FREE, _settings(), build).chain("fast", intimate=False) == ["qwen"]
+    staging = _settings(
+        environment="staging", allow_training_endpoints=True, auth_mode="workos",
+        workos_api_key=SecretStr("k"), workos_client_id="c", cookie_secret=SecretStr("s"),
+    )  # fmt: skip
+    with pytest.raises(TrainingOnlyError):
+        Router(FREE, staging, build).chain("batch", intimate=False)
+
+
+def test_the_free_registry_is_marked_honestly() -> None:
+    for name, endpoint in FREE.endpoints.items():
+        assert not endpoint.zdr, name
+        assert endpoint.price.input == endpoint.price.output == 0, name  # free tiers
+        assert endpoint.trains == (endpoint.provider in ("google", "mistral")), name

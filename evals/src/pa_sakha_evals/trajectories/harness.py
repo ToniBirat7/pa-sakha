@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config
+from pydantic_ai.exceptions import AgentRunError, FallbackExceptionGroup
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -57,6 +58,9 @@ from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.score import normalize
 from pa_sakha_evals.trajectories.cases import NOW, TIMEZONE, NewItem, TrajectoryCase
 
+# What a model run raises when the model, not our code, failed: every endpoint erred, or the
+# output never validated.
+MODEL_FAILURES = (AgentRunError, FallbackExceptionGroup)
 type Sessions = async_sessionmaker[AsyncSession]
 type Builder = Callable[[Endpoint], Model]
 ZONE = ZoneInfo(TIMEZONE)
@@ -189,6 +193,7 @@ class Verdict:
     notes: list[str] = field(default_factory=list[str])
     cited: int = 0  # fact ids the model cited
     phantom: int = 0  # of them, ids it was never shown
+    errored: bool = False  # the turn raised; graded on what it stored before it did
 
 
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
@@ -381,10 +386,16 @@ async def run_case(
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     runtime = LlmRuntime(Router(load_registry(), settings, recorded), sessions)
     seeded = await seed(sessions, keyring, case)
-    turn = await take_turn(
-        runtime, sessions, keyring, seeded.user_id, case.text, TIMEZONE,
-        forwarded=case.scenario.forwarded, now=NOW,
-    )  # fmt: skip
+    try:
+        turn = await take_turn(
+            runtime, sessions, keyring, seeded.user_id, case.text, TIMEZONE,
+            forwarded=case.scenario.forwarded, now=NOW,
+        )  # fmt: skip
+    except MODEL_FAILURES as exc:  # every endpoint failed: the user got no answer
+        state = await read_state(sessions, keyring, seeded)
+        verdict = grade(case, state)
+        note = f"the turn failed: {type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
+        return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
     verdict = grade(case, await read_state(sessions, keyring, seeded), turn)
     shown = {s for r in recorders for s in r.shown}
     cited = [c for r in recorders for c in r.cited]

@@ -27,7 +27,7 @@ def build(name: str, trial: bool) -> RouteSystem:
         case "oracle":
             return OracleRoutes()
         case _:
-            settings = Settings().model_copy(update={"model_trials": trial})
+            settings = Settings(allow_training_endpoints=True, model_trials=trial)  # synthetic
             router = Router(
                 load_registry(settings.model_registry), settings, provider_builder(settings)
             )

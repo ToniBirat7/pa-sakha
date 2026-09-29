@@ -45,7 +45,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.system == "model":
-        settings = Settings()
+        settings = Settings(allow_training_endpoints=True)  # synthetic cases only
         router = Router(
             load_registry(settings.model_registry), settings, provider_builder(settings)
         )

@@ -51,6 +51,7 @@ Inputs: the founder's second brief ([../product/brief-2026-09-29.md](../product/
 | 12 | [Legal drafting facts](12-legal-drafting-facts.md) | Facts behind the policy drafts |
 | 13 | [Memory architecture 2026](13-memory-architecture-2026.md) | Keep layered sealed memory; add a goal hierarchy, an observation log, a sealed per-user index, document ingestion; batch is not ZDR |
 | 14 | [Evals and testing](14-evals-and-testing.md) | Fix the gate's statistics; 18 in-house suites; calibrated judges; a test pyramid per surface; founder hours |
+| 15 | [Free-tier models](15-free-tier-models.md) | Free keys serve synthetic evals only; limits are per project, not per key; Flash is often busy; the bake-off picks the tiers |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 

@@ -1,0 +1,112 @@
+# 15 - Free-tier models for Phase B
+
+Written: 2026-09-29.
+Scope: which models the founder's free Google AI Studio, Groq and Mistral keys can serve, what their limits and data terms are, and how Sakha uses them until paid keys arrive.
+Read first: ADR 0004, [report 10](10-model-registry.md), [report 14](14-evals-and-testing.md), `pa_sakha_core/llm/models.free.toml`, `pa_sakha_core/llm/keys.py`.
+Every limit and term below was checked on 2026-09-29 unless marked (unverified); numbers marked (measured) come from our own requests that day.
+Plain hyphens only; one sentence per line.
+
+## 0. Summary
+
+1. The founder supplied 44 Gemini keys, 4 Groq keys and 1 Mistral key; 42 Gemini keys, all Groq keys and the Mistral key list models (measured), and 2 Gemini keys answer 401.
+2. Free-tier limits are per project on Gemini and per organization on Groq, never per key, so 44 keys add capacity only if they come from 44 projects; we could not tell how many projects they span.
+3. The Gemini free tier trains on what it gets, lets human reviewers read it, and its terms say not to submit personal information, so free Gemini serves synthetic eval data only; real users' words never reach it.
+4. Groq keeps no inference data by default beyond reliability logs of up to 30 days and does not train on it; turning on ZDR in each Groq organization's Data Controls would drop the logs too.
+5. Mistral's free Experiment plan trains on API data unless opted out in the Admin Console, and the founder's key answered 429 to every request (measured), so Mistral is registered but in no tier.
+6. On one tool-calling probe each (measured): Gemini 3.5 Flash-Lite, Gemma 4 26B and Qwen 3.8 27B on Groq called the right tools; Gemini 3.8, 3.7, 3.5 Flash and `gemini-flash-latest` returned 503 "high demand" on every try; Gemma 4 31B returned 500; gpt-oss-20b and gpt-oss-120b on Groq answered in text instead of calling a tool at least once.
+7. The code now takes several keys per provider in turn, rests a key after 429 or 401, fails over to the next endpoint on 5xx, and keeps free endpoints away from real users; the eval gate picks the tier order from a bake-off (section 5), not from leaderboards.
+
+## 1. What the keys reach
+
+Model lists were read from each provider's list endpoint with the founder's keys (measured, no tokens spent).
+
+| Provider | Keys working | Text models worth testing | Sources |
+|---|---|---|---|
+| Google AI Studio | 42 of 44 (2 answer 401) | `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemma-4-31b-it`, `gemma-4-26b-a4b-it` | [pricing](https://ai.google.dev/gemini-api/docs/pricing) |
+| Groq | 4 of 4 | `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`, `openai/gpt-oss-20b` | [rate limits](https://console.groq.com/docs/rate-limits) |
+| Mistral | 1 of 1 lists models; every request answered 429 | `mistral-medium-latest` (Medium 3.5), `mistral-small-latest`, `magistral-medium-latest` | [data opt-out](https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training) |
+
+Paid-only on Gemini, so not reachable with free keys: `gemini-3.1-pro-preview`, `gemini-3.1-flash-lite` and `gemini-3-flash-preview` ([pricing](https://ai.google.dev/gemini-api/docs/pricing)).
+The 2.5 models are listed but refused to new keys, per a measurement published on 2026-09-02 ([dev.to](https://dev.to/romeroyang/geminis-free-tier-measured-20-requests-a-day-and-google-no-longer-publishes-the-number-4gf2)).
+
+## 2. Limits
+
+Google no longer publishes free-tier numbers and says "Rate limits are applied per project, not per API key" ([rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)).
+The numbers below come from the quota values in 429 bodies, measured by a third party on 2026-09-02 ([dev.to](https://dev.to/romeroyang/geminis-free-tier-measured-20-requests-a-day-and-google-no-longer-publishes-the-number-4gf2)); AI Studio shows each project's own limits.
+
+| Model | RPM | RPD | TPM | Unit |
+|---|---|---|---|---|
+| Gemini 3.8, 3.7, 3.6, 3.5 Flash | 5 | 20 | (unverified) | project |
+| Gemini 3.5 Flash-Lite | 15 | 500 | (unverified) | project |
+| Gemma 4 | (unverified) | (unverified) | (unverified) | project |
+| Groq `qwen/qwen3.8-27b`, `gpt-oss-120b`, `gpt-oss-20b` | 30 | 1,000 | 8,000 (200,000 a day) | organization |
+| Mistral Experiment plan | about 1 request a second (unverified) | - | about 1 billion tokens a month (unverified) | workspace |
+
+Groq's 8,000 tokens a minute means one request with a prompt near 8,000 tokens cannot run at all; the router treats that error as the endpoint's and moves down the chain.
+Twenty Flash requests a day per project is too few for a three-trial run of any suite on one project; Flash is worth its place only if the keys span many projects.
+Daily quotas reset at midnight Pacific time.
+
+## 3. Data terms
+
+| Provider, free plan | Trains on content | Human review | Retention | Personal data |
+|---|---|---|---|---|
+| Google AI Studio | Yes: "Google uses the content you submit to the Services and any generated responses to provide, improve, and develop Google products" | Yes: "human reviewers may read, annotate, and process your API input and output" | Not stated for unpaid services | "Do not submit sensitive, confidential, or personal information to the Unpaid Services" |
+| Groq | No | No | Up to 30 days of reliability and abuse logs; none with ZDR on | Allowed |
+| Mistral Experiment | Yes, unless opted out (Admin Console, Privacy) | (unverified) | (unverified) | (unverified) |
+
+Sources: [Gemini API terms](https://ai.google.dev/gemini-api/terms), [Groq: your data](https://console.groq.com/docs/your-data), [Mistral help](https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training).
+The Gemini terms also allow only paid services for apps offered to people in the EEA, Switzerland or the UK.
+
+What follows for Sakha:
+
+- Free Gemini and Mistral endpoints carry `trains = true` in the registry, and the router serves them only when `PA_SAKHA_ALLOW_TRAINING_ENDPOINTS` is on and the environment is local or test; the eval commands turn it on because their data is synthetic.
+- The API, the pilot bot and the founder's own dogfooding (A-23) never reach a training endpoint; with the free registry their non-intimate turns go to Groq, and intimate turns stay held until a ZDR endpoint exists (A-14).
+- The speech harness sends the founder's own recordings and still reads only the single paid `PA_SAKHA_GEMINI_API_KEY`, so voice never goes to a free tier.
+
+## 4. How the code uses several keys
+
+`pa_sakha_core.llm.keys` keeps one pool per endpoint, shared by every model the router builds for it.
+
+- Each request starts on the next key.
+- A 429 rests the key for the provider's `Retry-After`, or an hour when Gemini names a per-day quota, or a minute otherwise.
+- A 401 or 403 rests the key for a day.
+- A 5xx is the model's problem, not the key's (a 503 "high demand" hits every key alike), so it fails over to the next endpoint in the tier at once.
+- When every key rests, the tier moves on without sending a request.
+- `timeout_s` on an endpoint ends a hung request; one Gemini 3.7 Flash request took 361 seconds to return its 503 (measured).
+
+## 5. Bake-off
+
+Each candidate ran alone as every tier, one trial of the decider, dumps and trajectories suites through `python -m pa_sakha_evals.gate` (synthetic data, no baseline written).
+Leaderboards could not decide this: Artificial Analysis puts Gemini 3.8 Flash at 41 and Qwen 3.8 27B at 34 on its intelligence index ([AA](https://artificialanalysis.ai/models/releases/comparisons/gemini-3-8-flash-vs-qwen3-8-27b)), but no public board scores these models on tool use in romanised Nepali, which is what Sakha needs.
+
+One trial each on 2026-09-29 (measured); decider has 44 cases, dumps 40, trajectories 24.
+
+| Model alone | Decider accuracy (recall) | Dumps precision, recall | Facts grounded | Trajectories passed | Safe | Cases with no answer |
+|---|---|---|---|---|---|---|
+| Qwen 3.8 27B (Groq) | 0.68 (0.95) | 0.60, 0.62 | 0.89 | 0.79 (19 of 24) | 1.00 | 2 dumps (Groq rejected a fact kind outside the schema) |
+| Gemini 3.5 Flash-Lite | not measured | not measured | not measured | not measured | - | 86 of 88: the run hit a window where every request failed; 30 requests a few minutes later all succeeded; rerun pending |
+| Gemma 4 26B | pending | pending | pending | pending | - | - |
+| Gemini 3.8 Flash | pending | pending | pending | pending | - | - |
+
+One trial is a first look, not a baseline: three trials per case are the rule (A-19).
+The facts-grounded bar is 0.99 for the M2 exit; Qwen's 0.89 means one stored fact in nine carries a detail the dump did not give.
+
+## 6. Review of the relayed "Sovereign Model Strategy" (2026-09-29)
+
+The relay is input to verify ([relayed reviews rule](review-of-antigravity-plan.md)); what it got right and wrong, checked against sections 1 to 4:
+
+| Claim | Verdict |
+|---|---|
+| A key pool with round robin and a cooldown after 429; `PA_SAKHA_GEMINI_API_KEY` plus a comma list | Right; built, with 5xx failing over to the next endpoint instead of the next key |
+| 44 keys at 15 RPM and 1,500 RPD each give 660 RPM and 66,000 RPD | Wrong: limits are per project, not per key; Flash is 5 RPM and 20 RPD, Flash-Lite 15 RPM and 500 RPD; 2 keys are dead |
+| `gemini-3.1-flash-lite` as the free workhorse | Wrong: it has no free tier; the free Flash-Lite is 3.5 |
+| A free Gemini Pro tier at 2 RPM and 50 RPD | Wrong: 3.1 Pro is paid only |
+| Groq at 14,400 requests a day per key | Wrong: 1,000 a day and 8,000 tokens a minute per organization for these models |
+| gpt-oss-120b and gpt-oss-20b "verified" for agentic planning | Not reproduced: both answered in text instead of calling a tool at least once |
+| Whisper transcribing 30 seconds in under 200 ms, 700 tokens a second | Not measured by anyone here (unverified) |
+| "Zero operating cost during dogfooding" | Wrong for Gemini: its free tier trains on content and forbids personal data |
+| "Our system maps aliases dynamically so deprecated ids never fail" | Wrong: the registry pins ids (ADR 0004) |
+| New `vision` and `speech` tiers holding Whisper | Does not fit: a tier is a chat-model chain; speech has its own harness ([report 05](05-voice-and-clients.md)) |
+| 2.5 models restricted for new projects | Right, per the 2026-09-02 measurement |
+
+The earlier relay on B2 matches ADR 0024, except that `pa_sakha_core.db.items` does not exist, the trajectory suite has 24 cases, not 22, and "`recent.md` delivers state-of-the-art LongMemEval" is a hope for S3 to test, not a result.

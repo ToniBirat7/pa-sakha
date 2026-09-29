@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field, HttpUrl, NonNegativeInt, PositiveInt, mod
 from pydantic_ai.usage import RequestUsage, RunUsage
 
 type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
-type ProviderName = Literal["anthropic", "openai", "google", "deepseek", "typesafe"]
+type ProviderName = Literal[
+    "anthropic", "openai", "google", "deepseek", "typesafe", "groq", "mistral"
+]
 TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
 _MILLION = Decimal(1_000_000)
 # Providers may report a dated snapshot of a model, for example claude-sonnet-5-20260901.
@@ -33,10 +35,20 @@ class Endpoint(BaseModel, frozen=True):
     context_window: PositiveInt
     max_input_tokens: PositiveInt | None = None
     reports_as: str | None = None  # regex for the names an alias resolves to (jev-latest)
+    timeout_s: PositiveInt | None = None  # a request slower than this fails over (free tiers hang)
     zdr: bool
+    # The provider may use what it gets to improve its models or show it to human reviewers
+    # (free tiers). Such an endpoint serves synthetic eval data only (settings.py).
+    trains: bool = False
     retention_days: NonNegativeInt
     checked: date
     source: HttpUrl
+
+    @model_validator(mode="after")
+    def _training_is_never_zdr(self) -> Self:
+        if self.trains and self.zdr:
+            raise ValueError("an endpoint that trains on content cannot be zero-retention")
+        return self
 
 
 class TierConfig(BaseModel, frozen=True):

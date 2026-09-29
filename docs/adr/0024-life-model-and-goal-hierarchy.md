@@ -38,3 +38,6 @@ Option 3.
 - Every new kind needs extraction rules, UI in three clients and eval cases (plan quality S6, store integrity S2 in [report 14](../research/14-evals-and-testing.md)).
 - Plaintext structure (how many goals, how deep, target dates) is visible to operators; content is not.
 - Migration: existing items get `parent_id` null; no data rewrite.
+
+Note (2026-09-29, migration 0018): a reminder is not a kind; it is a task with `remind_at`, so the stored kinds are `task`, `commitment` and `note` plus the six above.
+The parent rules (same user, no cycles) and `retired_at` are enforced by triggers, so every write path keeps them.

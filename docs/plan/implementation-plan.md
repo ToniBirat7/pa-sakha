@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112; the first baseline waits for provider keys); B1's code-graded suites built (#113: trajectories and injection, store integrity, grounded citations) | 0 / 9 | 2026-11-13 | #112 to #120; next B2, the life model; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112); the gate now runs on the founder's free keys (A-26, report 15) and the first baseline follows the free-model bake-off; B1's code-graded suites built (#113: trajectories and injection, store integrity, grounded citations) | 0 / 9 | 2026-11-13 | #112 to #120; B2 (#114) started: the goal hierarchy and fact retirement are in storage (migration 0018), the write path and pages are next; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -66,10 +66,15 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
 ### Accounts and decisions that gate the work (in order of what they unblock)
 
 1. Done 2026-09-29: the replan, ADRs 0024 to 0027, the eval budget and rules (A-17 to A-25).
-2. Provider API keys for OpenAI, Gemini and Anthropic (#37): every model-backed eval and the first baseline need them; then the ZDR requests (#20).
-3. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
-4. A clinician to approve the crisis rubric and rate transcripts (Q-10).
-5. Still open from before: WorkOS project and keys (#15, #65), product domain and app ids (#66), Logfire EU project (#17), AWS account for staging (#18), Google Cloud OAuth client and brand verification (#33, #19), policy review (#21), counsel (#1), team and budget (#10), DeepSeek (#68), TypeSafe Jev access (#36).
+2. Done 2026-09-29: free Google AI Studio, Groq and Mistral keys in `.env` (A-26); they run the evals now ([report 15](../research/15-free-tier-models.md)). Still to do on them, about 30 minutes:
+   - turn on Zero Data Retention in Data Controls in each Groq organization (then Groq can serve intimate turns in dogfooding);
+   - in the Mistral Admin Console, switch off training on API data (Privacy) and find out why every request answers 429 (the plan may need activating);
+   - tell Sakha which Gemini keys come from separate projects (AI Studio lists the project of each key): limits are per project, so only separate projects add capacity; two keys answer 401 and one project has billing on with its prepaid credit used up (402);
+   - answer Q-35 (the founder's own content on free Gemini).
+3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
+4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
+5. A clinician to approve the crisis rubric and rate transcripts (Q-10).
+6. Still open from before: WorkOS project and keys (#15, #65), product domain and app ids (#66), Logfire EU project (#17), AWS account for staging (#18), Google Cloud OAuth client and brand verification (#33, #19), policy review (#21), counsel (#1), team and budget (#10), DeepSeek (#68), TypeSafe Jev access (#36).
 
 ### Eval work only the founder can do (about 30 to 35 hours over six weeks)
 

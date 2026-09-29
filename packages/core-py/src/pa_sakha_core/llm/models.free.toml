@@ -1,0 +1,87 @@
+# Free-tier model registry (ADR 0004, A-26): what the founder's free keys reach while the paid
+# registry (models.toml) waits for paid keys. Select it with
+# PA_SAKHA_MODEL_REGISTRY=packages/core-py/src/pa_sakha_core/llm/models.free.toml.
+# Free tiers cost nothing, so every price is 0; the gate still meters tokens and latency.
+# `trains = true`: the provider may use prompts to improve its models and show them to human
+# reviewers. The router serves those endpoints only to processes that allow it (evals, whose
+# data is synthetic), and only in local or test; real users' words never reach them.
+# Limits are per project (Gemini) or per organization (Groq), never per key; see
+# docs/research/15-free-tier-models.md. Checked 2026-09-29; re-check before each baseline.
+version = 1
+
+[budgets]
+free = { soft_usd = "0.10", hard_usd = "0.20" }
+paid = { soft_usd = "1.00", hard_usd = "2.00" }
+
+[endpoints.gemini_flash]  # 5 RPM, 20 RPD per project; 503 "high demand" often on 2026-09-29
+provider = "google"
+model = "gemini-3.8-flash"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 120
+zdr = false
+trains = true  # "Used to improve our products: Yes" on the free tier
+retention_days = 55
+checked = 2026-09-29
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+
+[endpoints.flash_lite]  # 15 RPM, 500 RPD per project
+provider = "google"
+model = "gemini-3.5-flash-lite"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 55
+checked = 2026-09-29
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+
+[endpoints.gemma]  # Gemma 4 26B A4B (open weights, Apache 2.0); free only, no paid tier
+provider = "google"
+model = "gemma-4-26b-a4b-it"
+price = { input = "0", output = "0" }
+context_window = 262_144
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 55
+checked = 2026-09-29
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+
+# Groq keeps no inference data by default beyond up to 30 days of reliability logs, and
+# never trains on it; turning on ZDR in the console's Data Controls drops the logs too.
+[endpoints.qwen]  # 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization; a longer prompt fails over
+provider = "groq"
+model = "qwen/qwen3.8-27b"
+price = { input = "0", output = "0" }
+context_window = 131_072
+timeout_s = 60
+zdr = false
+retention_days = 30
+checked = 2026-09-29
+source = "https://console.groq.com/docs/rate-limits"
+
+# Not in any tier: the founder's key answered 429 to every request on 2026-09-29, and the
+# free Experiment plan trains on API data unless opted out in Admin Console > Privacy
+# (https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training).
+[endpoints.mistral_medium]
+provider = "mistral"
+model = "mistral-medium-latest"
+reports_as = "mistral-medium-.*"
+price = { input = "0", output = "0" }
+context_window = 262_144
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 30
+checked = 2026-09-29
+source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training"
+
+# First guess from one tool-calling probe each; the eval gate's bake-off decides (#112).
+[tiers]
+decider = { chain = ["flash_lite", "qwen"] }
+fast = { chain = ["qwen", "flash_lite", "gemma"] }
+agent = { chain = ["gemini_flash", "qwen", "flash_lite"] }
+deep = { chain = ["gemini_flash", "qwen", "flash_lite"] }
+batch = { chain = ["flash_lite", "gemma"] }

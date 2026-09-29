@@ -106,12 +106,30 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 54. Checked: the oracle passes 24 of 24 and cites 4 facts, none phantom; doing nothing passes 6; a reply without the citation, a stale answer, and a citation of the superseded fact are each caught. Verified by 4 new tests; the Python gate passes with 537 tests.
 55. B1's code-graded suites are built (S2, S5, S10, S13); #113 stays open for the live runs against its bars (provider keys) and for injection through dump text, which the trajectories do not cover yet.
 
+### Free keys: models until paid keys arrive (#112, A-26)
+
+56. The founder supplied free Google AI Studio (44), Groq (4) and Mistral (1) keys and asked for them to run all model work for now; they are in the git-ignored `.env` with owner-only permissions and in no other file.
+57. Research and probes ([report 15](../research/15-free-tier-models.md)): 42 Gemini keys work and 2 answer 401; one Gemini project has billing on and answers 402 (prepaid credit used up); limits are per project on Gemini and per organization on Groq, so extra keys in one project add nothing; free Gemini trains on content and its terms forbid personal data; Groq does not train; the Mistral key answered 429 to every request.
+58. One tool-calling probe each: Gemini 3.5 Flash-Lite, Gemma 4 26B and Qwen 3.8 27B (Groq) did the task; every free Flash model answered 503 "high demand" (one request hung 361 seconds first); Gemma 4 31B answered 500; gpt-oss on Groq answered in text instead of calling a tool at least once.
+59. Built: several keys per provider in turn (`pa_sakha_core.llm.keys`: 429 and 401 to 403 rest the key, 5xx fails over to the next endpoint, a pool per endpoint shared by every build), Groq and Mistral through their OpenAI-compatible APIs (no new dependency), a per-endpoint timeout, and `models.free.toml`, the free registry.
+60. Free Gemini and Mistral are marked `trains = true`; the router serves them only when `allow_training_endpoints` is on in local or test, and only the synthetic eval commands turn it on, so the API, the pilot bot, the founder's own dogfooding and the speech harness never reach them (Q-35 asks the founder).
+61. The gate now counts a case whose every endpoint failed as the app would handle it (the decider's default, an empty dump, no answer, the chat turn graded on what it stored) and prints how many there were; the first bake-off run had ended on one Groq 400 (Qwen sent a fact kind outside the schema, which Groq rejects before pydantic-ai can ask again).
+62. The relayed "Sovereign Model Strategy" was checked against the probes: its key pool matches what was built; its capacity numbers assume per-key limits, name paid-only models as free, give Groq 14 times its real daily limit, and call free Gemini fine for dogfooding, which its terms forbid ([report 15 section 6](../research/15-free-tier-models.md)).
+63. Verified by 10 new tests (key rotation, rests, failover, the training guard, a failing model in the gate); the Python gate passes.
+
+### B2: the goal hierarchy in storage (#114)
+
+64. Migration 0018: `items` gains `parent_id`, `target_at`, `recurrence` and `progress` (0 to 100) and the kinds vision, value, goal, project, milestone and routine; a trigger keeps a parent the same user's item and refuses cycles, and deleting a parent leaves its children at the top; `facts.retired_at` is stamped by a trigger on supersede and cleared if the fact is believed again, and the app role cannot write it.
+65. Verified by 6 tests against Postgres as the app role (a four-level tree, another user's parent refused under row-level security, a two-step cycle and a self-parent refused, children kept on delete, progress bounds, retirement stamped and cleared); the migration round-trips and `alembic check` finds no drift.
+66. ADR 0024 said "reminder" was a kind; it is a task with `remind_at`, now noted in the ADR.
+67. Before anything writes a goal, open-item lists (chat context, the chat tools, the morning plan, the dumps API) and the weekly review's counts keep to tasks, commitments and notes; a test with the filter removed fails.
+
 ### End of day and resume here
 
-56. Resume here, in order:
-    1. B2 (#114), the life model (ADR 0024): the migration for the goal hierarchy and `facts.retired_at` first. B1 (#113) keeps injection through dump text and the live runs; B0 (#112) closes with the first baseline (provider keys).
-    2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
-    3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
+68. Resume here, in order:
+    1. Read the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
+    2. B2 (#114) continued: the write path (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
+    3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 
 ## 2026-09-28 - Day 3: the web app
