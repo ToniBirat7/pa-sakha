@@ -56,8 +56,8 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
 
 
 def provider_builder(settings: Settings) -> ModelBuilder:
-    """Builds real provider models; API keys come from settings, never from code. An endpoint
-    with several keys gets a RotatingModel over one pool that every build shares."""
+    """Builds real provider models; API keys come from settings, never from code. Each endpoint
+    is a RotatingModel over its keys, with one pool that every build shares."""
     pools: dict[str, KeyPool] = {}
 
     def one(endpoint: Endpoint, key: str) -> Model:
@@ -94,8 +94,6 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
-        if len(keys) == 1:
-            return one(endpoint, keys[0])
         pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", KeyPool(len(keys)))
         return RotatingModel([one(endpoint, k) for k in keys], pool)
 

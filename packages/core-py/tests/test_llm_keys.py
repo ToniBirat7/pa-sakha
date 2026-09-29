@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import httpx2
 import pytest
 from pydantic import SecretStr
 from pydantic_ai import Agent
@@ -89,6 +90,21 @@ async def test_a_busy_model_fails_over_to_the_next_endpoint_not_the_next_key() -
     model = FallbackModel(busy, _key("other endpoint", log))
     assert (await Agent(model).run("hi")).output == "other endpoint"
     assert log == ["a", "other endpoint"]
+
+
+async def test_a_timeout_fails_over_to_the_next_endpoint() -> None:
+    """Some SDKs raise a bare transport error, which a fallback chain would not catch."""
+    log: list[str] = []
+
+    def hang(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        log.append("slow")
+        raise httpx2.ReadTimeout("timed out")
+
+    slow = RotatingModel([FunctionModel(hang, model_name="m")], KeyPool(1))
+    model = FallbackModel(slow, _key("other endpoint", log))
+    assert (await Agent(model).run("hi")).output == "other endpoint"
+    assert log == ["slow", "other endpoint"]
 
 
 async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> None:

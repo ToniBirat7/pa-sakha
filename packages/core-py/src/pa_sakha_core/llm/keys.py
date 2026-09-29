@@ -5,7 +5,9 @@ from one project share a quota; only keys from different projects add capacity. 
 starts on the next key. A key that answers 429 rests until its window has likely passed, and
 a key the provider rejects, or whose project has run out of prepaid credit, rests for a day.
 Anything else, including the 503 a model returns under load, is the model's problem rather
-than the key's: it goes straight to the caller, so the tier's fallback chain moves on.
+than the key's: it goes straight to the caller, so the tier's fallback chain moves on. So
+does a request that times out or loses its connection, which some provider SDKs raise as a
+bare transport error that a fallback chain would not catch.
 """
 
 import time
@@ -13,7 +15,8 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
-from pydantic_ai.exceptions import ModelHTTPError
+import httpx2
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
@@ -62,7 +65,9 @@ class KeyPool:
 
 
 class RotatingModel(WrapperModel):
-    """One model per key behind a pool; requests go to the next key that is not resting."""
+    """One model per key behind a pool; requests go to the next key that is not resting. The
+    router wraps every endpoint in one, even with a single key, so every endpoint fails over
+    the same way."""
 
     def __init__(self, models: Sequence[Model], pool: KeyPool) -> None:
         super().__init__(models[0])
@@ -87,6 +92,8 @@ class RotatingModel(WrapperModel):
                     raise
                 self.pool.rest(key, seconds)
                 last = exc
+            except httpx2.TransportError as exc:
+                raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 
     @asynccontextmanager
