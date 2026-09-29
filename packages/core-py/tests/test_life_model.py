@@ -1,0 +1,110 @@
+"""The life model's storage rules (ADR 0024, #114): a goal hierarchy that stays one user's and
+never loops, and facts that record when Sakha stopped believing them."""
+
+from uuid import UUID, uuid7
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Fact, Item
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.store import remember
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+def _item(user: UUID, kind: str, parent: UUID | None = None, **extra: object) -> Item:
+    return Item(id=uuid7(), user_id=user, kind=kind, parent_id=parent, content=b"sealed", **extra)
+
+
+async def _add(sessions: Sessions, user: UUID, *items: Item) -> None:
+    async with user_session(sessions, user) as session:
+        session.add_all(items)
+
+
+async def test_a_goal_owns_projects_and_tasks(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    vision = _item(user, "vision")
+    goal = _item(user, "goal", vision.id, progress=40)
+    project = _item(user, "project", goal.id)
+    task = _item(user, "task", project.id)
+    await _add(sessions, user, vision, goal, project, task)
+    async with user_session(sessions, user) as session:
+        rows = (await session.execute(select(Item.id, Item.parent_id))).all()
+        parents = {row.id: row.parent_id for row in rows}
+    expected = {vision.id: None, goal.id: vision.id, project.id: goal.id, task.id: project.id}
+    assert parents == expected
+
+
+async def test_a_parent_must_be_the_same_users_item(sessions: Sessions, keyring: Keyring) -> None:
+    mine, theirs = await create_account(sessions, keyring), await create_account(sessions, keyring)
+    their_goal = _item(theirs, "goal")
+    await _add(sessions, theirs, their_goal)
+    with pytest.raises(DBAPIError, match="is not an item of the same user"):
+        await _add(sessions, mine, _item(mine, "task", their_goal.id))
+
+
+async def test_the_hierarchy_never_loops(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    goal = _item(user, "goal")
+    project = _item(user, "project", goal.id)
+    task = _item(user, "task", project.id)
+    await _add(sessions, user, goal, project, task)
+    for child, parent in ((goal.id, task.id), (goal.id, goal.id)):
+        with pytest.raises(DBAPIError, match="would be its own ancestor"):
+            async with user_session(sessions, user) as session:
+                await session.execute(update(Item).where(Item.id == child).values(parent_id=parent))
+
+
+async def test_deleting_a_goal_keeps_its_children_at_the_top(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    goal = _item(user, "goal")
+    task = _item(user, "task", goal.id)
+    await _add(sessions, user, goal, task)
+    async with user_session(sessions, user) as session:
+        await session.delete(await session.get_one(Item, goal.id))
+    async with user_session(sessions, user) as session:
+        assert (await session.get_one(Item, task.id)).parent_id is None
+
+
+async def test_progress_is_a_percentage(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    with pytest.raises(DBAPIError, match="progress"):
+        await _add(sessions, user, _item(user, "goal", progress=101))
+
+
+async def test_a_superseded_fact_records_when_it_was_retired(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+
+    def moved(city: str, event: UUID) -> Candidate:
+        content = FactContent(subject="Hari", predicate="lives in", value=city)
+        return Candidate(kind="biographical", content=content, trust="user_direct",
+                         confidence=0.9, evidence_event_ids=(event,))  # fmt: skip
+
+    async with user_session(sessions, user) as session:
+        event = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text="Hari moved."
+        )
+        await remember(session, keyring, user, moved("Butwal", event), actor="extractor")
+    async with user_session(sessions, user) as session:
+        await remember(session, keyring, user, moved("Pokhara", event), actor="extractor")
+    async with user_session(sessions, user) as session:
+        facts = (await session.scalars(select(Fact).order_by(Fact.recorded_at))).all()
+        old, new = facts
+        assert (old.status, new.status) == ("superseded", "active")
+        assert old.retired_at is not None and old.retired_at >= old.recorded_at
+        assert new.retired_at is None
+        # Believed again (a correction undone): no longer retired.
+        await session.execute(update(Fact).where(Fact.id == old.id).values(status="active"))
+        await session.refresh(old)
+        assert old.retired_at is None

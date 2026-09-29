@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     Text,
     Time,
     UniqueConstraint,
@@ -277,6 +278,8 @@ class Fact(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # When Sakha stopped believing it; stamped by a trigger on supersede (migration 0018).
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
@@ -299,8 +302,13 @@ class FactVersion(Base):
 
 
 # Operational items from brain dumps (#28): exact semantics, not memory. A reminder is an item
-# with `remind_at`. Title, quote and notes are sealed in `content`.
-ItemKind = Literal["task", "commitment", "note"]
+# with `remind_at`. Title, quote and notes are sealed in `content`. The life model (ADR 0024)
+# adds the hierarchy above tasks: a vision or value at the top, goals, projects, milestones and
+# routines under them, linked by `parent_id` (migration 0018 keeps a parent the same user's
+# item and refuses cycles).
+ItemKind = Literal[
+    "task", "commitment", "note", "vision", "value", "goal", "project", "milestone", "routine"
+]
 ITEM_KINDS: tuple[str, ...] = get_args(ItemKind)
 ItemStatus = Literal["open", "done", "dropped"]
 ITEM_STATUSES: tuple[str, ...] = get_args(ItemStatus)
@@ -320,12 +328,19 @@ class Item(Base):
             name="direction",
         ),
         Index("ix_items_user_id_status", "user_id", "status"),
+        CheckConstraint("progress IS NULL OR (progress >= 0 AND progress <= 100)", name="progress"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default="open")
+    parent_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("items.id", ondelete="SET NULL"), index=True
+    )
+    target_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recurrence: Mapped[str | None] = mapped_column(Text)  # an RFC 5545 RRULE
+    progress: Mapped[int | None] = mapped_column(SmallInteger)  # percent
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     all_day: Mapped[bool] = mapped_column(server_default=text("false"))
     remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
