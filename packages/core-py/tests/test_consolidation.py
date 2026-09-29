@@ -80,6 +80,7 @@ async def test_pages_are_compiled_from_active_facts_and_cite_them(
     pages = await _pages(sessions, keyring, user)
     assert list(pages) == [
         "core.md",
+        "recent.md",
         "style.md",
         "routines.md",
         "people/sita.md",
@@ -93,6 +94,8 @@ async def test_pages_are_compiled_from_active_facts_and_cite_them(
     assert pages["style.md"] == "# How you like help\n\n- likes help that is: brief\n"
     assert pages["routines.md"] == "# Routines\n\n- gym: Tuesday mornings\n"
     assert pages["people/sita.md"] == "# Sita\n\n- birthday: 12 October\n- is: sister\n"
+    assert "- Learned Sita: birthday 12 October" in pages["recent.md"]
+    assert "- Learned you: name Asha" in pages["recent.md"]
     assert "- people/sita.md: 2 facts" in pages["index.md"]
     assert pages["log.md"] == "# Log\n\nNo consolidation has run yet.\n"
     async with user_session(sessions, user) as db:

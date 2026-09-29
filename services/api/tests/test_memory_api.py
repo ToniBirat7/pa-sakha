@@ -140,7 +140,7 @@ async def test_compiled_pages_are_served_and_exported(
     response = await api.client.get("/v1/memory/pages", headers=headers)
     assert response.status_code == 200, response.text
     pages = {p["path"]: p for p in response.json()}
-    assert list(pages) == ["core.md", "people/sita.md", "index.md", "log.md"]
+    assert list(pages) == ["core.md", "recent.md", "people/sita.md", "index.md", "log.md"]
     assert pages["core.md"]["markdown"] == "# About you\n\n## Who you are\n- lives in: Pokhara\n"
     assert pages["people/sita.md"]["markdown"] == "# Sita\n\n- likes: mangoes\n"
     assert "knee" not in response.text  # highly sensitive, and pending: never in a page
@@ -167,7 +167,7 @@ async def test_goal_pages_are_served_and_exported(
         await add_life_item(session, keyring, user, "project", "Chapter 3", parent_id=goal, now=NOW)
     served = await api.client.get("/v1/memory/pages", headers=headers)
     pages = {p["path"]: p for p in served.json()}
-    assert list(pages) == ["vision.md", "goals/finish-the-thesis.md", "log.md"]
+    assert list(pages) == ["vision.md", "recent.md", "goals/finish-the-thesis.md", "log.md"]
     assert "## Goals\n- Finish the thesis" in pages["vision.md"]["markdown"]
     assert "## Projects\n- Chapter 3" in pages["goals/finish-the-thesis.md"]["markdown"]
     exported = (await api.client.get("/v1/export", headers=headers)).json()

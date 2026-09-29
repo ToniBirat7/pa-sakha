@@ -4,6 +4,7 @@ never loops, and facts that record when Sakha stopped believing them."""
 from datetime import UTC, datetime
 from functools import partial
 from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import delete, func, select, update
@@ -26,8 +27,8 @@ from pa_sakha_core.life import (
     subtree,
 )
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.pages import read_pages
-from pa_sakha_core.memory.store import Sealer, remember
+from pa_sakha_core.memory.pages import read_pages, render_recent
+from pa_sakha_core.memory.store import Sealer, StoredFact, remember
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -252,3 +253,35 @@ async def test_vision_and_goal_pages_follow_the_hierarchy(
     async with user_session(sessions, user) as db:
         paths = {p.path for p in await read_pages(db, keyring, user)}
     assert "goals/finish-the-thesis.md" not in paths and "vision.md" in paths
+
+
+def test_recent_is_a_dated_log_in_the_users_own_days() -> None:
+    zone, now = ZoneInfo("Asia/Kathmandu"), datetime(2026, 10, 1, 3, 15, tzinfo=UTC)
+    user = uuid7()
+
+    def item(title: str, created: datetime, status: str = "open") -> tuple[Item, ItemContent]:
+        row = Item(id=uuid7(), user_id=user, kind="task", status=status, created_at=created,
+                   updated_at=now, content=b"")  # fmt: skip
+        return row, ItemContent(title=title, quote=title)
+
+    def fact(value: str, recorded: datetime, sensitivity: str = "low") -> StoredFact:
+        row = Fact(id=uuid7(), user_id=user, kind="biographical", recorded_at=recorded)
+        content = FactContent(subject="Hari", predicate="lives in", value=value,
+                              sensitivity=sensitivity)  # pyright: ignore[reportArgumentType]  # fmt: skip
+        return StoredFact(row, content)
+
+    items = [
+        item("Pay the bill", datetime(2026, 9, 30, 20, 0, tzinfo=UTC), status="done"),  # 1 Oct
+        item("Old chore", datetime(2026, 9, 1, tzinfo=UTC)),  # outside two weeks
+    ]
+    facts = [fact("Pokhara", datetime(2026, 9, 29, 6, 0, tzinfo=UTC)),
+             fact("a clinic", datetime(2026, 9, 29, 7, 0, tzinfo=UTC), "high")]  # fmt: skip
+    rendered = render_recent(items, facts, zone, now)
+    assert rendered is not None
+    markdown, cites = rendered
+    assert markdown == (
+        "# Recent\n\n## 2026-10-01 (Thursday)\n- Added task: Pay the bill\n- Done: Pay the bill\n"
+        "\n## 2026-09-29 (Tuesday)\n- Learned Hari: lives in Pokhara\n"
+    )
+    assert set(cites) == {items[0][0].id, facts[0].row.id}
+    assert render_recent([], [], zone, now) is None

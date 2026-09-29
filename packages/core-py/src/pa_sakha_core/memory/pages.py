@@ -10,14 +10,18 @@ Expired facts (their end date has passed) stay out too.
 Layout: core.md, style.md, routines.md, one page per entity (people/, projects/, places/,
 organizations/, things/) and index.md. log.md is rendered from the consolidation runs.
 vision.md and goals/<slug>.md are compiled from the goal hierarchy (ADR 0024) the same way,
-one item per line, and cite item ids.
+one item per line, and cite item ids. recent.md is the dated log of the last two weeks: items
+added, done or dropped and facts learned, each line citing its row. A replaced value stays out:
+a correction and a real change look alike in storage, and a corrected value was never true.
+It records what happened, never how the person felt (A-24), and like log.md it is rendered
+when read, not stored, because it changes with every capture.
 """
 
 import difflib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
@@ -38,7 +42,7 @@ from pa_sakha_core.db.models import (
 )
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.life import LIFE_KINDS
-from pa_sakha_core.memory.gate import FactContent
+from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.store import (
     EntityContent,
     Sealer,
@@ -280,6 +284,57 @@ async def _life_items(sealer: Sealer, session: AsyncSession) -> list[LifeItem]:
     return [(i, await sealer.open(ItemContent, "items", i.id, i.content)) for i in rows]
 
 
+RECENT_DAYS = 14
+RECENT_LINES = 120  # about 3,000 tokens, the low end of ADR 0024's budget
+
+
+def render_recent(
+    items: list[LifeItem], facts: list[StoredFact], zone: ZoneInfo, now: datetime
+) -> tuple[str, list[UUID]] | None:
+    """Pure: recent.md and the rows it cites, newest day first. Highly sensitive facts stay
+    out, as in core.md."""
+    since = (now - timedelta(days=RECENT_DAYS)).astimezone(zone).date()
+    days: dict[date, list[tuple[str, UUID]]] = defaultdict(list)
+
+    def on(moment: datetime | None) -> date | None:
+        day = moment.astimezone(zone).date() if moment else None
+        return day if day is not None and day >= since else None
+
+    for item, content in items:
+        if day := on(item.created_at):
+            days[day].append((f"- Added {item.kind}: {content.title}", item.id))
+        if item.status != "open" and (day := on(item.updated_at)):
+            days[day].append((f"- {item.status.capitalize()}: {content.title}", item.id))
+    for fact in facts:
+        if fact.content.sensitivity == "high":
+            continue
+        who = "you" if fact.content.subject == SELF else fact.content.subject
+        said = f"{who}: {fact.content.predicate} {fact.content.value}"
+        if day := on(fact.row.recorded_at):
+            days[day].append((f"- Learned {said}", fact.row.id))
+    if not days:
+        return None
+    sections = [_Section(f"{day:%Y-%m-%d (%A)}", days[day]) for day in sorted(days, reverse=True)]
+    kept, count = list[_Section](), 0
+    for section in sections:
+        if count + len(section.lines) > RECENT_LINES and kept:
+            break
+        kept.append(section)
+        count += len(section.lines)
+    out: list[tuple[str, UUID | None]] = [("# Recent", None)]
+    for section in kept:  # days stay newest first; _render would sort them
+        out += [("", None), (f"## {section.title}", None), *sorted(section.lines)]
+    markdown = "\n".join(text for text, _ in out) + "\n"
+    return markdown, sorted({i for _, i in out if i is not None})
+
+
+async def _recent_items(sealer: Sealer, session: AsyncSession, since: datetime) -> list[LifeItem]:
+    rows = await session.scalars(
+        select(Item).where((Item.created_at >= since) | (Item.updated_at >= since))
+    )
+    return [(i, await sealer.open(ItemContent, "items", i.id, i.content)) for i in rows]
+
+
 def _churn(old: str, new: str) -> int:
     return sum(
         1
@@ -378,13 +433,26 @@ async def read_pages(
                 content.path, content.markdown, list(page.cites), page.version, page.compiled_at
             )
         )
+    now = now or datetime.now(UTC)
+    zone = await session.scalar(
+        select(UserSettings.timezone).where(UserSettings.user_id == user_id)
+    )
+    recent = render_recent(
+        await _recent_items(sealer, session, now - timedelta(days=RECENT_DAYS + 1)),
+        await load_facts(sealer, session, ("active",)),
+        ZoneInfo(zone or "UTC"),
+        now,
+    )
+    if recent is not None:
+        views.append(PageView("recent.md", *recent, version=1, compiled_at=now))
     runs = list(
         await session.scalars(select(ConsolidationRun).where(ConsolidationRun.user_id == user_id))
     )
-    last = max((r.finished_at or r.started_at for r in runs), default=now or datetime.now(UTC))
+    last = max((r.finished_at or r.started_at for r in runs), default=now)
     views.append(PageView("log.md", render_log(runs), [], len(runs), last))
     order = {
-        "core.md": 0, "vision.md": 1, "style.md": 2, "routines.md": 3, "index.md": 9, "log.md": 10
+        "core.md": 0, "vision.md": 1, "recent.md": 2, "style.md": 3, "routines.md": 4,
+        "index.md": 9, "log.md": 10,
     }  # fmt: skip
     return sorted(views, key=lambda v: (order.get(v.path, 5), v.path))
 

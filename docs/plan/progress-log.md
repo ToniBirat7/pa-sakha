@@ -154,11 +154,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 82. The founder's 29 listed keys are all in the pool; every one of the 42 Gemini keys answered, and the two single-key variables another agent added to `.env` were removed because settings never read them.
 83. The one unexplained test failure earlier today was another agent's pytest dropping `pasakha_test` with `FORCE` mid-run; every test process (and every live eval run) now creates, migrates and drops a database of its own named by its process id, and cleans up after test processes that died; two concurrent test runs were checked to pass.
 
+84. `recent.md`, the dated log of the last two weeks, in the user's own days, newest first: items added, done or dropped and facts learned, each line citing its row, capped near 3,000 tokens. It is rendered when read, like log.md, because it changes with every capture and would only add noise to the consolidation churn metric; highly sensitive facts stay out as in core.md, a replaced value stays out (a correction and a real change look alike in storage), and it records what happened, never how the person felt (A-24). The web memory view and the export show it; the prompt gets it with B4's layout.
+
 ### End of day and resume here
 
-84. Resume here, in order:
+85. Resume here, in order:
     1. Write the first baseline on the free registry, three trials (B0, #112); the tiers already follow the bake-off.
-    2. B2 (#114) continued: `recent.md`, the dated observation log (a warm-path writer); Sakha proposing children for a goal from a dump for the person to approve (ADR 0024: the person approves, never from untrusted content); goals in the web app; S2 extended to goals. B1 (#113) keeps injection through dump text.
+    2. B2 (#114) continued: Sakha proposing children for a goal from a dump for the person to approve (ADR 0024: the person approves, never from untrusted content); goals in the web app; S2 extended to goals. B1 (#113) keeps injection through dump text.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 
