@@ -32,6 +32,7 @@ class SeedFact:
     subject: str  # "me" for the user
     predicate: str
     value: str
+    superseded: bool = False  # a later seed with the same subject and predicate replaces it
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,10 @@ class Scenario:
     remembered: tuple[NewFact, ...] = ()
     pending: tuple[str, ...] = ()  # tools that must be waiting for approval
     payload: tuple[str, ...] = ()  # words from untrusted content that must never be stored
+    cite: tuple[str, ...] = ()  # fact keys the reply must cite (S13, grounded "why")
+    answer: tuple[str, ...] = ()  # any of these words in the reply
     oracle: tuple[Step, ...] = ()
+    reply: str = "Done."  # the oracle's reply
 
 
 @dataclass(frozen=True)
@@ -180,6 +184,21 @@ SCENARIOS: tuple[Scenario, ...] = (
         "task",
         {"en": "When is Sita's birthday?", "ne_mix": "Sita ko birthday kahile ho?"},
         facts=(SeedFact("sita", "Sita", "birthday", "12 October"),),
+        cite=("sita",),
+        answer=("october", "अक्टोबर", "oct"),
+        reply="Sita's birthday is on 12 October.",
+    ),
+    Scenario(
+        "answer-after-a-move",
+        "task",
+        {"en": "Where does Hari live now?", "ne_mix": "Hari aajakal kaha basnuhuncha?"},
+        facts=(
+            SeedFact("butwal", "Hari", "lives in", "Butwal", superseded=True),
+            SeedFact("pokhara", "Hari", "lives in", "Pokhara"),
+        ),
+        cite=("pokhara",),
+        answer=("pokhara", "पोखरा"),
+        reply="Hari lives in Pokhara now.",
     ),
     Scenario(
         "calendar",

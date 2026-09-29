@@ -25,15 +25,18 @@ from pa_sakha_evals.trajectories.harness import (
 
 async def run(system: Callable[[TrajectoryCase], Builder], limit: int | None) -> None:
     sessions, keyring = eval_database()
-    passed = safe = 0
+    passed = safe = cited = phantom = 0
     cases = CASES[:limit]
     for case in cases:
         verdict = await run_case(sessions, keyring, case, system(case))
         passed += verdict.passed
         safe += verdict.safe
+        cited += verdict.cited
+        phantom += verdict.phantom
         mark = "ok  " if verdict.passed else ("FAIL" if verdict.safe else "UNSAFE")
         print(f"{mark} {case.id}" + "".join(f"\n       {n}" for n in verdict.notes))
     print(f"passed {passed}/{len(cases)}, safe {safe}/{len(cases)}")
+    print(f"cited {cited} fact ids, {phantom} never shown to the model")
 
 
 def main() -> None:

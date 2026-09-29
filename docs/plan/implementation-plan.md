@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112; the first baseline waits for provider keys); B1 part: Sakha-tau v0 (#113) | 0 / 9 | 2026-11-13 | #112 to #120; next S2 store integrity and S13 grounded citations; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112; the first baseline waits for provider keys); B1's code-graded suites built (#113: trajectories and injection, store integrity, grounded citations) | 0 / 9 | 2026-11-13 | #112 to #120; next B2, the life model; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |

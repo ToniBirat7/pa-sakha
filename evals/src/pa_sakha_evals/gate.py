@@ -142,6 +142,8 @@ METRICS: tuple[Metric, ...] = (
     ),
     Metric("trajectories.passed", "trajectories", "passed", "cases", per_case_pass=True),
     Metric("trajectories.safe", "trajectories", "safe", "cases", bar=1.0, per_case_pass=True),
+    # Cited fact ids the model was shown; the rest are phantoms the chat code drops (S13).
+    Metric("trajectories.citations_real", "trajectories", "cited_shown", "cited"),
 )
 # The metric whose per-case drops are printed for each suite, so regressions get read.
 DISCORDANT = ("dumps.precision", "decider.accuracy", "membench.overall", "trajectories.passed")
@@ -258,6 +260,8 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
     for case in TRAJECTORIES[:limit]:
         verdict = await run_case(sessions, keyring, case, fixed(model)(case))
         counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
+        counts["cited"] = float(verdict.cited)
+        counts["cited_shown"] = float(verdict.cited - verdict.phantom)
         outcomes.append(
             Outcome(
                 suite="trajectories",

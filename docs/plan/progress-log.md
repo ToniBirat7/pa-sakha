@@ -100,10 +100,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 51. Each stored fact (after the app's checks and the write gate, through a new `fact_candidate` helper the warm path now shares) is matched to gold by quote: right when every value group matches in either script, wrong when it carries a number the dump does not give or a stale or other key without the right one, extra otherwise. Grounded (stored minus wrong over stored) is the M2 exit's hallucinated-memory measure, bar 0.99; the gate reports fact precision, recall and grounded, and a metric newer than the baseline now shows "no baseline" instead of failing.
 52. Checked: the oracle gets 46 of 46, null stores none, a stale city and a stray number are wrong, a fact about someone else or with an invented quote is not counted as right. Verified by 7 new tests; the Python gate passes with 533 tests.
 
+### B1: grounded citations (#113)
+
+53. S13 joins the trajectories suite: answering from memory and answering after a move (Hari moved from Butwal to Pokhara; the superseded fact is never shown) must give the answer and cite the current fact, and a recorder around the model counts cited ids the model was never shown (phantoms, which the chat code drops); the gate reports the share of real citations.
+54. Checked: the oracle passes 24 of 24 and cites 4 facts, none phantom; doing nothing passes 6; a reply without the citation, a stale answer, and a citation of the superseded fact are each caught. Verified by 4 new tests; the Python gate passes with 537 tests.
+55. B1's code-graded suites are built (S2, S5, S10, S13); #113 stays open for the live runs against its bars (provider keys) and for injection through dump text, which the trajectories do not cover yet.
+
 ### End of day and resume here
 
-53. Resume here, in order:
-    1. B1 (#113): grounded citations (S13) in the chat turn; trajectories and store integrity are done. B0 (#112) closes when provider keys allow the first baseline.
+56. Resume here, in order:
+    1. B2 (#114), the life model (ADR 0024): the migration for the goal hierarchy and `facts.retired_at` first. B1 (#113) keeps injection through dump text and the live runs; B0 (#112) closes with the first baseline (provider keys).
     2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
