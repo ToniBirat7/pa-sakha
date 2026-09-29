@@ -19,7 +19,13 @@ from pa_sakha_evals.membench.dump_eval import (
     OracleDumps,
     evaluate_dumps,
 )
-from pa_sakha_evals.membench.dumps import DUMPS_SNAPSHOT, dump_cases, generate_dumps, load_dumps
+from pa_sakha_evals.membench.dumps import (
+    DUMPS_SNAPSHOT,
+    DUMPS_VERSION,
+    dump_cases,
+    generate_dumps,
+    load_dumps,
+)
 from pa_sakha_evals.membench.generate import SNAPSHOT, dump, generate, load
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
@@ -65,7 +71,7 @@ def build_dumps(name: str, tier: str) -> DumpSystem:
 async def run_dumps(system: DumpSystem, limit: int | None) -> None:
     cases = load_dumps()[:limit]
     report = await evaluate_dumps(system, cases)
-    print(f"SakhaMemBench dumps v0, system {system.name}, {len(cases)} dumps")
+    print(f"SakhaMemBench dumps {DUMPS_VERSION}, system {system.name}, {len(cases)} dumps")
     print("\n".join(report.lines()))
 
 

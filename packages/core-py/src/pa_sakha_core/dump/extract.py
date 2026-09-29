@@ -379,14 +379,19 @@ async def _apply(
     return counts, sorted_out.goals
 
 
+def proposable(goals: list[GoalOut]) -> list[GoalOut]:
+    """The goals that become cards: a personal one is not proposed, since item titles reach
+    every chat prompt, as in onboarding."""
+    return [g for g in goals if not is_personal(f"{g.title} {g.why or ''}")]
+
+
 async def propose_goals(
     sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID,
     timezone: str, goals: list[GoalOut],
 ) -> None:  # fmt: skip
     """Each goal the dump states becomes an approval card; it joins the hierarchy only when
-    the person approves it (ADR 0024). A personal goal is not proposed: item titles reach
-    every chat prompt, as in onboarding."""
-    goals = [g for g in goals if not is_personal(f"{g.title} {g.why or ''}")]
+    the person approves it (ADR 0024)."""
+    goals = proposable(goals)
     if not goals:
         return
     # Imported here: the tools read items through this module.

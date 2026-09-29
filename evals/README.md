@@ -35,12 +35,13 @@ Known limits of v0, to fix in v1:
 - Each temporal fact appears in one session; v1 needs questions that need two sessions.
 - Dates are Gregorian only; v1 adds Bikram Sambat.
 
-## SakhaMemBench dumps track v1
+## SakhaMemBench dumps track v2
 
-Scores brain dump extraction (#28, #113): 40 synthetic dumps, 10 per style, each with the items and lasting facts the app should store.
+Scores brain dump extraction (#28, #113, #114): 40 synthetic dumps, 10 per style, each with the items and lasting facts the app should store and the goals it should propose.
 Clauses cover a call at a time tomorrow, a bill reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an idea, and distractors that must not become items (a bill already paid, a feeling).
 
 v1 appends up to two facts per dump from a separate random stream, so the v0 items are unchanged: a birthday, someone who moved (the old city must not be stored), and a new job; 46 facts in all.
+v2 appends a goal to 13 dumps from a third stream, so the v1 items and facts are unchanged: an outcome months away ("January tak thesis khatam karna mera goal hai"), which becomes an approval card, never an item (ADR 0024).
 Every system's output goes through the app's own checks (`pa_sakha_core.dump.extract.sort_output`), and facts also through the memory write gate, so the score is for what would be stored.
 A stored item is correct when it matches an unused gold item of the same kind, with a key word in its title, and its date, person and direction are all right.
 Precision is correct items over stored items; #28 needs at least 90%.
@@ -50,9 +51,13 @@ With the right subject it is right when every value key group matches (in either
 Anything else is extra (a lower precision, not a made-up memory).
 Grounded is stored facts that are not wrong over stored facts: the hallucinated-memory rate of the M2 exit is one minus grounded, so the bar is at least 0.99.
 
+Goals are graded on what would be proposed: quoted from the dump and not personal (`pa_sakha_core.dump.extract.proposable`).
+A proposed goal is right when a key word of an unused gold goal is in its title; the target month is not graded.
+A goal also stored as a task costs item precision, since a goal is not a task.
+
 ```sh
 .venv/bin/python -m pa_sakha_evals.membench dumps --system null     # floor: nothing stored
-.venv/bin/python -m pa_sakha_evals.membench dumps --system oracle   # scorer check: 100%, 46 of 46 facts
+.venv/bin/python -m pa_sakha_evals.membench dumps --system oracle   # scorer check: 100%, 46 of 46 facts, 13 of 13 goals
 .venv/bin/python -m pa_sakha_evals.membench dumps --system model --tier fast   # the app's prompt on a real model, costs tokens
 ```
 

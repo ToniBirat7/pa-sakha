@@ -10,7 +10,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pa_sakha_core.dump.schema import DumpExtraction, FactOut, NoteOut, TaskOut
+from pa_sakha_core.dump.schema import DumpExtraction, FactOut, GoalOut, NoteOut, TaskOut
 from pa_sakha_core.safety import is_crisis, is_personal
 from pa_sakha_evals.membench.dump_eval import (
     PRECISION_BAR,
@@ -202,3 +202,40 @@ async def test_the_oracle_gets_every_fact_and_null_none() -> None:
     assert oracle.overall.grounded == 1.0
     null = await evaluate_dumps(NullDumps(), CASES)
     assert (null.overall.facts_stored, null.overall.facts_correct) == (0, 0)
+
+
+GOAL_CASE = next(c for c in CASES if c.goals and c.style == "hi_mix")
+
+
+def _goals(*goals: GoalOut) -> Tally:
+    return score_case(GOAL_CASE, DumpExtraction(goals=list(goals)))
+
+
+def test_every_style_has_goals_and_their_quotes_are_in_the_dump() -> None:
+    assert {c.style for c in CASES if c.goals} == set(STYLES)
+    assert 10 <= sum(len(c.goals) for c in CASES) <= 20
+    for case in CASES:
+        for goal in case.goals:
+            assert goal.quote in case.text, case.id
+
+
+def test_a_proposed_goal_is_graded_on_its_title() -> None:
+    quote = GOAL_CASE.goals[0].quote
+    right = _goals(GoalOut(title=GOAL_CASE.goals[0].keys[0], quote=quote))
+    assert (right.goals_proposed, right.goals_correct) == (1, 1)
+    wrong = _goals(GoalOut(title="become a pilot", quote=quote))
+    assert (wrong.goals_proposed, wrong.goals_correct) == (1, 0)
+    twice = _goals(*[GoalOut(title=GOAL_CASE.goals[0].keys[0], quote=quote)] * 2)
+    assert (twice.goals_proposed, twice.goals_correct) == (2, 1)
+
+
+def test_an_unquoted_or_personal_goal_is_never_proposed() -> None:
+    assert _goals(GoalOut(title="thesis", quote="finish the thesis")).goals_proposed == 0
+    quote = GOAL_CASE.goals[0].quote
+    assert _goals(GoalOut(title="get through the divorce", quote=quote)).goals_proposed == 0
+
+
+async def test_the_oracle_proposes_every_goal_and_null_none() -> None:
+    oracle = (await evaluate_dumps(OracleDumps(), CASES)).overall
+    assert oracle.goals_correct == oracle.goals_proposed == oracle.goals_gold > 0
+    assert (await evaluate_dumps(NullDumps(), CASES)).overall.goals_proposed == 0

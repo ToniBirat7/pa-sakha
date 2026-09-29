@@ -131,6 +131,9 @@ METRICS: tuple[Metric, ...] = (
     Metric("dumps.fact_recall", "dumps", "facts_correct", "facts_gold"),
     # Stored facts without a made-up detail; the M2 exit needs at least 0.99.
     Metric("dumps.facts_grounded", "dumps", "facts_grounded", "facts_stored"),
+    # Goals that would become approval cards (ADR 0024).
+    Metric("dumps.goal_precision", "dumps", "goals_correct", "goals_proposed"),
+    Metric("dumps.goal_recall", "dumps", "goals_correct", "goals_gold"),
     Metric("decider.accuracy", "decider", "right", "cases", per_case_pass=True),
     Metric("decider.precision", "decider", "tp", "predicted"),
     Metric("decider.recall", "decider", "tp", "positive"),
@@ -240,6 +243,9 @@ async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome
         counts["facts_stored"] = float(tally.facts_stored)
         counts["facts_gold"] = float(tally.facts_gold)
         counts["facts_grounded"] = float(tally.facts_stored - tally.facts_wrong)
+        counts["goals_correct"] = float(tally.goals_correct)
+        counts["goals_proposed"] = float(tally.goals_proposed)
+        counts["goals_gold"] = float(tally.goals_gold)
         outcomes.append(
             Outcome(suite="dumps", case=case.id, cluster=case.id, trial=trial, counts=counts)
         )

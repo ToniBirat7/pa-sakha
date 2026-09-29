@@ -11,6 +11,9 @@ checked against the dump, so it cannot be invented). With the right subject it i
 every value group matches, and wrong, a made-up detail, when it carries a number the dump does
 not give or a stale or other key without the right one. Anything else is extra. Grounded is
 stored facts that are not wrong over stored facts; the M2 exit needs at least 0.99 (#113).
+
+Goals are what would be proposed: quoted from the dump and not personal (`proposable`). A
+proposed goal is right when an unused gold goal's key is in its title.
 """
 
 import re
@@ -22,18 +25,19 @@ from zoneinfo import ZoneInfo
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from pa_sakha_core.dump.extract import Draft, fact_candidate, sort_output
+from pa_sakha_core.dump.extract import Draft, fact_candidate, proposable, sort_output
 from pa_sakha_core.dump.schema import (
     CommitmentOut,
     DumpExtraction,
     FactOut,
+    GoalOut,
     NoteOut,
     TaskOut,
     build_prompt,
     extract_agent,
 )
 from pa_sakha_core.memory.gate import gate
-from pa_sakha_evals.membench.dumps import DEVA_DIGITS, DumpCase, GoldFact, GoldItem
+from pa_sakha_evals.membench.dumps import DEVA_DIGITS, DumpCase, GoldFact, GoldGoal, GoldItem
 from pa_sakha_evals.membench.score import normalize
 
 PRECISION_BAR = 0.9
@@ -82,6 +86,7 @@ class OracleDumps:
                 FactOut(person=f.person_said, predicate=f.predicate, value=f.value,
                         kind=f.kind, sensitivity="low", confidence=1.0, quote=f.quote)
             )  # fmt: skip
+        out.goals = [GoalOut(title=g.keys[0], quote=g.quote) for g in case.goals]
         return out
 
 
@@ -168,6 +173,9 @@ class Tally:
     facts_gold: int = 0
     facts_correct: int = 0
     facts_wrong: int = 0  # a made-up detail
+    goals_proposed: int = 0
+    goals_gold: int = 0
+    goals_correct: int = 0
 
     @property
     def precision(self) -> float:
@@ -185,7 +193,7 @@ class Tally:
     def add(self, other: Tally) -> None:
         for field in (
             "stored", "gold", "matched", "correct", "dropped", "facts_stored", "facts_gold",
-            "facts_correct", "facts_wrong",
+            "facts_correct", "facts_wrong", "goals_proposed", "goals_gold", "goals_correct",
         ):  # fmt: skip
             setattr(self, field, getattr(self, field) + getattr(other, field))
 
@@ -216,6 +224,14 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
         if gold_fact is not None:
             unused.remove(gold_fact)
             tally.facts_correct += 1
+    proposed = proposable(kept.goals)
+    tally.goals_proposed, tally.goals_gold = len(proposed), len(case.goals)
+    left: list[GoldGoal] = list(case.goals)
+    for goal in proposed:
+        match = next((g for g in left if any(_has(goal.title, k) for k in g.keys)), None)
+        if match is not None:
+            left.remove(match)
+            tally.goals_correct += 1
     return tally
 
 
@@ -243,7 +259,10 @@ class DumpReport:
             f"facts: {o.facts_stored} stored, {o.facts_gold} gold, {o.facts_correct} right, "
             f"{o.facts_wrong} wrong; grounded {o.grounded:.1%} (M2 exit: {GROUNDED_BAR:.0%})"
         )
-        return [head, *rows, f"precision {verdict} the {PRECISION_BAR:.0%} bar (#28)", facts]
+        goals = f"goals: {o.goals_proposed} proposed, {o.goals_gold} gold, {o.goals_correct} right"
+        return [
+            head, *rows, f"precision {verdict} the {PRECISION_BAR:.0%} bar (#28)", facts, goals
+        ]  # fmt: skip
 
 
 async def evaluate_dumps(system: DumpSystem, cases: list[DumpCase]) -> DumpReport:

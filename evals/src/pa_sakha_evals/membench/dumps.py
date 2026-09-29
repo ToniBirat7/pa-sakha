@@ -1,11 +1,13 @@
-"""SakhaMemBench dumps track v1: brain dumps with the items and facts they should become
-(#28, #113).
+"""SakhaMemBench dumps track v2: brain dumps with the items and facts they should become and
+the goals they should propose (#28, #113, #114).
 
 40 synthetic dumps, 10 per style, each 2 to 5 clauses: a call at a time tomorrow, a bill
 reminder on a weekday, a purchase, a promise the user made, money someone owes the user, an
 idea, and distractors that must not become items (something already done, a feeling).
 v1 appends up to two lasting facts from a separate random stream, so the v0 items are
 unchanged: a birthday, someone who moved (the old city must not be stored), a new job.
+v2 appends a goal to some dumps from a third stream, so the v1 items and facts are unchanged:
+an outcome over months ("finish my thesis by December"), which must be proposed, not stored.
 Deterministic and snapshotted like the memory track; no real user data (A-15).
 """
 
@@ -32,7 +34,7 @@ from pa_sakha_evals.membench.generate import (
 )
 from pa_sakha_evals.membench.model import Style
 
-DUMPS_VERSION = "v1"
+DUMPS_VERSION = "v2"
 DUMPS_SNAPSHOT = (
     Path(__file__).parents[3] / "fixtures" / f"sakhamembench-dumps-{DUMPS_VERSION}.jsonl"
 )
@@ -71,6 +73,14 @@ class GoldFact(BaseModel):
     numbers: list[int] = []
 
 
+class GoldGoal(BaseModel):
+    """A goal the dump states; a proposed goal matches it with any one of `keys` in its title.
+    The target date is not graded: "by December" is the outcome's month, not a deadline."""
+
+    keys: list[str]
+    quote: str
+
+
 class DumpCase(BaseModel):
     id: str
     style: Style
@@ -79,6 +89,7 @@ class DumpCase(BaseModel):
     text: str
     items: list[GoldItem]
     facts: list[GoldFact] = []
+    goals: list[GoldGoal] = []
 
 
 # Nepali weekdays by Python weekday (Monday is 0), romanised and in Devanagari.
@@ -118,11 +129,30 @@ IDEAS = {
         "ne_deva": "स्थानीय खानाको पडकास्ट", "hi_mix": "local khane pe podcast",
     },
 }  # fmt: skip
+GOALS = {
+    ("thesis", "थेसिस"): {
+        "en": "finish my thesis", "ne_mix": "thesis sakaune",
+        "ne_deva": "थेसिस सक्ने", "hi_mix": "thesis khatam karna",
+    },
+    ("marathon", "म्याराथन"): {
+        "en": "run a half marathon", "ne_mix": "half marathon daudane",
+        "ne_deva": "हाफ म्याराथन दौडने", "hi_mix": "half marathon daudna",
+    },
+    ("guitar", "गितार"): {
+        "en": "learn the guitar", "ne_mix": "guitar sikne",
+        "ne_deva": "गितार सिक्ने", "hi_mix": "guitar seekhna",
+    },
+    ("scooter", "स्कुटर"): {
+        "en": "save up for a scooter", "ne_mix": "scooter ko lagi paisa jammaune",
+        "ne_deva": "स्कुटरका लागि पैसा जम्मा गर्ने", "hi_mix": "scooty ke liye paise bachana",
+    },
+}  # fmt: skip
 EXTRA_KEYS = {
     "notes": ("note",), "slides": ("slide",), "photos": ("photo",), "chiya pasal": (),
     "tea stall": ("chiya pasal", "chai stall"), "rice": ("chamal", "chawal"),
     "eggs": ("egg", "anda", "ande"), "batteries": ("battery",), "printer ink": ("ink", "masi"),
     "electricity": ("bijuli", "bijli"), "water": ("khanepani", "paani"),
+    "scooter": ("scooty",),
 }  # fmt: skip
 DISTRACTORS: dict[Style, tuple[str, ...]] = {
     "en": ("Already paid the rent yesterday.", "So tired today."),
@@ -297,6 +327,18 @@ class Builder:
             wrong=[e for e in EMPLOYERS if e != employer],
         )  # fmt: skip
 
+    def goal(self) -> tuple[str, GoldGoal]:
+        (latin, deva), forms = self.rng.choice(sorted(GOALS.items()))
+        month = (self.now.month + self.rng.randint(2, 6) - 1) % 12
+        en, mdeva, what = MONTHS[month], MONTHS_DEVA[month], forms[self.style]
+        text = {
+            "en": f"I want to {what} by {en}.",
+            "ne_mix": f"{en} samma {what} mero goal ho.",
+            "ne_deva": f"{mdeva} सम्म {what} मेरो लक्ष्य हो।",
+            "hi_mix": f"{en} tak {what} mera goal hai.",
+        }[self.style]
+        return text, GoldGoal(keys=_keys(latin, deva), quote=text)
+
 
 def build_case(index: int, style: Style) -> DumpCase:
     rng = random.Random(SEED * 1000 + index)
@@ -322,14 +364,18 @@ def build_case(index: int, style: Style) -> DumpCase:
     makers = [fact_builder.birthday, fact_builder.moved, fact_builder.job]
     facts = [maker() for maker in facts_rng.sample(makers, facts_rng.choice((0, 1, 1, 2)))]
     facts = [(text[:1].upper() + text[1:], fact) for text, fact in facts]
+    # v2: a goal in two dumps of five, from a third stream.
+    goals_rng = random.Random(SEED * 9000 + index)
+    goals = [Builder(goals_rng, style, now).goal()] if goals_rng.random() < 0.4 else []
     return DumpCase(
         id=f"d{index + 1:02d}-{style}",
         style=style,
         timezone=zone,
         now=now,
-        text=" ".join(text for text, _ in [*parts, *facts]),
+        text=" ".join(text for text, _ in [*parts, *facts, *goals]),
         items=[item.model_copy(update={"quote": text}) for text, item in parts if item],
         facts=[fact.model_copy(update={"quote": text}) for text, fact in facts],
+        goals=[goal for _, goal in goals],
     )
 
 
