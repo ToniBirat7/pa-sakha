@@ -49,3 +49,20 @@ What it gets wrong:
 
 Two agents writing to one working tree at the same time can silently undo each other.
 Run relayed agents read-only, or in their own git worktree, and bring their output here as text.
+
+## 3. "API key validation and fleet capacity report" (later the same evening)
+
+What it gets right:
+
+- All seven new keys and the listed keys answer; 42 Gemini keys work.
+- Two test runs at once collided: `conftest.py` dropped `pasakha_test` with `FORCE` while the other run used it, which explains one test failure seen here; every test process and live eval run now uses a database named by its process id (progress log item 83).
+- Proposing goals from a dump for the person to approve is the next B2 step (ADR 0024).
+
+What it gets wrong or should not do:
+
+| Claim or action | Check |
+|---|---|
+| It edited `.env` and ran tests in this working tree | Same risk as section 2; it also added `PA_SAKHA_GROQ_API_KEY` and `PA_SAKHA_MISTRAL_API_KEY`, which settings never read (removed) |
+| "Q-35: answer is NO (recorded as A-27)" | A suggestion, not the founder's answer; Q-35 stays open until the founder says so, and "no" is already what the code does |
+| Keep the fast chain `["qwen", "flash_lite"]` | The bake-off put Flash-Lite ahead on trajectories (23 vs 19 of 24) and dumps (precision 0.76 vs 0.60); a prompt over Groq's 8,000 tokens a minute fails over whichever comes first |
+| Promote Flash-Lite if it grounds facts at 0.98 or better | It grounded 0.81 and Qwen 0.89; neither is near the 0.99 bar, so the gap is for the extraction prompt and the write gate to close, not a model swap |
