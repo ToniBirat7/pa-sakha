@@ -1,6 +1,6 @@
 # pa-sakha
 
-Build paused on 2026-09-29 for a replan: nothing new is built until the founder answers Q-26 and Q-27 (docs/plan/open-questions.md); next is Phase B, the brain, with every capability behind an eval bar (ADR 0027). Unfinished Android widget work is on branch park/41-widget-and-tile-keyboard. Start at docs/research/00-synthesis.md; plan and status in docs/plan/ (progress-log.md is the day-by-day record), decisions in docs/adr/, evidence in docs/research/.
+Phase B (the brain, #112 to #120 under M2) is the build queue since the 2026-09-29 replan: every capability ships behind an eval bar (ADR 0027); surface work (M3, M4) is paused until the brain gate. Unfinished Android widget work is on branch park/41-widget-and-tile-keyboard.
 
 ## Commands
 

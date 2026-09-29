@@ -39,6 +39,7 @@ android/local.properties
 # Local data (never commit user data, recordings, or model weights)
 data/
 recordings/
+private/
 *.gguf
 *.onnx
 

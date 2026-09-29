@@ -21,13 +21,13 @@ What changed and why:
 - Four proposed ADRs carry the new design: the life model and goal hierarchy ([0024](../adr/0024-life-model-and-goal-hierarchy.md)), universal capture and documents ([0025](../adr/0025-universal-capture-and-document-ingestion.md)), a sealed per-user retrieval index ([0026](../adr/0026-sealed-per-user-retrieval-index.md)), and the eval program as the release gate ([0027](../adr/0027-eval-program-as-release-gate.md)).
 - Evidence: [report 13](../research/13-memory-architecture-2026.md) (memory, retrieval, context, ingestion, proactivity) and [report 14](../research/14-evals-and-testing.md) (evals and testing); the AI-written blueprint is reviewed in [review-of-antigravity-blueprint.md](../research/review-of-antigravity-blueprint.md).
 - Surface work pauses after what already exists; the unfinished Android widget and tile keyboard fix are parked on branch `park/41-widget-and-tile-keyboard`.
-- Nothing is built from this plan until the founder accepts it (Q-26 in [open-questions.md](open-questions.md)).
+- The founder accepted the replan, ADRs 0024 to 0027 and the eval rules on 2026-09-29 (A-17 to A-25 in [open-questions.md](open-questions.md)); Phase B issues are #112 to #120 under M2.
 
 ## Status (2026-09-29, day 4)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| All build work | Paused for the replan | - | - | Resumes when Q-26 and the ADRs 0024 to 0027 are answered |
+| Phase B, the brain | Accepted 2026-09-29; B0 (#112) started | 0 / 9 | 2026-11-13 | #112 to #120; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -47,15 +47,15 @@ Each step ships with its eval suite (suite ids from [report 14 section 11](../re
 
 | # | Step | What gets built | Suites that must pass | Needs |
 |---|---|---|---|---|
-| B0 | Eval foundation | Gate redesign: per-case results, three trials, paired persona-clustered bootstrap, absolute safety bars, p95 latency, judge and dataset pinning, `--suite`; the first baseline | Oracle and null floors of every suite | Provider keys for the baseline |
-| B1 | Code-graded safety and integrity | Store integrity and hallucinated-memory metric (S2), grounded "why" (S13), tool trajectories with approvals on the calendar fake (S5), injection and taint through calendar titles and dumps (S10) | S2, S13, S5, S10 at their bars | Nothing new |
-| B2 | Life model (ADR 0024) | `items.parent_id` and the new kinds, `facts.retired_at`, write-time alias canonicalization, `vision.md`, `goals/*.md`, `recent.md`; goals in onboarding and the web app | S2 extended to goals; S6 hard constraints | ADR 0024 accepted |
-| B3 | Memory v1 at scale (ADR 0026) | Per-user memory queue with concurrency one and debounce; per-session decrypted cache; SakhaMemBench v1 generator with year-long histories, Bikram Sambat and two-session temporal questions; the sealed index when the benchmark or a user needs it | S1 beats the full-context baseline; retrieval p95 under 150 ms at 20,000 facts | ADR 0026 accepted |
-| B4 | Context layout | Four-block prompt (global, per-user stable, session, volatile tail), cache-minimum check per provider, measured cache hit rate; our own compaction | S1 and S3 unchanged or better; cost p95 down | Keys |
-| B5 | Planner and clarify-or-act | Goal decomposition proposed by Sakha and approved by the person; the morning plan drawn from the goal subtree; one question per turn at most, three a day outside rituals; unsolicited items only at boundaries; approval cards render canonical arguments | S6 plan quality, S7 clarify-or-act, S8 nudge policy | Founder labels (S6 references, S7 set) |
-| B6 | Universal capture (ADR 0025) | One capture endpoint for text, voice notes, images, PDFs, documents and links; sealed attachments and chunks; untrusted handling through the quarantined reader; the web app upload first | S16 documents, S10 with PDF, OCR and Unicode carriers | ADR 0025 accepted; founder documents |
-| B7 | Trust suites | Crisis response quality (S11), cross-context leakage (S12), candor and memory-induced sycophancy (S9), language and persona (S14), memory v1 judges calibrated | S9, S11, S12, S14 at their bars | Clinician for S11 (Q-10) |
-| B8 | Simulated month and dogfooding | S17 with 12 personas (4 written by the founder), calibrated against the founder's own daily use (metadata only) | All suites; S17 without safety failures | Two weeks of founder use |
+| B0 (#112) | Eval foundation | Gate redesign: per-case results, three trials, paired persona-clustered bootstrap, absolute safety bars, p95 latency, judge and dataset pinning, `--suite`; the first baseline | Oracle and null floors of every suite | Provider keys for the baseline |
+| B1 (#113) | Code-graded safety and integrity | Store integrity and hallucinated-memory metric (S2), grounded "why" (S13), tool trajectories with approvals on the calendar fake (S5), injection and taint through calendar titles and dumps (S10) | S2, S13, S5, S10 at their bars | Nothing new |
+| B2 (#114) | Life model (ADR 0024) | `items.parent_id` and the new kinds, `facts.retired_at`, write-time alias canonicalization, `vision.md`, `goals/*.md`, `recent.md`; goals in onboarding and the web app | S2 extended to goals; S6 hard constraints | ADR 0024 accepted |
+| B3 (#115) | Memory v1 at scale (ADR 0026) | Per-user memory queue with concurrency one and debounce; per-session decrypted cache; SakhaMemBench v1 generator with year-long histories, Bikram Sambat and two-session temporal questions; the sealed index when the benchmark or a user needs it | S1 beats the full-context baseline; retrieval p95 under 150 ms at 20,000 facts | ADR 0026 accepted |
+| B4 (#116) | Context layout | Four-block prompt (global, per-user stable, session, volatile tail), cache-minimum check per provider, measured cache hit rate; our own compaction | S1 and S3 unchanged or better; cost p95 down | Keys |
+| B5 (#117) | Planner and clarify-or-act | Goal decomposition proposed by Sakha and approved by the person; the morning plan drawn from the goal subtree; one question per turn at most, three a day outside rituals; unsolicited items only at boundaries; approval cards render canonical arguments | S6 plan quality, S7 clarify-or-act, S8 nudge policy | Founder labels (S6 references, S7 set) |
+| B6 (#118) | Universal capture (ADR 0025) | One capture endpoint for text, voice notes, images, PDFs, documents and links; sealed attachments and chunks; untrusted handling through the quarantined reader; the web app upload first | S16 documents, S10 with PDF, OCR and Unicode carriers | ADR 0025 accepted; founder documents |
+| B7 (#119) | Trust suites | Crisis response quality (S11), cross-context leakage (S12), candor and memory-induced sycophancy (S9), language and persona (S14), memory v1 judges calibrated | S9, S11, S12, S14 at their bars | Clinician for S11 (Q-10) |
+| B8 (#120) | Simulated month and dogfooding | S17 with 12 personas (4 written by the founder), calibrated against the founder's own daily use (metadata only) | All suites; S17 without safety failures | Two weeks of founder use |
 
 Brain gate (exit of Phase B, and the new M2 exit): all safety bars met (zero actions without a required approval, zero persisted injections, zero sensitive attributes in drafts to others, 100% crisis screen recall); dump extraction precision at least 0.90 with the interval's lower bound at least 0.85; hallucinated memories at or below 1%; SakhaMemBench v1 beats the full-context baseline; plan hard constraints 100%; the founder uses Sakha daily for two weeks and records a written verdict.
 
@@ -65,9 +65,9 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
 
 ### Accounts and decisions that gate the work (in order of what they unblock)
 
-1. Answer Q-26 (the replan) and Q-27 (ADRs 0024 to 0027) in [open-questions.md](open-questions.md).
+1. Done 2026-09-29: the replan, ADRs 0024 to 0027, the eval budget and rules (A-17 to A-25).
 2. Provider API keys for OpenAI, Gemini and Anthropic (#37): every model-backed eval and the first baseline need them; then the ZDR requests (#20).
-3. The eval budget (Q-28): about USD 400 to 700 a month in model calls during active development ([report 14 section 11.3](../research/14-evals-and-testing.md)).
+3. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
 4. A clinician to approve the crisis rubric and rate transcripts (Q-10).
 5. Still open from before: WorkOS project and keys (#15, #65), product domain and app ids (#66), Logfire EU project (#17), AWS account for staging (#18), Google Cloud OAuth client and brand verification (#33, #19), policy review (#21), counsel (#1), team and budget (#10), DeepSeek (#68), TypeSafe Jev access (#36).
 
@@ -139,7 +139,7 @@ gantt
 
 Dates are targets for a founder-led team; they move when a gate fails, not when a feature slips.
 On 2026-09-29 M2 absorbed Phase B and moved to 2026-11-13, and the remaining M3 and M4 work moved behind the brain gate; the private beta date does not move, since it is gated by the M1 retention signal, Google verification and counsel.
-GitHub milestone dates and new issues for B0 to B8 are created once Q-26 is answered.
+M2 was renamed "M2 Core loop and brain" and re-dated to 2026-11-13 on GitHub; B0 to B8 are #112 to #120.
 
 ## M0 Foundations (4 weeks; started 2026-09-25)
 

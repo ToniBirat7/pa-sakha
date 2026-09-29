@@ -1,6 +1,6 @@
 # 0025. Universal capture: one path for text, voice notes, images, documents and links
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Deciders: founder
 - Refines: [0006](0006-memory-architecture.md), [0010](0010-agent-safety.md), [0012](0012-data-sources-and-connectors.md)

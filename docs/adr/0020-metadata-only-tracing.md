@@ -26,6 +26,7 @@ Even with `include_content=False`, Pydantic AI 2.50 still emits `gen_ai.input.me
 - Cost per user per day comes from the `model_calls` ledger (ADR 0004) through the `usage_daily` view, which runs with the caller's privileges so row-level security applies.
 - Plain OpenTelemetry SDK and OTLP/HTTP; no vendor SDK; switching backends is a change of `PA_SAKHA_OTLP_ENDPOINT`.
 - Consented debugging (content sealed with the user's key, 7-day expiry, spans hold only a reference) is a separate feature, not tracing.
+- Added 2026-09-29 (A-21): labels derived from content for online evals (for example "the person restated a fact Sakha already had", "plan item edited before accepting") may be computed in the request path and stored as booleans or counts on the person's own rows, under row-level security; they never become span attributes.
 
 ## Consequences
 

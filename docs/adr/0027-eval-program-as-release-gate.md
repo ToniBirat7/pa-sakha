@@ -1,6 +1,6 @@
 # 0027. The eval program is the release gate
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Deciders: founder
 - Refines: [0023](0023-local-quality-gate-instead-of-hosted-ci.md)

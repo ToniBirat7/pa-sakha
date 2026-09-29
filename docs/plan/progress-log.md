@@ -76,12 +76,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 39. Stopped Metro, the e2e server, the emulator, the Gradle daemon, adb and the local Postgres container.
 40. Deleted only regenerable output that belongs to this project: the Android build output on the toolchain drive (6.8 GB) and its scratch folder, the generated `apps/mobile/android`, web and desktop `dist`, Playwright results, and Python caches; kept the SDK, emulator image, Gradle cache, `node_modules` and the virtual environment. Docker build cache and images that may belong to other projects were left alone (Q-34).
 
+### Founder answers
+
+41. The founder accepted every recommendation (A-17 to A-25): the replan, ADRs 0024 to 0027, three trials per case with a budget of about USD 400 to 700 a month, absolute safety bars, content-derived labels on the person's own rows only (a note in ADR 0020), Pydantic Evals and Inspect AI, founder data in the git-ignored `private/` and `recordings/`, no emotion inference from voice, and keeping the Android toolchain. A pasted relay of the recommendations was checked first; it overstated three trials as "p < 0.05", called the privacy model "zero-knowledge" (a claim Sakha never makes) and `recent.md` "100% cache hits".
+42. On GitHub: M2 is now "M2 Core loop and brain", due 2026-11-13; Phase B issues #112 (B0) to #120 (B8) are sub-issues of the M2 epic #54.
+
 ### End of day and resume here
 
-41. `main` is at the replan commit; the local gate's docs stage passes.
-42. Resume here, in order:
-    1. Read the founder's answers to Q-26 to Q-34.
-    2. If the replan is accepted: create issues for Phase B steps B0 to B8 under M2, re-date the GitHub milestones, mark the accepted ADRs, and start B0 (gate redesign) and B1 (code-graded suites), which need no new decisions.
+43. Resume here, in order:
+    1. B0 (#112), the gate redesign, then B1 (#113), the code-graded suites; neither needs a new decision.
+    2. B2 (#114) and B3 (#115) follow; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     3. Provider keys unlock the first baseline; without them B1 still proceeds on the fake model.
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

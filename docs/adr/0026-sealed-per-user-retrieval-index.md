@@ -1,6 +1,6 @@
 # 0026. A sealed per-user retrieval index and one memory queue per user
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Deciders: founder
 - Refines: [0021](0021-sealed-memory-store-and-in-app-retrieval.md), [0005](0005-backend-stack.md)

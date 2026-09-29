@@ -1,6 +1,6 @@
 # 0024. The life model: a goal hierarchy, full bi-temporal facts, and an observation log
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Deciders: founder
 - Refines: [0006](0006-memory-architecture.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)
