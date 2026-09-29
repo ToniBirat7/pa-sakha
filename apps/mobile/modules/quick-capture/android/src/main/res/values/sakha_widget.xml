@@ -1,0 +1,8 @@
+<resources>
+  <!-- Light theme tokens from packages/ui/src/tokens.ts -->
+  <color name="sakha_widget_surface">#FFFFFF</color>
+  <color name="sakha_widget_border">#DDD5C8</color>
+  <color name="sakha_widget_text">#5A5F66</color>
+  <color name="sakha_widget_accent">#1F5C7A</color>
+  <string name="sakha_widget_description">Capture a thought, a task or a promise in one tap.</string>
+</resources>

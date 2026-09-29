@@ -1,0 +1,35 @@
+<!-- The cell can be taller than the bar: the bar keeps its height, centred, like the app's capture box. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+
+  <LinearLayout
+    android:id="@+id/sakha_capture_widget"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:layout_gravity="center_vertical"
+    android:background="@drawable/sakha_widget_background"
+    android:contentDescription="Capture to Sakha"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="20dp"
+    android:paddingEnd="16dp">
+
+    <TextView
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:text="Dump anything to Sakha"
+      android:textColor="@color/sakha_widget_text"
+      android:textSize="16sp" />
+
+    <ImageView
+      android:layout_width="24dp"
+      android:layout_height="24dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/ic_sakha_capture"
+      android:tint="@color/sakha_widget_accent" />
+  </LinearLayout>
+</FrameLayout>

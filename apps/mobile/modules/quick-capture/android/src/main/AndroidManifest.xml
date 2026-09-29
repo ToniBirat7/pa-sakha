@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
     <activity
-      android:name="app.pasakha.capture.ShareActivity"
+      android:name="app.pasakha.capture.CaptureActivity"
       android:excludeFromRecents="true"
       android:exported="true"
       android:label="Sakha"
@@ -14,6 +14,17 @@
         <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
+    <receiver
+      android:name="app.pasakha.capture.CaptureWidget"
+      android:exported="false"
+      android:label="Sakha capture">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/sakha_capture_widget_info" />
+    </receiver>
     <service
       android:name="app.pasakha.capture.CaptureTileService"
       android:exported="true"

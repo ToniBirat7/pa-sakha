@@ -2,7 +2,7 @@ import { deletedSummary, eventSpan, kindLabel, type Schemas } from '@pa-sakha/ts
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, RefreshControl, ScrollView, Text, TextInput } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
-import type { Incoming } from './incoming'
+import { type Incoming, showKeyboard } from './incoming'
 import type { Notifier } from './notifier'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
@@ -50,7 +50,12 @@ export function Today({
       setText((now) => (now.trim() ? `${now.trimEnd()}\n${incoming.text}` : incoming.text))
       setNote('Shared from another app. Check it, then press Send.')
     }
+    // Back hides the keyboard but keeps the box focused, and focus() on a focused box does
+    // nothing: blur first. After a tile tap the window may not have focus yet, and Android
+    // drops a keyboard request from an unfocused window: ask through the window as well.
+    box.current?.blur()
     box.current?.focus()
+    showKeyboard()
     onIncomingTaken?.()
   }, [incoming, onIncomingTaken])
 

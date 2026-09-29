@@ -1,5 +1,8 @@
 package app.pasakha.capture
 
+import android.os.Build
+import android.view.WindowInsets
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -15,7 +18,18 @@ class QuickCaptureModule : Module() {
 
     Function("takeIncoming") { Inbox.take() }
 
-    // The app was already open (singleTask): tell it something is waiting.
+    // Asks for the keyboard through the window: a request made while the window is still
+    // waiting for focus (the shade closing after a tile tap) is kept until it has focus.
+    AsyncFunction("showKeyboard") {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        appContext.currentActivity?.window?.insetsController?.show(WindowInsets.Type.ime())
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    // The app was already open: tell it something is waiting. Android may bring the task to
+    // the front without a new intent (a launch intent matching the task's first one), so
+    // coming to the foreground counts too; taking is once, so a second event finds nothing.
     OnNewIntent { if (Inbox.hasPending()) sendEvent("onIncoming") }
+    OnActivityEntersForeground { if (Inbox.hasPending()) sendEvent("onIncoming") }
   }
 }

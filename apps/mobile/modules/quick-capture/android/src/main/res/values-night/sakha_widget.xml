@@ -1,0 +1,7 @@
+<resources>
+  <!-- Dark theme tokens from packages/ui/src/tokens.ts -->
+  <color name="sakha_widget_surface">#1D2024</color>
+  <color name="sakha_widget_border">#353A40</color>
+  <color name="sakha_widget_text">#A7ACB2</color>
+  <color name="sakha_widget_accent">#8CC3DD</color>
+</resources>
