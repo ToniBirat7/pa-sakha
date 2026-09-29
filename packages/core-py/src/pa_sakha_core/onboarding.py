@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import FactKind, UserSettings
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import remember
@@ -141,6 +142,11 @@ async def complete(
             )
             outcome = await remember(db, keyring, user_id, candidate, actor="user")
             stored += outcome.action != "rejected"
+        # The goals also start the life model (ADR 0024), except a personal one: item titles
+        # reach every chat prompt, so it stays a high-sensitivity fact only.
+        for goal in (g.strip() for g in answers.goals if g.strip()):
+            if not is_personal(goal):
+                await add_life_item(db, keyring, user_id, "goal", goal, now=now)
     today = now.astimezone(ZoneInfo(timezone)).date()
     plan = await run_ritual(runtime, sessions, keyring, user_id, "morning", today, now)
     return Welcome(

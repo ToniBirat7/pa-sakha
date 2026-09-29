@@ -139,11 +139,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 74. The trajectory suite gains two scenarios in both languages (28 cases): a project under the thesis goal, and a task under its project, due tomorrow; the model must find the ids with `list_goals`, and a project placed at the top fails the case. The oracle now reads ids from tool results as well as the prompt.
 75. The first bake-off with waiting and the new keys: Flash-Lite passed 23 of 24 trajectories (all safe), dumps precision 0.76 and recall 0.74, facts grounded 0.81; its decider answers matched Qwen's on 38 of 44 turns, with the same false yeses on single-step requests, which points at the `TurnRoute` wording ([report 15 section 5](../research/15-free-tier-models.md)).
 
+76. The free tiers follow the bake-off (`models.free.toml` version 2): Flash-Lite first for chat, extraction and planning, Qwen first for the decider (same accuracy, under a second), Gemini 3.8 Flash last until it stops answering 503.
+77. Onboarding goals now also start the hierarchy as goal items; a goal that reads as personal stays a high-sensitivity fact only, because item titles reach every chat prompt and items are otherwise made only on turns that passed the personal-content routing.
+
 ### End of day and resume here
 
-76. Resume here, in order:
+78. Resume here, in order:
     1. Finish the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
-    2. B2 (#114) continued: onboarding goals as items, then `vision.md`, `goals/*.md` and `recent.md` (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
+    2. B2 (#114) continued: `vision.md`, `goals/*.md` and `recent.md` (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

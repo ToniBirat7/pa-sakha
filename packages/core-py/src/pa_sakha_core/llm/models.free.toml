@@ -7,7 +7,7 @@
 # data is synthetic), and only in local or test; real users' words never reach them.
 # Limits are per project (Gemini) or per organization (Groq), never per key; see
 # docs/research/15-free-tier-models.md. Checked 2026-09-29; re-check before each baseline.
-version = 1
+version = 2
 
 [budgets]
 free = { soft_usd = "0.10", hard_usd = "0.20" }
@@ -78,10 +78,13 @@ retention_days = 30
 checked = 2026-09-29
 source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training"
 
-# First guess from one tool-calling probe each; the eval gate's bake-off decides (#112).
+# From the 2026-09-29 bake-off (report 15 section 5, one trial each): Flash-Lite beat Qwen on
+# trajectories (23 vs 19 of 24) and dumps (precision 0.76 vs 0.60); on the decider they tied
+# (0.68) and Qwen answers in under a second. Gemini 3.8 Flash returned 503 on 101 of 108
+# requests, so it waits at the end of the chains until it answers.
 [tiers]
-decider = { chain = ["flash_lite", "qwen"] }
-fast = { chain = ["qwen", "flash_lite", "gemma"] }
-agent = { chain = ["gemini_flash", "qwen", "flash_lite"] }
-deep = { chain = ["gemini_flash", "qwen", "flash_lite"] }
+decider = { chain = ["qwen", "flash_lite"] }
+fast = { chain = ["flash_lite", "qwen", "gemma"] }
+agent = { chain = ["flash_lite", "qwen", "gemini_flash"] }
+deep = { chain = ["flash_lite", "qwen", "gemini_flash"] }
 batch = { chain = ["flash_lite", "gemma"] }

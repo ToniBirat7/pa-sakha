@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic_ai.models import Model
 from sqlalchemy import select
@@ -9,6 +10,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import DailyRitual, UserSettings
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.life import outline
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -71,6 +73,9 @@ async def test_answers_become_facts_settings_and_a_first_plan(
         "Pass the Loksewa exam",
         "Save for a scooter",
     }
+    async with user_session(sessions, user) as db:
+        tree = await outline(db, keyring, user, ZoneInfo(KTM))
+    assert "] goal: Pass the Loksewa exam" in tree and "] goal: Save for a scooter" in tree
     assert [(r.kind, r.local_day.isoformat()) for r in rituals] == [("morning", "2026-09-26")]
     assert user in {r.user_id for r in await roster(sessions)}
 
@@ -119,6 +124,8 @@ async def test_personal_answers_are_stored_as_sensitive(
             f for f in await knowledge(db, keyring, user) if f.predicate == "goal this month"
         ]
     assert goal.sensitivity == "high"
+    async with user_session(sessions, user) as db:
+        assert await outline(db, keyring, user, ZoneInfo(KTM)) == ""  # never an item title
 
 
 async def test_the_first_plan_is_for_the_users_own_day(
