@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
-from pa_sakha_core.settings import Settings
+from pa_sakha_evals import eval_settings
 from pa_sakha_evals.trajectories.cases import CASES, TrajectoryCase
 from pa_sakha_evals.trajectories.harness import (
     Builder,
@@ -45,7 +45,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
     if args.system == "model":
-        settings = Settings(allow_training_endpoints=True)  # synthetic cases only
+        settings = eval_settings()
         router = Router(
             load_registry(settings.model_registry), settings, provider_builder(settings)
         )

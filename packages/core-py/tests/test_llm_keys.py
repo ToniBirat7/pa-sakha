@@ -69,6 +69,8 @@ def test_rest_follows_the_error() -> None:
     assert rest_for(ModelHTTPError(429, "m", per_day)) == HOUR
     told = ModelHTTPError(429, "m", None, headers={"Retry-After": "7"})
     assert rest_for(told) == 7.0
+    told_in_body = {"details": [{"@type": "RetryInfo", "retryDelay": "37s"}]}
+    assert rest_for(ModelHTTPError(429, "m", told_in_body)) == 37.0  # Gemini's own advice
     assert rest_for(ModelHTTPError(401, "m")) == DAY  # a dead key
     assert rest_for(ModelHTTPError(402, "m")) == DAY  # its project's prepaid credit ran out
     assert rest_for(ModelHTTPError(503, "m")) is None  # the model is busy, not the key
@@ -105,6 +107,26 @@ async def test_a_timeout_fails_over_to_the_next_endpoint() -> None:
     model = FallbackModel(slow, _key("other endpoint", log))
     assert (await Agent(model).run("hi")).output == "other endpoint"
     assert log == ["slow", "other endpoint"]
+
+
+async def test_an_eval_waits_out_a_per_minute_limit_instead_of_failing() -> None:
+    calls: list[int] = []
+
+    def limited(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append(1)
+        if len(calls) <= 2:  # both keys hit the per-minute limit, which ends shortly
+            raise ModelHTTPError(429, "m", {"retryDelay": "0.05s"})
+        return ModelResponse(parts=[TextPart("answered")], model_name="m")
+
+    keys = [FunctionModel(limited, model_name="m"), FunctionModel(limited, model_name="m")]
+    waiting = RotatingModel(keys, KeyPool(2, wait_s=1.0))
+    assert (await Agent(waiting).run("hi")).output == "answered"
+    assert len(calls) == 3
+    calls.clear()
+    failing_over = RotatingModel(keys, KeyPool(2))  # the app: no wait, the chain moves on
+    with pytest.raises(ModelHTTPError):
+        await Agent(failing_over).run("hi")
 
 
 async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> None:

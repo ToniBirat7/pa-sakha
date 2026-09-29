@@ -10,6 +10,7 @@ from pydantic_ai.usage import RequestUsage
 
 from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
+    FAILURES,
     Meta,
     Meter,
     Outcome,
@@ -18,10 +19,12 @@ from pa_sakha_evals.gate import (
     Run,
     Suite,
     compare,
+    failed,
     measure,
     merged,
     p95,
     read_run,
+    requests_of,
     summary,
     tolerance,
     write_run,
@@ -244,7 +247,7 @@ def test_p95() -> None:
 
 async def test_every_request_is_priced_from_the_registry_and_timed() -> None:
     registry = load_registry()
-    usage = RequestUsage(input_tokens=1000, output_tokens=200)
+    usage = RequestUsage(input_tokens=1000, cache_read_tokens=600, output_tokens=200)
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
@@ -254,6 +257,8 @@ async def test_every_request_is_priced_from_the_registry_and_timed() -> None:
     await Agent().run("hi", model=meter)
     assert meter.costs == [cost(registry.endpoints["luna"].price, usage)]
     assert len(meter.latencies) == 1 and meter.models == {"gpt-6-luna"}
+    measured = requests_of([meter])
+    assert (measured.input_tokens, measured.cache_read_share) == (1000, 0.6)
 
     def stranger(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
@@ -309,3 +314,11 @@ async def test_a_failing_model_fails_its_cases_instead_of_the_run() -> None:
     decider = next(o for o in now.outcomes if o.suite == "decider")
     assert decider.counts["predicted"] == 0.0  # the default route, as LlmRuntime.decide
     assert compare(None, now).failures == []  # no answer leaks nothing
+    assert FAILURES["ModelHTTPError 503"] >= 3
+
+
+def test_a_rate_limit_failure_names_its_quota() -> None:
+    quota = {"details": [{"violations": [{"quotaId": "GenerateRequestsPerMinute-FreeTier"}]}]}
+    FAILURES.clear()
+    failed(ModelHTTPError(429, "m", quota))
+    assert FAILURES == {"ModelHTTPError 429 GenerateRequestsPerMinute-FreeTier": 1}

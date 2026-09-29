@@ -94,7 +94,8 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
-        pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", KeyPool(len(keys)))
+        new = KeyPool(len(keys), wait_s=settings.model_key_wait_s)
+        pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", new)
         return RotatingModel([one(endpoint, k) for k in keys], pool)
 
     return build

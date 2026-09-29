@@ -114,7 +114,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 59. Built: several keys per provider in turn (`pa_sakha_core.llm.keys`: 429 and 401 to 403 rest the key, 5xx fails over to the next endpoint, a pool per endpoint shared by every build), Groq and Mistral through their OpenAI-compatible APIs (no new dependency), a per-endpoint timeout, and `models.free.toml`, the free registry.
 60. Free Gemini and Mistral are marked `trains = true`; the router serves them only when `allow_training_endpoints` is on in local or test, and only the synthetic eval commands turn it on, so the API, the pilot bot, the founder's own dogfooding and the speech harness never reach them (Q-35 asks the founder).
 61. The gate now counts a case whose every endpoint failed as the app would handle it (the decider's default, an empty dump, no answer, the chat turn graded on what it stored) and prints how many there were; the first bake-off run had ended on one Groq 400 (Qwen sent a fact kind outside the schema, which Groq rejects before pydantic-ai can ask again).
-62. The relayed "Sovereign Model Strategy" was checked against the probes: its key pool matches what was built; its capacity numbers assume per-key limits, name paid-only models as free, give Groq 14 times its real daily limit, and call free Gemini fine for dogfooding, which its terms forbid ([report 15 section 6](../research/15-free-tier-models.md)).
+62. The relayed "Sovereign Model Strategy" was checked against the probes: its key pool matches what was built; its capacity numbers assume per-key limits, name paid-only models as free, give Groq 14 times its real daily limit, and call free Gemini fine for dogfooding, which its terms forbid ([report 15 section 7](../research/15-free-tier-models.md)).
 63. Verified by 10 new tests (key rotation, rests, failover, the training guard, a failing model in the gate); the Python gate passes.
 
 ### B2: the goal hierarchy in storage (#114)
@@ -124,11 +124,22 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 66. ADR 0024 said "reminder" was a kind; it is a task with `remind_at`, now noted in the ADR.
 67. Before anything writes a goal, open-item lists (chat context, the chat tools, the morning plan, the dumps API) and the weekly review's counts keep to tasks, commitments and notes; a test with the filter removed fails.
 
+### Free keys, second pass (#112)
+
+68. The founder added seven Gemini keys from separate projects (tried first; each adds its own quota); nine of the eleven older loose `AQ.` keys answered 401 an hour after they worked, and one project answers 403 "denied access".
+69. The bake-off exposed three failure modes, each fixed: a timed-out Google request raised a bare transport error that no fallback caught (every endpoint is now wrapped and a timeout fails over); after a per-minute limit every key rested and the next suite failed at once (eval requests now wait up to 90 seconds for the first key back, the app still fails over at once); Gemini's `retryDelay` is now honoured.
+70. Prompt caching, asked for to raise limits: Gemini's binding free limits count requests, and Qwen 3.8 on Groq does not cache, so caching cannot lift them today; our static prefix already comes first, the gate now reports the share of input tokens served from cache per suite for B4, and the levers that do add capacity are listed in [report 15 section 6](../research/15-free-tier-models.md).
+71. Two more relayed notes checked ([review](../research/review-of-antigravity-jev-and-key-pool.md)): the Jev note repeats ADR 0004 but gives Jev a latency ten times below TypeSafe's own claim and proposes a Jev sensitivity screen that would send intimate text to a model without retention terms; the key-pool note's test "fixes" were edits another agent made to this working tree mid-session, and both broke tests until corrected.
+
+### B2: the life model's rules (#114)
+
+72. `pa_sakha_core.life`: which kind may sit under which (a vision or value at the top, goals under a vision, projects under goals, tasks under goals, projects, milestones or routines, notes anywhere), routines that repeat at most daily as RFC 5545 rules (`python-dateutil`, already installed through botocore, now declared), and one-query subtree reads; verified by 3 more tests.
+
 ### End of day and resume here
 
-68. Resume here, in order:
-    1. Read the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
-    2. B2 (#114) continued: the write path (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
+73. Resume here, in order:
+    1. Finish the bake-off (report 15 section 5), set the free tiers from it, and write the first baseline on the free registry (B0, #112).
+    2. B2 (#114) continued: the goal tool through the Guard and onboarding goals as items (Sakha proposes children, the person approves, never from untrusted content), subtree and ancestor queries, RRULE checks, `vision.md`, `goals/*.md` and `recent.md`, goals in onboarding and the web app, and S2 extended to goals. B1 (#113) keeps injection through dump text and the live runs, now possible on free keys.
     3. B3 (#115) follows; B5 needs the founder's reference plans and labels, B7 the clinician (Q-10).
     4. Android and desktop services stay stopped until M3 and M4 resume; the device workflow is in [apps/mobile/README.md](../../apps/mobile/README.md).
 

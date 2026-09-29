@@ -124,6 +124,7 @@ A case whose every endpoint failed counts as the app would handle it (the decide
 
 Until paid keys arrive, the founder's free keys run the gate (A-26, [report 15](../docs/research/15-free-tier-models.md)): set `PA_SAKHA_MODEL_REGISTRY` to `packages/core-py/src/pa_sakha_core/llm/models.free.toml` and the comma-separated `PA_SAKHA_GEMINI_API_KEYS`, `PA_SAKHA_GROQ_API_KEYS` and `PA_SAKHA_MISTRAL_API_KEYS` in `.env`.
 Each request takes the next key; a key that is rate limited or rejected rests, and a busy model fails over to the next endpoint (`pa_sakha_core.llm.keys`).
+When every key of an endpoint rests, an eval request waits up to 90 seconds for the first one back (`eval_settings()`), so a per-minute limit costs a pause, not a suite; the report names the quota behind any 429 and the share of input tokens served from the prompt cache per suite.
 Free Gemini and Mistral train on what they get, so the router serves them only to the eval commands, whose data is synthetic; the speech harness, the API and the pilot bot never reach them.
 A baseline written on the free registry is a baseline for those models; write a new one when the paid registry takes over.
 The deterministic suites (crisis, agent safety, the memory write gate, the gate's own statistics) run in pytest as part of `tools/check.sh`.

@@ -23,6 +23,7 @@ import asyncio
 import hashlib
 import json
 import math
+import re
 import subprocess
 import time
 from collections import Counter, defaultdict
@@ -43,7 +44,7 @@ from pa_sakha_core.dump.schema import DumpExtraction
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT
 from pa_sakha_core.llm.registry import Registry, cost, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
-from pa_sakha_core.settings import Settings
+from pa_sakha_evals import eval_settings
 from pa_sakha_evals.decider.cases import CASES as ROUTE_CASES
 from pa_sakha_evals.decider.route_eval import ModelRoutes
 from pa_sakha_evals.membench.dump_eval import ModelDumps, score_case
@@ -89,6 +90,10 @@ class Requests(BaseModel, frozen=True):
     cost_mean_usd: float | None
     latency_p95_s: dict[str, float]  # by tier
     models: list[str]  # names the providers reported
+    input_tokens: int = 0
+    # Share of input tokens the provider served from its prompt cache (report 15 section 6);
+    # context layout work (B4, #116) is measured by it.
+    cache_read_share: float | None = None
 
 
 class Meta(BaseModel, frozen=True):
@@ -164,6 +169,7 @@ class Meter(WrapperModel):
         self.costs: list[Decimal] = []
         self.latencies: list[float] = []
         self.models: set[str] = set()
+        self.input_tokens = self.cache_read_tokens = 0
 
     async def request(
         self,
@@ -175,6 +181,8 @@ class Meter(WrapperModel):
         response = await super().request(messages, model_settings, model_request_parameters)
         self.latencies.append(time.perf_counter() - started)
         self.models.add(response.model_name or "")
+        self.input_tokens += response.usage.input_tokens
+        self.cache_read_tokens += response.usage.cache_read_tokens
         found = self._registry.endpoint_for_model(response.model_name or "")
         price = cost(found[1].price, response.usage) if found else response.usage.cost
         self.costs.append(Decimal(price) if price is not None else Decimal("NaN"))
@@ -200,6 +208,8 @@ def requests_of(meters: list[Meter]) -> Requests:
         cost_mean_usd=float(sum(costs, Decimal(0)) / len(costs)) if priced and costs else None,
         latency_p95_s={tier: p95(values) for tier, values in latencies.items()},
         models=sorted({name for m in meters for name in m.models}),
+        input_tokens=(tokens := sum(m.input_tokens for m in meters)),
+        cache_read_share=sum(m.cache_read_tokens for m in meters) / tokens if tokens else None,
     )
 
 
@@ -207,8 +217,11 @@ FAILURES: Counter[str] = Counter()  # why cases got no model answer, printed aft
 
 
 def failed(exc: BaseException) -> float:
-    """Counts a model failure by kind, for example ModelHTTPError 503; returns one error."""
-    FAILURES[f"{type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()] += 1
+    """Counts a model failure by kind, for example ModelHTTPError 503, with the quota a 429
+    names (GenerateRequestsPerMinutePerProjectPerModel-FreeTier); returns one error."""
+    quota = re.search(r"quotaId['\"]?:\s*['\"]([^'\"]+)", str(getattr(exc, "body", "")))
+    kind = f"{type(exc).__name__} {getattr(exc, 'status_code', '')} {quota[1] if quota else ''}"
+    FAILURES[" ".join(kind.split())] += 1
     return 1.0
 
 
@@ -551,7 +564,7 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--write-baseline", action="store_true", help="save this run as it")
     args = parser.parse_args()
-    settings = Settings(allow_training_endpoints=True)  # synthetic cases only
+    settings = eval_settings()
     registry = load_registry(settings.model_registry)
     router = Router(registry, settings, provider_builder(settings))
     try:
@@ -578,6 +591,10 @@ def main() -> None:
             print(f"{suite}: {errors:.0f} cases got no model answer")
     for kind, count in FAILURES.most_common():
         print(f"  {count} x {kind}")
+    for suite, requests in now.requests.items():
+        share = requests.cache_read_share
+        cached = f"{share:.0%} of input tokens from cache" if share is not None else "no tokens"
+        print(f"{suite}: {requests.count} requests, {requests.input_tokens} input tokens, {cached}")
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
         write_run(merged(baseline, now), args.baseline)

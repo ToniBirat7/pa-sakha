@@ -91,7 +91,30 @@ One trial each on 2026-09-29 (measured); decider has 44 cases, dumps 40, traject
 One trial is a first look, not a baseline: three trials per case are the rule (A-19).
 The facts-grounded bar is 0.99 for the M2 exit; Qwen's 0.89 means one stored fact in nine carries a detail the dump did not give.
 
-## 6. Review of the relayed "Sovereign Model Strategy" (2026-09-29)
+## 6. Prompt caching and other ways to get more from the limits
+
+The founder asked for prompt caching to raise rate limits; what each provider does (checked 2026-09-29):
+
+| Provider | What caches | Effect on limits | Source |
+|---|---|---|---|
+| Gemini | Implicit caching on by default for 2.5 and newer, once a prompt's common prefix passes 2,048 to 4,096 tokens depending on the model; hits need the same prefix sent again soon | Not stated by Google; one secondary source says cached tokens count toward TPM at a reduced rate (unverified); requests per minute and per day, the limits we hit, count every request whatever is cached | [caching](https://ai.google.dev/gemini-api/docs/caching) |
+| Groq | Only the gpt-oss models, from 128 to 1,024 prefix tokens, for 2 hours | "Cached tokens do not count towards your rate limits" | [prompt caching](https://console.groq.com/docs/prompt-caching) |
+| Mistral | (unverified) | (unverified) | - |
+
+So caching cannot lift the limits that bind today: Gemini's are counts of requests, and Qwen 3.8 on Groq does not cache.
+Our static prefix (instructions, then tool definitions) already comes first, which is what every provider needs; most of our prompts are below Gemini's minimum, so hits will start when B4 (#116) builds the four-block layout with the stable per-user prefix, and the gate now reports the share of input tokens served from cache per suite so B4 can show the change.
+
+What does add capacity, in order of effect:
+
+1. Keys from separate projects: each adds its own quota; the seven keys the founder added from separate projects are tried first.
+2. Waiting out a per-minute limit in evals instead of failing the case (`PA_SAKHA_MODEL_KEY_WAIT_S`, 90 seconds in the eval commands); the app keeps 0 and fails over to the next endpoint.
+3. Honouring Gemini's own `retryDelay` so a key rests exactly as long as asked.
+4. Fewer requests per turn and shorter prompts (B4): each chat turn with tools is several requests, and Groq's 8,000 tokens a minute is spent by prompt length.
+5. Spreading a tier over providers: the free chains mix Groq and Gemini, whose limits are independent.
+
+Nine of the eleven `AQ.` keys pasted outside the main list answered 401 an hour after they worked (measured); they were revoked or expired, and the pool sets them aside for a day each.
+
+## 7. Review of the relayed "Sovereign Model Strategy" (2026-09-29)
 
 The relay is input to verify ([relayed reviews rule](review-of-antigravity-plan.md)); what it got right and wrong, checked against sections 1 to 4:
 

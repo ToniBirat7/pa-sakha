@@ -11,7 +11,7 @@ from pydantic_ai.models import Model
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
-from pa_sakha_core.settings import Settings
+from pa_sakha_evals import eval_settings
 from pa_sakha_evals.membench.dump_eval import (
     DumpSystem,
     ModelDumps,
@@ -32,7 +32,7 @@ from pa_sakha_evals.membench.systems import (
 
 
 def _model(tier: str) -> Model:
-    settings = Settings(allow_training_endpoints=True)  # synthetic cases only
+    settings = eval_settings()
     router = Router(load_registry(settings.model_registry), settings, provider_builder(settings))
     # Synthetic data only, so a non-ZDR route is fine here (A-15).
     return router.model(tier, intimate=False)  # pyright: ignore[reportArgumentType]

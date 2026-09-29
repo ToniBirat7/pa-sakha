@@ -54,6 +54,7 @@ Inputs: the founder's second brief ([../product/brief-2026-09-29.md](../product/
 | 15 | [Free-tier models](15-free-tier-models.md) | Free keys serve synthetic evals only; limits are per project, not per key; Flash is often busy; the bake-off picks the tiers |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
+| - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |
 
 ## Where the reports disagreed, and what was decided
 

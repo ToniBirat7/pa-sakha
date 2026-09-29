@@ -10,6 +10,8 @@ does a request that times out or loses its connection, which some provider SDKs 
 bare transport error that a fallback chain would not catch.
 """
 
+import asyncio
+import re
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
@@ -26,6 +28,7 @@ from pydantic_ai.tools import RunContext
 MINUTE = 60.0
 HOUR = 3600.0
 DAY = 86400.0
+WAITS = 3  # rounds a waiting request sleeps for resting keys before it gives up
 
 
 def rest_for(exc: ModelHTTPError) -> float | None:
@@ -36,20 +39,32 @@ def rest_for(exc: ModelHTTPError) -> float | None:
         return None
     if exc.retry_after is not None:
         return exc.retry_after
-    # Gemini names the exhausted quota, for example GenerateRequestsPerDayPerProjectPerModel.
-    return HOUR if "PerDay" in str(exc.body) else MINUTE
+    # Gemini names the exhausted quota, for example GenerateRequestsPerDayPerProjectPerModel,
+    # and says when to retry in the body ("retryDelay": "37s").
+    body = str(exc.body)
+    if "PerDay" in body:
+        return HOUR
+    delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
+    return float(delay.group(1)) if delay else MINUTE
 
 
 class KeyPool:
     """Which key goes next, and which keys are resting. One pool per endpoint, shared by
-    every model built for it, so parallel runs spread over the keys together."""
+    every model built for it, so parallel runs spread over the keys together.
 
-    def __init__(self, size: int, clock: Callable[[], float] = time.monotonic) -> None:
+    `wait_s`: how long a request may wait for the first resting key when every key rests.
+    The app keeps 0 and fails over to the next endpoint at once; evals wait out a per-minute
+    limit instead of failing every case until it resets."""
+
+    def __init__(
+        self, size: int, clock: Callable[[], float] = time.monotonic, wait_s: float = 0.0
+    ) -> None:
         if size < 1:
             raise ValueError("a key pool needs at least one key")
         self._resting_until = [0.0] * size
         self._next = 0
         self._clock = clock
+        self.wait_s = wait_s
 
     def order(self) -> list[int]:
         """The keys to try for one request: the ones not resting, starting after the last
@@ -62,6 +77,10 @@ class KeyPool:
 
     def rest(self, key: int, seconds: float) -> None:
         self._resting_until[key] = max(self._resting_until[key], self._clock() + seconds)
+
+    def ready_in(self) -> float:
+        """Seconds until the first resting key is back; 0 when one is ready now."""
+        return max(0.0, min(self._resting_until) - self._clock())
 
 
 class RotatingModel(WrapperModel):
@@ -81,19 +100,24 @@ class RotatingModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         last: ModelHTTPError | None = None
-        for key in self.pool.order():
-            try:
-                return await self.models[key].request(
-                    messages, model_settings, model_request_parameters
-                )
-            except ModelHTTPError as exc:
-                seconds = rest_for(exc)
-                if seconds is None:
-                    raise
-                self.pool.rest(key, seconds)
-                last = exc
-            except httpx2.TransportError as exc:
-                raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
+        for _ in range(WAITS + 1):
+            for key in self.pool.order():
+                try:
+                    return await self.models[key].request(
+                        messages, model_settings, model_request_parameters
+                    )
+                except ModelHTTPError as exc:
+                    seconds = rest_for(exc)
+                    if seconds is None:
+                        raise
+                    self.pool.rest(key, seconds)
+                    last = exc
+                except httpx2.TransportError as exc:
+                    raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
+            wait = self.pool.ready_in()
+            if wait > self.pool.wait_s:
+                break
+            await asyncio.sleep(wait)
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 
     @asynccontextmanager

@@ -14,6 +14,6 @@ What happened so far: [plan/progress-log.md](plan/progress-log.md).
   - [05 voice and clients](research/05-voice-and-clients.md), [06 connectors](research/06-connectors-and-data.md), [07 privacy, legal, safety](research/07-privacy-legal-safety.md), [08 business and GTM](research/08-business-and-gtm.md)
   - [09 native sign-in](research/09-auth-native-clients.md), [10 model registry](research/10-model-registry.md), [11 tracing and privacy](research/11-tracing-and-privacy.md), [12 legal drafting facts](research/12-legal-drafting-facts.md)
   - [13 memory architecture 2026](research/13-memory-architecture-2026.md), [14 evals and testing](research/14-evals-and-testing.md), [15 free-tier models](research/15-free-tier-models.md)
-  - [review-of-antigravity-plan.md](research/review-of-antigravity-plan.md), [review-of-antigravity-blueprint.md](research/review-of-antigravity-blueprint.md), [inputs/](research/inputs/)
+  - [review-of-antigravity-plan.md](research/review-of-antigravity-plan.md), [review-of-antigravity-blueprint.md](research/review-of-antigravity-blueprint.md), [review-of-antigravity-jev-and-key-pool.md](research/review-of-antigravity-jev-and-key-pool.md), [inputs/](research/inputs/)
 
 Rules: one sentence per line in long docs, plain hyphens only, every external fact carries a source URL, prices and model names carry a check date.

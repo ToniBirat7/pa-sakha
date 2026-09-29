@@ -9,7 +9,7 @@ import asyncio
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
-from pa_sakha_core.settings import Settings
+from pa_sakha_evals import eval_settings
 from pa_sakha_evals.decider.cases import CASES
 from pa_sakha_evals.decider.route_eval import (
     ModelRoutes,
@@ -27,7 +27,7 @@ def build(name: str, trial: bool) -> RouteSystem:
         case "oracle":
             return OracleRoutes()
         case _:
-            settings = Settings(allow_training_endpoints=True, model_trials=trial)  # synthetic
+            settings = eval_settings(model_trials=trial)
             router = Router(
                 load_registry(settings.model_registry), settings, provider_builder(settings)
             )
