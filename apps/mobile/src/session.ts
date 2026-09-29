@@ -189,6 +189,14 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/memory')))
   }
 
+  /** Ritual times, quiet hours and the rest of the person's settings; null until onboarding
+   * has saved them (the API answers 404). */
+  async settings(): Promise<Schemas['SettingsIn'] | null> {
+    const result = await this.authed(() => this.api.GET('/v1/me/settings'))
+    if (result.response.status === 404) return null
+    return need(result)
+  }
+
   /** What Sakha did on the person's behalf: every tool call, with its outcome (ADR 0010). */
   async audit(): Promise<Schemas['AuditOut'][]> {
     return need(await this.authed(() => this.api.GET('/v1/audit')))

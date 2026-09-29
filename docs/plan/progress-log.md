@@ -19,6 +19,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 6. The first device check showed the old screen: Metro's file watcher had missed the edit on the NTFS drive; restarting Metro with `--clear` served the change. This is now in the mobile README.
 7. Verified by 2 new jest-expo tests, a deliberate breakage (a page that could not close again), and on the emulator: both cards shown, `log.md` opened and closed.
 
+### Ritual and reminder notifications on Android (#39)
+
+8. Notifications are scheduled on the phone from the person's own settings and items, so no push service sees them: the morning plan daily at `morning_at`, and at `evening_at` the evening check-in or, on `weekly_day`, the weekly review (the same times the server uses; Android counts Sunday as 1, the server Monday as 0). Rituals that are off plan nothing; the phone stays silent in quiet hours (the ritual still appears in the app). Reminders the person set ring even in quiet hours, as on the server, and carry Done and Later buttons. Local scheduling needs no Firebase credentials ([Expo notifications](https://docs.expo.dev/versions/latest/sdk/notifications/), checked 2026-09-29).
+9. The plan is rebuilt on every Today load; sign-out cancels everything, so a signed-out phone never shows someone's reminders. Today now also reloads when the app comes back to the front, so an item done from a notification leaves the list.
+10. On the emulator, end to end: Android's permission prompt appeared once the channel existed; with settings saved and an item snoozed through the API, the ritual and the reminder posted, about 2 minutes after their times; Done on the reminder marked the item done on the server and cleared the notification; bringing the app back removed the item from Today.
+11. Three things the device showed that tests could not:
+    - `GET /v1/me/settings` answers 404 until onboarding has saved settings, and onboarding exists only on the web, so an Android-only person would get no rituals: the phone now still schedules reminders without settings, and Android onboarding joins the build queue.
+    - Android ignores an app's lock-screen visibility for a channel; whether a reminder's text shows on the lock screen is the person's own Android setting, so the app no longer claims to hide it.
+    - Android may deliver these inexact alarms up to an hour late: Q-25 asks whether reminders should ask for exact alarms.
+12. Metro's file watcher missed edits and a new file on this NTFS drive twice; restarting Metro with `--clear` fixed both (in the mobile README).
+13. Verified by 12 new jest-expo tests (the ritual and reminder plan, quiet hours across midnight, the weekday mapping, server defaults, the device glue with the native module mocked, clearing on sign-out, a refused permission not blocking Today, reloading on return) and 3 deliberate breakages.
+
 ## 2026-09-28 - Day 3: the web app
 
 ### Check

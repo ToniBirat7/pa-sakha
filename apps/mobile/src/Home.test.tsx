@@ -1,5 +1,6 @@
 import type { Schemas } from '@pa-sakha/ts-core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
+import { AppState, type AppStateStatus } from 'react-native'
 import { Home, type SessionLike } from './Home'
 import type { Status } from './session'
 
@@ -92,6 +93,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       facts = facts.filter((f) => f.id !== id)
       return Promise.resolve()
     }),
+    settings: jest.fn(() => Promise.resolve({ timezone: 'Asia/Kathmandu', rituals_on: true })),
     audit: jest.fn(() =>
       Promise.resolve([
         {
@@ -351,5 +353,56 @@ describe('Memory, what Sakha did and its pages', () => {
     expect(screen.getByText(/works at Nepa Wholesale$/)).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
+  })
+})
+
+describe('notifications', () => {
+  it('schedules from the settings and items after Today loads, and clears on sign-out', async () => {
+    const notifier = {
+      sync: jest.fn(() => Promise.resolve()),
+      clear: jest.fn(() => Promise.resolve()),
+    }
+    const session = fakeSession(signedIn)
+    render(<Home session={session} notifier={notifier} />)
+    await waitFor(() => expect(notifier.sync).toHaveBeenCalled())
+    const [settings, items] = notifier.sync.mock.calls[0] as unknown as [
+      { rituals_on: boolean },
+      { id: string }[],
+    ]
+    expect(settings.rituals_on).toBe(true)
+    expect(items.map((i) => i.id)).toEqual(['i1', 'i2'])
+    fireEvent.press(screen.getByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('button', { name: 'Sign in' })
+    expect(notifier.clear).toHaveBeenCalledTimes(1)
+  })
+
+  it('still shows Today when scheduling fails', async () => {
+    const notifier = {
+      sync: jest.fn(() => Promise.reject(new Error('permission refused'))),
+      clear: jest.fn(() => Promise.resolve()),
+    }
+    render(<Home session={fakeSession(signedIn)} notifier={notifier} />)
+    expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
+    await waitFor(() => expect(notifier.sync).toHaveBeenCalled())
+    expect(screen.queryByText('permission refused')).toBeNull()
+  })
+})
+
+describe('coming back to the app', () => {
+  it('reloads Today, so an item done from a notification leaves the list', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void)
+      return { remove: jest.fn() }
+    })
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    expect(await screen.findByRole('button', { name: 'Done: Pay rent' })).toBeOnTheScreen()
+    await session.act('i1', 'done') // what the notification's Done button does
+    await act(async () => {
+      for (const listener of listeners) listener('active')
+    })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Done: Pay rent' })).toBeNull())
+    spy.mockRestore()
   })
 })

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Button } from './components'
 import { Memory, type MemorySession } from './Memory'
+import type { Notifier } from './notifier'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
@@ -19,7 +20,7 @@ export function viewFor(status: Status | null): Step {
 }
 
 /** Sign in once, confirm 18+, then Today. */
-export function Home({ session }: { session: SessionLike }) {
+export function Home({ session, notifier }: { session: SessionLike; notifier?: Notifier }) {
   const { color, space, font } = useTheme()
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
@@ -52,7 +53,16 @@ export function Home({ session }: { session: SessionLike }) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg }}>
         {tab === 'today' ? (
-          <Today session={session} onSignOut={() => void run(() => session.signOut())} />
+          <Today
+            session={session}
+            notifier={notifier}
+            onSignOut={() =>
+              void run(async () => {
+                await notifier?.clear()
+                return session.signOut()
+              })
+            }
+          />
         ) : (
           <Memory session={session} />
         )}

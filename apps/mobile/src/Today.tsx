@@ -1,20 +1,29 @@
 import { deletedSummary, eventSpan, kindLabel, type Schemas } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshControl, ScrollView, Text, TextInput } from 'react-native'
+import { AppState, RefreshControl, ScrollView, Text, TextInput } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
+import type { Notifier } from './notifier'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
 
 export type TodaySession = Pick<
   Session,
-  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget'
+  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget' | 'settings'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Capture at the top, then the last capture, the calendar, today's rituals, and everything
  * still open. */
-export function Today({ session, onSignOut }: { session: TodaySession; onSignOut: () => void }) {
+export function Today({
+  session,
+  onSignOut,
+  notifier,
+}: {
+  session: TodaySession
+  onSignOut: () => void
+  notifier?: Notifier | undefined
+}) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
   const [items, setItems] = useState<Schemas['ItemOut'][]>([])
@@ -35,13 +44,25 @@ export function Today({ session, onSignOut }: { session: TodaySession; onSignOut
       setEvents(today.events)
       setLoaded(true)
       setError('')
+      // Best effort: a refused permission or an offline phone never blocks Today.
+      if (notifier) {
+        void session
+          .settings()
+          .then((settings) => notifier.sync(settings, today.items))
+          .catch(() => {})
+      }
     } catch (e) {
       setError(message(e))
     }
-  }, [session])
+  }, [session, notifier])
 
   useEffect(() => {
     void load()
+    // Back in front (from a notification's Done or Later, or the next morning): reload.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void load()
+    })
+    return () => sub.remove()
   }, [load])
 
   const refresh = async () => {
