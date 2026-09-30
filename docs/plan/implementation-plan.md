@@ -99,8 +99,18 @@ Second run, same day ([progress log items 35 to 38](progress-log.md)):
 |---|---|---|---|
 | Per-user token caps counted six simulated weeks as one real day | Every turn held from day 31 | The sim counts caps per simulated day | Built (1a9ce1d) |
 | Fallback plan ranked the oldest due date first | Plans froze on day 1's items while the model was held | Today, last week's overdue, the coming week, then undated | Built (1a9ce1d) |
-| A planned move stored as the current fact | "Where does Nabin live" wrong for a month | Prompt: a change still ahead is not a fact yet | Built (6dc3021), third run next |
-| Four steps failed with every model erroring (not all rate limits) | Those dumps were lost in the sim | The sim records each model's error | Third run running |
+| A planned move stored as the current fact | "Where does Nabin live" wrong for a month | Prompt: a change still ahead is not a fact yet | Built (6dc3021); third run: Pokhara on day 20, Butwal on day 39 |
+| Four steps failed with every model erroring (not all rate limits) | Those dumps were lost in the sim | The sim records each model's error | Third run: no failed step, all 47 dumps extracted |
+
+Third run ([progress log items 43 to 45](progress-log.md)): 8 of 20 answers, but the misses changed kind:
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| Chat answered English questions in Nepali | Four right answers scored wrong, and a real user would be confused | Reply in the language of the latest message | Built, gated next |
+| Chat could not see finished items | "Is the Chevening application done?", referees, kept promises | `list_items(done=true)` | Built (bf393bc) |
+| A quote stitched from two places with "..." was dropped | The TalentBridge reply task was lost | Every piece must be the user's words outside a pasted instruction | Built, gated next |
+| The real deadline lost when the user set an earlier target | "When is the Chevening deadline?" answered with the target | The task title keeps the real deadline | Built, gated next |
+| A task stored again as a note | Clutter | A note repeating a task or promise is dropped | Built, gated next |
 
 ### What is missing or weak (audit, 2026-09-30)
 
@@ -111,7 +121,7 @@ From the two six-week runs, the provider research ([report 15 section 9](../rese
 | Chat could not see finished items | "Which promises have I kept?" failed in both runs | `list_items(done=true)`, last 30 days | Built (bf393bc) |
 | Provider alerts only by hand | A key at its daily cap or a failing provider went unseen | Hourly provider watch in the API, as log warnings | Built (a413c41); to Logfire once #17 has an account |
 | The sim never ran the evening check-in | Confirmations (A-28) were never exercised, so model-read facts stayed pending | Evening and weekly check-ins in the sim, answered as the user would | Built (bf393bc), measured in the next run |
-| A held chat message says "saved" but is never answered | At the cap or when every model is busy, the user must ask again | Answer held messages when a route is back, like the extraction replay, or change the copy | Next |
+| A held chat message says "saved" but is never answered | When every model is busy, the user must ask again | A durable retry every 5 minutes for half an hour answers it in the conversation as a late message (`chat:late`); at the daily cap the user still waits for the next day | Built; the apps show it on their next load, a push for it waits on M3 and M4 |
 | Groq's free tokens a day are the binding limit | Daily use and extraction share 200K tokens per organization and model | Measure gpt-oss-120b on the dumps and follow-up tracks; if it meets the bars, lead the non-training chains with it, since its cached prefix does not count toward Groq's limits | Next (needs eval quota) |
 | One simulated persona | S17 needs 12 (4 written by the founder), and one persona overfits the prompt | More personas: a parent, a shop owner, a student abroad, a Hindi speaker | After the baseline |
 | Retrieval's first question after a change takes about 1.2 s | Felt on the first question of the day | Sealed per-user index (ADR 0026 step two) | Not started |

@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, field_validator
 
+from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, SessionsDep
 from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_core.agent.guard import pending_actions
@@ -81,6 +82,9 @@ async def chat(
         body.timezone,
         forwarded=body.forwarded,
     )
+    if result.retry and workflows.running():  # every model was busy: answer it later
+        minute = int(datetime.now(UTC).timestamp() // 60)
+        await workflows.enqueue_late_answer(principal.user_id, body.timezone, str(minute))
     async with user_session(sessions, principal.user_id) as db:
         await mark_engaged(db, principal.user_id, datetime.now(UTC))
         cards = [

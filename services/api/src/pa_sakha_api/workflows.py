@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
 from pa_sakha_api.auth import AuthProvider
+from pa_sakha_core.chat import answer_held
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -69,6 +70,8 @@ PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
 WATCH_EVERY = "0 5 * * * *"  # hourly, five past
+LATE_EVERY = 300.0  # seconds between tries at a chat message held while every model was busy
+LATE_TRIES = 6  # so within half an hour, inside chat.LATE_WINDOW
 
 
 # Errors no retry can fix: the user's data key is shredded or cannot be unwrapped.
@@ -435,6 +438,40 @@ async def provider_watch(scheduled_at: datetime, context: object) -> None:
     """Hourly: the `python -m pa_sakha_core.ops health --check` alerts, as log warnings."""
     del scheduled_at, context
     await check_providers()
+
+
+@DBOS.step()
+async def try_late_answer(user_id: str, timezone: str) -> str:
+    """ "answered", "waiting" (every model still busy) or "gone" (nothing waits any more)."""
+    deps = _get()
+    try:
+        result = await answer_held(
+            deps.runtime, deps.sessions, deps.keyring, UUID(user_id), timezone
+        )
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+    if result is None:
+        return "gone"
+    return "waiting" if result.held else "answered"
+
+
+@DBOS.workflow()
+async def late_answer(user_id: str, timezone: str) -> str:
+    """A chat message held because every model was busy gets its answer when one is free;
+    the reply lands in the conversation as a late message."""
+    outcome = "waiting"
+    for _ in range(LATE_TRIES):
+        await DBOS.sleep_async(LATE_EVERY)
+        outcome = await try_late_answer(user_id, timezone)
+        if outcome != "waiting":
+            break
+    return outcome
+
+
+async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
+    """One late answer per user and key: several held messages in a minute share one."""
+    with SetWorkflowID(f"late-{user_id}-{key}"):
+        await DBOS.enqueue_workflow_async(QUEUE, late_answer, str(user_id), timezone)
 
 
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:

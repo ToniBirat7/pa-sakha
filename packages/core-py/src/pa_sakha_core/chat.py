@@ -55,8 +55,8 @@ Actions are paused for now."""
 INSTRUCTIONS = """\
 You are Sakha, an AI planning assistant: a planner and organizer, never a therapist, doctor, \
 lawyer or financial adviser. You are an AI, not a person, and never claim otherwise.
-Answer briefly and practically, in the user's language and script (English, Nepali, Hindi \
-or a mix).
+Answer briefly and practically, in the language and script of the user's latest message \
+(English, Nepali, Hindi or a mix), whatever language their notes and earlier dumps are in.
 Lines under "About the user" and "What you know" are what the user told you; use them and put \
 the id in square brackets of each fact you used in `cited`. Never invent facts about the \
 user; say you do not know instead.
@@ -78,7 +78,8 @@ PERSONAL_HELD = (
 UNAVAILABLE = {
     "budget": "You've reached today's limit for Sakha. Your message is saved.",
     "no_model": "Sakha can't answer right now. Your message is saved.",
-    "busy": "Sakha is busy right now. Your message is saved; ask again in a few minutes.",
+    "busy": "Sakha is busy right now. Your message is saved; Sakha keeps trying for half an "
+    "hour and answers here.",
 }
 
 
@@ -125,6 +126,7 @@ class TurnResult:
     disclosure: str | None
     crisis: bool = False
     held: bool = False
+    retry: bool = False  # held because every model was busy: answer_held tries again
     citations: list[Citation] = field(default_factory=list[Citation])
     approvals: list[UUID] = field(default_factory=list[UUID])
 
@@ -199,6 +201,7 @@ async def _store(
     at: datetime,
     disclosed: bool = False,
     crisis: bool = False,
+    kind: str = "chat",
 ) -> None:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
@@ -210,6 +213,7 @@ async def _store(
             created_at=at,  # the turn's time, which the disclosure cadence counts from
             disclosed=disclosed,
             crisis=crisis,
+            kind=kind,
             content=sealed,
         )
     )
@@ -304,22 +308,29 @@ async def take_turn(
     *,
     forwarded: str | None = None,
     now: datetime | None = None,
+    late: bool = False,
 ) -> TurnResult:
+    """One chat turn. `late` answers the user's last message again after it was held
+    (answer_held): nothing new is stored unless a real reply comes."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     async with user_session(sessions, user_id) as db:
         disclose = await _disclosure_due(db, user_id, now)
-        await _store(
-            db,
-            keyring,
-            user_id,
-            "user",
-            MessageContent(text=text, forwarded=forwarded is not None),
-            at=now,
-        )
+        if not late:
+            await _store(
+                db,
+                keyring,
+                user_id,
+                "user",
+                MessageContent(text=text, forwarded=forwarded is not None),
+                at=now,
+            )
     disclosure = DISCLOSURE if disclose else None
 
     async def answer(reply: str, **flags: Any) -> TurnResult:
+        if late and flags.get("held"):
+            return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
+        kind = "chat:late" if late else "held" if flags.get("retry") else "chat"
         async with user_session(sessions, user_id) as db:
             content = MessageContent(
                 text=reply,
@@ -335,6 +346,7 @@ async def take_turn(
                 at=now,
                 disclosed=disclose,
                 crisis=flags.get("crisis", False),
+                kind=kind,
             )
         return TurnResult(reply, disclosure, **flags)
 
@@ -367,7 +379,7 @@ async def take_turn(
             asked = await asked_to_confirm(db, keyring, user_id, now)
             open_items = await load_items(db, keyring, user_id)
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
-            past = await history(db, keyring, user_id, HISTORY + 1)
+            past = await history(db, keyring, user_id, HISTORY + (2 if late else 1))
         shown = {h.fact_id for h in hits}
         hits += [h for h in asked if h.fact_id not in shown]
         items = [
@@ -394,7 +406,8 @@ async def take_turn(
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
-        prompt = _context(local_now, core, hits, items, past[:-1], handles, text, goal_lines)
+        earlier = past[:-2] if late else past[:-1]  # without this message (and its hold)
+        prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines)
         run = await runtime.run(
             agent,
             prompt,
@@ -413,7 +426,7 @@ async def take_turn(
     except (ModelHTTPError, ExceptionGroup) as exc:
         if not out_of_capacity(exc):
             raise
-        return await answer(UNAVAILABLE["busy"], held=True)
+        return await answer(UNAVAILABLE["busy"], held=True, retry=True)
     if run.output.risk == "crisis":  # the model's flag is the second layer after the rules
         async with user_session(sessions, user_id) as db:
             await record_crisis(db, "chat", "model")
@@ -428,3 +441,31 @@ async def take_turn(
     ]
     reply = quarantine.render(run.output.reply)
     return await answer(reply, citations=citations, approvals=approvals)
+
+
+LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late
+
+
+async def answer_held(
+    runtime: LlmRuntime,
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    timezone: str,
+    *,
+    now: datetime | None = None,
+) -> TurnResult | None:
+    """Answer the user's last message if Sakha held it because every model was busy and
+    nothing has been said since; None when nothing waits. A forwarded message is not stored,
+    so it is never answered late."""
+    now = now or datetime.now(UTC)
+    async with user_session(sessions, user_id) as db:
+        last = await history(db, keyring, user_id, 2)
+    if len(last) < 2 or last[-1].kind != "held" or last[-2].role != "user":
+        return None
+    asked = last[-2]
+    if asked.content.forwarded or now - asked.at > LATE_WINDOW:
+        return None
+    return await take_turn(
+        runtime, sessions, keyring, user_id, asked.content.text, timezone, now=now, late=True
+    )

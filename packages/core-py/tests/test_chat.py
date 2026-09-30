@@ -18,7 +18,15 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import DISCLOSURE, PERSONAL_HELD, UNAVAILABLE, history, take_turn
+from pa_sakha_core.chat import (
+    DISCLOSURE,
+    LATE_WINDOW,
+    PERSONAL_HELD,
+    UNAVAILABLE,
+    answer_held,
+    history,
+    take_turn,
+)
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, Fact, Item, User
@@ -194,7 +202,33 @@ async def test_a_turn_is_held_while_every_model_is_rate_limited(
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     runtime = LlmRuntime(Router(load_registry(), settings, busy), sessions)
     result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
-    assert (result.reply, result.held) == (UNAVAILABLE["busy"], True)
+    assert (result.reply, result.held, result.retry) == (UNAVAILABLE["busy"], True, True)
+
+    # Still busy ten minutes later: nothing more is stored.
+    later = NOW + timedelta(minutes=10)
+    again = await answer_held(runtime, sessions, keyring, user, KTM, now=later)
+    assert again is not None and again.held
+    # Once a model answers, the held message gets its late reply, once.
+    script = Script(lambda prompt, results: ([], {"reply": "Start with the report."}))
+    answered = await answer_held(_runtime(sessions, script), sessions, keyring, user, KTM,
+                                 now=later + timedelta(minutes=5))  # fmt: skip
+    assert answered is not None and answered.reply == "Start with the report."
+    assert "The user says:\nPlan my day" in script.prompts[-1]
+    assert "Plan my day" not in script.prompts[-1].split("The user says:")[0]
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 10)
+    assert [(m.role, m.kind) for m in said[-3:]] == [
+        ("user", "chat"),
+        ("assistant", "held"),
+        ("assistant", "chat:late"),
+    ]
+    assert await answer_held(_runtime(sessions, script), sessions, keyring, user, KTM) is None
+
+    # A held message older than the window is left alone.
+    await take_turn(runtime, sessions, keyring, user, "And tomorrow?", KTM, now=NOW)
+    stale = NOW + LATE_WINDOW + timedelta(minutes=1)
+    assert await answer_held(_runtime(sessions, script), sessions, keyring, user, KTM,
+                             now=stale) is None  # fmt: skip
 
 
 async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring) -> None:
