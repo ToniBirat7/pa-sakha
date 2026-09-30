@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-30 (day 5, six-week simulation, extraction bars met on one trial).
+Written: 2026-09-25. Last updated: 2026-09-30 (day 5, second six-week run, capacity check and gap audit).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112); the gate runs on the free keys (A-26, A-27) and records the commit a run started from; the first three-trial baseline is running from a clean commit. B1 suites built (#113), and pasted instructions in dumps are closed (8 of 8 safe). B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts from 1,163 ms to 18 ms warm (per-process cache on `users.memory_version`), memory writers on a per-user queue that rewarms the cache, SakhaMemBench v1 first slice (Bikram Sambat, two-session questions) and Sakha's own memory path as a system under test | 0 / 9 | 2026-11-13 | #112 to #120; a six-week simulation of the founder (B8) found that nothing is ever closed, pending facts are never used and lists collapse; extraction now closes, moves and de-duplicates open items (committed locally, gated next session) with a follow-up eval track. Next: gate that change, fix lists and dates in extraction, Q-36, then the baseline on separate Groq organizations; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112): the gate runs on the free keys (A-26, A-27) with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 suites built (#113); pasted instructions in dumps 8 of 8 safe. B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts 18 ms warm, SakhaMemBench v1 first slice, and a `memory` gate suite on Sakha's own path. B8 (#120): two six-week runs of a founder-like user; extraction now closes, moves and de-duplicates open items (dumps precision 0.955, facts grounded 1.00 on one trial) | 0 / 9 | 2026-11-13 | Capacity: every provider attempt recorded, `ops health` and an hourly provider watch, per-user token caps, busy hold and replay (report 15 sections 8 and 9). Next: the third six-week run, the three-trial baseline, gpt-oss measured for Groq caching, then the gaps below; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -101,6 +101,22 @@ Second run, same day ([progress log items 35 to 38](progress-log.md)):
 | Fallback plan ranked the oldest due date first | Plans froze on day 1's items while the model was held | Today, last week's overdue, the coming week, then undated | Built (1a9ce1d) |
 | A planned move stored as the current fact | "Where does Nabin live" wrong for a month | Prompt: a change still ahead is not a fact yet | Built (6dc3021), third run next |
 | Four steps failed with every model erroring (not all rate limits) | Those dumps were lost in the sim | The sim records each model's error | Third run running |
+
+### What is missing or weak (audit, 2026-09-30)
+
+From the two six-week runs, the provider research ([report 15 section 9](../research/15-free-tier-models.md)) and a read of the code against the plan; in order of what it costs the founder's daily use.
+
+| Gap | Why it matters | Next step | State |
+|---|---|---|---|
+| Chat could not see finished items | "Which promises have I kept?" failed in both runs | `list_items(done=true)`, last 30 days | Built (bf393bc) |
+| Provider alerts only by hand | A key at its daily cap or a failing provider went unseen | Hourly provider watch in the API, as log warnings | Built (a413c41); to Logfire once #17 has an account |
+| The sim never ran the evening check-in | Confirmations (A-28) were never exercised, so model-read facts stayed pending | Evening and weekly check-ins in the sim, answered as the user would | Built (bf393bc), measured in the next run |
+| A held chat message says "saved" but is never answered | At the cap or when every model is busy, the user must ask again | Answer held messages when a route is back, like the extraction replay, or change the copy | Next |
+| Groq's free tokens a day are the binding limit | Daily use and extraction share 200K tokens per organization and model | Measure gpt-oss-120b on the dumps and follow-up tracks; if it meets the bars, lead the non-training chains with it, since its cached prefix does not count toward Groq's limits | Next (needs eval quota) |
+| One simulated persona | S17 needs 12 (4 written by the founder), and one persona overfits the prompt | More personas: a parent, a shop owner, a student abroad, a Hindi speaker | After the baseline |
+| Retrieval's first question after a change takes about 1.2 s | Felt on the first question of the day | Sealed per-user index (ADR 0026 step two) | Not started |
+| No second lasting non-training route | When Groq is out, real content has nowhere to go | Q-37 (paid Gemini, not intimate turns) or Cerebras pay-as-you-go | Founder |
+| B4 to B7 not started | Context layout, planner and clarify-or-act, universal capture, trust suites | In plan order after the baseline; S12 leakage and S9 candor are code-graded and can start without labels | Planned |
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 

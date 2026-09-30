@@ -3,7 +3,7 @@
 Sakha (Sanskrit: trusted companion and guide) is a personal manager for everyone.
 It plans your day with you, remembers what matters to you, checks in so you follow through, and gets better at helping you the longer you use it.
 
-Status: milestone M0 (foundations): code done (scaffold, quality gate, license gate, encrypted row-isolated data layer, native sign-in, model registry and budgets, metadata-only tracing); live setup of WorkOS, Logfire and AWS staging remains.
+Status: Phase B, the brain (inside M2): the eval gate, extraction that closes and moves open items, memory at scale and a six-week simulated user; web, Android and desktop shells exist and are paused until the brain gate. Live setup of WorkOS, Logfire and AWS staging remains. Current state: [implementation plan](docs/plan/implementation-plan.md).
 Private and closed source ([ADR 0001](docs/adr/0001-closed-source-private-monorepo.md)).
 
 ## Read first
