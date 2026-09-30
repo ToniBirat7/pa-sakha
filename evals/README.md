@@ -35,6 +35,15 @@ Known limits of v0, to fix in v1:
 - Each temporal fact appears in one session; v1 needs questions that need two sessions.
 - Dates are Gregorian only; v1 adds Bikram Sambat.
 
+### SakhaMemBench v1 (B3, #115, in progress)
+
+What v1 adds (S1 in [report 14 section 11](../docs/research/14-evals-and-testing.md)): histories long enough that full context stops being the easy answer, questions that need two sessions, Bikram Sambat dates, and grading through the real memory path (extraction, the write gate, retrieval) instead of a system that reads the whole history.
+Bikram Sambat comes from `nepali_datetime` (MIT, BS 1975 to 2100), wrapped in `pa_sakha_evals.membench.bs` and checked against the published calendar: Nepali-script and romanised Nepali personas say "Asoj 14" or "असोज १४ गते"; English and Hindi personas keep Gregorian dates.
+
+Full size, 30 personas of 200K to 500K tokens with 40 questions each, puts the full-context baseline near 360 million input tokens a run, which needs paid keys.
+Until then v1 has a small profile for the free keys: fewer personas and shorter years, the same question kinds, ingested in weekly chunks so extraction calls stay in the thousands, not tens of thousands.
+Its size is set by measuring the free tier's token limits first (unverified today), not guessed.
+
 ## SakhaMemBench dumps track v2
 
 Scores brain dump extraction (#28, #113, #114): 48 synthetic dumps, 12 per style, each with the items and lasting facts the app should store and the goals it should propose.
