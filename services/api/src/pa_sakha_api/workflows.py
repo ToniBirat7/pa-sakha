@@ -1,6 +1,11 @@
 """Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28), rituals (#29),
 nightly consolidation (#31) and the WorkOS side of account deletion (#65).
 
+Everything that writes a user's memory (extraction, consolidation) runs on `MEMORY_QUEUE`,
+partitioned by user with a concurrency of one, so two writers never race on one user's fact
+versions (ADR 0026); after each run the user's retrieval cache is rebuilt here, off the
+request path.
+
 DBOS checkpoints workflow inputs, step outputs and step errors in its own `dbos` schema,
 unsealed and outside crypto-shred. So workflows take ids and a time zone only, steps return a
 status code, and step errors are replaced by their type name before DBOS stores them.
@@ -12,10 +17,10 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
-from dbos import DBOS, SetWorkflowID
+from dbos import DBOS, SetEnqueueOptions, SetWorkflowID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
@@ -30,6 +35,7 @@ from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.dump.extract import (
     EXTRACT_TIER,
@@ -40,6 +46,7 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.retrieve import snapshot
 from pa_sakha_core.rituals import (
     DueReminder,
     deliver_reminder,
@@ -52,6 +59,7 @@ from pa_sakha_core.settings import Settings
 
 log = logging.getLogger(__name__)
 QUEUE = "extract"
+MEMORY_QUEUE = "memory"  # one partition per user, one workflow at a time in each
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -105,13 +113,33 @@ async def record_failure(user_id: str, event_id: str, timezone: str) -> None:
     await record_status(deps.sessions, UUID(user_id), UUID(event_id), "failed", "error", timezone)
 
 
+@DBOS.step()
+async def warm_memory(user_id: str) -> None:
+    """Rebuild the user's retrieval cache now, so their next question does not pay for it.
+    Best effort: a cold cache only costs the next question some time."""
+    deps = _get()
+    try:
+        async with user_session(deps.sessions, UUID(user_id)) as session:
+            await snapshot(session, deps.keyring, UUID(user_id))
+    except Exception as exc:
+        log.warning("warming memory failed: %s", type(exc).__name__)
+
+
 @DBOS.workflow()
 async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     try:
-        return await sort_event(user_id, event_id, timezone)
+        status = await sort_event(user_id, event_id, timezone)
     except Exception:
         await record_failure(user_id, event_id, timezone)
         return "failed"
+    if status == "done":
+        await warm_memory(user_id)
+    return status
+
+
+async def _enqueue_memory(workflow_id: str, user_id: str, func: Any, *args: str) -> None:
+    with SetWorkflowID(workflow_id), SetEnqueueOptions(queue_partition_key=user_id):
+        await DBOS.enqueue_workflow_async(MEMORY_QUEUE, func, *args)
 
 
 def _workflow_id(event_id: UUID | str, attempt: int) -> str:
@@ -122,10 +150,10 @@ async def enqueue_extraction(
     user_id: UUID, event_id: UUID, timezone: str, *, attempt: int = 1
 ) -> None:
     """At most one run per event and attempt: the workflow id is derived from both."""
-    with SetWorkflowID(_workflow_id(event_id, attempt)):
-        await DBOS.enqueue_workflow_async(
-            QUEUE, extract_dump, str(user_id), str(event_id), timezone
-        )
+    await _enqueue_memory(
+        _workflow_id(event_id, attempt), str(user_id), extract_dump,
+        str(user_id), str(event_id), timezone,
+    )  # fmt: skip
 
 
 def _can_route(intimate: bool) -> bool:
@@ -250,7 +278,10 @@ async def run_night(user_id: str, day: str) -> bool:
 
 @DBOS.workflow()
 async def night(user_id: str, day: str) -> bool:
-    return await run_night(user_id, day)
+    ran = await run_night(user_id, day)
+    if ran:
+        await warm_memory(user_id)
+    return ran
 
 
 @DBOS.workflow()
@@ -258,8 +289,7 @@ async def consolidation_sweep(scheduled_at: datetime, context: object) -> None:
     """Every 15 minutes: queue tonight's consolidation for users in their night window."""
     del scheduled_at, context
     for user_id, day in await find_nights():
-        with SetWorkflowID(f"night-{user_id}-{day}"):
-            await DBOS.enqueue_workflow_async(QUEUE, night, user_id, day)
+        await _enqueue_memory(f"night-{user_id}-{day}", user_id, night, user_id, day)
 
 
 # WorkOS side of an account deletion: our data is already gone; the workflow input is the
@@ -394,6 +424,12 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     DBOS.launch()
     await DBOS.register_queue_async(
         QUEUE, worker_concurrency=8, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.register_queue_async(
+        MEMORY_QUEUE,
+        worker_concurrency=8,
+        partition_concurrency=1,
+        polling_interval_sec=polling_interval_sec,
     )
     await DBOS.apply_schedules_async(
         [

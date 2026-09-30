@@ -17,7 +17,7 @@ from dbos import DBOS
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
@@ -33,9 +33,12 @@ from pa_sakha_api.workflows import (
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import User
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.retrieve import CACHE
 from pa_sakha_core.settings import Settings
 
 KTM = "Asia/Kathmandu"
@@ -147,6 +150,27 @@ async def test_a_dump_is_acknowledged_then_sorted_by_the_workflow(
     assert by_title["Call Sita didi"]["due_at"] == "2026-09-27T03:15:00Z"
     listed = (await dumps.api.client.get("/v1/items", headers=headers)).json()
     assert {item["title"] for item in listed} == {"Call Sita didi", "A tea stall app"}
+    # It ran on the user's own partition of the memory queue, which then warmed the user's
+    # retrieval cache so their next question does not rebuild it.
+    user_id = await find_identity(dumps.sessions, PROVIDER, "user_dumper")
+    assert user_id is not None
+    async with owner_engine.connect() as connection:
+        queue, partition = (
+            await connection.execute(
+                text("SELECT queue_name, queue_partition_key FROM dbos.workflow_status "
+                     "WHERE workflow_uuid = :id"),
+                {"id": f"extract-{queued['id']}"},
+            )
+        ).one()  # fmt: skip
+    assert (queue, partition) == ("memory", str(user_id))
+    async with user_session(dumps.sessions, user_id) as session:
+        version = await session.scalar(select(User.memory_version).where(User.id == user_id))
+    assert version is not None
+    for _ in range(50):  # the dump reads as done a step before the cache is warm
+        if CACHE.get(user_id, version) is not None:
+            break
+        await asyncio.sleep(0.1)
+    assert CACHE.get(user_id, version) is not None
     # The workflow carried ids only: nothing the user said is in DBOS's tables.
     stored = await _workflow_store(owner_engine)
     assert queued["id"].encode() in stored
