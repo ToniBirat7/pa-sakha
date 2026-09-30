@@ -318,8 +318,43 @@ class DumpReport:
         ]  # fmt: skip
 
 
-async def evaluate_dumps(system: DumpSystem, cases: list[DumpCase]) -> DumpReport:
+def misses(case: DumpCase, out: DumpExtraction) -> list[str]:
+    """What a case got wrong, to read (error analysis): empty when it was perfect."""
+    t = score_case(case, out)
+    perfect = (t.correct == t.stored == t.gold and t.facts_wrong == 0
+               and t.facts_correct == t.facts_stored == t.facts_gold
+               and t.goals_correct == t.goals_proposed == t.goals_gold
+               and t.updates_correct == t.updates_made == t.updates_gold)  # fmt: skip
+    if perfect:
+        return []
+    zone = ZoneInfo(case.timezone)
+    kept = sort_output(out, case.text, zone, [o.title for o in case.open_items])
+    gold = [f"{g.kind} {g.keys[0]!r} due={g.due} person={g.person[:1]} {g.direction or ''}"
+            for g in case.items]  # fmt: skip
+    got = [f"{kind_of(d)} {d.content.title!r} due={local_due(d, zone)} "
+           f"person={d.content.person} {d.direction or ''}" for d in kept.items]  # fmt: skip
+    lines = [f"{case.id}: {case.text}", *(f"  gold item: {g}" for g in gold),
+             *(f"  got item:  {g}" for g in got)]  # fmt: skip
+    stored = [f for f in kept.facts if gate(fact_candidate(f)).status is not None]
+    lines += [f"  gold fact: {f.subject[0]} {f.predicate} {f.value}" for f in case.facts]
+    lines += [f"  got fact:  {f.person or 'me'} {f.predicate} {f.value}" for f in stored]
+    lines += [f"  gold goal: {g.keys[0]}" for g in case.goals]
+    lines += [f"  got goal:  {g.title}" for g in proposable(kept.goals)]
+    if case.open_items:
+        moved = [(m.index + 1, f"{m.due_at.astimezone(zone):%Y-%m-%d}") for m in kept.moved]
+        done = [i + 1 for i in kept.done]
+        lines.append(f"  gold done {case.done} moved {case.moved}; got done {done} moved {moved}")
+    return lines
+
+
+async def evaluate_dumps(
+    system: DumpSystem, cases: list[DumpCase], show: list[str] | None = None
+) -> DumpReport:
+    """`show`, when given, collects every imperfect case's misses."""
     by_style: dict[str, Tally] = defaultdict(Tally)
     for case in cases:
-        by_style[case.style].add(score_case(case, await system.extract(case)))
+        out = await system.extract(case)
+        by_style[case.style].add(score_case(case, out))
+        if show is not None:
+            show.extend(misses(case, out))
     return DumpReport(dict(by_style))

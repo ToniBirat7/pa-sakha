@@ -84,12 +84,17 @@ def build_dumps(name: str, tier: str) -> DumpSystem:
             raise SystemExit(f"unknown system {name}")
 
 
-async def run_dumps(system: DumpSystem, limit: int | None, followups: bool = False) -> None:
+async def run_dumps(
+    system: DumpSystem, limit: int | None, followups: bool = False, show: bool = False
+) -> None:
     cases = load_dumps(FOLLOWUPS_SNAPSHOT if followups else DUMPS_SNAPSHOT)[:limit]
-    report = await evaluate_dumps(system, cases)
+    missed: list[str] | None = [] if show else None
+    report = await evaluate_dumps(system, cases, missed)
     track = f"follow-ups {FOLLOWUPS_VERSION}" if followups else f"dumps {DUMPS_VERSION}"
     print(f"SakhaMemBench {track}, system {system.name}, {len(cases)} dumps")
     print("\n".join(report.lines()))
+    if missed:
+        print("\n".join(["", "Misses:", *missed]))
 
 
 async def run(
@@ -149,6 +154,7 @@ def main() -> None:
     dumps.add_argument(
         "--followups", action="store_true", help="dumps said while earlier items are open"
     )
+    dumps.add_argument("--misses", action="store_true", help="print what each case got wrong")
     args = parser.parse_args()
     if args.command == "generate":
         SNAPSHOT.write_text(dump(generate()))
@@ -157,7 +163,8 @@ def main() -> None:
         FOLLOWUPS_SNAPSHOT.write_text(dump_cases(generate_followups()))
         print(f"wrote {SNAPSHOT}, {SNAPSHOT_V1}, {DUMPS_SNAPSHOT} and {FOLLOWUPS_SNAPSHOT}")
     elif args.command == "dumps":
-        asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit, args.followups))
+        system = build_dumps(args.system, args.tier)
+        asyncio.run(run_dumps(system, args.limit, args.followups, args.misses))
     else:
         system = build(args.system, args.tier, args.weekly)
         asyncio.run(run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines))

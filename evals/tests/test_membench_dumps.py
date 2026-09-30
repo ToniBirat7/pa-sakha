@@ -331,3 +331,13 @@ def test_a_devanagari_key_matches_with_a_case_ending_attached() -> None:
 
     assert has_key("ट्रेकिङको न्युजलेटर", "ट्रेकिङ") and has_key("सीतालाई फोन", "सीता")
     assert not has_key("ट्रेकिङवाला", "ट्रेकिङ") and not has_key("trekkingko", "trekking")
+
+
+async def test_misses_list_only_imperfect_cases() -> None:
+    cases = [*generate_dumps()[:3], *generate_followups()[:1]]
+    shown: list[str] = []
+    await evaluate_dumps(OracleDumps(), cases, shown)
+    assert shown == []
+    await evaluate_dumps(NullDumps(), cases, shown)
+    assert sum(line.startswith(("d0", "f0")) for line in shown) == 4
+    assert any(line.startswith("  gold done") for line in shown)
