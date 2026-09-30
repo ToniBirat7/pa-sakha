@@ -85,3 +85,16 @@ What it gets wrong or overstates:
 | "Your real life routes through Groq with ZDR enabled" | ZDR is still a founder action in each Groq organization; until then intimate turns are held (A-27) |
 | Personal goals are kept out "so private struggles never leak into routine chat prompts" | Personal goals never become goal titles in the life outline; they stay facts, and a personal fact can still reach a prompt through retrieval when the turn is about it |
 | B3 is "context compaction", "hybrid pgvector plus keyword search" and "a write gate pushing grounding from 0.81 to 0.99" | B3 (#115, ADR 0026) is the per-user memory queue, a per-session decrypted cache, SakhaMemBench v1, and a hybrid index (lexical postings plus int8 vectors) only when the benchmark or a user needs it; that index is sealed with the user's key, never pgvector or a plaintext column in Postgres (ADR 0021); the 0.99 grounding bar belongs to extraction (S2), and the write gate is already deterministic code |
+
+## 5. "Executive summary and live baseline status" (2026-09-30)
+
+A restatement of Day 5 (progress log items 1 to 8); it adds no new facts. What it gets wrong or overstates:
+
+| Claim | Check |
+|---|---|
+| "An 85% latency reduction" | 1,163 ms to 18 ms is a 98% reduction (warm, 20,000 facts, `python -m pa_sakha_evals.latency`) |
+| "Cold-start elimination" | The rewarm runs in the process that ran the memory workflow; another API process, or a question that arrives before the rewarm finishes, still pays the rebuild (about 1.2 s at 20,000 facts) until the sealed index (ADR 0026 step two) exists |
+| Bikram Sambat "validated against official astronomical calendars", so the model "never hallucinates temporal relationships during Dashain" | The table was checked on a few days against one published calendar (nepalicalendar.rat32.com); the benchmark measures date handling, it does not guarantee it |
+| At Groq's 8,000 tokens a minute the full-context run "would take 31 days" | A prompt over 8,000 tokens cannot run on Groq at all; the full-context baseline needs a long-context model (Flash-Lite on the free keys, whose token limits are unmeasured) or paid keys |
+| Gemini free tier "limits requests to 5 to 15 RPM and 500 RPD per project" | 500 a day is Flash-Lite's; Flash is 20 a day ([report 15 section 2](15-free-tier-models.md)) |
+| The bake-off will "prove" memory beats full context "in both accuracy and cost" | The run measures it; S1's bar is that memory beats full context, which is not yet known |
