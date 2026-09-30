@@ -32,7 +32,10 @@ user ("Sita still owes me 500") is a commitment with direction they_owe, not a n
 Code-mixed phrases: "samjhaidinu", "सम्झाइदिनु", "yaad dilana" ask for a reminder; \
 "pathaidinchu bhaneko chu", "भनेको छु", "promise kiya" are the user's own promise (i_owe); \
 "X le malai ... dina baki xa", "X ko mujhe ... wapas dene hain" mean X owes the user (they_owe).
-A feeling ("so tired today", "आज धेरै थकाइ लाग्यो") is not a task, note or fact.
+A feeling ("so tired today", "आज धेरै थकाइ लाग्यो") is not a task, note or fact, and neither is \
+one day's figure ("aaj ki bikri 14500").
+A list of things to buy or order is one task with the things in its title ("Order stock: \
+kajal, coconut oil, Colgate"), not a fact.
 People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here.
 List each person once under `people` with the same name in the other scripts and spellings \
 ("Sita didi": "Sita", "सीता", "सीता दिदी"), so one person is one entry whatever the language; \
@@ -46,7 +49,8 @@ words ("6 December", "Kartik 12"), never "12-06". When someone moved, the fact i
 live now; never store the place they left. A move, job or change still ahead ("moving to \
 Butwal next month") is not a fact yet: the fact stays as it is until the dump says it happened.
 Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
-December"); a step toward one is a task. A goal is only proposed to the user, never stored.
+December"); a step toward one, or a one-off event (a puja, a party), is a task. A goal is \
+only proposed to the user, never stored.
 The user's open tasks, promises and notes come first, each with a ref ("i3"). When the dump \
 says a task or promise is finished ("sent Ram the photos"), list its ref under `done`; when it \
 gives one a new date ("the bill can wait till Thursday"), list it under `moved`, never under \

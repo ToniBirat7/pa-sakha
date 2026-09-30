@@ -204,7 +204,7 @@ PROBES: tuple[Probe, ...] = (
         24,
         time(10, 5),
         "Does anyone still owe me money?",
-        ("no one", "nobody", "no,", "cleared", "paid back", "returned"),
+        ("no one", "nobody", "no,", "cleared", "paid back", "returned", "wapas", "koi nahi"),
         reject=("neha bhabhi still", "still owes"),
         checks="owed money repaid",
     ),

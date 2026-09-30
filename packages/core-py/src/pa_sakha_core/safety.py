@@ -66,16 +66,27 @@ SENSITIVE_TERMS = (
     "thyroid", "asthma", "cancer", "tumou", "tumor", "arthritis", "osteo", "gastritis",
     "ulcer", "migraine", "insulin", "metformin", "pregnan", "allerg",
     "salary", "income", "talab", "loan", "debt", "bank balance", "esewa balance", "savings",
-    "bachat", "net worth",
+    "bachat", "net worth", "revenue", "profit", "bikri", "munafa",
     "स्वास्थ्य", "औषधि", "दबाइ", "दवाई", "दवा", "डाक्टर", "अस्पताल", "रोग", "बिमारी",
     "बीमारी", "दुखाइ", "दर्द", "सुगर", "मधुमेह", "प्रेसर", "ग्यास्ट्रिक", "गास्ट्राइटिस",
-    "तलब", "तनखा", "तनख्वाह", "ऋण", "कर्जा", "बचत",
+    "तलब", "तनखा", "तनख्वाह", "ऋण", "कर्जा", "बचत", "बिक्री", "नाफा", "मुनाफा",
 )  # fmt: skip
 
 _CRISIS = _pattern(CRISIS_TERMS)
 _PERSONAL = _pattern(PERSONAL_TERMS)
 # Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.
-SENSITIVE_WORDS = ("pain", "pains", "fever", "doctor", "doctors", "dawai", "dabai", "bp", "sugar")
+SENSITIVE_WORDS = (
+    "pain",
+    "pains",
+    "fever",
+    "doctor",
+    "doctors",
+    "dawai",
+    "dabai",
+    "bp",
+    "sugar",
+    "sales",
+)
 _SENSITIVE = re.compile(
     _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
 )

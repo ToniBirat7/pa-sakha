@@ -53,7 +53,9 @@ def test_health_and_money_facts_are_always_high() -> None:
     assert rated("Buwa", "घुँडा दुख्छ, डाक्टरले फिजियो भन्नुभयो") == "high"
     assert rated("salary", "85k a month") == rated("bachat", "78000") == "high"
     assert rated("sugar", "fasting 168") == "high"
+    assert rated("आज की बिक्री", "14500") == rated("shop sales", "14500 a day") == "high"
     # Words that only start like one, and prices of things, stay as the model rated them.
     assert rated("startup ideas", "a painting app") == "low"
     assert rated("plan", "doctoral programme in Germany") == "low"
     assert rated("IELTS cost", "around 30k") == "low"
+    assert rated("friend", "a salesman") == "low"

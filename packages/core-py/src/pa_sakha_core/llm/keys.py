@@ -50,14 +50,35 @@ def rest_for(exc: ModelHTTPError) -> float | None:
     return float(delay.group(1)) if delay else MINUTE
 
 
+def _busy(exc: BaseException) -> bool:
+    return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
+
+
+def _fumbled(exc: BaseException) -> bool:
+    """The model answered but broke its tool call (Groq's 400 "tool_use_failed"): the same
+    request usually works on another try."""
+    return (
+        isinstance(exc, ModelHTTPError)
+        and exc.status_code == 400
+        and ("tool_use_failed" in str(exc.body) or "Tool call validation failed" in str(exc.body))
+    )
+
+
 def out_of_capacity(exc: BaseException) -> bool:
     """Every model the request tried was rate limited, overloaded or timed out on its side
-    (429, 503, 504, 529): the same request works later, so work that can wait is held
-    rather than failed."""
+    (429, 503, 504, 529), or at least one was and the rest fumbled a tool call: the same
+    request works later, so work that can wait is held rather than failed. (In the Sunita run
+    a dump was lost for good when gpt-oss fumbled while every other model was out of quota.)"""
+    leaves = _leaves(exc)
+    return any(_busy(e) for e in leaves) and all(_busy(e) or _fumbled(e) for e in leaves)
+
+
+def _leaves(exc: BaseException) -> list[BaseException]:
     if isinstance(exc, BaseExceptionGroup):
         group = cast(BaseExceptionGroup[BaseException], exc)
-        return all(out_of_capacity(e) for e in group.exceptions)
-    return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
+        inner: tuple[BaseException, ...] = group.exceptions
+        return [leaf for e in inner for leaf in _leaves(e)]
+    return [exc]
 
 
 @dataclass(frozen=True)

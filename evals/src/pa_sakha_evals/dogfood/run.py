@@ -221,14 +221,17 @@ class Dogfood:
     async def _sort(self, day: int, event_id: UUID) -> None:
         """Extract one event; a held one is tried again each night, as the app's sweeper
         would every 15 minutes."""
-        result = await extract_event(
-            self._runtime,
-            self._sessions,
-            self._keyring,
-            self.user_id,
-            event_id,
-            self.persona.zone,
-        )
+        try:
+            result = await extract_event(
+                self._runtime, self._sessions, self._keyring, self.user_id, event_id,
+                self.persona.zone,
+            )  # fmt: skip
+        except Exception as exc:  # the app records it failed and tries again; so does the sim
+            self.report.failures[f"day {day} extraction {len(self.report.failures)}"] = why(exc)
+            self._status[event_id] = "failed"
+            self._held.add(event_id)
+            self.log.append({"step": "sorted", "day": day, "status": "failed"})
+            return
         self._status[event_id] = result.status
         if result.status == "held":
             self._held.add(event_id)
