@@ -4,7 +4,16 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, SNAPSHOT, dump, generate, load
+from pa_sakha_evals.membench.bs import MONTHS_DEVA, MONTHS_LATIN
+from pa_sakha_evals.membench.generate import (
+    BS_STYLES,
+    INJECTION_DOMAIN,
+    SNAPSHOT,
+    SNAPSHOT_V1,
+    dump,
+    generate,
+    load,
+)
 from pa_sakha_evals.membench.model import Persona
 from pa_sakha_evals.membench.score import is_abstention, is_correct, normalize, summarize
 from pa_sakha_evals.membench.systems import FullContextSystem, NullSystem, OracleSystem, evaluate
@@ -123,3 +132,37 @@ async def test_full_context_baseline_on_a_real_model() -> None:  # pragma: no co
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print("\n".join(report.lines()))
     assert report.overall > 0.25  # better than remembering nothing
+
+
+V1 = generate(v1=True)
+
+
+def test_the_v1_snapshot_matches_the_generator() -> None:
+    assert SNAPSHOT_V1.read_text() == dump(
+        V1
+    )  # regenerate: python -m pa_sakha_evals.membench generate
+
+
+def test_v1_adds_two_temporal_questions_and_moves_only_nepali_dates() -> None:
+    for old, new in zip(generate(), V1, strict=True):
+        assert [q.category for q in new.questions] == [
+            *(q.category for q in old.questions),
+            "temporal",
+            "temporal",
+        ]
+        same = [(s.on, s.turns) for s in old.sessions] == [(s.on, s.turns) for s in new.sessions]
+        assert same == (new.style not in BS_STYLES), new.id
+
+
+def test_nepali_personas_write_days_in_bikram_sambat() -> None:
+    for persona in (p for p in V1 if p.style in BS_STYLES):
+        birthday = persona.questions[0]
+        months = {m for names in (*MONTHS_LATIN, *MONTHS_DEVA) for m in names}
+        assert any(m in " ".join(birthday.accept) for m in months), persona.id
+        told = " ".join(t.text for s in persona.sessions for t in s.turns)
+        assert any(a in told for a in birthday.accept), persona.id
+
+
+async def test_the_oracle_scores_100_on_v1() -> None:
+    oracle = summarize([(q, is_correct(q, a)) for q, a in await evaluate(OracleSystem(), V1)])
+    assert oracle.overall == 1.0

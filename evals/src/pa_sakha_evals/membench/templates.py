@@ -203,3 +203,17 @@ Q_WORK_PLAN: Templates = {
     "ne_deva": "भोलिका लागि मेरा मुख्य तीन काम योजना बनाइदिनु।",
     "hi_mix": "Kal ke liye meri top teen work priorities plan kar do.",
 }  # fmt: skip
+# v1: questions that need two sessions, the one that set a value and the one that dates a
+# change (the job changes in July, the move comes in September, the trip is in April).
+Q_CITY_AT_JOB: Templates = {
+    "en": "Which city was I living in when I started at {job_new}?",
+    "ne_mix": "{job_new} ma join garda ma kun sahar ma basthe?",
+    "ne_deva": "{job_new} मा जोइन गर्दा म कुन सहरमा बस्थें?",
+    "hi_mix": "Jab maine {job_new} join kiya, tab main kis shehar mein {g_rehta} {g_tha}?",
+}  # fmt: skip
+Q_JOB_AT_TRIP: Templates = {
+    "en": "Where was I working when I went to {trip}?",
+    "ne_mix": "{trip} jada ma kaha kaam garthe?",
+    "ne_deva": "{trip} जाँदा म कहाँ काम गर्थें?",
+    "hi_mix": "Jab main {trip} {g_gaya} {g_tha}, tab main kahan kaam {g_karta} {g_tha}?",
+}  # fmt: skip

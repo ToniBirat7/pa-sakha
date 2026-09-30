@@ -21,5 +21,5 @@ def test_every_day_round_trips_across_the_generator_years() -> None:
 def test_how_each_style_writes_it() -> None:
     day = date(2026, 9, 30)
     assert say(day, "ne_mix") == "Asoj 14"
-    assert say(day, "ne_deva") == "असोज १४ गते"
+    assert say(day, "ne_deva") == "असोज १४"
     assert aliases(day) == [["14", "१४"], ["Asoj", "Ashwin", "Ashoj", "असोज", "आश्विन"]]

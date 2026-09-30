@@ -26,7 +26,7 @@ from pa_sakha_evals.membench.dumps import (
     generate_dumps,
     load_dumps,
 )
-from pa_sakha_evals.membench.generate import SNAPSHOT, dump, generate, load
+from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
     FullContextSystem,
@@ -75,22 +75,25 @@ async def run_dumps(system: DumpSystem, limit: int | None) -> None:
     print("\n".join(report.lines()))
 
 
-async def run(system: MemorySystem, limit: int | None) -> None:
-    personas = load()[:limit]
+async def run(system: MemorySystem, limit: int | None, v1: bool = False) -> None:
+    personas = load(SNAPSHOT_V1 if v1 else SNAPSHOT)[:limit]
     answers = await evaluate(system, personas)
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
-    print(f"SakhaMemBench v0, system {system.name}, {len(personas)} personas")
+    print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
     print("\n".join(report.lines()))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.membench")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("generate", help=f"rewrite {SNAPSHOT.name} from the generator")
+    commands.add_parser("generate", help="rewrite the snapshots from the generators")
     runner = commands.add_parser("run", help="score a memory system")
     runner.add_argument("--system", choices=("null", "oracle", "full-context"), default="null")
     runner.add_argument("--tier", default="fast", help="registry tier for model-backed systems")
     runner.add_argument("--limit", type=int, help="first N personas only")
+    runner.add_argument(
+        "--v1", action="store_true", help="v1: Bikram Sambat, two-session questions"
+    )
     dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
@@ -98,12 +101,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "generate":
         SNAPSHOT.write_text(dump(generate()))
+        SNAPSHOT_V1.write_text(dump(generate(v1=True)))
         DUMPS_SNAPSHOT.write_text(dump_cases(generate_dumps()))
-        print(f"wrote {SNAPSHOT} and {DUMPS_SNAPSHOT}")
+        print(f"wrote {SNAPSHOT}, {SNAPSHOT_V1} and {DUMPS_SNAPSHOT}")
     elif args.command == "dumps":
         asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit))
     else:
-        asyncio.run(run(build(args.system, args.tier), args.limit))
+        asyncio.run(run(build(args.system, args.tier), args.limit, args.v1))
 
 
 if __name__ == "__main__":

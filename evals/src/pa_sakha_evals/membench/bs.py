@@ -41,14 +41,15 @@ def from_bs(year: int, month: int, day: int) -> date:
 
 
 def say(day: date, style: Style) -> str:
-    """The day as a user of this style writes it: "Asoj 14" in romanised Nepali, "असोज १४
-    गते" in Devanagari. English and Hindi users write Gregorian dates, so they get none."""
+    """The day as a user of this style writes it: "Asoj 14" in romanised Nepali, "असोज १४" in
+    Devanagari (without "गते", which the templates' "... मा" would double). English and Hindi
+    users write Gregorian dates, so they get none."""
     _, month, d = to_bs(day)
     match style:
         case "ne_mix":
             return f"{MONTHS_LATIN[month - 1][0]} {d}"
         case "ne_deva":
-            return f"{MONTHS_DEVA[month - 1][0]} {str(d).translate(DEVA_DIGITS)} गते"
+            return f"{MONTHS_DEVA[month - 1][0]} {str(d).translate(DEVA_DIGITS)}"
         case _:
             raise ValueError(f"{style} users do not write Bikram Sambat dates")
 
