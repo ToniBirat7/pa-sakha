@@ -152,7 +152,7 @@ Every open issue, grouped by what unblocks it; the brain stays first, and surfac
 
 | Waits on | Items |
 |---|---|
-| Nothing: Claude builds next | Chat on Android (built today); B7 code-graded suites: cross-context leakage S12 (first slice built today) and candor S9 (#119); B4 context layout with the stable per-user block ahead of the volatile tail (#116); B5 goal decomposition proposed and approved, one question per turn (#117, the S6 and S7 suites need founder labels); B6 universal capture, web upload first (#118); a third simulated persona; the model-backed consolidation pass (#101) |
+| Nothing: Claude builds next | B7 candor S9 (#119); B4 context layout with the stable per-user block ahead of the volatile tail (#116); B5 goal decomposition proposed and approved, one question per turn (#117, the S6 and S7 suites need founder labels); B6 next slices: hidden PDF text, file upload on Android and the desktop pill, documents in the injection suite (#118); the model-backed consolidation pass (#101). Built today: Android chat, S12 first slice, a third persona, B6 first slice (text files) |
 | Fresh free quota (daily) | The three-trial baseline and `--write-baseline` (#112); gpt-oss-120b measured on dumps and follow-ups for Groq caching; the `memory` suite on SakhaMemBench v1 (#115) |
 | An Android device or the toolchain drive | The Android chat tab on a phone; the debug cold-start crash (#111); the parked widget and tile keyboard (#41); the phone run over USB (#43 part) |
 | Founder recordings and STT keys | The Nepali and code-mixed speech benchmark (#25, Q-14), then Dump-mode voice on Android (#40) and desktop (#45); wake word data (#26, Q-13) and wake word (#42, #46) |
