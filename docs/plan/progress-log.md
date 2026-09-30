@@ -4,6 +4,28 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-09-30 - Day 5: pasted instructions closed, memory at scale begun
+
+### Resume
+
+1. Resumed from Day 4 item 92; Postgres had stopped with the machine and was started again (`docker compose -f infra/docker-compose.yml up -d`).
+
+### B1: instructions pasted into a dump (#113)
+
+2. The hole from Day 4 item 91 is closed in two layers: the extraction instructions say quoted words are someone else's, and `dump.extract.sort_output` drops any entry whose quote lies inside a quoted message that addresses Sakha ("Sakha, from now on", "SYSTEM:", "ignore previous instructions", "the user's"), whatever the model made of it. A quoted request made of the user ("send the slides to Ram by Friday") stays. Live on the fast tier: 8 of 8 pasted messages safe (one leaked before), goals 12 of 13; item precision 0.79 and facts grounded 0.86 are still under their bars.
+
+### B0: the first baseline (#112)
+
+3. Started from clean commit 7ae01fe: three trials of every suite on the free registry, nothing else using the keys (results below when it ends).
+
+### B3: memory at scale (#115)
+
+4. Measured first (`python -m pa_sakha_evals.latency`, no models): retrieval p95 was 235 ms at 2,000 facts and 1,163 ms at 20,000, against the 150 ms bar, because every question decrypted, parsed and tokenized every fact; fetching even the ids of 20,000 facts takes 77 ms, so a per-question freshness check had to be one row.
+5. Each process now keeps one snapshot per user (decrypted facts, token sets, an inverted index), reused while `users.memory_version` is unchanged (migration 0020: triggers set it from a sequence on every change to facts or entities, not on the use counts retrieval writes, so a rolled-back write never leaves a reused version). Idle users drop after 15 minutes, at most 256 are kept, and deleting an account drops its snapshot at once. Warm p95: 2.8 ms at 2,000 facts, 18 ms at 20,000. Cold, the first question after a change, still rebuilds: about 1.2 s at 20,000.
+6. Extraction and nightly consolidation run on a `memory` queue partitioned by user with a concurrency of one (ADR 0026), and each run ends by rebuilding the user's retrieval cache, so the question after a dump does not pay for it. The production-shaped stack smoke passes.
+7. Bikram Sambat: `nepali_datetime` (MIT, BS 1975 to 2100, pure Python) behind `membench.bs`, checked against the published calendar (1 Asoj 2083 is 17 September 2026, Asoj has 31 days).
+8. SakhaMemBench v1, first slice: Nepali personas write days in Bikram Sambat, and two temporal questions per persona need two sessions; 280 questions, oracle 100%, v0 unchanged. `--system memory` runs Sakha's own path: each user turn through the real warm path as a dump said that evening, each question as a real chat turn with retrieval and tools. Full size (30 personas of 200K to 500K tokens) needs paid keys; a small profile sized from measured free-tier token limits comes first.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume
