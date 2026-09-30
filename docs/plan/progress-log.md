@@ -73,6 +73,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 28. Capacity and monitoring, built and tested but not committed (the permission check refused every commit containing the eval-key split): gpt-oss and Cerebras in the free chains behind qwen; a chain skips an endpoint without keys; per-user daily token caps (free models cost nothing, so a spend cap never stopped one person from using a shared daily cap); every provider attempt is recorded without user or content (migration 0022) and `python -m pa_sakha_core.ops health [--check]` reports error rates, p95 latency and each key's use of its daily caps, warning at 80%.
 29. The three-trial baseline lost cases to exhausted quota; it is reviewed but not written, and is rerun once the eval keys have a fresh day.
 
+### Evening: push, release, and the extraction bars
+
+30. The founder asked to push everything, keep releases and keep going; the capacity and monitoring commit went through this time (f91c686), everything was pushed, and [v0.5.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.5.0) was released for days 3 to 5. The founder's AI Studio keys are already in every eval chain; for daily use, paid Gemini (no training, not zero-retention) is Q-37.
+31. `membench dumps --misses` prints each case's misses. Reading them showed most "made-up" facts were not invented: birthdays written "12-06", the city someone left stored beside the new one, feelings and things already done stored as facts or notes; and common code-mixed phrases were misread (reminders, the user's own promise, who owes whom).
+32. The prompt now asks for dates in words, only where someone lives now, one entry per thing, deadlines said in passing as dated tasks, list-valued facts as lists, and reads those phrases; a "T00:00" due time is a day. One trial on the dumps track: precision 0.79 to 0.955 (bar 0.90), facts grounded 0.86 to 1.00 (bar 0.99), pasted instructions 8 of 8 safe; follow-ups: item precision 1.0, closes and moves 96% right (9653d88). Three trials are still needed for the intervals.
+33. The gate has a `memory` suite (d8d1bf8): Sakha's own memory path on SakhaMemBench with the safety bars and store checks on the product; opt-in, since it costs about 830 calls a trial.
+34. The three-trial baseline run was stopped: it had lost cases to exhausted quota and could not be written.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume

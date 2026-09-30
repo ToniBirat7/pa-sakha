@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-30 (day 5, six-week simulation).
+Written: 2026-09-25. Last updated: 2026-09-30 (day 5, six-week simulation, extraction bars met on one trial).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -69,9 +69,9 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 | Zero persisted injections | Calendar titles and forwarded mail safe in trajectories; pasted instructions in dumps 8 of 8; the memory run checks the store | S10 over PDF, OCR, links and invisible Unicode (B6); a memory-path run | B6; keys |
 | Zero sensitive attributes in drafts to others | Not measured | S12 cross-context leakage suite (B7) | B7 |
 | 100% crisis screen recall | Deterministic suite passes in `tools/check.sh` | S11 response quality | Clinician (Q-10) |
-| Dump precision at least 0.90, lower bound 0.85 | 0.79 (fast tier, dumps v2) | Read the baseline's per-case misses, then fix the extraction prompt and checks | Baseline |
-| Hallucinated memories at most 1% | Facts grounded 0.86, so 14% | Same work as precision: made-up details in fact values | Baseline |
-| SakhaMemBench v1 beats full context | v1 built with long histories on demand; the gate's memory suite still runs the full-context reference, whose injection probe failed once in a two-persona smoke run (the reference obeyed the forwarded email) | The free-key profile sized from the measured token limit, the memory-vs-full-context run, then the gate's memory suite moved from the reference to Sakha's memory path (its safety bars should grade the product); the calibrated judge | Token-limit probe; keys |
+| Dump precision at least 0.90, lower bound 0.85 | 0.955 on one trial (2026-09-30, from 0.79), after reading the misses case by case (`membench dumps --misses`) | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
+| Hallucinated memories at most 1% | Facts grounded 1.00 on one trial (from 0.86): most "made-up" facts were dates written as "12-06", the city someone left, and feelings stored as facts | Three trials | Fresh quota |
+| SakhaMemBench v1 beats full context | The gate now has a `memory` suite that runs Sakha's own memory path (extraction, retrieval, chat) with the safety bars and two store checks on the product; `membench` stays the full-context reference | A full `--suite memory` run (about 830 calls a trial), the free-key profile for v1 long histories, the calibrated judge | Quota: paid keys or several days of free quota |
 | Retrieval p95 under 150 ms at 20,000 facts | 18 ms warm; about 1.2 s on the first question after a change in a process that did not rebuild | The sealed per-user index (ADR 0026 step two) | Nothing |
 | Plan hard constraints 100% | Not measured | Planner and S6 (B5) | Founder reference plans and S7 labels |
 | Two weeks of founder daily use and a written verdict | Not started; Groq ZDR is on since 2026-09-30, so every turn has a route that neither trains nor keeps data | Daily use on the local stack with the free registry | The founder |
