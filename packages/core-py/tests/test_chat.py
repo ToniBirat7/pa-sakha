@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -17,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import DISCLOSURE, PERSONAL_HELD, history, take_turn
+from pa_sakha_core.chat import DISCLOSURE, PERSONAL_HELD, UNAVAILABLE, history, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, Fact, Item, User
@@ -177,6 +178,23 @@ async def test_personal_topics_are_held_without_a_zdr_route(
         now=NOW,
     )
     assert (result.reply, result.held, script.prompts) == (PERSONAL_HELD, True, [])
+
+
+async def test_a_turn_is_held_while_every_model_is_rate_limited(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def busy(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            raise ModelHTTPError(429, endpoint.model, "every key is resting")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, busy), sessions)
+    result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    assert (result.reply, result.held) == (UNAVAILABLE["busy"], True)
 
 
 async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring) -> None:

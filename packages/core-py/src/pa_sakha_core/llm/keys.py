@@ -15,7 +15,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
@@ -46,6 +46,15 @@ def rest_for(exc: ModelHTTPError) -> float | None:
         return HOUR
     delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
     return float(delay.group(1)) if delay else MINUTE
+
+
+def out_of_capacity(exc: BaseException) -> bool:
+    """Every model the request tried was rate limited or overloaded (429, 503): the same
+    request works later, so work that can wait is held rather than failed."""
+    if isinstance(exc, BaseExceptionGroup):
+        group = cast(BaseExceptionGroup[BaseException], exc)
+        return all(out_of_capacity(e) for e in group.exceptions)
+    return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503)
 
 
 class KeyPool:

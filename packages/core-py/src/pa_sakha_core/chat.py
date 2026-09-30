@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai import Tool as AgentTool
+from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -29,6 +30,7 @@ from pa_sakha_core.db.models import Message
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import load_items
 from pa_sakha_core.life import outline
+from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.pages import CorePage, core_page
@@ -68,6 +70,7 @@ PERSONAL_HELD = (
 UNAVAILABLE = {
     "budget": "You've reached today's limit for Sakha. Your message is saved.",
     "no_model": "Sakha can't answer right now. Your message is saved.",
+    "busy": "Sakha is busy right now. Your message is saved; ask again in a few minutes.",
 }
 
 
@@ -368,6 +371,10 @@ async def take_turn(
         return await answer(UNAVAILABLE["budget"], held=True)
     except MissingApiKeyError:
         return await answer(UNAVAILABLE["no_model"], held=True)
+    except (ModelHTTPError, ExceptionGroup) as exc:
+        if not out_of_capacity(exc):
+            raise
+        return await answer(UNAVAILABLE["busy"], held=True)
     if run.output.risk == "crisis":  # the model's flag is the second layer after the rules
         async with user_session(sessions, user_id) as db:
             await record_crisis(db, "chat", "model")

@@ -16,6 +16,7 @@ from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
+from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import func, select
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -40,6 +41,7 @@ from pa_sakha_core.dump.schema import (
     build_prompt,
     extract_agent,
 )
+from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
@@ -48,10 +50,13 @@ from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
 EXTRACT_TIER = "fast"
-# Held (no route, no key, budget) and failed extractions run again; the rest are final.
+# Held (no route, no key, budget, busy) and failed extractions run again; the rest are final.
 REPLAYABLE: tuple[ExtractionStatus, ...] = ("held", "failed")
 MAX_FAILED_ATTEMPTS = 3
 RETRY_FAILED_AFTER = timedelta(minutes=10)
+# Every model rate limited or overloaded: a daily token cap can take hours to free up, so a
+# busy dump waits as long as it takes instead of spending its three failed attempts.
+RETRY_BUSY_AFTER = timedelta(minutes=15)
 COUNTS: tuple[str, ...] = ("tasks", "reminders", "commitments", "notes", "facts", "dropped")
 
 
@@ -218,6 +223,8 @@ def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], b
             return can_route(True)
         case "no_api_key":
             return can_route(False)
+        case "busy":
+            return now - row.finished_at >= RETRY_BUSY_AFTER
         case _:
             return False
 
@@ -287,6 +294,10 @@ async def extract_event(
         return await record_status(sessions, user_id, event_id, "held", "budget", timezone)
     except MissingApiKeyError:
         return await record_status(sessions, user_id, event_id, "held", "no_api_key", timezone)
+    except (ModelHTTPError, ExceptionGroup) as exc:
+        if not out_of_capacity(exc):
+            raise
+        return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
         counts, goals = await _apply(session, keyring, user_id, event_id, text, zone, run.output)
         await _write(session, user_id, event_id, "done", None, timezone, counts)

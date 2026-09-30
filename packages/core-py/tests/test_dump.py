@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -37,6 +38,7 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.dump.schema import DumpExtraction, FactOut, TaskOut, build_prompt
 from pa_sakha_core.life import outline
+from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -339,6 +341,9 @@ def test_replays_wait_until_the_reason_they_stopped_is_gone() -> None:
     assert due_for_replay(_row(**held, reason="budget"), now + timedelta(days=1), can_route)
     assert not due_for_replay(_row(**held, reason="no_zdr_route"), now, can_route)
     assert due_for_replay(_row(**held, reason="no_api_key"), now, can_route)
+    assert due_for_replay(_row(**held, reason="busy", attempts=9), now, can_route)
+    busy_now = _row(**held, reason="busy", finished_at=now - timedelta(minutes=5))
+    assert not due_for_replay(busy_now, now, can_route)
     assert routes == [True, False]
     assert not due_for_replay(_row(**held, reason="something new"), now, can_route)
 
@@ -388,6 +393,33 @@ async def test_missing_provider_keys_hold_instead_of_failing(
     runtime = LlmRuntime(Router(load_registry(), settings, no_keys), sessions)
     result = await extract_event(runtime, sessions, keyring, user, event, KTM)
     assert (result.status, result.reason) == ("held", "no_api_key")
+
+
+async def test_a_dump_waits_while_every_model_is_rate_limited(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # A daily token cap can take hours to free up: the dump is held for replay, not failed.
+    user, event = await _dump(sessions, keyring, "Buy milk")
+
+    def busy(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            raise ModelHTTPError(429, endpoint.model, "tokens per day (TPD)")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, busy), sessions)
+    result = await extract_event(runtime, sessions, keyring, user, event, KTM)
+    assert (result.status, result.reason) == ("held", "busy")
+    assert event in {r.event_id for r in await replayable(sessions)}
+
+
+def test_only_rate_limits_and_overload_count_as_busy() -> None:
+    limited, overloaded = ModelHTTPError(429, "m"), ModelHTTPError(503, "m")
+    assert out_of_capacity(limited) and out_of_capacity(overloaded)
+    assert out_of_capacity(ExceptionGroup("all tried", [limited, overloaded]))
+    assert not out_of_capacity(ExceptionGroup("all tried", [limited, ModelHTTPError(400, "m")]))
+    assert not out_of_capacity(ValueError("bad output"))
 
 
 async def test_a_paused_dump_stays_paused_even_if_the_screen_changes(
