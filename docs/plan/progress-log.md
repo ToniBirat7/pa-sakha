@@ -40,6 +40,26 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 11. Mistral training on API calls is off (screenshot), so its endpoint is marked `trains = false`; it stays in no tier while the key answers 429.
 12. Groq "Inference APIs ZDR" is on in every organization behind the keys (the founder confirmed all of them), so Qwen on Groq is `zdr = true` and serves intimate turns; free Gemini still never sees them. Every turn now has a route that neither trains nor keeps data, which unblocks the founder's two weeks of daily use.
 
+### Six weeks as the founder, simulated (B8, #120)
+
+14. The founder asked for the loop to be tried as them before real daily use: `python -m pa_sakha_evals.dogfood` plays a fictional stand-in (47 code-mixed dumps over six weeks, 20 questions; names, employer and college invented) through the app's own code, day by day: onboarding, morning plan, extraction, goal cards, chat, night consolidation ([evals README](../../evals/README.md)).
+15. First run, on the eval route (Flash-Lite first): 42 of 47 dumps sorted, 5 held because every model was rate limited; 11 of 19 questions answered; no pasted instruction reached the store; every health and money fact stayed highly sensitive.
+16. What broke, by how much it hurts:
+    - Nothing is ever closed: after six weeks 52 tasks were open and none done, and the morning plan of 10 November still led with "Call Dr. Rakesh sir (highly overdue)", a call made on 5 October. Extraction never saw what was already stored, so "that promise is done" and "the deadline is the 4th, not the 5th" could not act, and repeated mentions added the same task again (three items for one CV-review promise).
+    - Facts the model reads from a dump land pending unless low sensitivity and confident (ADR 0006), and nothing asks the person to confirm them: 13 of 64 facts, including Aama's birthday and Buwa's diagnosis, were never used, so both questions failed (Q-36).
+    - A list became one value: four startup ideas were stored as one single-valued "startup idea" fact that superseded itself, so only one survived.
+    - Dates said in passing were lost: the Chevening deadline and the FYP final submission (15 January) became neither a fact nor a dated item.
+    - One dump often became a task, a note and a goal for the same thing, statements became tasks ("Back to Kathmandu", "IELTS results in 3 to 5 days", "Skip gym"), and 14 goal cards in six weeks included habits ("Fix mornings").
+17. Capacity: the gate's three-trial run and the sim used every free key at once; Groq's 200,000 tokens a day per organization ran out on all four organizations, and the app routes only to Groq (the one endpoint that neither trains nor keeps data), so daily use would have had no model. A rate-limited dump spent its three failed attempts in half an hour and was never sorted, and a chat turn raised.
+
+### Fixes
+
+18. A dump whose every model answers 429, 503, 504 or 529 is held as busy and replayed every 15 minutes until it runs; a chat turn answers that Sakha is busy (commit 3deefd2, pushed).
+19. Extraction now lists the 60 most recent open tasks and promises with refs; the model may mark one done or give it a new date, each backed by a quote from the dump, and an item with an open item's title is not added again; the extraction record counts what was closed and moved (migration 0021).
+20. A follow-up track grades exactly that: 16 dumps said while four items are open, graded on closing and moving the right item and not repeating one; the oracle scores 32 of 32, the null system 0; the gate runs it as the `followups` suite.
+21. `PA_SAKHA_EVAL_GROQ_API_KEYS`, when set, gives every eval command its own Groq organizations, so evals cannot spend the founder's daily cap; the commit was refused by the session's permission check, so the change is staged, not committed.
+22. Items 19 and 20 are committed locally, not pushed: every free model was exhausted, so the extraction change could not be run through the gate (ADR 0027); that run comes first next session.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume

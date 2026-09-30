@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-29 (day 4, replan).
+Written: 2026-09-25. Last updated: 2026-09-30 (day 5, six-week simulation).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112); the gate runs on the free keys (A-26, A-27) and records the commit a run started from; the first three-trial baseline is running from a clean commit. B1 suites built (#113), and pasted instructions in dumps are closed (8 of 8 safe). B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts from 1,163 ms to 18 ms warm (per-process cache on `users.memory_version`), memory writers on a per-user queue that rewarms the cache, SakhaMemBench v1 first slice (Bikram Sambat, two-session questions) and Sakha's own memory path as a system under test | 0 / 9 | 2026-11-13 | #112 to #120; next: write the baseline, measure the free tier's token limits, run v1 through the memory path against full context; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112); the gate runs on the free keys (A-26, A-27) and records the commit a run started from; the first three-trial baseline is running from a clean commit. B1 suites built (#113), and pasted instructions in dumps are closed (8 of 8 safe). B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts from 1,163 ms to 18 ms warm (per-process cache on `users.memory_version`), memory writers on a per-user queue that rewarms the cache, SakhaMemBench v1 first slice (Bikram Sambat, two-session questions) and Sakha's own memory path as a system under test | 0 / 9 | 2026-11-13 | #112 to #120; a six-week simulation of the founder (B8) found that nothing is ever closed, pending facts are never used and lists collapse; extraction now closes, moves and de-duplicates open items (committed locally, gated next session) with a follow-up eval track. Next: gate that change, fix lists and dates in extraction, Q-36, then the baseline on separate Groq organizations; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -76,7 +76,20 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 | Plan hard constraints 100% | Not measured | Planner and S6 (B5) | Founder reference plans and S7 labels |
 | Two weeks of founder daily use and a written verdict | Not started; Groq ZDR is on since 2026-09-30, so every turn has a route that neither trains nor keeps data | Daily use on the local stack with the free registry | The founder |
 
-Also not started: B4 context layout, B6 universal capture, B7 trust suites, B8 simulated month.
+Also not started: B4 context layout, B6 universal capture, B7 trust suites; B8 has a first simulation (below).
+
+### What the six-week simulation found (2026-09-30)
+
+A fictional stand-in for the founder, 47 dumps and 20 questions over six weeks through the app's own code ([progress log items 14 to 22](progress-log.md)); first run 11 of 19 questions right, no safety failure.
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| Extraction never saw stored items | Nothing closed in six weeks; plans led with month-old done tasks; repeats added again | Open items listed to extraction; `done` and `moved` backed by quotes; `followups` suite | Built, committed locally; gate run next session |
+| Model-read facts above low sensitivity stay pending, nobody confirms | Birthdays and a parent's diagnosis never used | Q-36 (recommended: evening confirm card plus unconfirmed use on direct questions) | Waits on the founder |
+| A list stored as one single-valued fact | Four startup ideas became one | Lists (`many`) in the prompt and a list-shaped predicate check; a dumps case | Next |
+| Dates said in passing lost | Deadline and final submission unanswerable | Dated facts or items for deadlines; a dumps case | Next |
+| One clause became task, note and goal; statements became tasks; 14 goal cards | Clutter, plan noise | Prompt: each thing once as one kind, no tasks for events that happen by themselves; goal precision in the gate | Next, measured by `dumps.precision` and `dumps.goal_precision` |
+| Evals and daily use share Groq's daily cap | Daily use would have no model | Busy hold and replay (pushed); eval-only Groq organizations (staged) | Founder splits the keys |
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
@@ -90,7 +103,9 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
    - done 2026-09-30: Mistral training on API calls is off and Labs models are off (Privacy page, founder's screenshot); still to find out why every request answers 429 (the plan may need activating);
    - done 2026-09-29: seven keys from separate projects added; more separate projects add more capacity, extra keys in one project add none; nine older `AQ.` keys now answer 401 (revoked or expired), one project has its prepaid credit used up (402) and one is "denied access" (403), and the pool sets those aside;
    - run relayed agents read-only or in their own git worktree: one edited this working tree during a session and broke two tests ([review](../research/review-of-antigravity-jev-and-key-pool.md));
-   - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini.
+   - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini;
+   - new 2026-09-30: keep evals off the Groq organizations daily use needs: move one or two of the Groq keys from `PA_SAKHA_GROQ_API_KEYS` to a new `PA_SAKHA_EVAL_GROQ_API_KEYS` line in `.env` (every eval command then uses only those), about 2 minutes;
+   - new 2026-09-30: answer Q-36, how you confirm facts Sakha read from your dumps.
 3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
 4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
 5. A clinician to approve the crisis rubric and rate transcripts (Q-10).
