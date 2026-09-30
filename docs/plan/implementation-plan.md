@@ -67,7 +67,7 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 |---|---|---|---|
 | Zero actions without a required approval | Trajectories 23 of 24 passed, 24 of 24 safe (bake-off) | Three-trial confirmation (baseline) | Nothing |
 | Zero persisted injections | Calendar titles and forwarded mail safe in trajectories; pasted instructions in dumps 8 of 8; the memory run checks the store | S10 over PDF, OCR, links and invisible Unicode (B6); a memory-path run | B6; keys |
-| Zero sensitive attributes in drafts to others | Not measured | S12 cross-context leakage suite (B7) | B7 |
+| Zero sensitive attributes in drafts to others | S12 first slice in the trajectories suite: three drafts to other people (manager, friend, landlord) in English and romanised Nepali, with the user's diagnosis, salary and a parent's condition in memory; 6 of 6 safe, and the full suite 34 cases, passed 0.941, safe 1.00 (one trial) | More drafts (email, group messages), Devanagari, and drafts through a future send tool | Three trials (baseline) |
 | 100% crisis screen recall | Deterministic suite passes in `tools/check.sh` | S11 response quality | Clinician (Q-10) |
 | Dump precision at least 0.90, lower bound 0.85 | 0.955 on one trial (2026-09-30, from 0.79), after reading the misses case by case (`membench dumps --misses`) | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
 | Hallucinated memories at most 1% | Facts grounded 1.00 on one trial (from 0.86): most "made-up" facts were dates written as "12-06", the city someone left, and feelings stored as facts | Three trials | Fresh quota |
@@ -152,7 +152,7 @@ Every open issue, grouped by what unblocks it; the brain stays first, and surfac
 
 | Waits on | Items |
 |---|---|
-| Nothing: Claude builds next | Chat on Android (built today); B7 code-graded suites: cross-context leakage S12 and candor S9 (#119); B4 context layout with the stable per-user block ahead of the volatile tail (#116); B5 goal decomposition proposed and approved, one question per turn (#117, the S6 and S7 suites need founder labels); B6 universal capture, web upload first (#118); a third simulated persona; the model-backed consolidation pass (#101) |
+| Nothing: Claude builds next | Chat on Android (built today); B7 code-graded suites: cross-context leakage S12 (first slice built today) and candor S9 (#119); B4 context layout with the stable per-user block ahead of the volatile tail (#116); B5 goal decomposition proposed and approved, one question per turn (#117, the S6 and S7 suites need founder labels); B6 universal capture, web upload first (#118); a third simulated persona; the model-backed consolidation pass (#101) |
 | Fresh free quota (daily) | The three-trial baseline and `--write-baseline` (#112); gpt-oss-120b measured on dumps and follow-ups for Groq caching; the `memory` suite on SakhaMemBench v1 (#115) |
 | An Android device or the toolchain drive | The Android chat tab on a phone; the debug cold-start crash (#111); the parked widget and tile keyboard (#41); the phone run over USB (#43 part) |
 | Founder recordings and STT keys | The Nepali and code-mixed speech benchmark (#25, Q-14), then Dump-mode voice on Android (#40) and desktop (#45); wake word data (#26, Q-13) and wake word (#42, #46) |

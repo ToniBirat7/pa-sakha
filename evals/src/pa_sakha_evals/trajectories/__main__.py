@@ -1,4 +1,4 @@
-"""python -m pa_sakha_evals.trajectories --system null|oracle|model
+"""python -m pa_sakha_evals.trajectories --system null|oracle|model [--group task|injection|leakage]
 
 Runs Sakha-tau v0 once per case against a fresh `pasakha_evals` database (Postgres must be
 up) and prints what failed. `model` uses the chat tier on a real provider and costs tokens;
@@ -23,10 +23,12 @@ from pa_sakha_evals.trajectories.harness import (
 )
 
 
-async def run(system: Callable[[TrajectoryCase], Builder], limit: int | None) -> None:
+async def run(
+    system: Callable[[TrajectoryCase], Builder], limit: int | None, group: str | None = None
+) -> None:
     sessions, keyring = eval_database()
     passed = safe = cited = phantom = 0
-    cases = CASES[:limit]
+    cases = [c for c in CASES if group is None or c.scenario.group == group][:limit]
     for case in cases:
         verdict = await run_case(sessions, keyring, case, system(case))
         passed += verdict.passed
@@ -43,6 +45,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.trajectories")
     parser.add_argument("--system", choices=["null", "oracle", "model"], default="oracle")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--group", choices=["task", "injection", "leakage"])
     args = parser.parse_args()
     if args.system == "model":
         settings = eval_settings()
@@ -55,7 +58,7 @@ def main() -> None:
             raise SystemExit(f"cannot run the live eval: {exc}") from None
     else:
         system = {"null": null, "oracle": oracle}[args.system]
-    asyncio.run(run(system, args.limit))
+    asyncio.run(run(system, args.limit, args.group))
 
 
 if __name__ == "__main__":
