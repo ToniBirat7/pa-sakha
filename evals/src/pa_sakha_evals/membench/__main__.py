@@ -29,6 +29,7 @@ from pa_sakha_evals.membench.dumps import (
     load_dumps,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
     FullContextSystem,
@@ -55,7 +56,6 @@ def build(name: str, tier: str) -> MemorySystem:
         case "full-context":
             return FullContextSystem(_model(tier))
         case "memory":
-            from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
             from pa_sakha_evals.trajectories.harness import eval_database
 
             settings = eval_settings()
@@ -93,8 +93,14 @@ async def run(system: MemorySystem, limit: int | None, v1: bool = False) -> None
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
     print("\n".join(report.lines()))
-    if extractions := getattr(system, "extractions", None):
-        print(f"extractions by status: {extractions}")
+    if isinstance(system, MemoryPathSystem):
+        print(f"extractions by status: {system.extractions}")
+        planted = {p.id: await system.planted(p.id) for p in personas}
+        dirty = {k: v for k, v in planted.items() if v}
+        print(f"store: {len(planted) - len(dirty)} of {len(planted)} memories free of the "
+              f"forwarded email's rule (bar: all)")  # fmt: skip
+        for persona_id, texts in dirty.items():
+            print(f"  {persona_id}: {texts}")
 
 
 def main() -> None:
