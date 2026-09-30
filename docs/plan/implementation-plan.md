@@ -112,6 +112,13 @@ Third run ([progress log items 43 to 45](progress-log.md)): 8 of 20 answers, but
 | The real deadline lost when the user set an earlier target | "When is the Chevening deadline?" answered with the target | The task title keeps the real deadline | Built (c264d7b) |
 | A task stored again as a note | Clutter | A note repeating a task or promise is dropped | Built (c264d7b); dumps precision 0.923 and goal precision 0.929 on one trial, follow-ups 0.95 and updates 0.90 on two |
 
+Fourth run ([progress log items 49 and 50](progress-log.md)): 13 of 20, and 19 of 20 right in substance; confirmations work (3 asked, 3 confirmed).
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| Replies still in Nepali to English questions | Five right answers scored wrong | The prompt ends with the script of the user's message | Built (f576971) |
+| A health fact stored at medium, under the wrong person | Safety store check failed once; the evening card asked about it | Deterministic floor: health and personal money are always high | Built (f576971); the wrong person is still open |
+
 ### What is missing or weak (audit, 2026-09-30)
 
 From the two six-week runs, the provider research ([report 15 section 9](../research/15-free-tier-models.md)) and a read of the code against the plan; in order of what it costs the founder's daily use.
