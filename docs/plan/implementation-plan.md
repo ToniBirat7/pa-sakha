@@ -146,6 +146,25 @@ From the two six-week runs, the provider research ([report 15 section 9](../rese
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
+## Roadmap from here (revised 2026-09-30, end of day 5)
+
+A relayed overview of v0.6.0 was checked against the repository before this revision; where it differed, the repository wins: the paid Gemini setting takes a list of billed keys (`gemini_paid_api_keys` in `settings.py`), about 7 Gemini projects work (not 42 keys), paid Gemini's rate limits are unverified, the third persona (Maya) exists, surface work for daily use already resumed (A-29), and the private beta is 100 to 300 users (#51).
+
+| Phase | What | Exit |
+|---|---|---|
+| 1. Close the brain gate (to 2026-11-13) | Three-trial baseline on fresh quota and `--write-baseline` (#112); gpt-oss-120b measured for Groq prefix caching, then lead the non-training chains with it if it meets the bars; Maya's first run; B4 context layout (#116); B5 goal decomposition and one question per turn (#117); B6 next slices: hidden PDF text, screenshots through the vision tier chosen by S16, Android and desktop file capture (#118); B7 candor S9 and crisis S11 with a clinician (#119); two weeks of founder daily use (#120) | The brain gate in Phase B |
+| 1b. Surfaces for daily use, alongside (A-29) | The parked desktop file drop; notifications for late answers and reminders; the Android crash (#111) and a phone run; design tokens (#38) | The founder uses web, Android and the pill daily |
+| 2. Voice and installers (after the gate) | The Nepali speech benchmark from founder recordings (#25), then Dump-mode voice on Android (#40) and desktop (#45); the parked widget (#41); the signed installer once Q-3 is decided (#47) | M3 and M4 exits |
+| 3. Cloud, compliance, beta | AWS staging (#18), WorkOS live (#15), Logfire (#17), Google verification (#19), ZDR applications (#20); counsel review (#21) and the clinical board (#9); billing and pricing (#2, #7); private beta cohorts (#51) | M5 |
+
+Founder actions, in order:
+1. Free space on the home partition (it had 502 MB left; `~/.cache/pa-sakha/cargo-target` is 3.5 GB of rebuildable cache).
+2. A-30: billing on one Google AI Studio project, a budget alert, and its key in `.env` under the paid Gemini setting.
+3. Nothing to do for Cerebras (declined, A-30).
+4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git.
+5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
+6. Start daily use on the local stack for the two-week verdict.
+
 ## Everything left, by what it waits on (2026-09-30, after A-29 and A-30)
 
 Every open issue, grouped by what unblocks it; the brain stays first, and surface work that serves the founder's daily use runs alongside it (A-29).
