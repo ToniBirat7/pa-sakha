@@ -19,7 +19,9 @@ Use only what the dump says; do not add advice, steps or items the user did not 
 Every entry carries `quote`: the words it came from, copied exactly from the dump.
 Write titles short, in the user's own language and script (English, Nepali, Hindi or a mix).
 Dates: resolve them against "now" and write local ISO 8601, "YYYY-MM-DD" for a day or \
-"YYYY-MM-DDTHH:MM" for a time; leave empty when the dump gives no date.
+"YYYY-MM-DDTHH:MM" for a time; leave empty when the dump gives no date, never guess one.
+Commitments go both ways: what the user promised is i_owe; money or a thing someone owes the \
+user ("Sita still owes me 500") is a commitment with direction they_owe, not a note.
 People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here.
 List each person once under `people` with the same name in the other scripts and spellings \
 ("Sita didi": "Sita", "सीता", "सीता दिदी"), so one person is one entry whatever the language; \
@@ -30,8 +32,9 @@ Goals are outcomes the user says they want over weeks or months ("finish the the
 December"); a step toward one is a task. A goal is only proposed to the user, never stored.
 The user's open tasks and promises come first, each with a ref ("i3"). When the dump says one \
 is finished, list its ref under `done`; when it gives one a new date, list it under `moved`; \
-never list an open item again as a new task or commitment. Only the dump counts as evidence: \
-the list is for recognising what the dump talks about."""
+never list an open item again as a new task or commitment, in any language. An open item \
+said again ("still need to buy rice") is still open: not done and not new. Only the dump \
+counts as evidence: the list is for recognising what the dump talks about."""
 
 FactKindOut = Literal[
     "biographical", "stated_pref", "relationship", "routine", "goal_context", "world"

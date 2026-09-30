@@ -324,3 +324,10 @@ def test_saying_an_open_item_again_adds_nothing() -> None:
     buy = next(o for o in case.open_items if o.title.startswith("Buy"))
     out = DumpExtraction(tasks=[TaskOut(title=buy.title, quote=case.text)])
     assert score_case(case, out).stored == 0
+
+
+def test_a_devanagari_key_matches_with_a_case_ending_attached() -> None:
+    from pa_sakha_evals.membench.dump_eval import has_key
+
+    assert has_key("ट्रेकिङको न्युजलेटर", "ट्रेकिङ") and has_key("सीतालाई फोन", "सीता")
+    assert not has_key("ट्रेकिङवाला", "ट्रेकिङ") and not has_key("trekkingko", "trekking")

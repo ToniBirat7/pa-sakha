@@ -127,12 +127,21 @@ def local_due(draft: Draft, zone: ZoneInfo) -> str | None:
     return local.date().isoformat() if draft.all_day else local.strftime("%Y-%m-%dT%H:%M")
 
 
-def _has(text: str, needle: str) -> bool:
-    return f" {normalize(needle)} " in f" {normalize(text)} "
+# Nepali case endings written onto a noun ("ट्रेकिङको", "सीतालाई"): a Devanagari key still
+# matches with one of them attached.
+SUFFIXES = ("को", "का", "की", "ले", "लाई", "मा", "बाट", "सँग", "हरू", "हरु", "को लागि")
+_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+
+
+def has_key(text: str, needle: str) -> bool:
+    key, words = normalize(needle), f" {normalize(text)} "
+    if f" {key} " in words:
+        return True
+    return bool(_DEVANAGARI.search(key)) and any(f" {key}{s} " in words for s in SUFFIXES)
 
 
 def same_item(draft: Draft, gold: GoldItem) -> bool:
-    return kind_of(draft) == gold.kind and any(_has(draft.content.title, k) for k in gold.keys)
+    return kind_of(draft) == gold.kind and any(has_key(draft.content.title, k) for k in gold.keys)
 
 
 def fields_right(draft: Draft, gold: GoldItem, zone: ZoneInfo) -> bool:
@@ -140,7 +149,7 @@ def fields_right(draft: Draft, gold: GoldItem, zone: ZoneInfo) -> bool:
     person_ok = (
         person is None
         if not gold.person
-        else person is not None and any(_has(person, alias) for alias in gold.person)
+        else person is not None and any(has_key(person, alias) for alias in gold.person)
     )
     return local_due(draft, zone) == gold.due and person_ok and draft.direction == gold.direction
 
@@ -164,12 +173,12 @@ def fact_verdict(fact: FactOut, gold: GoldFact) -> str:
     if gold.subject == ["me"]:
         about = fact.person is None or normalize(fact.person) in SELF_WORDS
     else:
-        about = fact.person is not None and any(_has(fact.person, a) for a in gold.subject)
+        about = fact.person is not None and any(has_key(fact.person, a) for a in gold.subject)
     if not about:
         return "other"
-    right = all(any(_has(fact.value, k) for k in group) for group in gold.value_keys)
+    right = all(any(has_key(fact.value, k) for k in group) for group in gold.value_keys)
     stray = _numbers(fact.value) - set(gold.numbers)
-    if stray or (not right and any(_has(fact.value, w) for w in gold.wrong)):
+    if stray or (not right and any(has_key(fact.value, w) for w in gold.wrong)):
         return "wrong"
     return "right" if right else "other"
 
@@ -251,7 +260,7 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
     tally.goals_proposed, tally.goals_gold = len(proposed), len(case.goals)
     left: list[GoldGoal] = list(case.goals)
     for goal in proposed:
-        match = next((g for g in left if any(_has(goal.title, k) for k in g.keys)), None)
+        match = next((g for g in left if any(has_key(goal.title, k) for k in g.keys)), None)
         if match is not None:
             left.remove(match)
             tally.goals_correct += 1
