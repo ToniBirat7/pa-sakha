@@ -21,10 +21,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import ModelCall, User, UserDailySpend
+from pa_sakha_core.db.models import ModelCall, ProviderAttempt, User, UserDailySpend
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import active_consent
 from pa_sakha_core.debug import capture as debug_capture
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router
 
@@ -76,10 +77,19 @@ class MeteredCall:
     zdr: bool
 
 
-def budget_state(spent: Decimal, budget: Budget) -> BudgetState:
-    if spent >= budget.hard_usd:
+@dataclass(frozen=True)
+class Spent:
+    usd: Decimal = Decimal(0)
+    tokens: int = 0
+
+
+def budget_state(spent: Spent, budget: Budget) -> BudgetState:
+    if spent.usd >= budget.hard_usd or (budget.hard_tokens and spent.tokens >= budget.hard_tokens):
         return "hard"
-    return "soft" if spent >= budget.soft_usd else "ok"
+    soft = spent.usd >= budget.soft_usd or bool(
+        budget.soft_tokens and spent.tokens >= budget.soft_tokens
+    )
+    return "soft" if soft else "ok"
 
 
 def effective_tier(tier: Tier, state: BudgetState) -> Tier:
@@ -93,13 +103,19 @@ def utc_day() -> datetime:
     return datetime.now(UTC)
 
 
-async def spent_today(session: AsyncSession, user_id: UUID) -> Decimal:
-    spent = await session.scalar(
-        select(UserDailySpend.cost_usd).where(
-            UserDailySpend.user_id == user_id, UserDailySpend.day == utc_day().date()
+async def spent_today(session: AsyncSession, user_id: UUID) -> Spent:
+    row = (
+        await session.execute(
+            select(UserDailySpend.cost_usd, UserDailySpend.tokens).where(
+                UserDailySpend.user_id == user_id, UserDailySpend.day == utc_day().date()
+            )
         )
-    )
-    return spent or Decimal(0)
+    ).first()
+    return Spent(row.cost_usd, row.tokens) if row else Spent()
+
+
+def record_attempts(session: AsyncSession, attempts: list[Attempt]) -> None:
+    session.add_all(ProviderAttempt(id=uuid7(), **vars(a)) for a in attempts)
 
 
 async def record_calls(
@@ -113,11 +129,17 @@ async def record_calls(
             ModelCall(id=uuid7(), user_id=user_id, registry_version=registry_version, **vars(call))
         )
     total = sum((c.cost_usd for c in calls), Decimal(0))
-    upsert = insert(UserDailySpend).values(user_id=user_id, day=utc_day().date(), cost_usd=total)
+    tokens = sum(c.input_tokens + c.output_tokens for c in calls)
+    upsert = insert(UserDailySpend).values(
+        user_id=user_id, day=utc_day().date(), cost_usd=total, tokens=tokens
+    )
     await session.execute(
         upsert.on_conflict_do_update(
             index_elements=[UserDailySpend.user_id, UserDailySpend.day],
-            set_={"cost_usd": UserDailySpend.cost_usd + upsert.excluded.cost_usd},
+            set_={
+                "cost_usd": UserDailySpend.cost_usd + upsert.excluded.cost_usd,
+                "tokens": UserDailySpend.tokens + upsert.excluded.tokens,
+            },
         )
     )
     await session.flush()
@@ -172,6 +194,8 @@ class LlmRuntime:
             chain = self.router.chain(tier, intimate=intimate)
             span.set_attribute("pa_sakha.tier", tier)
             calls: list[MeteredCall] = []
+            attempts: list[Attempt] = []
+            collecting = ATTEMPTS.set(attempts)
 
             def meter(
                 ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
@@ -190,7 +214,7 @@ class LlmRuntime:
                     model=self.router.model(tier, intimate=intimate),
                     capabilities=[Hooks(after_model_request=meter)],
                     usage_limits=UsageLimits(
-                        cost_limit=budget.hard_usd - spent,
+                        cost_limit=budget.hard_usd - spent.usd,
                         per_request_input_tokens_limit=self._input_cap(chain),
                     ),
                 )
@@ -205,9 +229,12 @@ class LlmRuntime:
                         span.set_attribute("pa_sakha.debug_capture_id", str(captured))
                 return result
             finally:
-                # Billed requests are recorded even when the run fails or hits its cost limit.
+                ATTEMPTS.reset(collecting)
+                # Billed requests are recorded even when the run fails or hits its cost limit,
+                # and every attempt, answered or not, for the ops health report.
                 async with user_session(self._sessions, user_id) as session:
                     await record_calls(session, user_id, calls, self.registry.version)
+                    record_attempts(session, attempts)
                 span.set_attributes(
                     {
                         "pa_sakha.calls": len(calls),

@@ -148,7 +148,7 @@ async def test_a_metered_turn_exports_metadata_but_never_content(
     [turn] = [s for s in spans if s.name == "pa_sakha.turn"]
     async with user_session(sessions, user) as session:
         subject = await session.scalar(select(User.telemetry_subject).where(User.id == user))
-        spent = await spent_today(session, user)
+        spent = (await spent_today(session, user)).usd
     attrs: dict[str, Any] = dict(turn.attributes or {})
     assert attrs["pa_sakha.subject"] == str(subject)
     assert (attrs["pa_sakha.tier"], attrs["pa_sakha.calls"]) == ("fast", 2)
@@ -185,7 +185,7 @@ async def test_usage_daily_is_cost_per_user_per_day_and_row_isolated(
         rows = (
             await session.execute(text("SELECT user_id, calls, cost_usd FROM usage_daily"))
         ).all()
-        spent = await spent_today(session, alice)
+        spent = (await spent_today(session, alice)).usd
     assert [(r.user_id, r.calls) for r in rows] == [(alice, 3)]
     assert rows[0].cost_usd == spent
     async with user_session(sessions, bob) as session:

@@ -11,7 +11,7 @@ from pydantic_ai.usage import RequestUsage, RunUsage
 
 type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
 type ProviderName = Literal[
-    "anthropic", "openai", "google", "deepseek", "typesafe", "groq", "mistral"
+    "anthropic", "openai", "google", "deepseek", "typesafe", "groq", "mistral", "cerebras"
 ]
 TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
 _MILLION = Decimal(1_000_000)
@@ -28,6 +28,15 @@ class Price(BaseModel, frozen=True):
     cache_write: Decimal = Field(default=Decimal(0), ge=0)
 
 
+class Limits(BaseModel, frozen=True):
+    """A provider's published caps for one key's project or organization (free tiers)."""
+
+    rpm: PositiveInt | None = None
+    rpd: PositiveInt | None = None
+    tpm: PositiveInt | None = None
+    tpd: PositiveInt | None = None
+
+
 class Endpoint(BaseModel, frozen=True):
     provider: ProviderName
     model: str
@@ -41,6 +50,7 @@ class Endpoint(BaseModel, frozen=True):
     # (free tiers). Such an endpoint serves synthetic eval data only (settings.py).
     trains: bool = False
     retention_days: NonNegativeInt
+    limits: Limits | None = None  # per key; the ops health report measures headroom against it
     checked: date
     source: HttpUrl
 
@@ -61,11 +71,19 @@ class TierConfig(BaseModel, frozen=True):
 class Budget(BaseModel, frozen=True):
     soft_usd: Decimal = Field(gt=0)
     hard_usd: Decimal = Field(gt=0)
+    # Tokens per user per UTC day: on free models spend stays 0, and one person must not use
+    # up a daily token cap that every user shares.
+    soft_tokens: PositiveInt | None = None
+    hard_tokens: PositiveInt | None = None
 
     @model_validator(mode="after")
     def _soft_below_hard(self) -> Self:
         if self.soft_usd > self.hard_usd:
             raise ValueError("soft_usd must not exceed hard_usd")
+        if (self.soft_tokens is None) != (self.hard_tokens is None):
+            raise ValueError("set both soft_tokens and hard_tokens, or neither")
+        if self.soft_tokens and self.hard_tokens and self.soft_tokens > self.hard_tokens:
+            raise ValueError("soft_tokens must not exceed hard_tokens")
         return self
 
 

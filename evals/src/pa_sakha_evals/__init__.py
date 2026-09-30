@@ -5,9 +5,15 @@ from pa_sakha_core.settings import Settings
 EVAL_KEY_WAIT_S = 90.0
 
 
-def eval_settings(*, model_trials: bool = False) -> Settings:
+def eval_settings(*, model_trials: bool = False, training: bool = True) -> Settings:
     """Settings for live evals. Their cases are synthetic (A-15), so they may use endpoints
-    that train on content (free tiers, A-26), which the app never does."""
-    return Settings(
-        allow_training_endpoints=True, model_key_wait_s=EVAL_KEY_WAIT_S, model_trials=model_trials
-    )
+    that train on content (free tiers, A-26), which the app never does; `training=False`
+    routes as the app does. Groq runs on the eval keys when `.env` names some, so an eval
+    never spends the daily token cap the founder's own use needs."""
+    settings = Settings(
+        allow_training_endpoints=training, model_key_wait_s=EVAL_KEY_WAIT_S,
+        model_trials=model_trials,
+    )  # fmt: skip
+    if settings.eval_groq_api_keys:
+        settings = settings.model_copy(update={"groq_api_keys": settings.eval_groq_api_keys})
+    return settings

@@ -47,6 +47,7 @@ from pa_sakha_core.dump.extract import (
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.retrieve import snapshot
+from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.rituals import (
     DueReminder,
     deliver_reminder,
@@ -396,11 +397,24 @@ async def retire_ledger() -> int:
     return retired or 0
 
 
+@DBOS.step()
+async def purge_attempts() -> int:
+    async with _get().sessions() as db:
+        gone = await db.execute(
+            text("DELETE FROM provider_attempts WHERE at < now() - :kept RETURNING 1"),
+            {"kept": ATTEMPTS_KEPT},
+        )
+        await db.commit()
+    return len(gone.all())
+
+
 @DBOS.workflow()
 async def ledger_retention(scheduled_at: datetime, context: object) -> None:
-    """Daily: ledger rows older than 13 months become totals with no user in them (#71)."""
+    """Daily: ledger rows older than 13 months become totals with no user in them (#71), and
+    provider attempts older than 30 days go (migration 0022)."""
     del scheduled_at, context
     await retire_ledger()
+    await purge_attempts()
 
 
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:

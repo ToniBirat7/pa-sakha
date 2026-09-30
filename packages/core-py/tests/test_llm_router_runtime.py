@@ -113,7 +113,7 @@ async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: 
         / 1_000_000
     )
     async with user_session(sessions, user) as session:
-        assert await spent_today(session, user) == call.cost_usd
+        assert (await spent_today(session, user)).usd == call.cost_usd
 
 
 async def test_provider_errors_fall_back_and_are_metered_on_the_fallback(
@@ -180,7 +180,7 @@ async def test_cost_limit_stops_a_runaway_tool_loop_and_still_records_spend(
     calls = await _ledger(sessions, user)
     assert 2 <= len(calls) < 50  # stopped by cost, long before the default request limit
     async with user_session(sessions, user) as session:
-        spent = await spent_today(session, user)
+        spent = (await spent_today(session, user)).usd
     assert spent == sum(c.cost_usd for c in calls) > REGISTRY.budgets["free"].hard_usd
 
 
@@ -202,7 +202,7 @@ async def test_users_cannot_see_each_others_spend(sessions: Sessions, keyring: K
     await _runtime(sessions).run(Agent(), "hi", user_id=alice, tier="fast")
     assert await _ledger(sessions, bob) == []
     async with user_session(sessions, bob) as session:
-        assert await spent_today(session, bob) == Decimal(0)
+        assert (await spent_today(session, bob)).usd == Decimal(0)
 
 
 async def _spend(sessions: Sessions, user: object, amount: Decimal) -> None:
@@ -220,3 +220,19 @@ async def _spend(sessions: Sessions, user: object, amount: Decimal) -> None:
     )
     async with user_session(sessions, user) as session:  # pyright: ignore[reportArgumentType]
         await record_calls(session, user, [seed], REGISTRY.version)  # pyright: ignore[reportArgumentType]
+
+
+def test_free_models_are_capped_by_tokens_when_spend_stays_zero() -> None:
+    from pa_sakha_core.llm.registry import Budget
+    from pa_sakha_core.llm.runtime import Spent, budget_state
+
+    budget = Budget(soft_usd=Decimal("0.1"), hard_usd=Decimal("0.2"), soft_tokens=100,
+                    hard_tokens=200)  # fmt: skip
+    assert budget_state(Spent(Decimal(0), 99), budget) == "ok"
+    assert budget_state(Spent(Decimal(0), 100), budget) == "soft"
+    assert budget_state(Spent(Decimal(0), 200), budget) == "hard"
+    assert budget_state(Spent(Decimal("0.2"), 0), budget) == "hard"
+    no_tokens = Budget(soft_usd=Decimal("0.1"), hard_usd=Decimal("0.2"))
+    assert budget_state(Spent(Decimal(0), 10**9), no_tokens) == "ok"
+    with pytest.raises(ValueError, match="both"):
+        Budget(soft_usd=Decimal("0.1"), hard_usd=Decimal("0.2"), hard_tokens=5)

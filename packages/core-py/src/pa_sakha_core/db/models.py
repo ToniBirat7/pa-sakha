@@ -137,6 +137,22 @@ class ModelCall(Base):
     zdr: Mapped[bool] = mapped_column(Boolean)
 
 
+class ProviderAttempt(Base):
+    """One request to one provider key (migration 0022): no user, no content."""
+
+    __tablename__ = "provider_attempts"
+    __table_args__ = (Index("ix_provider_attempts_at", "at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    endpoint: Mapped[str] = mapped_column(Text)
+    slot: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[int] = mapped_column(SmallInteger)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
 class UserDailySpend(Base):
     __tablename__ = "user_daily_spend"
 
@@ -145,6 +161,7 @@ class UserDailySpend(Base):
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 8), server_default="0")
+    tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")  # input plus output
 
 
 # Concierge pilot (#23, docs/legal/pilot-consent.md). Everything but the crisis count is

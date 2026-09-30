@@ -216,3 +216,32 @@ async def test_a_reply_after_an_evening_check_in_completes_it(db: Db, keyring: K
     async with user_session(db.sessions, user) as session:
         await mark_engaged(session, user, NOW)
     assert await completed() == NOW
+
+
+async def test_ops_health_counts_failures_and_daily_cap_headroom(db: Db) -> None:
+    from pa_sakha_core.llm.registry import load_registry
+    from pa_sakha_core.ops import health, lines
+
+    free = load_registry(Path(__file__).parents[1] / "src/pa_sakha_core/llm/models.free.toml")
+    at = NOW - timedelta(hours=1)
+    rows = [(0, 200, 170_000), (0, 429, 0), (1, 200, 10_000), (1, 503, 0)]
+    for slot, status, tokens in rows:
+        await _insert(db, "provider_attempts", id=uuid7(), at=at, endpoint="groq:qwen/qwen3.8-27b",
+                      slot=slot, status=status, latency_ms=900, input_tokens=tokens,
+                      output_tokens=0)  # fmt: skip
+    await _insert(db, "provider_attempts", id=uuid7(), at=NOW - timedelta(days=2),
+                  endpoint="groq:qwen/qwen3.8-27b", slot=0, status=200, latency_ms=1,
+                  input_tokens=99_000, output_tokens=0)  # fmt: skip
+    endpoints, slots = await health(db.reporting, free, 24, NOW)
+    (qwen,) = endpoints
+    assert (qwen.attempts, qwen.answered, qwen.limited, qwen.failed) == (4, 2, 1, 1)
+    assert qwen.failing  # half the attempts went unanswered
+    assert [(s.slot, s.tokens, s.level) for s in slots] == [
+        (0, 170_000, "warning"),
+        (1, 10_000, "ok"),
+    ]
+    report = "\n".join(lines(endpoints, slots, 24))
+    assert "slot 0: 1 requests, 170,000 tokens, 85% of cap (warning)" in report
+    async with db.reporting.connect() as connection:
+        with pytest.raises(ProgrammingError):  # the reporting role only reads
+            await connection.execute(text("DELETE FROM provider_attempts"))

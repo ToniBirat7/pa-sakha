@@ -1,6 +1,7 @@
 from datetime import time
 from typing import Any
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -67,3 +68,15 @@ async def test_the_days_run_through_the_app(sessions: Sessions, keyring: Keyring
     )
     assert [p["pass"] for p in report.probes] == [True]
     assert len(report.plans) == 3  # days 1 to 3; day 0's plan comes with onboarding
+
+
+def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pa_sakha_evals import eval_settings
+
+    monkeypatch.setenv("PA_SAKHA_GROQ_API_KEYS", "app-one,app-two")
+    monkeypatch.setenv("PA_SAKHA_EVAL_GROQ_API_KEYS", "eval-one")
+    keys = [k.get_secret_value() for k in eval_settings().groq_api_keys]
+    assert keys == ["eval-one"]
+    assert not eval_settings(training=False).allow_training_endpoints
+    monkeypatch.setenv("PA_SAKHA_EVAL_GROQ_API_KEYS", "")
+    assert len(eval_settings().groq_api_keys) == 2  # none named: evals share the app's

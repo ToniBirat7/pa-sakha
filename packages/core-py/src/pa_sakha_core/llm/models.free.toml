@@ -9,9 +9,9 @@
 # docs/research/15-free-tier-models.md. Checked 2026-09-29; re-check before each baseline.
 version = 2
 
-[budgets]
-free = { soft_usd = "0.10", hard_usd = "0.20" }
-paid = { soft_usd = "1.00", hard_usd = "2.00" }
+[budgets]  # tokens per user per UTC day: about 40 dumps and chat turns before the soft cap
+free = { soft_usd = "0.10", hard_usd = "0.20", soft_tokens = 150_000, hard_tokens = 300_000 }
+paid = { soft_usd = "1.00", hard_usd = "2.00", soft_tokens = 600_000, hard_tokens = 1_200_000 }
 
 [endpoints.gemini_flash]  # 5 RPM, 20 RPD per project; 503 "high demand" often on 2026-09-29
 provider = "google"
@@ -22,6 +22,7 @@ timeout_s = 120
 zdr = false
 trains = true  # "Used to improve our products: Yes" on the free tier
 retention_days = 55
+limits = { rpm = 5, rpd = 20 }
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
@@ -34,6 +35,7 @@ timeout_s = 90
 zdr = false
 trains = true
 retention_days = 55
+limits = { rpm = 15, rpd = 500 }
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
@@ -60,6 +62,7 @@ context_window = 131_072
 timeout_s = 60
 zdr = true
 retention_days = 0
+limits = { rpm = 30, rpd = 1000, tpm = 8000, tpd = 200000 }
 checked = 2026-09-30
 source = "https://console.groq.com/docs/rate-limits"
 
@@ -67,6 +70,63 @@ source = "https://console.groq.com/docs/rate-limits"
 # Experiment plan trains on API data unless opted out in Admin Console > Privacy
 # (https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training);
 # the founder switched that off on 2026-09-30, so it no longer trains.
+# Groq's production models, same free limits as qwen and, per the rate-limit table, their own
+# row each (whether each model has its own daily bucket is to be confirmed on the console).
+# ZDR in Data Controls covers every model; Groq may not train on inputs or outputs.
+[endpoints.gpt_oss_120b]  # 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization; no parallel tools
+provider = "groq"
+model = "openai/gpt-oss-120b"
+price = { input = "0", output = "0" }
+context_window = 131_072
+timeout_s = 60
+zdr = true
+retention_days = 0
+limits = { rpm = 30, rpd = 1000, tpm = 8000, tpd = 200000 }
+checked = 2026-09-30
+source = "https://console.groq.com/docs/rate-limits"
+
+[endpoints.gpt_oss_20b]  # 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization; no parallel tools
+provider = "groq"
+model = "openai/gpt-oss-20b"
+price = { input = "0", output = "0" }
+context_window = 131_072
+timeout_s = 60
+zdr = true
+retention_days = 0
+limits = { rpm = 30, rpd = 1000, tpm = 8000, tpd = 200000 }
+checked = 2026-09-30
+source = "https://console.groq.com/docs/rate-limits"
+
+# Cerebras free trial: "We do not retain inputs and outputs associated with our ... inference"
+# (privacy policy). That is a policy line, not a ZDR contract, so it is not marked zdr until the
+# founder checks the account terms; it never trains. Left out of a chain while no
+# PA_SAKHA_CEREBRAS_API_KEYS is set. Model ids from the rate-limit page, unverified by a call.
+[endpoints.cerebras_qwen]  # 5 RPM, 30K TPM, 1M TPD per organization
+provider = "cerebras"
+model = "qwen-3.8-27b"
+price = { input = "0", output = "0" }
+context_window = 65_536
+timeout_s = 60
+zdr = false
+trains = false
+retention_days = 0
+limits = { rpm = 5, tpm = 30000, tpd = 1000000 }
+checked = 2026-09-30
+source = "https://inference-docs.cerebras.ai/support/rate-limits"
+
+[endpoints.cerebras_gpt_oss]  # 5 RPM, 30K TPM, 1M TPD per organization
+provider = "cerebras"
+model = "gpt-oss-120b"
+price = { input = "0", output = "0" }
+context_window = 65_536
+timeout_s = 60
+zdr = false
+trains = false
+retention_days = 0
+limits = { rpm = 5, tpm = 30000, tpd = 1000000 }
+checked = 2026-09-30
+source = "https://inference-docs.cerebras.ai/support/rate-limits"
+
 [endpoints.mistral_medium]
 provider = "mistral"
 model = "mistral-medium-latest"
@@ -85,8 +145,10 @@ source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-o
 # (0.68) and Qwen answers in under a second. Gemini 3.8 Flash returned 503 on 101 of 108
 # requests, so it waits at the end of the chains until it answers.
 [tiers]
-decider = { chain = ["qwen", "flash_lite"] }
-fast = { chain = ["flash_lite", "qwen", "gemma"] }
-agent = { chain = ["flash_lite", "qwen", "gemini_flash"] }
-deep = { chain = ["flash_lite", "qwen", "gemini_flash"] }
-batch = { chain = ["flash_lite", "gemma"] }
+# The app drops every endpoint that trains, so its chains are what is left in order: Groq's
+# qwen, then Groq's gpt-oss, then Cerebras. Intimate turns keep only the ZDR ones (Groq).
+decider = { chain = ["qwen", "gpt_oss_20b", "cerebras_qwen", "flash_lite"] }
+fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "cerebras_qwen", "cerebras_gpt_oss", "gemma"] }
+agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "cerebras_gpt_oss", "gemini_flash"] }
+deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "cerebras_gpt_oss", "gemini_flash"] }
+batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "cerebras_gpt_oss"] }

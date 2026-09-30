@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     gemini_api_keys: Annotated[list[SecretStr], NoDecode] = []
     groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
     mistral_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    cerebras_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    # Groq keys only evals use (pa_sakha_evals.eval_settings), from organizations the app's
+    # keys are not in: Groq caps tokens per organization per day, and Groq is the app's only
+    # route that neither trains nor keeps data, so an eval run must not spend daily use.
+    eval_groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # How long a request may wait for a rate-limited key when every key of an endpoint rests
     # (llm/keys.py); 0 fails over to the next endpoint at once, as the app should.
     model_key_wait_s: float = 0.0
@@ -73,7 +78,14 @@ class Settings(BaseSettings):
     otlp_headers: SecretStr | None = None
     service_name: str = "pa-sakha-api"
 
-    @field_validator("gemini_api_keys", "groq_api_keys", "mistral_api_keys", mode="before")
+    @field_validator(
+        "gemini_api_keys",
+        "groq_api_keys",
+        "mistral_api_keys",
+        "cerebras_api_keys",
+        "eval_groq_api_keys",
+        mode="before",
+    )
     @classmethod
     def _split_keys(cls, value: object) -> object:
         if isinstance(value, str):

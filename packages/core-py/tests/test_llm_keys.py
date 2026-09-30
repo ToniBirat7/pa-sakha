@@ -10,8 +10,17 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pa_sakha_core.llm import registry
-from pa_sakha_core.llm.keys import DAY, HOUR, MINUTE, KeyPool, RotatingModel, rest_for
-from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.keys import (
+    ATTEMPTS,
+    DAY,
+    HOUR,
+    MINUTE,
+    Attempt,
+    KeyPool,
+    RotatingModel,
+    rest_for,
+)
+from pa_sakha_core.llm.registry import TierConfig, load_registry
 from pa_sakha_core.llm.router import (
     MissingApiKeyError,
     Router,
@@ -86,6 +95,23 @@ async def test_a_rate_limited_key_hands_the_request_to_the_next() -> None:
     assert log == ["a", "b", "b", "c"]
 
 
+async def test_every_attempt_is_noted_with_its_slot_and_status_never_the_key() -> None:
+    log: list[str] = []
+    model = RotatingModel([_key("a", log, 429), _key("b", log)], KeyPool(2), "groq:m")
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        await Agent(model).run("hi")
+    finally:
+        ATTEMPTS.reset(collecting)
+    assert [(a.endpoint, a.slot, a.status) for a in attempts] == [
+        ("groq:m", 0, 429),
+        ("groq:m", 1, 200),
+    ]
+    assert attempts[1].input_tokens > 0 and attempts[1].output_tokens > 0
+    await Agent(model).run("hi")  # outside a run nothing is collected, and nothing breaks
+
+
 async def test_a_busy_model_fails_over_to_the_next_endpoint_not_the_next_key() -> None:
     log: list[str] = []
     busy = RotatingModel([_key("a", log, 503), _key("b", log, 503)], KeyPool(2))
@@ -158,25 +184,46 @@ def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
 def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
     """Free tiers may train on what they get: real users' words never reach them."""
     build = provider_builder(_settings())
-    with pytest.raises(TrainingOnlyError):
-        Router(FREE, _settings(), build).chain("batch", intimate=False)
+    app = Router(FREE, _settings(), build)
+    for tier in FREE.tiers:
+        assert not any(FREE.endpoints[n].trains for n in app.chain(tier, intimate=False)), tier
+    assert app.chain("fast", intimate=False) == [
+        "qwen", "gpt_oss_120b", "cerebras_qwen", "cerebras_gpt_oss"
+    ]  # fmt: skip
     allowed = Router(FREE, _settings(allow_training_endpoints=True), build)
-    assert allowed.chain("batch", intimate=False) == ["flash_lite", "gemma"]
-    assert Router(FREE, _settings(), build).chain("fast", intimate=False) == ["qwen"]
+    assert allowed.chain("batch", intimate=False)[:2] == ["flash_lite", "gemma"]
+    only_training = FREE.model_copy(
+        update={"tiers": {**FREE.tiers, "batch": TierConfig(chain=["flash_lite", "gemma"])}}
+    )
+    with pytest.raises(TrainingOnlyError):
+        Router(only_training, _settings(), build).chain("batch", intimate=False)
     staging = _settings(
         environment="staging", allow_training_endpoints=True, auth_mode="workos",
         workos_api_key=SecretStr("k"), workos_client_id="c", cookie_secret=SecretStr("s"),
     )  # fmt: skip
     with pytest.raises(TrainingOnlyError):
-        Router(FREE, staging, build).chain("batch", intimate=False)
+        Router(only_training, staging, build).chain("batch", intimate=False)
 
 
 def test_intimate_turns_reach_only_groq_with_zdr_never_a_training_endpoint() -> None:
     build = provider_builder(_settings())
-    assert Router(FREE, _settings(), build).chain("fast", intimate=True) == ["qwen"]
-    assert Router(FREE, _settings(), build).chain("agent", intimate=True) == ["qwen"]
+    app = Router(FREE, _settings(), build)
+    assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
+    assert app.chain("agent", intimate=True) == ["qwen", "gpt_oss_120b"]
+    assert app.chain("decider", intimate=True) == ["qwen", "gpt_oss_20b"]
     evals = Router(FREE, _settings(allow_training_endpoints=True), build)
-    assert evals.chain("fast", intimate=True) == ["qwen"]  # evals too: no ZDR, no intimate
+    # Evals too: no ZDR, no intimate turn.
+    assert evals.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
+
+
+def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
+    settings = _settings(groq_api_keys="g1,g2", gemini_api_keys="k1")  # none for Cerebras
+    model = Router(FREE, settings, provider_builder(settings)).model("fast", intimate=False)
+    assert isinstance(model, FallbackModel)
+    assert [m.model_name for m in model.models] == ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+    bare = _settings(groq_api_keys=[])
+    with pytest.raises(MissingApiKeyError):
+        Router(FREE, bare, provider_builder(bare)).model("fast", intimate=False)
 
 
 def test_the_free_registry_is_marked_honestly() -> None:

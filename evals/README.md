@@ -88,6 +88,19 @@ Known limits:
 - "On Friday" said on a Friday means next week; a model that reads it as today is marked wrong.
 - Times are morning hours only, so "10 baje" is never ambiguous between morning and night.
 
+### Follow-ups v1
+
+16 more dumps, 4 per style, in their own snapshot so the dumps track above stays comparable (`--followups`): each is said while four earlier items are open (a call, a bill reminder, a purchase, a promise), listed to the model as the app lists them.
+Each dump finishes the call or the promise, moves the bill to another weekday, says the purchase again, and adds one new item (an idea or money owed).
+A close or move is right only for the gold item (and, for a move, the gold day); update precision is right over made, since a wrong close loses the user a task.
+The purchase said again must add nothing, which item precision checks.
+The gate runs it as the `followups` suite.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.membench dumps --followups --system oracle   # 32 of 32 closes and moves
+.venv/bin/python -m pa_sakha_evals.membench dumps --followups --system model
+```
+
 ## Decider turn routing v0
 
 Scores the first typed decision (`pa_sakha_core.llm.decisions.TurnRoute`, #36): does a message need the agent tier, or is the fast tier enough?
@@ -144,6 +157,17 @@ First run, 2026-09-30, on the founder's laptop (Ryzen 5 6600H) with a live eval 
 With the per-process memory cache (ADR 0026 step one, `retrieve.CACHE`, fresh while `users.memory_version` is unchanged), same machine and day: warm p95 2.8 ms at 2,000 facts and 18 ms at 20,000, within the bar.
 Cold, the first question after the user's memory changed, still rebuilds everything: 95 ms at 2,000 and about 1.2 s at 20,000; rebuilding on the memory queue after a write, then the sealed index segments, take that off the request path.
 
+## Six weeks as a founder-like user (B8, #120)
+
+`python -m pa_sakha_evals.dogfood` plays a fictional stand-in for user zero (`dogfood/script.py`: 47 code-mixed dumps over six weeks and 20 questions) through the app's own code: onboarding, then each day the morning plan, every dump through extraction, goal cards approved or rejected as the user would, the day's questions as chat turns, and the night's consolidation; held dumps are tried again each night.
+The report counts extraction outcomes, goal cards, answered questions, failed steps, a pasted instruction reaching the store, and health or money facts below high sensitivity; the full log (every plan, answer, fact and item) goes to `--out`.
+It is a reading aid for error analysis, not a gate suite: its questions are few and hand-written.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.dogfood --out run.json                 # routes as the app does (Groq only today)
+.venv/bin/python -m pa_sakha_evals.dogfood --route eval --out run.json    # adds the free tiers that train
+```
+
 ## Regression gate (#37, #112)
 
 `python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
@@ -169,6 +193,7 @@ Run it by hand after any change to prompts, models, memory or evals (ADR 0023: t
 A case whose every endpoint failed counts as the app would handle it (the decider's default route, an empty dump, no answer, the chat turn graded on what it stored) and the report prints how many cases got no model answer, so one outage does not end a three-trial run.
 
 Until paid keys arrive, the founder's free keys run the gate (A-26, [report 15](../docs/research/15-free-tier-models.md)): set `PA_SAKHA_MODEL_REGISTRY` to `packages/core-py/src/pa_sakha_core/llm/models.free.toml` and the comma-separated `PA_SAKHA_GEMINI_API_KEYS`, `PA_SAKHA_GROQ_API_KEYS` and `PA_SAKHA_MISTRAL_API_KEYS` in `.env`.
+Groq caps tokens per organization per day (200,000 for Qwen) and is the app's only route that neither trains nor keeps data, so evals should not spend the founder's daily use: put the keys of organizations kept for evals in `PA_SAKHA_EVAL_GROQ_API_KEYS` and the rest in `PA_SAKHA_GROQ_API_KEYS`, and every eval command uses only the former.
 Each request takes the next key; a key that is rate limited or rejected rests, and a busy model fails over to the next endpoint (`pa_sakha_core.llm.keys`).
 When every key of an endpoint rests, an eval request waits up to 90 seconds for the first one back (`eval_settings()`), so a per-minute limit costs a pause, not a suite; the report names the quota behind any 429 and the share of input tokens served from the prompt cache per suite.
 Free Gemini and Mistral train on what they get, so the router serves them only to the eval commands, whose data is synthetic; the speech harness, the API and the pilot bot never reach them.

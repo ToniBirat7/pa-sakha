@@ -15,6 +15,8 @@ import re
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx2
@@ -58,6 +60,31 @@ def out_of_capacity(exc: BaseException) -> bool:
     return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
 
 
+@dataclass(frozen=True)
+class Attempt:
+    """One request to one key: no content, no user; what the ops health report reads."""
+
+    endpoint: str  # "provider:model"
+    slot: int  # the key's position in its list, never the key
+    status: int  # the HTTP status; 200 answered, 0 for a transport failure
+    latency_ms: int
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+# The attempts of the model run in progress; LlmRuntime collects and stores them.
+ATTEMPTS: ContextVar[list[Attempt] | None] = ContextVar("attempts", default=None)
+
+
+def _ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
+def _note(attempt: Attempt) -> None:
+    if (collected := ATTEMPTS.get()) is not None:
+        collected.append(attempt)
+
+
 class KeyPool:
     """Which key goes next, and which keys are resting. One pool per endpoint, shared by
     every model built for it, so parallel runs spread over the keys together.
@@ -98,10 +125,11 @@ class RotatingModel(WrapperModel):
     router wraps every endpoint in one, even with a single key, so every endpoint fails over
     the same way."""
 
-    def __init__(self, models: Sequence[Model], pool: KeyPool) -> None:
+    def __init__(self, models: Sequence[Model], pool: KeyPool, label: str = "") -> None:
         super().__init__(models[0])
         self.models = list(models)
         self.pool = pool
+        self.endpoint = label or models[0].model_name
 
     async def request(
         self,
@@ -112,18 +140,26 @@ class RotatingModel(WrapperModel):
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
             for key in self.pool.order():
+                started = time.monotonic()
                 try:
-                    return await self.models[key].request(
+                    response = await self.models[key].request(
                         messages, model_settings, model_request_parameters
                     )
                 except ModelHTTPError as exc:
+                    _note(Attempt(self.endpoint, key, exc.status_code, _ms(started)))
                     seconds = rest_for(exc)
                     if seconds is None:
                         raise
                     self.pool.rest(key, seconds)
                     last = exc
                 except httpx2.TransportError as exc:
+                    _note(Attempt(self.endpoint, key, 0, _ms(started)))
                     raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
+                else:
+                    usage = response.usage
+                    _note(Attempt(self.endpoint, key, 200, _ms(started), usage.input_tokens,
+                                  usage.output_tokens))  # fmt: skip
+                    return response
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
                 break

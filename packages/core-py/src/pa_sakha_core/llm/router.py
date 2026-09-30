@@ -17,10 +17,11 @@ from pa_sakha_core.llm.keys import KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, ProviderName, Registry, Tier
 from pa_sakha_core.settings import Settings
 
-# Groq and Mistral speak the OpenAI chat API, so they need no SDK of their own.
+# Groq, Mistral and Cerebras speak the OpenAI chat API, so they need no SDK of their own.
 BASE_URLS: dict[ProviderName, str] = {
     "groq": "https://api.groq.com/openai/v1",
     "mistral": "https://api.mistral.ai/v1",
+    "cerebras": "https://api.cerebras.ai/v1",
 }
 
 
@@ -50,6 +51,7 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
         "typesafe": (settings.typesafe_api_key, []),
         "groq": (None, settings.groq_api_keys),
         "mistral": (None, settings.mistral_api_keys),
+        "cerebras": (None, settings.cerebras_api_keys),
     }[provider]
     keys = [k.get_secret_value() for k in ([single] if single else []) + many]
     return list(dict.fromkeys(keys))
@@ -81,7 +83,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
             case "typesafe":
                 provider = TypeSafeProvider(api_key=key)
                 return TypeSafeModel(name, provider=provider, settings=settings)
-            case "groq" | "mistral":
+            case "groq" | "mistral" | "cerebras":
                 provider = OpenAIProvider(base_url=BASE_URLS[endpoint.provider], api_key=key)
                 return OpenAIChatModel(name, provider=provider, settings=settings)
 
@@ -92,11 +94,13 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "google": "PA_SAKHA_GEMINI_API_KEY or PA_SAKHA_GEMINI_API_KEYS",
                 "groq": "PA_SAKHA_GROQ_API_KEYS",
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
+                "cerebras": "PA_SAKHA_CEREBRAS_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
         new = KeyPool(len(keys), wait_s=settings.model_key_wait_s)
         pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", new)
-        return RotatingModel([one(endpoint, k) for k in keys], pool)
+        label = f"{endpoint.provider}:{endpoint.model}"
+        return RotatingModel([one(endpoint, k) for k in keys], pool, label)
 
     return build
 
@@ -126,8 +130,15 @@ class Router:
         return list(chain)
 
     def model(self, tier: Tier, *, intimate: bool) -> Model:
-        models = [
-            self._build(self.registry.endpoints[name])
-            for name in self.chain(tier, intimate=intimate)
-        ]
+        """The tier's chain as one model; an endpoint without keys is left out, so adding a
+        provider to a chain never breaks a deployment that has no key for it yet."""
+        models: list[Model] = []
+        missing: MissingApiKeyError | None = None
+        for name in self.chain(tier, intimate=intimate):
+            try:
+                models.append(self._build(self.registry.endpoints[name]))
+            except MissingApiKeyError as exc:
+                missing = exc
+        if not models:
+            raise missing or MissingApiKeyError(f"tier {tier} has no endpoint")
         return models[0] if len(models) == 1 else FallbackModel(*models)
