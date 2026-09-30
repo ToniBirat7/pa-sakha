@@ -171,9 +171,17 @@ def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
         Router(FREE, staging, build).chain("batch", intimate=False)
 
 
+def test_intimate_turns_reach_only_groq_with_zdr_never_a_training_endpoint() -> None:
+    build = provider_builder(_settings())
+    assert Router(FREE, _settings(), build).chain("fast", intimate=True) == ["qwen"]
+    assert Router(FREE, _settings(), build).chain("agent", intimate=True) == ["qwen"]
+    evals = Router(FREE, _settings(allow_training_endpoints=True), build)
+    assert evals.chain("fast", intimate=True) == ["qwen"]  # evals too: no ZDR, no intimate
+
+
 def test_the_free_registry_is_marked_honestly() -> None:
     for name, endpoint in FREE.endpoints.items():
-        assert not endpoint.zdr, name
+        assert endpoint.zdr == (endpoint.provider == "groq"), name  # ZDR on since 2026-09-30
         assert endpoint.price.input == endpoint.price.output == 0, name  # free tiers
         # Free Gemini trains; Groq never does; Mistral stopped when the founder opted out.
         assert endpoint.trains == (endpoint.provider == "google"), name

@@ -49,17 +49,18 @@ retention_days = 55
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
-# Groq keeps no inference data by default beyond up to 30 days of reliability logs, and
-# never trains on it; turning on ZDR in the console's Data Controls drops the logs too.
+# Groq never trains on inference data and keeps up to 30 days of reliability logs unless
+# "Inference APIs ZDR" is on in Data Controls; the founder turned it on in every organization
+# behind the keys on 2026-09-30, so Groq may serve intimate turns (A-27).
 [endpoints.qwen]  # 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization; a longer prompt fails over
 provider = "groq"
 model = "qwen/qwen3.8-27b"
 price = { input = "0", output = "0" }
 context_window = 131_072
 timeout_s = 60
-zdr = false
-retention_days = 30
-checked = 2026-09-29
+zdr = true
+retention_days = 0
+checked = 2026-09-30
 source = "https://console.groq.com/docs/rate-limits"
 
 # Not in any tier: the founder's key answered 429 to every request on 2026-09-29. The free
