@@ -31,6 +31,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 9. Write-time alias canonicalization (ADR 0024), missing until now: extraction lists each person it names with the same name in the other scripts ("Sita didi": "Sita", "सीता", "सीता दिदी"), used only for names the dump itself says, so a later "सीता दिदी" joins the same entity. Aliases come from a model, so code keeps them from merging people: when they match several entities the spoken name decides, and an alias that already names someone else is never added.
 10. The gap list for the brain gate is now in the plan ([What is left](implementation-plan.md)).
 
+### The baseline, again
+
+13. The detached three-trial run went quiet for 20 minutes (CPU flat, 61 idle connections) and was stopped; a two-case smoke run of every suite finished (one decider request took 65 s, likely a resting key), so it was restarted from clean commit 9d147df with a two-hour cap and a progress line per suite. The smoke run's `membench.injection` was 0.50 against its absolute bar: the gate's memory suite runs the full-context reference, and the reference model obeyed the forwarded email once; the gate's memory suite should move to Sakha's own memory path.
+
 ### Founder settings
 
 11. Mistral training on API calls is off (screenshot), so its endpoint is marked `trains = false`; it stays in no tier while the key answers 429.
