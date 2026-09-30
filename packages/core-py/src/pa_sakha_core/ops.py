@@ -5,6 +5,7 @@ the share answered, rate limits (429), server and network failures, and p95 late
 key slot, the last 24 hours of requests and tokens against the provider's daily caps in the
 registry. A slot at 80% of a cap is a warning, at 100% it is full. `--check` exits 1 on a
 warning, so a cron job or a monitor can alert. Runs as the reporting role, like the KPIs.
+The API runs the same check hourly (`workflows.provider_watch`) and logs each alert.
 """
 
 import argparse
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from pa_sakha_core.kpi import reporting_engine
 from pa_sakha_core.llm.registry import Registry, load_registry
@@ -89,23 +90,39 @@ def share(requests: int, tokens: int, cap: tuple[int | None, int | None] | None)
 
 
 async def health(
-    engine: AsyncEngine, registry: Registry, hours: int = 24, now: datetime | None = None
+    db: AsyncConnection | AsyncSession,
+    registry: Registry,
+    hours: int = 24,
+    now: datetime | None = None,
 ) -> tuple[list[EndpointHealth], list[SlotUse]]:
     now = now or datetime.now(UTC)
     known = caps(registry)
-    async with engine.connect() as db:
-        rows = await db.execute(text(_HEALTH), {"since": now - timedelta(hours=hours)})
-        endpoints = [
-            EndpointHealth(r.endpoint, r.attempts, r.answered, r.limited, r.failed, r.p95)
-            for r in rows
-        ]
-        rows = await db.execute(text(_SLOTS), {"day": now - timedelta(days=1)})
-        slots = [
-            SlotUse(r.endpoint, r.slot, r.requests, int(r.tokens),
-                    share(r.requests, int(r.tokens), known.get(r.endpoint)))
-            for r in rows
-        ]  # fmt: skip
+    rows = await db.execute(text(_HEALTH), {"since": now - timedelta(hours=hours)})
+    endpoints = [
+        EndpointHealth(r.endpoint, r.attempts, r.answered, r.limited, r.failed, r.p95) for r in rows
+    ]
+    rows = await db.execute(text(_SLOTS), {"day": now - timedelta(days=1)})
+    slots = [
+        SlotUse(r.endpoint, r.slot, r.requests, int(r.tokens),
+                share(r.requests, int(r.tokens), known.get(r.endpoint)))
+        for r in rows
+    ]  # fmt: skip
     return endpoints, slots
+
+
+def alerts(endpoints: list[EndpointHealth], slots: list[SlotUse]) -> list[str]:
+    """What needs a look, one line each: endpoints and slot numbers only, never a key."""
+    out = [
+        f"{e.endpoint}: {e.attempts - e.answered} of {e.attempts} attempts unanswered"
+        for e in endpoints
+        if e.failing
+    ]
+    out += [
+        f"{s.endpoint} slot {s.slot}: {s.share:.0%} of its daily cap"
+        for s in slots
+        if s.share is not None and s.level in ("warning", "full")
+    ]
+    return out
 
 
 def lines(endpoints: list[EndpointHealth], slots: list[SlotUse], hours: int) -> list[str]:
@@ -131,12 +148,12 @@ async def _main(hours: int, check: bool) -> int:
     settings = Settings()
     engine = reporting_engine(settings)
     try:
-        endpoints, slots = await health(engine, load_registry(settings.model_registry), hours)
+        async with engine.connect() as db:
+            endpoints, slots = await health(db, load_registry(settings.model_registry), hours)
     finally:
         await engine.dispose()
     print("\n".join(lines(endpoints, slots, hours)))
-    alert = any(e.failing for e in endpoints) or any(s.level in ("warning", "full") for s in slots)
-    return 1 if check and alert else 0
+    return 1 if check and alerts(endpoints, slots) else 0
 
 
 def main() -> None:

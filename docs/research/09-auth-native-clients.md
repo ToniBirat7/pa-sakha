@@ -27,8 +27,12 @@ Convention: a claim with a URL was read in that source; "(unverified)" means the
 ```python
 # Server-side broker (our API): verifier comes from the device, secret stays on the server.
 url = client.user_management.get_authorization_url(
-    provider="authkit", redirect_uri=redirect_uri, state=state,
-    code_challenge=challenge, code_challenge_method="S256")
+    provider="authkit",
+    redirect_uri=redirect_uri,
+    state=state,
+    code_challenge=challenge,
+    code_challenge_method="S256",
+)
 auth = await client.user_management.authenticate_with_code(code=code, code_verifier=verifier)
 auth = await client.user_management.authenticate_with_refresh_token(refresh_token=rt)
 # Also available: workos.pkce.PKCE().generate(), get_authorization_url_with_pkce(),

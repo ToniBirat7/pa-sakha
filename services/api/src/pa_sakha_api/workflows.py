@@ -48,6 +48,7 @@ from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.retrieve import snapshot
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
+from pa_sakha_core.ops import alerts, health
 from pa_sakha_core.rituals import (
     DueReminder,
     deliver_reminder,
@@ -67,6 +68,7 @@ NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
 PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
+WATCH_EVERY = "0 5 * * * *"  # hourly, five past
 
 
 # Errors no retry can fix: the user's data key is shredded or cannot be unwrapped.
@@ -417,6 +419,24 @@ async def ledger_retention(scheduled_at: datetime, context: object) -> None:
     await purge_attempts()
 
 
+@DBOS.step()
+async def check_providers() -> int:
+    deps = _get()
+    async with deps.sessions() as db:
+        endpoints, slots = await health(db, deps.runtime.registry)
+    found = alerts(endpoints, slots)
+    for line in found:  # a warning record is the alert: endpoints and slot numbers, no user
+        log.warning("provider watch: %s", line)
+    return len(found)
+
+
+@DBOS.workflow()
+async def provider_watch(scheduled_at: datetime, context: object) -> None:
+    """Hourly: the `python -m pa_sakha_core.ops health --check` alerts, as log warnings."""
+    del scheduled_at, context
+    await check_providers()
+
+
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
     """Once per WorkOS user: the workflow id is derived from the subject."""
     with SetWorkflowID(f"workos-delete-{subject}"):
@@ -476,6 +496,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "ledger-retention",
                 "workflow_fn": ledger_retention,
                 "schedule": LEDGER_EVERY,
+            },
+            {
+                "schedule_name": "provider-watch",
+                "workflow_fn": provider_watch,
+                "schedule": WATCH_EVERY,
             },
         ]
     )
