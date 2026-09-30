@@ -25,6 +25,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable, Iterable
@@ -373,12 +374,19 @@ async def measure(
     outcomes: list[Outcome] = []
     requests: dict[str, Requests] = {}
     for suite in chosen:
+        started_suite = time.monotonic()
         meters = [Meter(model_for(TIER[suite]), registry, TIER[suite]) for _ in range(trials)]
         runs = await asyncio.gather(
             *(RUNNERS[suite](meter, limit, trial) for trial, meter in enumerate(meters))
         )
         outcomes += [o for run in runs for o in run]
         requests[suite] = requests_of(meters)
+        # Progress for a run that takes an hour; results are written only at the end.
+        print(
+            f"{suite}: {sum(len(r) for r in runs)} outcomes, {requests[suite].count} requests, "
+            f"{time.monotonic() - started_suite:.0f} s",
+            file=sys.stderr, flush=True,
+        )  # fmt: skip
     meta = Meta(
         commit=commit,
         created=started,
