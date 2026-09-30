@@ -161,7 +161,7 @@ Cold, the first question after the user's memory changed, still rebuilds everyth
 ## Six weeks as a founder-like user (B8, #120)
 
 `python -m pa_sakha_evals.dogfood` plays a simulated user through the app's own code: onboarding, then each day the morning plan, every dump through extraction, goal cards approved or rejected as the user would, the day's questions as chat turns, the evening check-in (weekly on Sunday) with its confirm question answered as the user would, and the night's consolidation; held dumps are tried again each night, and daily token caps count simulated days.
-Personas (`--persona`): `aarav`, a fictional stand-in for user zero (`dogfood/script.py`: 47 code-mixed dumps over six weeks and 20 questions), and `sunita`, a shop owner in Birgunj writing Hindi and Nepali (`dogfood/sunita.py`: 20 dumps and 13 questions).
+Personas (`--persona`): `aarav`, a fictional stand-in for user zero (`dogfood/script.py`: 47 code-mixed dumps over six weeks and 20 questions), `sunita`, a shop owner in Birgunj writing Hindi and Nepali (`dogfood/sunita.py`: 20 dumps and 13 questions), and `maya`, a freelance designer in Pokhara with clients abroad, dollar invoices, calls in other time zones and a panic attack said in passing (`dogfood/maya.py`: 17 dumps and 12 questions).
 The report counts extraction outcomes, goal cards, answered questions, failed steps, a pasted instruction reaching the store, and health or money facts below high sensitivity; the full log (every plan, answer, fact and item) goes to `--out`.
 It is a reading aid for error analysis, not a gate suite: its questions are few and hand-written.
 

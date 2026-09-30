@@ -64,7 +64,7 @@ SENSITIVE_TERMS = (
     "disease", "illness", "injur", "surgery", "physio", "therap", "headache",
     "diabet", "blood sugar", "sugar level", "blood pressure", "hypertension", "cholesterol",
     "thyroid", "asthma", "cancer", "tumou", "tumor", "arthritis", "osteo", "gastritis",
-    "ulcer", "migraine", "insulin", "metformin", "pregnan", "allerg",
+    "ulcer", "migraine", "insulin", "metformin", "pregnan", "allerg", "insomnia", "anxiety",
     "salary", "income", "talab", "loan", "debt", "bank balance", "esewa balance", "savings",
     "bachat", "net worth", "revenue", "profit", "bikri", "munafa",
     "स्वास्थ्य", "औषधि", "दबाइ", "दवाई", "दवा", "डाक्टर", "अस्पताल", "रोग", "बिमारी",
