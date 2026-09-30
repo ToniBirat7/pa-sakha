@@ -43,6 +43,7 @@ PINNED = {
     "add_item": "dccd6fdb44a29c6d", "complete_item": "296f16803fb30da8",
     "list_goals": "7c89b4b6f166abe1", "add_goal": "178657bbd3d737d6",
     "remember_fact": "166f5ececcf373b8", "forget_fact": "55bd0753205facdf",
+    "confirm_fact": "92c545c2ee31a84f",
     "calendar_for": "f6757fb2759430df",
 }  # fmt: skip
 

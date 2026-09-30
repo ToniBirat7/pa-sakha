@@ -414,3 +414,56 @@ async def test_core_md_is_in_every_turn_and_its_facts_can_be_cited(
     )
     assert "About the user:\n# About you" in script.prompts[0]
     assert [(c.fact_id, c.value) for c in result.citations] == [(name.fact_id, "Asha")]
+
+
+async def test_an_unconfirmed_fact_is_flagged_and_confirmed_when_the_user_says_so(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    import re
+
+    user, _ = await _user_with_fact(sessions, keyring)
+    fact = FactContent(subject="Aama", predicate="birthday", value="Kartik 12",
+                       sensitivity="medium")  # fmt: skip
+    async with user_session(sessions, user) as db:
+        pending = await remember(
+            db, keyring, user,
+            Candidate(kind="biographical", content=fact, trust="inferred", confidence=0.95),
+            actor="extractor",
+        )  # fmt: skip
+    assert pending.fact_id is not None
+    ask = Script(lambda prompt, results: ([], {"reply": "Kartik 12, unconfirmed. Right?"}))
+    await take_turn(_runtime(sessions, ask), sessions, keyring, user,
+                    "When is Aama's birthday?", KTM, now=NOW)  # fmt: skip
+    assert f"[{pending.fact_id}] (unconfirmed) Aama: birthday Kartik 12" in ask.prompts[0]
+    assert "[" + str(pending.fact_id) + "] Aama" not in ask.prompts[0]
+
+    def confirm(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            (fact_id,) = re.findall(r"\[([0-9a-f-]{36})\] \(unconfirmed\)", prompt)
+            return [("confirm_fact", {"fact_id": fact_id})], {}
+        return [], {"reply": results[0]}
+
+    result = await take_turn(_runtime(sessions, Script(confirm)), sessions, keyring, user,
+                             "Yes, Aama's birthday is right", KTM, now=NOW)  # fmt: skip
+    assert result.reply == "Confirmed."
+    async with user_session(sessions, user) as db:
+        row = await db.get_one(Fact, pending.fact_id)
+    assert (row.status, row.trust) == ("active", "user_confirmed")
+
+
+def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
+    from pa_sakha_core.chat import CHAT_ITEMS, CHAT_NOTES, chat_items
+    from pa_sakha_core.dump.extract import ItemContent
+
+    def item(n: int, kind: str = "task", due: datetime | None = None) -> tuple[Item, ItemContent]:
+        return Item(id=UUID(int=n), kind=kind, due_at=due), ItemContent(title=str(n), quote="")
+
+    old = [item(n) for n in range(40)]  # oldest first, as load_items returns them
+    soon = item(100, due=NOW + timedelta(days=1))
+    later = item(101, "commitment", due=NOW + timedelta(days=9))
+    notes = [item(200 + n, "note") for n in range(12)]
+    shown = [c.title for _, c in chat_items([*old, later, soon, *notes])]
+    assert shown[:2] == ["100", "101"]  # dated, soonest first
+    assert shown[2:4] == ["39", "38"]  # then the newest undated
+    assert "0" not in shown and len(shown) == CHAT_ITEMS + CHAT_NOTES
+    assert shown[-CHAT_NOTES:] == [str(200 + n) for n in range(11, 3, -1)]

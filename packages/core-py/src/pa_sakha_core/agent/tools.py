@@ -17,13 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Item
+from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items, local_due
 from pa_sakha_core.life import LifeRuleError, add_life_item, check_parent, outline, parent_kind
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_core.memory.store import Sealer, forget, remember, resolve_entity
+from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
 
 
 class SearchMemory(BaseModel):
@@ -76,6 +76,10 @@ class ForgetFact(BaseModel):
     fact_id: UUID
 
 
+class ConfirmFact(BaseModel):
+    fact_id: UUID
+
+
 class CalendarFor(BaseModel):
     day: date = Field(description="The local date to look at, for example 2026-10-02")
 
@@ -87,11 +91,12 @@ def user_tools(
 
     async def search_memory(args: SearchMemory) -> str:
         async with user_session(sessions, user_id) as db:
-            hits = await retrieve(db, keyring, user_id, args.query, limit=8)
+            hits = await retrieve(db, keyring, user_id, args.query, limit=8, include_pending=True)
         if not hits:
             return "Nothing in memory matches."
         return "\n".join(
-            f"[fact {h.fact_id}] {h.content.subject}: {h.content.predicate} {h.content.value}"
+            f"[fact {h.fact_id}] {'' if h.confirmed else '(unconfirmed) '}{h.content.subject}: "
+            f"{h.content.predicate} {h.content.value}"
             for h in hits
         )
 
@@ -170,6 +175,14 @@ def user_tools(
             outcome = await remember(db, keyring, user_id, candidate, actor="user")
         return f"{outcome.action} [fact {outcome.fact_id}]."
 
+    async def confirm_fact(args: ConfirmFact) -> str:
+        async with user_session(sessions, user_id) as db:
+            fact = await db.get(Fact, args.fact_id)
+            if fact is None or fact.status not in ("pending", "conflict"):
+                return "No such unconfirmed fact."
+            await confirm(db, keyring, user_id, args.fact_id)
+        return "Confirmed."
+
     async def forget_fact(args: ForgetFact) -> str:
         async with user_session(sessions, user_id) as db:
             gone = await forget(db, user_id, args.fact_id)
@@ -199,6 +212,8 @@ def user_tools(
              frozenset({"user_data"}), CompleteItem, complete_item),
         Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",
              "write_own", frozenset({"user_data"}), RememberFact, remember_fact),
+        Tool("confirm_fact", "Mark an unconfirmed fact right, only after the user says it is.",
+             "write_own", frozenset({"user_data"}), ConfirmFact, confirm_fact),
         Tool("forget_fact", "Delete one remembered fact.", "sensitive",
              frozenset({"user_data"}), ForgetFact, forget_fact),
         Tool("calendar_for", "The user's Google Calendar events on one day (others may have "

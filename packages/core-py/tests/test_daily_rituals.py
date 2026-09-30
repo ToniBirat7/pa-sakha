@@ -257,3 +257,45 @@ async def test_users_without_settings_get_no_rituals(sessions: Sessions, keyring
     assert user not in {r.user_id for r in await roster(sessions)}
     async with user_session(sessions, user) as db:
         assert await db.scalar(select(func.count()).select_from(DailyRitual)) == 0
+
+
+async def _pending(
+    sessions: Sessions, keyring: Keyring, user: UUID, value: str, sensitivity: str = "medium"
+) -> UUID:
+    from pa_sakha_core.memory.gate import Candidate, FactContent
+    from pa_sakha_core.memory.store import remember
+
+    content = FactContent(subject=value, predicate="birthday", value=value,
+                          sensitivity=sensitivity)  # pyright: ignore[reportArgumentType]  # fmt: skip
+    async with user_session(sessions, user) as db:
+        outcome = await remember(
+            db, keyring, user,
+            Candidate(kind="biographical", content=content, trust="inferred", confidence=0.95),
+            actor="extractor",
+        )  # fmt: skip
+    assert outcome.fact_id is not None
+    return outcome.fact_id
+
+
+async def test_the_evening_asks_about_unconfirmed_facts_at_most_twice(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    from pa_sakha_core.rituals import asked_to_confirm
+
+    user = await _user(sessions, keyring)
+    facts = [await _pending(sessions, keyring, user, f"Kartik {n}") for n in (1, 2, 3, 4)]
+    await _pending(sessions, keyring, user, "a diagnosis", "high")
+    runtime = _runtime(sessions, Planner().model)
+    asked: list[list[UUID]] = []
+    for n in range(3):
+        day = DAY + timedelta(days=n)
+        at = datetime.combine(day, time(21, 1), ZoneInfo(KTM)).astimezone(UTC)
+        await run_ritual(runtime, sessions, keyring, user, "evening", day, at)
+        evenings = [c for k, c in await _rituals(sessions, keyring, user) if k == "evening"]
+        asked.append(evenings[-1].confirm)
+    assert asked == [facts[:3], facts[:3], facts[3:]]  # never the diagnosis
+    last = [c for k, c in await _rituals(sessions, keyring, user) if k == "evening"][-1]
+    assert "Did I get these right?\n1. Kartik 4: birthday Kartik 4" in last.text
+    async with user_session(sessions, user) as db:
+        hits = await asked_to_confirm(db, keyring, user, _at("+1 21:30") + timedelta(days=1))
+    assert [(h.fact_id, h.confirmed) for h in hits] == [(facts[3], False)]

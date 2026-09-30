@@ -6,6 +6,9 @@ could not run on time still runs within a catch-up window, and the unique (user,
 day) constraint makes a second copy impossible. Only the morning plan uses a model, and it
 only chooses among the user's real items; without a model the plan is built from due dates.
 Unsolicited nudges share a daily budget; reminders the user asked for do not count.
+
+The evening check-in also asks about up to three facts Sakha read from the user's dumps and
+has not had confirmed (Q-36): never a highly sensitive one, and each at most twice.
 """
 
 import logging
@@ -38,7 +41,8 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, load_items
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.memory.retrieve import Hit
+from pa_sakha_core.memory.store import Sealer, StoredFact, load_facts
 from pa_sakha_core.safety import is_personal
 
 log = logging.getLogger(__name__)
@@ -56,6 +60,73 @@ class Priority(BaseModel):
 class RitualContent(BaseModel):
     text: str
     priorities: list[Priority] = []
+    confirm: list[UUID] = []  # pending facts this check-in asked about
+
+
+CONFIRM_AT_ONCE = 3
+ASK_AT_MOST = 2
+ASKED_WITHIN = timedelta(days=14)
+CONFIRM_FRESH = timedelta(hours=36)
+
+
+async def _asked(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, since: datetime
+) -> list[RitualContent]:
+    """Evening check-ins and weekly reviews since then, newest first."""
+    rows = await db.scalars(
+        select(DailyRitual)
+        .where(
+            DailyRitual.user_id == user_id,
+            DailyRitual.kind.in_(("evening", "weekly")),
+            DailyRitual.local_day >= since.date(),
+        )
+        .order_by(DailyRitual.local_day.desc(), DailyRitual.created_at.desc())
+    )
+    sealer = Sealer(db, keyring, user_id)
+    return [await sealer.open(RitualContent, "rituals", r.id, r.content) for r in rows]
+
+
+async def facts_to_confirm(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, now: datetime
+) -> list[StoredFact]:
+    """Pending facts to ask about tonight: not highly sensitive, asked fewer than twice in
+    two weeks, oldest first."""
+    asked: dict[UUID, int] = {}
+    for ritual in await _asked(db, keyring, user_id, now - ASKED_WITHIN):
+        for fact_id in ritual.confirm:
+            asked[fact_id] = asked.get(fact_id, 0) + 1
+    pending = await load_facts(Sealer(db, keyring, user_id), db, ("pending",))
+    fresh = [
+        f for f in pending
+        if f.content.sensitivity != "high" and asked.get(f.row.id, 0) < ASK_AT_MOST
+    ]  # fmt: skip
+    fresh.sort(key=lambda f: (f.row.recorded_at, f.row.id))
+    return fresh[:CONFIRM_AT_ONCE]
+
+
+async def asked_to_confirm(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, now: datetime
+) -> list[Hit]:
+    """The facts the latest check-in (in the last 36 hours) asked about and that are still
+    pending, so a reply such as "yes, all right" can confirm them."""
+    recent = await _asked(db, keyring, user_id, now - CONFIRM_FRESH)
+    wanted: set[UUID] = set(recent[0].confirm) if recent else set()
+    if not wanted:
+        return []
+    pending = await load_facts(Sealer(db, keyring, user_id), db, ("pending",))
+    return [
+        Hit(f.row.id, f.row.kind, f.content, float(f.row.confidence), 0.0, confirmed=False)
+        for f in pending
+        if f.row.id in wanted
+    ]
+
+
+def confirm_text(facts: list[StoredFact]) -> str:
+    lines = [
+        f"{n}. {f.content.subject}: {f.content.predicate} {f.content.value}"
+        for n, f in enumerate(facts, start=1)
+    ]
+    return "\n\nDid I get these right?\n" + "\n".join(lines) if lines else ""
 
 
 class PlanOut(BaseModel):
@@ -252,6 +323,11 @@ async def run_ritual(
             if morning
             else []
         )
+        to_confirm = (
+            await facts_to_confirm(db, keyring, user_id, now)
+            if kind in ("evening", "weekly")
+            else []
+        )
     open_ids = {i.id for i, _ in items}
     match kind:
         case "morning":
@@ -262,7 +338,11 @@ async def run_ritual(
             priorities = [p for p in planned if p.item_id in open_ids]
         case "weekly":
             priorities = []
-    content = RitualContent(text=_render(kind, priorities, extra), priorities=priorities)
+    content = RitualContent(
+        text=_render(kind, priorities, extra) + confirm_text(to_confirm),
+        priorities=priorities,
+        confirm=[f.row.id for f in to_confirm],
+    )
     ritual_id = uuid7()
     async with user_session(sessions, user_id) as db:
         sealer = Sealer(db, keyring, user_id)

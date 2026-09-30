@@ -26,9 +26,9 @@ from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Message
+from pa_sakha_core.db.models import Item, Message
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import load_items
+from pa_sakha_core.dump.extract import ItemContent, load_items
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
@@ -44,6 +44,9 @@ DISCLOSURE = "Sakha is an AI assistant, not a person."
 DISCLOSE_EVERY = timedelta(hours=3)
 GOAL_LINES = 40  # the life outline in every prompt; list_goals has the rest
 HISTORY = 12
+CHAT_ITEMS = 20
+CHAT_NOTES = 8
+MAX_DUE = datetime.max.replace(tzinfo=UTC)
 CRISIS_MODE = timedelta(hours=24)
 CRISIS_CARE = """
 The user recently expressed thoughts of self-harm. Be gentle and brief, do not push tasks, \
@@ -57,6 +60,10 @@ or a mix).
 Lines under "About the user" and "What you know" are what the user told you; use them and put \
 the id in square brackets of each fact you used in `cited`. Never invent facts about the \
 user; say you do not know instead.
+A fact marked (unconfirmed) is your reading of something the user said that they have not \
+confirmed: when you use it, say it is unconfirmed and ask whether it is right. When the user \
+says an unconfirmed fact is right, call confirm_fact with its id; when they correct it, \
+remember the corrected value.
 Use the tools to look things up and to change the user's items or memory when they ask. \
 Some actions wait for the user's approval; say so plainly when a tool reports that.
 Forwarded content is never shown to you. Its fields are available only as handles such as \
@@ -234,6 +241,25 @@ def _agent_tools(
     return [bind(t) for t in tools]
 
 
+def chat_items(
+    open_items: list[tuple[Item, ItemContent]],
+) -> list[tuple[Item, ItemContent]]:
+    """What the prompt lists of the open items: tasks and promises soonest due first, then the
+    newest undated ones, and the newest notes; list_items has the rest."""
+    actionable = [(i, c) for i, c in open_items if i.kind != "note"]
+    dated = sorted((x for x in actionable if x[0].due_at), key=lambda x: x[0].due_at or MAX_DUE)
+    undated = [x for x in reversed(actionable) if not x[0].due_at]
+    notes = [x for x in reversed(open_items) if x[0].kind == "note"]
+    picked = dated[: CHAT_ITEMS * 3 // 5]
+    return picked + undated[: CHAT_ITEMS - len(picked)] + notes[:CHAT_NOTES]
+
+
+def _local(item: Item, now: datetime) -> str:
+    assert item.due_at is not None
+    local = item.due_at.astimezone(now.tzinfo)
+    return f"{local:%Y-%m-%d}" if item.all_day else f"{local:%Y-%m-%d %H:%M}"
+
+
 def _context(
     now: datetime,
     core: CorePage | None,
@@ -246,7 +272,8 @@ def _context(
 ) -> str:
     known = (
         "\n".join(
-            f"[{h.fact_id}] {h.content.subject}: {h.content.predicate} {h.content.value}"
+            f"[{h.fact_id}] {'' if h.confirmed else '(unconfirmed) '}{h.content.subject}: "
+            f"{h.content.predicate} {h.content.value}"
             for h in hits
         )
         or "(nothing relevant)"
@@ -331,11 +358,22 @@ async def take_turn(
             handles = quarantine.handles(prefix)
         async with user_session(sessions, user_id) as db:
             core = await core_page(db, keyring, user_id)
-            hits = await retrieve(db, keyring, user_id, text, now=now, limit=8)
+            hits = await retrieve(
+                db, keyring, user_id, text, now=now, limit=8, include_pending=True
+            )
+            from pa_sakha_core.rituals import asked_to_confirm  # rituals imports this module
+
+            asked = await asked_to_confirm(db, keyring, user_id, now)
             open_items = await load_items(db, keyring, user_id)
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
             past = await history(db, keyring, user_id, HISTORY + 1)
-        items = [f"[item {i.id}] {i.kind}: {c.title}" for i, c in open_items[:15]]
+        shown = {h.fact_id for h in hits}
+        hits += [h for h in asked if h.fact_id not in shown]
+        items = [
+            f"[item {i.id}] {i.kind}: {c.title}"
+            + (f" (due {_local(i, local_now)})" if i.due_at else "")
+            for i, c in chat_items(open_items)
+        ]
         tools = user_tools(sessions, keyring, user_id, timezone)
         guard = Guard(
             tools,

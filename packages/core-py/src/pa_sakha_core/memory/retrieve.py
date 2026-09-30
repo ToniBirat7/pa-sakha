@@ -1,10 +1,14 @@
 """Memory retrieval in the application over the user's decrypted facts (ADR 0021, 0026).
 
+Candidates are active facts inside their validity window; chat also asks for pending ones
+(a model's reading of the user's words that the user has not confirmed, Q-36), which come
+back marked so the answer can say so and ask.
+
 Score = lexical match (IDF-weighted, Devanagari and Latin) + entity match (names and aliases in
-the query) + a little confidence and recency. Only active facts inside their validity window
-are candidates. High-sensitivity facts surface only when the query matches their own words,
-so a work-planning question never pulls up a health note (cross-domain leakage, report 03
-section 8.6).
+the query) + a little confidence and recency. Only facts inside their validity window are
+candidates. High-sensitivity facts surface only when the query matches their own words, so a
+work-planning question never pulls up a health note (cross-domain leakage, report 03 section
+8.6).
 
 Decrypting and tokenizing every fact per question took over a second at 20,000 facts, so
 each process keeps a user's decrypted, tokenized facts in memory (ADR 0026, step one) and
@@ -44,6 +48,7 @@ class Hit:
     content: FactContent
     confidence: float
     score: float
+    confirmed: bool = True  # False: pending, the user has not said it is right
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,7 @@ class _Fact:
     recorded_at: datetime
     valid_to: datetime | None
     entities: frozenset[UUID]
+    pending: bool
     content: FactContent
     own: frozenset[str]  # its predicate, value and domain
     doc: frozenset[str]  # those, its subject and the names of the people it links
@@ -61,7 +67,7 @@ class _Fact:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """One user's active facts at one memory version, ready to score."""
+    """One user's active and pending facts at one memory version, ready to score."""
 
     version: int
     facts: list[_Fact]
@@ -131,13 +137,14 @@ async def snapshot(
         for e, c in await load_entities(sealer, session)
     }
     facts: list[_Fact] = []
-    for f in await load_facts(sealer, session, ("active",)):
+    for f in await load_facts(sealer, session, ("active", "pending")):
         linked = frozenset(e for e in (f.row.subject_entity_id, f.row.object_entity_id) if e)
         own = frozenset(tokens(f"{f.content.predicate} {f.content.value} {f.content.domain}"))
         people = " ".join([f.content.subject, *(n for e in linked for n in names.get(e, []))])
         facts.append(
             _Fact(f.row.id, f.row.kind, float(f.row.confidence), f.row.recorded_at,
-                  f.row.valid_to, linked, f.content, own, own | frozenset(tokens(people)))
+                  f.row.valid_to, linked, f.row.status == "pending", f.content, own,
+                  own | frozenset(tokens(people)))
         )  # fmt: skip
     postings: dict[str, list[int]] = {}
     by_entity: dict[UUID, list[int]] = {}
@@ -161,6 +168,7 @@ async def retrieve(
     now: datetime | None = None,
     limit: int = 10,
     include_sensitive: bool = False,
+    include_pending: bool = False,
     mark_used: bool = True,
     cache: MemoryCache = CACHE,
 ) -> list[Hit]:
@@ -183,6 +191,8 @@ async def retrieve(
         f = memory.facts[i]
         if f.valid_to is not None and f.valid_to <= now:
             continue
+        if f.pending and not include_pending:
+            continue
         lexical = sum(memory.idf[t] for t in query_tokens & f.doc)
         entity = ENTITY_BONUS if f.entities & mentioned else 0.0
         if f.content.sensitivity == "high" and not include_sensitive:
@@ -191,7 +201,7 @@ async def retrieve(
         age_days = max((now - f.recorded_at).total_seconds() / 86_400, 0.0)
         recency = math.exp(-age_days / RECENCY_DAYS)
         score = lexical + entity + 0.5 * f.confidence + 0.5 * recency
-        hits.append(Hit(f.id, f.kind, f.content, f.confidence, score))
+        hits.append(Hit(f.id, f.kind, f.content, f.confidence, score, not f.pending))
     hits.sort(key=lambda h: (-h.score, h.fact_id))
     hits = hits[:limit]
     if mark_used and hits:
