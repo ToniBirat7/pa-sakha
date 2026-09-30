@@ -299,7 +299,7 @@ class LlmRuntime:
 
     def _meter(self, tier: Tier, chain: list[str], response: ModelResponse) -> MeteredCall:
         usage = response.usage
-        found = self.registry.endpoint_for_model(response.model_name or "")
+        found = self.registry.endpoint_for_model(response.model_name or "", among=chain)
         if found is None:
             # Never make an unknown model free: keep the library's price and flag it.
             log.warning(

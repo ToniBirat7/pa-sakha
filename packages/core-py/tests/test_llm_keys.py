@@ -188,7 +188,7 @@ def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
     for tier in FREE.tiers:
         assert not any(FREE.endpoints[n].trains for n in app.chain(tier, intimate=False)), tier
     assert app.chain("fast", intimate=False) == [
-        "qwen", "gpt_oss_120b", "cerebras_qwen", "cerebras_gpt_oss"
+        "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"
     ]  # fmt: skip
     allowed = Router(FREE, _settings(allow_training_endpoints=True), build)
     assert allowed.chain("batch", intimate=False)[:2] == ["flash_lite", "gemma"]
@@ -229,6 +229,17 @@ def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
 def test_the_free_registry_is_marked_honestly() -> None:
     for name, endpoint in FREE.endpoints.items():
         assert endpoint.zdr == (endpoint.provider == "groq"), name  # ZDR on since 2026-09-30
-        assert endpoint.price.input == endpoint.price.output == 0, name  # free tiers
+        paid = endpoint.provider == "google_paid"  # A-30: billed, keeps abuse logs 55 days
+        assert (endpoint.price.input > 0) == paid, name  # every other endpoint is a free tier
         # Free Gemini trains; Groq never does; Mistral stopped when the founder opted out.
         assert endpoint.trains == (endpoint.provider == "google"), name
+
+
+def test_free_and_paid_gemini_are_told_apart_by_the_chain_that_ran() -> None:
+    # Both report "gemini-3.5-flash-lite"; the app's chains drop the free one (it trains).
+    assert FREE.endpoint_for_model("gemini-3.5-flash-lite", among=["qwen", "paid_flash_lite"]) == (
+        "paid_flash_lite",
+        FREE.endpoints["paid_flash_lite"],
+    )
+    found = FREE.endpoint_for_model("gemini-3.5-flash-lite", among=["flash_lite", "qwen"])
+    assert found is not None and found[0] == "flash_lite"

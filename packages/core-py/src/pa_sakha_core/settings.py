@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
     mistral_api_keys: Annotated[list[SecretStr], NoDecode] = []
     cerebras_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    # Keys of a billed Google AI Studio project (Q-37, A-30): paid Gemini does not train but
+    # keeps abuse logs for 55 days, so it serves non-intimate turns only; evals never use it.
+    gemini_paid_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # Groq keys only evals use (pa_sakha_evals.eval_settings), from organizations the app's
     # keys are not in: Groq caps tokens per organization per day, and Groq is the app's only
     # route that neither trains nor keeps data, so an eval run must not spend daily use.
@@ -83,6 +86,7 @@ class Settings(BaseSettings):
         "groq_api_keys",
         "mistral_api_keys",
         "cerebras_api_keys",
+        "gemini_paid_api_keys",
         "eval_groq_api_keys",
         mode="before",
     )

@@ -1,5 +1,6 @@
 import re
 import tomllib
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from importlib.resources import files
@@ -11,7 +12,15 @@ from pydantic_ai.usage import RequestUsage, RunUsage
 
 type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
 type ProviderName = Literal[
-    "anthropic", "openai", "google", "deepseek", "typesafe", "groq", "mistral", "cerebras"
+    "anthropic",
+    "openai",
+    "google",
+    "google_paid",
+    "deepseek",
+    "typesafe",
+    "groq",
+    "mistral",
+    "cerebras",
 ]
 TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
 _MILLION = Decimal(1_000_000)
@@ -102,9 +111,22 @@ class Registry(BaseModel, frozen=True):
                 raise ValueError(f"tier {tier} names unknown endpoints: {unknown}")
         return self
 
-    def endpoint_for_model(self, model_name: str) -> tuple[str, Endpoint] | None:
-        """Registry entry for a provider-reported model name (exact, or a dated variant)."""
-        for key, endpoint in self.endpoints.items():
+    def endpoint_for_model(
+        self, model_name: str, among: Sequence[str] | None = None
+    ) -> tuple[str, Endpoint] | None:
+        """Registry entry for a provider-reported model name (exact, or a dated variant),
+        looking first at `among` (the chain that ran): free and paid Gemini report one name."""
+        if among is not None:
+            found = self._match(model_name, [(k, self.endpoints[k]) for k in among])
+            if found is not None:
+                return found
+        return self._match(model_name, list(self.endpoints.items()))
+
+    @staticmethod
+    def _match(
+        model_name: str, endpoints: list[tuple[str, Endpoint]]
+    ) -> tuple[str, Endpoint] | None:
+        for key, endpoint in endpoints:
             if re.fullmatch(re.escape(endpoint.model) + _DATED_SUFFIX, model_name) or (
                 endpoint.reports_as and re.fullmatch(endpoint.reports_as, model_name)
             ):

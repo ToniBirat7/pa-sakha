@@ -52,6 +52,7 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
         "groq": (None, settings.groq_api_keys),
         "mistral": (None, settings.mistral_api_keys),
         "cerebras": (None, settings.cerebras_api_keys),
+        "google_paid": (None, settings.gemini_paid_api_keys),
     }[provider]
     keys = [k.get_secret_value() for k in ([single] if single else []) + many]
     return list(dict.fromkeys(keys))
@@ -74,7 +75,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 return OpenAIResponsesModel(
                     name, provider=OpenAIProvider(api_key=key), settings=settings
                 )
-            case "google":
+            case "google" | "google_paid":
                 return GoogleModel(name, provider=GoogleProvider(api_key=key), settings=settings)
             case "deepseek":
                 return OpenAIChatModel(
@@ -95,6 +96,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "groq": "PA_SAKHA_GROQ_API_KEYS",
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
                 "cerebras": "PA_SAKHA_CEREBRAS_API_KEYS",
+                "google_paid": "PA_SAKHA_GEMINI_PAID_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
         new = KeyPool(len(keys), wait_s=settings.model_key_wait_s)

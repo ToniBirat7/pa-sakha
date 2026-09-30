@@ -128,6 +128,22 @@ limits = { rpm = 5, tpm = 30000, tpd = 1000000 }
 checked = 2026-09-30
 source = "https://inference-docs.cerebras.ai/support/rate-limits"
 
+# Paid Gemini (Q-37, A-30): a billed AI Studio project does not train on what it gets but
+# logs it for 55 days for abuse checks (usage policies), so it is not ZDR and never serves an
+# intimate turn. Used only when PA_SAKHA_GEMINI_PAID_API_KEYS is set; evals strip that key.
+# The same model the evals measure on the free tier (report 15 section 9).
+[endpoints.paid_flash_lite]
+provider = "google_paid"
+model = "gemini-3.5-flash-lite"
+price = { input = "0.30", output = "2.50" }
+context_window = 1_048_576
+timeout_s = 90
+zdr = false
+trains = false
+retention_days = 55
+checked = 2026-09-30
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+
 [endpoints.mistral_medium]
 provider = "mistral"
 model = "mistral-medium-latest"
@@ -147,9 +163,10 @@ source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-o
 # requests, so it waits at the end of the chains until it answers.
 [tiers]
 # The app drops every endpoint that trains, so its chains are what is left in order: Groq's
-# qwen, then Groq's gpt-oss, then Cerebras. Intimate turns keep only the ZDR ones (Groq).
-decider = { chain = ["qwen", "gpt_oss_20b", "cerebras_qwen", "flash_lite"] }
-fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "cerebras_qwen", "cerebras_gpt_oss", "gemma"] }
-agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "cerebras_gpt_oss", "gemini_flash"] }
-deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "cerebras_gpt_oss", "gemini_flash"] }
-batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "cerebras_gpt_oss"] }
+# qwen, then Groq's gpt-oss, then paid Gemini once its key is set (A-30), then Cerebras (no
+# key: A-30 declined the card trial). Intimate turns keep only the ZDR ones (Groq).
+decider = { chain = ["qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "flash_lite"] }
+fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma"] }
+agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash"] }
+deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash"] }
+batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss"] }

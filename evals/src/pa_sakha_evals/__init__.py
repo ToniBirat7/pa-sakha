@@ -16,4 +16,5 @@ def eval_settings(*, model_trials: bool = False, training: bool = True) -> Setti
     )  # fmt: skip
     if settings.eval_groq_api_keys:
         settings = settings.model_copy(update={"groq_api_keys": settings.eval_groq_api_keys})
-    return settings
+    # A billed Gemini project is for the founder's own use (A-30); evals never spend on it.
+    return settings.model_copy(update={"gemini_paid_api_keys": []})

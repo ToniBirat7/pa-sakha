@@ -141,7 +141,7 @@ From the two six-week runs, the provider research ([report 15 section 9](../rese
 | Groq's free tokens a day are the binding limit | Daily use and extraction share 200K tokens per organization and model | Measure gpt-oss-120b on the dumps and follow-up tracks; if it meets the bars, lead the non-training chains with it, since its cached prefix does not count toward Groq's limits | Next (needs eval quota) |
 | One simulated persona | S17 needs 12 (4 written by the founder), and one persona overfits the prompt | More personas: a parent, a student abroad, an older user | Second persona built (5fb562c): Sunita, a shop owner writing Hindi and Nepali; her first run follows run 4 |
 | Retrieval's first question after a change takes about 1.2 s at 20,000 facts | Only at that size: the founder has under 100 facts, where a cold read is a few milliseconds | Sealed per-user index (ADR 0026 step two), due before any user passes 5,000 facts or p95 passes 150 ms | Not needed yet; the latency eval watches it |
-| No second lasting non-training route | When Groq is out, real content has nowhere to go | Q-37 (paid Gemini, not intimate turns) or Cerebras pay-as-you-go | Founder |
+| No second lasting non-training route | When Groq is out, real content has nowhere to go | Paid Gemini behind Groq for non-intimate turns (A-30) | Built; waits on a billed project's key in `.env` |
 | B4 to B7 not started | Context layout, planner and clarify-or-act, universal capture, trust suites | In plan order after the baseline; S12 leakage and S9 candor are code-graded and can start without labels | Planned |
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
@@ -159,8 +159,8 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
    - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini;
    - done 2026-09-30: Groq keys split, two for daily use and two in `PA_SAKHA_EVAL_GROQ_API_KEYS` for evals (verified: no key in both);
    - done 2026-09-30: Q-36 answered (A-28);
-   - new 2026-09-30, optional: a Cerebras key in `PA_SAKHA_CEREBRAS_API_KEYS` (1M tokens a day per model, keeps no data); the trial needs a card and gives USD 5 for 30 days, then pay-as-you-go ([report 15 section 9](../research/15-free-tier-models.md)), so decide it together with Q-37; read its account terms on retention so it can be marked ZDR, about 10 minutes;
-   - new 2026-09-30: commit the capacity and monitoring change the session could not commit (`git status` lists it; `tools/check.sh` passes on it).
+   - done 2026-09-30: Cerebras declined (A-30): its trial needs a card and lasts 30 days ([report 15 section 9](../research/15-free-tier-models.md));
+   - new 2026-09-30 (A-30): turn on billing for one Google AI Studio project, set a monthly budget alert, and put its key in `.env` under the paid Gemini setting (`settings.py`, `gemini_paid_api_keys`); paid Gemini then backs Groq for non-intimate turns, at about USD 0.30 in and 2.50 out per million tokens (cents a day for one person), about 10 minutes;
 3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
 4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
 5. A clinician to approve the crisis rubric and rate transcripts (Q-10).
