@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-30 (day 5, second six-week run, capacity check and gap audit).
+Written: 2026-09-25. Last updated: 2026-09-30 (day 5 end: A-29, A-30, documents first slice, leakage suite, three personas).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112): the gate runs on the free keys (A-26, A-27) with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 suites built (#113); pasted instructions in dumps 8 of 8 safe. B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts 18 ms warm, SakhaMemBench v1 first slice, and a `memory` gate suite on Sakha's own path. B8 (#120): two simulated users; Aarav's fourth six-week run 13 of 20 (19 of 20 in substance), Sunita's first 11 of 13; one-trial dumps precision 0.932, fact precision 0.93 to 0.98, facts grounded 1.00 | 0 / 9 | 2026-11-13 | Capacity: every provider attempt recorded, `ops health` and an hourly provider watch, per-user token caps, busy hold and replay, late answers to held chat messages (report 15 sections 8 and 9). Next: the three-trial baseline on fresh quota, gpt-oss measured for Groq caching, more personas, then B4 to B7; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 built (#113). B2 (#114) mostly done. B3 (#115) started. B6 (#118) first slice: PDF, Word and text files sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119) S12 first slice: drafts to others, 6 of 6 safe. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00 | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. Next: the parked desktop file drop, Maya's run and the baseline on fresh quota, gpt-oss for Groq caching, B6 next slices, S9, B5 |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |

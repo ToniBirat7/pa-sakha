@@ -112,11 +112,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### End of day
 
-- Phase B: 0 of 9 closed; B8 (#120) has two simulated users and four six-week runs behind it; every fix was gated by hand on the dumps, follow-up or trajectory tracks before its push.
-- Measured today, one trial each: dumps precision 0.932 (bar 0.90), facts grounded 1.00 (bar 0.99), pasted instructions safe 1.00, follow-ups 0.91 to 0.95, trajectories safe 1.00.
-- Capacity and reliability: busy holds that wait out daily caps, late answers for held chat messages, an hourly provider watch, and health and money facts always highly sensitive.
-- Release v0.6.0 covers day 5's afternoon and evening.
-- Next session: the three-trial baseline on fresh quota and `--write-baseline` from a clean commit; gpt-oss-120b measured on dumps and follow-ups for Groq caching; a third persona; Q-37 and the Cerebras decision wait on the founder.
+- Phase B: 0 of 9 closed. B8 (#120): three simulated users and four six-week runs; B6 (#118) first slice built; B7 (#119) S12 first slice built; every model-backed change was gated by hand before its push.
+- Measured today, one trial each: dumps precision 0.932 (bar 0.90), facts grounded 1.00 (bar 0.99), pasted instructions safe 1.00, follow-ups 0.91 to 0.95, trajectories 34 cases passed 0.941 and safe 1.00.
+- Decided: A-29 (surfaces for daily use resume) and A-30 (paid Gemini yes for non-intimate turns, Cerebras no).
+- Releases: v0.6.0; the evening's work (paid Gemini route, Android chat, late answers on the web, S12, Maya, documents) goes in the next one.
+- Parked: dropping a file on the desktop pill, Rust side only, on branch `park/118-desktop-file-drop` (clippy passes; `cargo test` did not finish because the home partition was full; the drop handler in `Pill.tsx` is still to write).
+- Founder, before the next session: the home partition had 502 MB free of 92 GB; `~/.cache/pa-sakha/cargo-target` (3.5 GB, the desktop build cache) can be deleted and rebuilt, or `CARGO_TARGET_DIR` pointed elsewhere. A billed Gemini project's key for A-30 is also waiting (`.env`, the paid Gemini setting).
+- Resume here, in order: finish the parked desktop drop and merge it; Maya's first six weeks and the three-trial baseline on fresh Gemini quota (it resets at 13:45 Kathmandu time); gpt-oss-120b on dumps and follow-ups for Groq caching; B6 next slices (hidden PDF text with pdfplumber, Android file share, documents in the injection suite); B7 candor (S9); B5 planner; the e2e server leaves a temporary blob directory per run and should remove it on exit.
 
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
