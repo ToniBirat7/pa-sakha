@@ -282,3 +282,43 @@ export function FactRow({
     </View>
   )
 }
+
+/** An action Sakha wants to take, waiting for the person (ADR 0010): the web kit's
+ * ApprovalCard, with arguments from content the person did not write marked. */
+export function ApprovalCard({
+  card,
+  onApprove,
+  onReject,
+}: {
+  card: Schemas['ActionCard']
+  onApprove: () => void
+  onReject: () => void
+}) {
+  const { color, font } = useTheme()
+  const tool = card.tool.replaceAll('_', ' ')
+  return (
+    <Card
+      title={`Approve: ${tool}`}
+      accent={card.tainted}
+      actions={
+        <>
+          <Button label="Approve" accessibilityLabel={`Approve ${tool}`} onPress={onApprove} />
+          <Button
+            label="Reject"
+            accessibilityLabel={`Reject ${tool}`}
+            variant="secondary"
+            onPress={onReject}
+          />
+        </>
+      }
+    >
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{card.reason}</Text>
+      {Object.entries(card.args).map(([key, value]) => (
+        <Text key={key} style={{ color: color.text, fontSize: font.size.md }}>
+          {key}: {String(value)}
+          {card.provenance[key] === 'untrusted' ? ' (from content you did not write)' : ''}
+        </Text>
+      ))}
+    </Card>
+  )
+}

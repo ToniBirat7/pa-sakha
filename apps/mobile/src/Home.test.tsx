@@ -2,6 +2,7 @@ import type { Schemas } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
+import { LOOK_EVERY_MS } from './Chat'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import type { Status } from './session'
@@ -38,6 +39,9 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let events: Schemas['CalendarEventOut'][] = []
   let onboarded = true
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
+  let log: Schemas['MessageOut'][] = []
+  let cards: Schemas['ActionCard'][] = []
+  let busyReplies = 0 // the next N turns find every model busy
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
     signIn: jest.fn(() => set({ signedIn: true })),
@@ -145,10 +149,65 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       ritual = { ...ritual, status: 'accepted' }
       return Promise.resolve()
     }),
+    conversation: jest.fn(() => Promise.resolve(log)),
+    approvals: jest.fn(() => Promise.resolve(cards)),
+    say: jest.fn((text: string) => {
+      const held = busyReplies > 0
+      busyReplies = Math.max(0, busyReplies - 1)
+      const reply = held ? 'Sakha is busy right now.' : 'Pay rent first.'
+      log = [
+        ...log,
+        message(`u${log.length}`, 'user', 'chat', text),
+        message(`a${log.length}`, 'assistant', held ? 'held' : 'chat', reply),
+      ]
+      return Promise.resolve({
+        reply,
+        disclosure: log.length === 2 ? 'Sakha is an AI assistant, not a person.' : null,
+        crisis: false,
+        held,
+        citations: [],
+        approvals: [],
+      })
+    }),
+    decide: jest.fn((id: string) => {
+      cards = cards.filter((c) => c.id !== id)
+      return Promise.resolve()
+    }),
+    busyNext: () => {
+      busyReplies = 1
+    },
+    answerLate: () => {
+      log = [...log, message(`l${log.length}`, 'assistant', 'chat:late', 'Pay rent first, sorry.')]
+    },
+    askApproval: () => {
+      cards = [
+        {
+          id: 'c1',
+          tool: 'forget_fact',
+          args: { fact_id: 'f1' },
+          provenance: { fact_id: 'user' },
+          reason: 'Deleting needs your approval.',
+          tainted: false,
+          expires_at: '2026-10-01T00:00:00Z',
+        },
+      ]
+    },
     ...overrides,
   }
   return session
 }
+
+const message = (id: string, role: string, kind: string, text: string): Schemas['MessageOut'] => ({
+  id,
+  role,
+  kind,
+  text,
+  at: '2026-09-30T10:00:00Z',
+  cited: [],
+  nudge_id: null,
+  disclosed: false,
+  crisis: false,
+})
 
 const fact = (id: string, value: string, status = 'active'): Schemas['FactView'] => ({
   id,
@@ -309,6 +368,56 @@ describe('the last capture and the calendar', () => {
     expect(screen.getByText(/Supervisor meeting/)).toBeOnTheScreen()
     expect(screen.getByText(/\(Room 4\)/)).toBeOnTheScreen()
     expect(screen.getByText(/All day/)).toBeOnTheScreen()
+  })
+})
+
+describe('Chat', () => {
+  async function openChat(session = fakeSession(signedIn)) {
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+    expect(
+      await screen.findByText('Ask about your day, or tell Sakha what you need.'),
+    ).toBeOnTheScreen()
+    return session
+  }
+
+  it('sends a message and shows the reply with the AI notice', async () => {
+    const session = await openChat()
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
+    expect(screen.getByText('What first?')).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    expect(session.say).toHaveBeenCalledWith('What first?')
+  })
+
+  it('shows a held reply answered later without leaving the screen', async () => {
+    jest.useFakeTimers()
+    try {
+      const session = await openChat()
+      session.busyNext()
+      fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+      fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+      expect(await screen.findByText('Sakha is busy right now.')).toBeOnTheScreen()
+      session.answerLate()
+      await act(async () => {
+        jest.advanceTimersByTime(LOOK_EVERY_MS)
+      })
+      expect(await screen.findByText('Answered later')).toBeOnTheScreen()
+      expect(screen.getByText('Pay rent first, sorry.')).toBeOnTheScreen()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('approves an action waiting for the person', async () => {
+    const session = fakeSession(signedIn)
+    session.askApproval()
+    await openChat(session)
+    expect(screen.getByText('Approve: forget fact')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
+    await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
+    await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())
   })
 })
 

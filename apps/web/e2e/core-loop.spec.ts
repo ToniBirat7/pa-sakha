@@ -79,3 +79,16 @@ test('compiled pages show what Sakha knows, and a delete leaves them at once', a
   await expect(pages.getByText(/goal this month: Finish the grant report/)).toBeVisible()
   await expect(pages.getByText(/name: Asha/)).toHaveCount(0)
 })
+
+test('a message held while every model is busy is answered on the page later', async ({ page }) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Chat' }).click()
+  // Unique per run: the fake model is busy for a few seconds per message text.
+  await page.getByLabel('Message').fill(`What now, ${Date.now()}? (all models busy)`)
+  await page.getByLabel('Message').press('Enter')
+  const log = page.getByRole('list', { name: 'Conversation' })
+  await expect(log.getByText(/Sakha is busy right now/)).toBeVisible()
+  // No reload: the page looks again while the API retries.
+  await expect(log.getByText('Answered later')).toBeVisible({ timeout: 30_000 })
+  await expect(log.getByText(/Sorry for the wait/)).toBeVisible()
+})

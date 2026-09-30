@@ -12,6 +12,7 @@ import argparse
 import html
 import os
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,12 +24,14 @@ from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic_ai import models
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import create_engine, make_url, text
 from workos_fake import FakeWorkos
 
+from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
@@ -47,6 +50,11 @@ DATABASE = "pasakha_e2e"
 ALEMBIC_INI = Path(__file__).parents[3] / "packages" / "core-py" / "alembic.ini"
 UUID = re.compile(r"\[([0-9a-f-]{36})\] \w+: (.+?)(?:, due .*)?$", re.MULTILINE)
 REPLY = "Start with the first thing on your list; I will keep the rest in mind."
+# A chat message containing BUSY finds every model rate limited for BUSY_FOR seconds, then
+# gets LATE_REPLY: the path of a turn held while models are busy and answered later.
+BUSY, BUSY_FOR = "(all models busy)", 3.0
+LATE_REPLY = "Sorry for the wait: start with the first thing on your list."
+_busy_since: dict[str, float] = {}
 
 
 def fresh_database() -> str:
@@ -88,6 +96,12 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
         found = UUID.findall(prompt)[:3]
         return {"priorities": [{"item_id": i, "title": t, "why": "on your list"} for i, t in found]}
     if "reply" in fields:
+        said = prompt.rsplit("The user says:\n", 1)[-1]
+        if BUSY in said:
+            first = _busy_since.setdefault(said, time.monotonic())
+            if time.monotonic() - first < BUSY_FOR:
+                raise ModelHTTPError(429, "fake", "every key is resting")
+            return {"reply": LATE_REPLY}
         return {"reply": REPLY}
     return {"summary": "Forwarded content"}
 
@@ -172,6 +186,7 @@ def main() -> None:
     parser.add_argument("--web-origin", default="http://localhost:5183")
     args = parser.parse_args()
     models.ALLOW_MODEL_REQUESTS = False  # only the fake model below may answer
+    workflows.LATE_EVERY = 2.0  # a held chat message is tried again within seconds
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",

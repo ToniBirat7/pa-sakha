@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
+import { Chat, type ChatSession } from './Chat'
 import { Button } from './components'
 import type { Incoming } from './incoming'
 import { Memory, type MemorySession } from './Memory'
@@ -10,6 +11,7 @@ import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
 
 export type SessionLike = TodaySession &
+  ChatSession &
   MemorySession &
   OnboardingSession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut'>
@@ -43,7 +45,7 @@ export function Home({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
-  const [tab, setTab] = useState<'today' | 'memory'>('today')
+  const [tab, setTab] = useState<'today' | 'chat' | 'memory'>('today')
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
@@ -98,6 +100,7 @@ export function Home({
   if (view === 'today' && onboarded) {
     const tabs = [
       { key: 'today', label: 'Today' },
+      { key: 'chat', label: 'Chat' },
       { key: 'memory', label: 'Memory' },
     ] as const
     return (
@@ -115,6 +118,8 @@ export function Home({
               })
             }
           />
+        ) : tab === 'chat' ? (
+          <Chat session={session} />
         ) : (
           <Memory session={session} />
         )}

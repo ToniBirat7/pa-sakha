@@ -1,0 +1,195 @@
+import type { Schemas } from '@pa-sakha/ts-core'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ScrollView, Text, TextInput, View } from 'react-native'
+import { ApprovalCard, Button } from './components'
+import type { Session } from './session'
+import { useTheme } from './theme'
+
+export type ChatSession = Pick<Session, 'conversation' | 'say' | 'approvals' | 'decide'>
+
+// A message held while every model was busy is answered later (a `chat:late` message); the
+// API keeps trying for half an hour, so the screen looks again every few seconds until then.
+export const LOOK_EVERY_MS = 5_000
+const WAIT_MS = 35 * 60_000
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** Ask Sakha anything: the conversation, actions waiting for approval, and a composer. */
+export function Chat({ session }: { session: ChatSession }) {
+  const { color, font, radius, space } = useTheme()
+  const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
+  const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [disclosure, setDisclosure] = useState('')
+  const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
+  const scroll = useRef<ScrollView>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [log, pending] = await Promise.all([session.conversation(), session.approvals()])
+      setMessages(log)
+      setCards(pending)
+      setLoaded(true)
+    } catch (e) {
+      setError(message(e))
+    }
+  }, [session])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const waiting = messages.at(-1)?.kind === 'held'
+  useEffect(() => {
+    if (!waiting) return
+    const started = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - started > WAIT_MS) clearInterval(timer)
+      else void load()
+    }, LOOK_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [waiting, load])
+
+  const send = async () => {
+    const said = text.trim()
+    if (!said || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const turn = await session.say(said)
+      setText('')
+      if (turn.disclosure) setDisclosure(turn.disclosure)
+      setCitations(turn.citations)
+      await load()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const decide = async (card: Schemas['ActionCard'], approve: boolean) => {
+    try {
+      await session.decide(card.id, approve)
+      await load()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  const last = messages.at(-1)
+  return (
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <ScrollView
+        ref={scroll}
+        accessibilityLabel="Conversation"
+        contentContainerStyle={{ padding: space.lg, gap: space.md }}
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+      >
+        <Text
+          accessibilityRole="header"
+          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
+        >
+          Chat
+        </Text>
+        {cards.map((card) => (
+          <ApprovalCard
+            key={card.id}
+            card={card}
+            onApprove={() => void decide(card, true)}
+            onReject={() => void decide(card, false)}
+          />
+        ))}
+        {loaded && messages.length === 0 ? (
+          <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
+            Ask about your day, or tell Sakha what you need.
+          </Text>
+        ) : null}
+        {messages.map((m) => {
+          const mine = m.role === 'user'
+          return (
+            <View
+              key={m.id}
+              accessibilityLabel={`${mine ? 'You' : 'Sakha'}: ${m.text}`}
+              style={{
+                alignSelf: mine ? 'flex-end' : 'flex-start',
+                maxWidth: '88%',
+                backgroundColor: mine ? color.accent : color.surface,
+                borderColor: m.crisis ? color.danger : color.border,
+                borderWidth: 1,
+                borderRadius: radius.lg,
+                padding: space.md,
+                gap: space.xs,
+              }}
+            >
+              {m.kind === 'chat:late' ? (
+                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                  Answered later
+                </Text>
+              ) : null}
+              <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.md }}>
+                {m.text}
+              </Text>
+              {m === last && !mine && citations.length ? (
+                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                  From what you told me:{' '}
+                  {citations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
+                </Text>
+              ) : null}
+            </View>
+          )
+        })}
+        {disclosure ? (
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{disclosure}</Text>
+        ) : null}
+        {error ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.danger, fontSize: font.size.md }}
+          >
+            {error}
+          </Text>
+        ) : null}
+      </ScrollView>
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: space.sm,
+          padding: space.md,
+          borderTopColor: color.border,
+          borderTopWidth: 1,
+          alignItems: 'flex-end',
+        }}
+      >
+        <TextInput
+          accessibilityLabel="Message"
+          placeholder="Message Sakha"
+          placeholderTextColor={color.textMuted}
+          multiline
+          value={text}
+          onChangeText={setText}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            maxHeight: 140,
+            color: color.text,
+            fontSize: font.size.md,
+            borderColor: color.border,
+            borderWidth: 1,
+            borderRadius: radius.md,
+            paddingHorizontal: space.md,
+            paddingVertical: space.sm,
+          }}
+        />
+        <Button
+          label={busy ? 'Thinking' : 'Send'}
+          disabled={busy || !text.trim()}
+          onPress={() => void send()}
+        />
+      </View>
+    </View>
+  )
+}

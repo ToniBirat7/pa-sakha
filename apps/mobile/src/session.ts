@@ -147,6 +147,32 @@ export class Session {
     return current
   }
 
+  /** The conversation, oldest first: what the person said, Sakha's replies, and rituals. */
+  async conversation(): Promise<Schemas['MessageOut'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/chat')))
+  }
+
+  /** One chat turn. A reply held while every model is busy comes later as a `chat:late`
+   * message in the conversation. */
+  async say(text: string): Promise<Schemas['TurnOut']> {
+    const body = { text, timezone: this.platform.timezone() }
+    return need(await this.authed(() => this.api.POST('/v1/chat', { body })))
+  }
+
+  /** Actions waiting for the person's approval (ADR 0010). */
+  async approvals(): Promise<Schemas['ActionCard'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/approvals')))
+  }
+
+  async decide(approvalId: string, approve: boolean): Promise<void> {
+    const params = { path: { approval_id: approvalId } }
+    const body = { approve, timezone: this.platform.timezone() }
+    const result = await this.authed(() =>
+      this.api.POST('/v1/approvals/{approval_id}', { params, body }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   /** Today's rituals, every open item, and the day's calendar (empty until connected). */
   async today(): Promise<Today> {
     const [rituals, items, events] = await Promise.all([

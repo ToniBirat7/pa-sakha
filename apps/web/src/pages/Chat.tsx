@@ -6,6 +6,11 @@ type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
 type Citation = Schemas['CitationOut']
 
+// A message held while every model was busy is answered later (a `chat:late` message); the
+// API keeps trying for half an hour, so the page looks again every few seconds until then.
+const LOOK_EVERY_MS = 5_000
+const WAIT_MS = 35 * 60_000
+
 export function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -34,6 +39,17 @@ export function Chat() {
   useEffect(() => {
     void load()
   }, [load])
+
+  const waiting = messages.at(-1)?.kind === 'held'
+  useEffect(() => {
+    if (!waiting) return
+    const started = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - started > WAIT_MS) clearInterval(timer)
+      else void load()
+    }, LOOK_EVERY_MS)
+    return () => clearInterval(timer)
+  }, [waiting, load])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes
   useEffect(() => {
@@ -103,6 +119,7 @@ export function Chat() {
             className={`chat-bubble chat-${m.role === 'user' ? 'user' : 'sakha'}${m.crisis ? ' chat-crisis' : ''}`}
           >
             <span className="app-visually-hidden">{m.role === 'user' ? 'You' : 'Sakha'}: </span>
+            {m.kind === 'chat:late' ? <p className="ps-muted ps-small">Answered later</p> : null}
             <p>{m.text}</p>
             {m === last && m.role !== 'user' && citations.length ? (
               <p className="ps-muted ps-small">
