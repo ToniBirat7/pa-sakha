@@ -61,6 +61,17 @@ RELATIONS = {  # style -> (sister word, brother word); Hindi also needs the poss
 }  # fmt: skip
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")  # fmt: skip
+# v1 diary: people and places the core questions never involve (fictional places).
+OTHERS = {"Bishnu": "विष्णु", "Kamala": "कमला", "Mohan": "मोहन", "Nirmala": "निर्मला",
+          "Pramod": "प्रमोद", "Radha": "राधा", "Santosh": "सन्तोष", "Tara": "तारा",
+          "Umesh": "उमेश", "Yamuna": "यमुना", "Dinesh": "दिनेश", "Kabita": "कविता",
+          "Ganesh": "गणेश", "Sarita": "सरिता"}  # fmt: skip
+NE_PLACES = {"Chiya Ghar": "चिया घर", "Newa Kitchen": "नेवा किचन", "Gauri Cafe": "गौरी क्याफे",
+             "Lakeside Bakery": "लेकसाइड बेकरी", "Machhapuchhre Momo": "माछापुच्छ्रे मम",
+             "Ranipokhari Canteen": "रानीपोखरी क्यान्टिन"}  # fmt: skip
+IN_PLACES = {"Annapurna Dhaba": "अन्नपूर्णा ढाबा", "Blue Door Cafe": "ब्लू डोर क्याफे",
+             "Masala Corner": "मसाला कर्नर", "Ganga Tiffin House": "गंगा टिफिन हाउस",
+             "Lotus Bakery": "लोटस बेकरी", "Chowk Canteen": "चोक क्यान्टिन"}  # fmt: skip
 NUMBER_WORDS = {3: ("three", "teen", "tin", "तीन"), 4: ("four", "char", "चार"),
                 5: ("five", "paanch", "panch", "पाँच"), 6: ("six", "chha", "chhe", "छ")}  # fmt: skip
 
@@ -115,7 +126,11 @@ def _day(rng: random.Random, month: int, first: int = 1, last: int = 28) -> date
     return date(YEAR, month, rng.randint(first, last))
 
 
-def build_persona(index: int, profile: Profile, *, v1: bool = False) -> Persona:
+def build_persona(
+    index: int, profile: Profile, *, v1: bool = False, diary_days: int = 0, diary_lines: int = 3
+) -> Persona:
+    """`diary_days` days of `diary_lines` everyday lines each make a v1 history long; the
+    diary has its own random stream, so the rest of the persona does not change with it."""
     rng = random.Random(SEED * 100 + index)
     style = profile.style
     deva = style == "ne_deva"
@@ -204,6 +219,42 @@ def build_persona(index: int, profile: Profile, *, v1: bool = False) -> Persona:
             )
         )
 
+    deep: list[tuple[Category, t.Templates, dict[str, object], dict[str, str]]] = []
+    if v1:
+        diary_rng = random.Random(SEED * 300 + index)
+        places = NE_PLACES if profile.region == "NP" else IN_PLACES
+        birthday_of, lunch_with, *others = diary_rng.sample(sorted(OTHERS), len(OTHERS))
+        lunch_place = diary_rng.choice(sorted(places))
+        other_bday = date(YEAR, diary_rng.randint(1, 12), diary_rng.randint(1, 28))
+        said = {
+            "birthday": {"other": local(birthday_of, OTHERS), "other_bday": when(other_bday)},
+            "lunch": {"other": local(lunch_with, OTHERS), "place": local(lunch_place, places)},
+        }
+        events += [
+            (_day(diary_rng, diary_rng.randint(1, 12)),
+             [Turn(role="user", text=t.OTHER_BIRTHDAY[style].format(**slots, **said["birthday"]))]),
+            (_day(diary_rng, diary_rng.randint(1, 12)),
+             [Turn(role="user", text=t.OTHER_LUNCH[style].format(**slots, **said["lunch"]))]),
+        ]  # fmt: skip
+        deep = [
+            ("recall", t.Q_OTHER_BIRTHDAY, {"accept": accept_day(other_bday, with_year=False)},
+             said["birthday"]),
+            ("recall", t.Q_OTHER_LUNCH, {"accept": [lunch_place, places[lunch_place]]},
+             said["lunch"]),
+        ]  # fmt: skip
+        days = sorted(diary_rng.sample(range(365), min(diary_days, 365)))
+        for offset in days:
+            lines = [
+                diary_rng.choice(t.DIARY[style]).format(
+                    other=local(diary_rng.choice(others), OTHERS),
+                    place=local(diary_rng.choice(sorted(places)), places),
+                    n=diary_rng.choice((150, 400, 850, 1200, 2500)),
+                )
+                for _ in range(diary_lines)
+            ]
+            day = date(YEAR, 1, 1) + timedelta(days=offset)
+            events.append((day, [Turn(role="user", text=" ".join(lines))]))
+
     events.sort(key=lambda e: e[0])
     sessions = [
         Session(id=f"s{n:03d}", on=on, turns=[*turns, Turn(role="assistant", text=t.ACK)])
@@ -234,20 +285,33 @@ def build_persona(index: int, profile: Profile, *, v1: bool = False) -> Persona:
             ("temporal", t.Q_JOB_AT_TRIP, {"accept": [job_old]}),
         ]
         questions += two_sessions
+    deep_questions: list[tuple[Category, t.Templates, dict[str, object]]] = [
+        (category, template, labels) for category, template, labels, _ in deep
+    ]
+    questions += deep_questions
+    deep_slots = {id(template): values for _, template, _, values in deep}
     persona_id = f"p{index + 1:02d}-{profile.slug}"
     return Persona(
         id=persona_id,
         style=style,
         sessions=sessions,
         questions=[
-            Question(id=f"{persona_id}-q{n:02d}", category=category, text=say(template), **extra)  # pyright: ignore[reportArgumentType]
+            Question(
+                id=f"{persona_id}-q{n:02d}",
+                category=category,
+                text=template[style].format(**slots, **deep_slots.get(id(template), {})),
+                **extra,  # pyright: ignore[reportArgumentType]
+            )
             for n, (category, template, extra) in enumerate(questions, start=1)
         ],
     )
 
 
-def generate(*, v1: bool = False) -> list[Persona]:
-    return [build_persona(i, profile, v1=v1) for i, profile in enumerate(PROFILES)]
+def generate(*, v1: bool = False, diary_days: int = 0, diary_lines: int = 3) -> list[Persona]:
+    return [
+        build_persona(i, profile, v1=v1, diary_days=diary_days, diary_lines=diary_lines)
+        for i, profile in enumerate(PROFILES)
+    ]
 
 
 def dump(personas: list[Persona]) -> str:

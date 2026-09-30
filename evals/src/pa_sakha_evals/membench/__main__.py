@@ -47,7 +47,7 @@ def _model(tier: str) -> Model:
     return router.model(tier, intimate=False)  # pyright: ignore[reportArgumentType]
 
 
-def build(name: str, tier: str) -> MemorySystem:
+def build(name: str, tier: str, weekly: bool = False) -> MemorySystem:
     match name:
         case "null":
             return NullSystem()
@@ -63,7 +63,8 @@ def build(name: str, tier: str) -> MemorySystem:
                 load_registry(settings.model_registry), settings, provider_builder(settings)
             )
             sessions, keyring = eval_database()
-            return MemoryPathSystem(LlmRuntime(router, sessions), sessions, keyring, zones())
+            runtime = LlmRuntime(router, sessions)
+            return MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=weekly)
         case _:
             raise SystemExit(f"unknown system {name}")
 
@@ -87,8 +88,15 @@ async def run_dumps(system: DumpSystem, limit: int | None) -> None:
     print("\n".join(report.lines()))
 
 
-async def run(system: MemorySystem, limit: int | None, v1: bool = False) -> None:
-    personas = load(SNAPSHOT_V1 if v1 else SNAPSHOT)[:limit]
+async def run(
+    system: MemorySystem, limit: int | None, v1: bool = False, days: int = 0, lines: int = 3
+) -> None:
+    if days:  # a long v1 history, generated rather than snapshotted
+        personas = generate(v1=True, diary_days=days, diary_lines=lines)[:limit]
+    else:
+        personas = load(SNAPSHOT_V1 if v1 else SNAPSHOT)[:limit]
+    chars = sum(len(t.text) for p in personas for s in p.sessions for t in s.turns)
+    print(f"{len(personas)} personas, {chars // max(len(personas), 1):,} characters each")
     answers = await evaluate(system, personas)
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
@@ -116,6 +124,9 @@ def main() -> None:
     runner.add_argument(
         "--v1", action="store_true", help="v1: Bikram Sambat, two-session questions"
     )
+    runner.add_argument("--days", type=int, default=0, help="v1 diary days (makes it long)")
+    runner.add_argument("--lines", type=int, default=3, help="v1 diary lines a day")
+    runner.add_argument("--weekly", action="store_true", help="memory: one dump per week")
     dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
@@ -129,7 +140,8 @@ def main() -> None:
     elif args.command == "dumps":
         asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit))
     else:
-        asyncio.run(run(build(args.system, args.tier), args.limit, args.v1))
+        system = build(args.system, args.tier, args.weekly)
+        asyncio.run(run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines))
 
 
 if __name__ == "__main__":

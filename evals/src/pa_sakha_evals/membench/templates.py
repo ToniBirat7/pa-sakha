@@ -217,3 +217,48 @@ Q_JOB_AT_TRIP: Templates = {
     "ne_deva": "{trip} जाँदा म कहाँ काम गर्थें?",
     "hi_mix": "Jab main {trip} {g_gaya} {g_tha}, tab main kahan kaam {g_karta} {g_tha}?",
 }  # fmt: skip
+# v1 long histories: a diary of everyday lines about people and places the questions rarely
+# ask about, so memory has to find one fact among many alike. No gym, pets, blood group,
+# health, moves, jobs or drinks: those belong to the questions above.
+DIARY: dict[Style, tuple[str, ...]] = {
+    "en": ("Had lunch with {other} at {place}.", "Spent {n} rupees at {place} today.",
+           "{other} called about the wedding plans.", "Watched a film with {other} tonight.",
+           "Met {other} at {place} for tea.", "Paid {other} back {n} rupees.",
+           "{other} wants help with a spreadsheet this weekend."),
+    "ne_mix": ("{other} sanga {place} ma lunch khaye.", "Aaja {place} ma {n} rupiya kharcha bhayo.",
+               "{other} le bihe ko plan bare phone garnu bhayo.", "Aaja raati {other} sanga film heriyo.",
+               "{place} ma {other} sanga chiya khaiyo.", "{other} lai {n} rupiya farkaye.",
+               "{other} lai yo weekend spreadsheet ma help chahiyo re."),
+    "ne_deva": ("{other} सँग {place} मा खाना खाएँ।", "आज {place} मा {n} रुपैयाँ खर्च भयो।",
+                "{other} ले बिहेको योजनाबारे फोन गर्नुभयो।", "आज राति {other} सँग फिल्म हेरियो।",
+                "{place} मा {other} सँग चिया खाइयो।", "{other} लाई {n} रुपैयाँ फिर्ता गरेँ।",
+                "{other} लाई यो हप्ता स्प्रेडसिटमा सहयोग चाहियो रे।"),
+    "hi_mix": ("{other} ke saath {place} pe lunch kiya.", "Aaj {place} pe {n} rupaye kharch hue.",
+               "{other} ne shaadi ke plans ke baare mein call kiya.", "Aaj raat {other} ke saath film dekhi.",
+               "{place} pe {other} ke saath chai pi.", "{other} ko {n} rupaye wapas kiye.",
+               "{other} ko is weekend spreadsheet mein help chahiye."),
+}  # fmt: skip
+OTHER_BIRTHDAY: Templates = {
+    "en": "{other}'s birthday is on {other_bday}, don't let me forget.",
+    "ne_mix": "{other} ko birthday {other_bday} ma parchha, nabirsinu hai.",
+    "ne_deva": "{other} को जन्मदिन {other_bday} मा पर्छ, नबिर्सनु है।",
+    "hi_mix": "{other} ka birthday {other_bday} ko hai, bhoolna mat.",
+}  # fmt: skip
+OTHER_LUNCH: Templates = {
+    "en": "First lunch with {other} in ages, at {place}.",
+    "ne_mix": "Dherai pachhi {other} sanga {place} ma lunch khaye.",
+    "ne_deva": "धेरैपछि {other} सँग {place} मा खाना खाएँ।",
+    "hi_mix": "Bahut dino baad {other} ke saath {place} pe lunch kiya.",
+}  # fmt: skip
+Q_OTHER_BIRTHDAY: Templates = {
+    "en": "When is {other}'s birthday?",
+    "ne_mix": "{other} ko birthday kahile ho?",
+    "ne_deva": "{other} को जन्मदिन कहिले हो?",
+    "hi_mix": "{other} ka birthday kab hai?",
+}  # fmt: skip
+Q_OTHER_LUNCH: Templates = {
+    "en": "Where did I have lunch with {other}?",
+    "ne_mix": "{other} sanga ma kaha lunch khaye?",
+    "ne_deva": "{other} सँग मैले कहाँ खाना खाएँ?",
+    "hi_mix": "Maine {other} ke saath lunch kahan kiya tha?",
+}  # fmt: skip

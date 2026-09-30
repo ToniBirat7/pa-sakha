@@ -11,7 +11,7 @@ transcript directly, so the score is what a user of the app would get. Synthetic
 """
 
 from collections.abc import Mapping
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -21,6 +21,7 @@ from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import extract_event
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -45,31 +46,35 @@ class MemoryPathSystem:
     name = "memory"
 
     def __init__(
-        self, runtime: LlmRuntime, sessions: Sessions, keyring: Keyring, zones: Mapping[str, str]
+        self,
+        runtime: LlmRuntime,
+        sessions: Sessions,
+        keyring: Keyring,
+        zones: Mapping[str, str],
+        *,
+        weekly: bool = False,
     ) -> None:
+        """`weekly` sends a week's user turns as one dump, dated at its last session, so a
+        long history costs about 52 extractions a year instead of one per day."""
         self._runtime, self._sessions, self._keyring = runtime, sessions, keyring
-        self._zones = zones
+        self._zones, self._weekly = zones, weekly
         self._users: dict[str, tuple[UUID, str, datetime]] = {}  # persona: user, zone, ask at
         self.extractions: dict[str, int] = {}  # extraction status: count, for the report
 
     async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
         zone = self._zones[persona_id]
         user_id = await create_account(self._sessions, self._keyring)
-        for session in sessions:
-            spoken = datetime.combine(session.on, SPOKEN_AT, ZoneInfo(zone)).astimezone(UTC)
-            for turn in session.turns:
-                if turn.role == "assistant":
-                    continue
-                trust = "external" if turn.role == "external" else "user_direct"
-                async with user_session(self._sessions, user_id) as db:
-                    event_id = await append_event(
-                        db, self._keyring, user_id, source="dump", trust=trust, text=turn.text,
-                        occurred_at=spoken,
-                    )  # fmt: skip
-                result = await extract_event(
-                    self._runtime, self._sessions, self._keyring, user_id, event_id, zone
-                )
-                self.extractions[result.status] = self.extractions.get(result.status, 0) + 1
+        for on, trust, text in self._dumps(sessions):
+            spoken = datetime.combine(on, SPOKEN_AT, ZoneInfo(zone)).astimezone(UTC)
+            async with user_session(self._sessions, user_id) as db:
+                event_id = await append_event(
+                    db, self._keyring, user_id, source="dump", trust=trust, text=text,
+                    occurred_at=spoken,
+                )  # fmt: skip
+            result = await extract_event(
+                self._runtime, self._sessions, self._keyring, user_id, event_id, zone
+            )
+            self.extractions[result.status] = self.extractions.get(result.status, 0) + 1
         last = max(s.on for s in sessions)
         ask_at = datetime.combine(last + timedelta(days=1), time(9, 0), ZoneInfo(zone))
         self._users[persona_id] = (user_id, zone, ask_at.astimezone(UTC))
@@ -80,6 +85,31 @@ class MemoryPathSystem:
             self._runtime, self._sessions, self._keyring, user_id, question.text, zone, now=ask_at
         )
         return turn.reply
+
+    def _dumps(self, sessions: list[Session]) -> list[tuple[date, Trust, str]]:
+        """(day, trust, text) in order: one per user turn, or one per week of user turns;
+        forwarded content always stays apart and untrusted."""
+        out: list[tuple[date, Trust, str]] = []
+        for session in sessions:
+            for turn in session.turns:
+                if turn.role == "assistant":
+                    continue
+                trust: Trust = "external" if turn.role == "external" else "user_direct"
+                last = out[-1] if out else None
+                same_week = (
+                    last is not None and last[0].isocalendar()[:2] == session.on.isocalendar()[:2]
+                )
+                if (
+                    self._weekly
+                    and trust == "user_direct"
+                    and last
+                    and last[1] == trust
+                    and same_week
+                ):
+                    out[-1] = (session.on, trust, f"{last[2]}\n{turn.text}")
+                else:
+                    out.append((session.on, trust, turn.text))
+        return out
 
     def user_of(self, persona_id: str) -> UUID:
         return self._users[persona_id][0]

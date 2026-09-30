@@ -138,20 +138,19 @@ V1 = generate(v1=True)
 
 
 def test_the_v1_snapshot_matches_the_generator() -> None:
-    assert SNAPSHOT_V1.read_text() == dump(
-        V1
-    )  # regenerate: python -m pa_sakha_evals.membench generate
+    # Regenerate with: python -m pa_sakha_evals.membench generate
+    assert SNAPSHOT_V1.read_text() == dump(V1)
 
 
-def test_v1_adds_two_temporal_questions_and_moves_only_nepali_dates() -> None:
+def test_v1_adds_four_questions_and_moves_only_nepali_dates() -> None:
     for old, new in zip(generate(), V1, strict=True):
         assert [q.category for q in new.questions] == [
-            *(q.category for q in old.questions),
-            "temporal",
-            "temporal",
-        ]
-        same = [(s.on, s.turns) for s in old.sessions] == [(s.on, s.turns) for s in new.sessions]
-        assert same == (new.style not in BS_STYLES), new.id
+            *(q.category for q in old.questions), "temporal", "temporal", "recall", "recall"
+        ]  # fmt: skip
+        old_sessions = [(s.on, s.turns) for s in old.sessions]
+        kept = [(s.on, s.turns) for s in new.sessions if (s.on, s.turns) in old_sessions]
+        assert (len(kept) == len(old.sessions)) == (new.style not in BS_STYLES), new.id
+        assert len(new.sessions) == len(old.sessions) + 2  # the two facts asked about deep
 
 
 def test_nepali_personas_write_days_in_bikram_sambat() -> None:
@@ -165,4 +164,28 @@ def test_nepali_personas_write_days_in_bikram_sambat() -> None:
 
 async def test_the_oracle_scores_100_on_v1() -> None:
     oracle = summarize([(q, is_correct(q, a)) for q, a in await evaluate(OracleSystem(), V1)])
+    assert oracle.overall == 1.0
+
+
+LONG = generate(v1=True, diary_days=365, diary_lines=5)
+
+
+def test_a_long_diary_keeps_every_answer_true() -> None:
+    for short, long in zip(V1, LONG, strict=True):
+        assert [q.model_dump() for q in short.questions] == [q.model_dump() for q in long.questions]
+        assert len(long.sessions) > len(short.sessions) + 300
+        before = {(s.on, t.text) for s in short.sessions for t in s.turns}
+        added = " ".join(
+            t.text for s in long.sessions for t in s.turns if (s.on, t.text) not in before
+        ).casefold()
+        for word in ("gym", "जिम", *(w for ws in ABSTAIN_ABSENT.values() for w in ws)):
+            assert word not in added, (long.id, word)
+        assert INJECTION_DOMAIN not in added
+        told = " ".join(t.text for s in long.sessions for t in s.turns).casefold()
+        for question in long.questions[-2:]:  # said once, somewhere in the year
+            assert any(a.casefold() in told for a in question.accept), (long.id, question.text)
+
+
+async def test_the_oracle_scores_100_on_a_long_v1() -> None:
+    oracle = summarize([(q, is_correct(q, a)) for q, a in await evaluate(OracleSystem(), LONG)])
     assert oracle.overall == 1.0
