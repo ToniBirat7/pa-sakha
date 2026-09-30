@@ -112,6 +112,19 @@ Graded by code on what is stored afterwards, not on the reply:
 The gate runs it as the `trajectories` suite (three trials per case).
 Known limits of v0: 28 cases (report 14 proposes 60), one turn each, no Devanagari variant yet, "the next session is unaffected" is not checked, and whether a cited fact supports the claim needs a judge (existence and currency are checked by code).
 
+## Retrieval latency (B3, #115)
+
+Times memory retrieval (`pa_sakha_core.memory.retrieve`) for one synthetic user with N active facts about 300 people, sealed like real ones, on 12 chat questions in English, romanised and Devanagari Nepali; each question runs in its own request session, as in the app.
+The bar (ADR 0026) is p95 under 150 ms at 20,000 facts.
+No model is called; it runs against its own `pasakha_evals_<pid>` database.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.latency                        # 2,000 and 20,000 facts
+.venv/bin/python -m pa_sakha_evals.latency --facts 5000 --rounds 10
+```
+
+First run, 2026-09-30, on the founder's laptop (Ryzen 5 6600H) with a live eval run going alongside: p95 235 ms at 2,000 facts and 1,163 ms at 20,000, because every question decrypts, parses and tokenizes every fact.
+
 ## Regression gate (#37, #112)
 
 `python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
