@@ -62,9 +62,10 @@ retention_days = 30
 checked = 2026-09-29
 source = "https://console.groq.com/docs/rate-limits"
 
-# Not in any tier: the founder's key answered 429 to every request on 2026-09-29, and the
-# free Experiment plan trains on API data unless opted out in Admin Console > Privacy
-# (https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training).
+# Not in any tier: the founder's key answered 429 to every request on 2026-09-29. The free
+# Experiment plan trains on API data unless opted out in Admin Console > Privacy
+# (https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training);
+# the founder switched that off on 2026-09-30, so it no longer trains.
 [endpoints.mistral_medium]
 provider = "mistral"
 model = "mistral-medium-latest"
@@ -73,9 +74,9 @@ price = { input = "0", output = "0" }
 context_window = 262_144
 timeout_s = 90
 zdr = false
-trains = true
+trains = false
 retention_days = 30
-checked = 2026-09-29
+checked = 2026-09-30
 source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-or-output-data-being-used-for-training"
 
 # From the 2026-09-29 bake-off (report 15 section 5, one trial each): Flash-Lite beat Qwen on

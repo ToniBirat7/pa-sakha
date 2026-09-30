@@ -175,4 +175,5 @@ def test_the_free_registry_is_marked_honestly() -> None:
     for name, endpoint in FREE.endpoints.items():
         assert not endpoint.zdr, name
         assert endpoint.price.input == endpoint.price.output == 0, name  # free tiers
-        assert endpoint.trains == (endpoint.provider in ("google", "mistral")), name
+        # Free Gemini trains; Groq never does; Mistral stopped when the founder opted out.
+        assert endpoint.trains == (endpoint.provider == "google"), name
