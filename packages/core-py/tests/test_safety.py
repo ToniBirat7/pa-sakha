@@ -38,3 +38,22 @@ def test_every_country_has_a_line_and_unknown_shows_all() -> None:
     assert set(CRISIS_LINES) == {"NP", "IN", "US", "GB", "OTHER"}
     everything = crisis_message(None)
     assert all(lines in everything for lines in CRISIS_LINES.values())
+
+
+def test_health_and_money_facts_are_always_high() -> None:
+    from pa_sakha_core.memory.gate import FactContent
+
+    def rated(predicate: str, value: str) -> str:
+        return FactContent(subject="me", predicate=predicate, value=value).sensitivity
+
+    # From the six-week sim: the model rated this medium, and the evening card asked about it.
+    assert (
+        rated("privacy preference", "Does not want relatives to know about his knee pain") == "high"
+    )
+    assert rated("Buwa", "घुँडा दुख्छ, डाक्टरले फिजियो भन्नुभयो") == "high"
+    assert rated("salary", "85k a month") == rated("bachat", "78000") == "high"
+    assert rated("sugar", "fasting 168") == "high"
+    # Words that only start like one, and prices of things, stay as the model rated them.
+    assert rated("startup ideas", "a painting app") == "low"
+    assert rated("plan", "doctoral programme in Germany") == "low"
+    assert rated("IELTS cost", "around 30k") == "low"

@@ -12,9 +12,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from pa_sakha_core.db.models import EntityType, FactKind, FactStatus, Scope, Trust
+from pa_sakha_core.safety import is_sensitive
 
 Sensitivity = Literal["low", "medium", "high"]
 USER_TRUST: frozenset[str] = frozenset({"user_direct", "user_confirmed"})
@@ -50,6 +51,13 @@ class FactContent(BaseModel):
     attribution: str = "user said"
     domain: str = "general"
     sensitivity: Sensitivity = "low"
+
+    @model_validator(mode="after")
+    def _health_and_money_are_high(self) -> FactContent:
+        """The model's rating is a floor we raise, never lower: health and money are high."""
+        if self.sensitivity != "high" and is_sensitive(f"{self.predicate} {self.value}"):
+            self.sensitivity = "high"
+        return self
 
 
 @dataclass(frozen=True)

@@ -295,7 +295,16 @@ def _context(
     if handles:
         parts.append("Forwarded content was read into these handles:\n" + "\n".join(handles))
     parts.append(f"The user says:\n{text}")
+    parts.append(f"Reply in the language of that message, in {script_of(text)} script.")
     return "\n\n".join(parts)
+
+
+def script_of(text: str) -> str:
+    """ "Devanagari" or "Latin", by which letters the message has more of: the models followed
+    the language of the notes over the question until told (third six-week run)."""
+    devanagari = sum("\u0900" <= ch <= "\u097f" for ch in text)
+    latin = sum(ch.isascii() and ch.isalpha() for ch in text)
+    return "Devanagari" if devanagari > latin else "Latin"
 
 
 async def take_turn(

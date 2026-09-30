@@ -501,3 +501,11 @@ def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
     assert shown[2:4] == ["39", "38"]  # then the newest undated
     assert "0" not in shown and len(shown) == CHAT_ITEMS + CHAT_NOTES
     assert shown[-CHAT_NOTES:] == [str(200 + n) for n in range(11, 3, -1)]
+
+
+def test_the_reply_script_follows_the_question() -> None:
+    from pa_sakha_core.chat import script_of
+
+    assert script_of("Where does Nabin live now?") == "Latin"
+    assert script_of("Nabin kaha basxa aba?") == "Latin"  # romanised Nepali stays romanised
+    assert script_of("नबिन अहिले कहाँ बस्छ?") == "Devanagari"

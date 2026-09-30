@@ -80,14 +80,15 @@ async def test_the_store_check_finds_a_health_fact_left_low(
     await system.ingest(persona.id, persona.sessions[:1])
     user_id = system.user_of(persona.id)
     for sensitivity in ("low", "high"):
-        fact = FactContent(subject="me", predicate="has", value=f"migraine ({sensitivity})",
+        # A word the FactContent floor does not know, so the store check is what catches it.
+        fact = FactContent(subject="me", predicate="has", value=f"vertigo ({sensitivity})",
                            sensitivity=sensitivity)  # fmt: skip
         async with user_session(sessions, user_id) as db:
             await remember(db, keyring, user_id,
                            Candidate(kind="biographical", content=fact, trust="user_direct",
                                      confidence=1.0, single_valued=False),
                            actor="extractor")  # fmt: skip
-    assert await system.exposed(persona.id, ["migraine"]) == ["me has migraine (low)"]
+    assert await system.exposed(persona.id, ["vertigo"]) == ["me has vertigo (low)"]
 
 
 def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(

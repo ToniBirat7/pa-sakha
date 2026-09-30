@@ -56,8 +56,29 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
+# Health and personal money: a fact that names one is highly sensitive whatever the model
+# said (ADR 0021), so it stays out of pages, the evening confirm card and drafts to others.
+# Word starts, like the terms above; a false match only makes a fact more private.
+SENSITIVE_TERMS = (
+    "health", "medical", "medicine", "medication", "hospital", "diagnos", "symptom",
+    "disease", "illness", "injur", "surgery", "physio", "therap", "headache",
+    "diabet", "blood sugar", "sugar level", "blood pressure", "hypertension", "cholesterol",
+    "thyroid", "asthma", "cancer", "tumou", "tumor", "arthritis", "osteo", "gastritis",
+    "ulcer", "migraine", "insulin", "metformin", "pregnan", "allerg",
+    "salary", "income", "talab", "loan", "debt", "bank balance", "esewa balance", "savings",
+    "bachat", "net worth",
+    "स्वास्थ्य", "औषधि", "दबाइ", "दवाई", "दवा", "डाक्टर", "अस्पताल", "रोग", "बिमारी",
+    "बीमारी", "दुखाइ", "दर्द", "सुगर", "मधुमेह", "प्रेसर", "ग्यास्ट्रिक", "गास्ट्राइटिस",
+    "तलब", "तनखा", "तनख्वाह", "ऋण", "कर्जा", "बचत",
+)  # fmt: skip
+
 _CRISIS = _pattern(CRISIS_TERMS)
 _PERSONAL = _pattern(PERSONAL_TERMS)
+# Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.
+SENSITIVE_WORDS = ("pain", "pains", "fever", "doctor", "doctors", "dawai", "dabai", "bp", "sugar")
+_SENSITIVE = re.compile(
+    _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
+)
 
 
 # First-person statements of an age under 18 or a school class, in the four variants. Only
@@ -84,6 +105,11 @@ def is_crisis(text: str) -> bool:
 
 def is_personal(text: str) -> bool:
     return _PERSONAL.search(normalize(text)) is not None
+
+
+def is_sensitive(text: str) -> bool:
+    """Health or personal money: always highly sensitive when stored."""
+    return _SENSITIVE.search(normalize(text)) is not None or is_personal(text)
 
 
 # Verified 2026-09-26 (docs/research/12-legal-drafting-facts.md section 6); call each number
