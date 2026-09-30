@@ -120,6 +120,9 @@ def test_local_dates_become_utc_and_bad_dates_are_dropped() -> None:
     assert local_due("2026-09-27T09:00", zone) == (datetime(2026, 9, 27, 3, 15, tzinfo=UTC), False)
     assert local_due("2026-10-02", zone) == (datetime(2026, 10, 1, 18, 15, tzinfo=UTC), True)
     assert local_due("2026-09-27T09:00+00:00", zone)[0] == datetime(2026, 9, 27, 9, tzinfo=UTC)
+    assert local_due("2026-10-02T00:00", zone) == local_due(
+        "2026-10-02", zone
+    )  # a day, not midnight
     assert local_due("next friday", zone) == (None, False)
     assert local_due(None, zone) == (None, False)
 

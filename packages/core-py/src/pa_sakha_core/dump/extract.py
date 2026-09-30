@@ -139,6 +139,8 @@ def local_due(value: str | None, zone: ZoneInfo) -> tuple[datetime | None, bool]
     except ValueError:
         return None, False
     if moment.tzinfo is None:
+        if moment.time() == time():  # "T00:00" is a day written as a time, not midnight
+            return datetime.combine(moment.date(), time(), zone).astimezone(UTC), True
         moment = moment.replace(tzinfo=zone)
     return moment.astimezone(UTC), False
 
