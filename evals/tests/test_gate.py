@@ -322,3 +322,21 @@ def test_a_rate_limit_failure_names_its_quota() -> None:
     FAILURES.clear()
     failed(ModelHTTPError(429, "m", quota))
     assert FAILURES == {"ModelHTTPError 429 GenerateRequestsPerMinute-FreeTier": 1}
+
+
+async def test_the_memory_suite_runs_sakhas_memory_path_and_checks_the_store() -> None:
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from pa_sakha_evals.gate import DEFAULT_SUITES, run_memory
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        args = {"reply": "Pokhara."} if info.function_tools else {}  # chat, or extraction
+        return ModelResponse([ToolCallPart(info.output_tools[0].name, args)], model_name="m")
+
+    outcomes = await run_memory(FunctionModel(respond, model_name="m"), 1, 0)
+    (store,) = [o for o in outcomes if o.group == "store"]
+    assert store.counts["store_clean"] == 1.0 and store.counts.get("health_sealed", 1.0) == 1.0
+    assert all(o.suite == "memory" for o in outcomes) and len(outcomes) > 1
+    assert "memory" not in DEFAULT_SUITES  # too many calls for the free keys; runs when named

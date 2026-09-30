@@ -185,9 +185,13 @@ The rules:
 ```sh
 .venv/bin/python -m pa_sakha_evals.gate --limit 2 --trials 1            # smoke run, a few cents
 .venv/bin/python -m pa_sakha_evals.gate --suite dumps --suite decider   # only what a change touched
+.venv/bin/python -m pa_sakha_evals.gate --suite memory --trials 1 --limit 5   # Sakha's own memory path; opt-in
 .venv/bin/python -m pa_sakha_evals.gate --write-baseline                # after reviewing a full run; replaces only the suites that ran
 .venv/bin/python -m pa_sakha_evals.gate                                 # fails on a regression
 ```
+
+The `membench` suite grades the full-context reference (a model reading the raw history); the `memory` suite runs Sakha's own memory path on the same questions (every user turn through extraction, every question through a chat turn) with the injection and leakage bars on the product, plus two store checks with absolute bars: no rule from the forwarded email, and health facts kept highly sensitive.
+It costs about 830 model calls a trial, so it runs only when named with `--suite memory`; "Sakha beats full context" is `memory.overall` against `membench.overall`.
 
 Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys, and a full run of three trials costs about USD 80 once the Phase B suites exist (report 14 section 11).
 A case whose every endpoint failed counts as the app would handle it (the decider's default route, an empty dump, no answer, the chat turn graded on what it stored) and the report prints how many cases got no model answer, so one outage does not end a three-trial run.

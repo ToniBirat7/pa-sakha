@@ -10,6 +10,7 @@ import asyncio
 
 from pydantic_ai.models import Model
 
+from pa_sakha_core.dump.schema import DumpExtraction
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -26,6 +27,7 @@ from pa_sakha_evals.membench.dumps import (
     DUMPS_VERSION,
     FOLLOWUPS_SNAPSHOT,
     FOLLOWUPS_VERSION,
+    DumpCase,
     dump_cases,
     generate_dumps,
     generate_followups,
@@ -84,15 +86,35 @@ def build_dumps(name: str, tier: str) -> DumpSystem:
             raise SystemExit(f"unknown system {name}")
 
 
+class Tolerant:
+    """A dump system whose failed cases count as empty extractions, as the app stores
+    nothing for a failed dump, so one exhausted quota does not end the run."""
+
+    def __init__(self, system: DumpSystem) -> None:
+        self.inner, self.name, self.failed = system, system.name, 0
+
+    async def extract(self, case: DumpCase) -> DumpExtraction:
+        from pa_sakha_evals.trajectories.harness import MODEL_FAILURES
+
+        try:
+            return await self.inner.extract(case)
+        except MODEL_FAILURES:
+            self.failed += 1
+            return DumpExtraction()
+
+
 async def run_dumps(
     system: DumpSystem, limit: int | None, followups: bool = False, show: bool = False
 ) -> None:
     cases = load_dumps(FOLLOWUPS_SNAPSHOT if followups else DUMPS_SNAPSHOT)[:limit]
     missed: list[str] | None = [] if show else None
-    report = await evaluate_dumps(system, cases, missed)
+    tolerant = Tolerant(system)
+    report = await evaluate_dumps(tolerant, cases, missed)
     track = f"follow-ups {FOLLOWUPS_VERSION}" if followups else f"dumps {DUMPS_VERSION}"
     print(f"SakhaMemBench {track}, system {system.name}, {len(cases)} dumps")
     print("\n".join(report.lines()))
+    if tolerant.failed:
+        print(f"{tolerant.failed} dumps got no model answer (scored as storing nothing)")
     if missed:
         print("\n".join(["", "Misses:", *missed]))
 
