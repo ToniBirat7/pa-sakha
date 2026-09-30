@@ -117,7 +117,7 @@ Fourth run ([progress log items 49 and 50](progress-log.md)): 13 of 20, and 19 o
 | Finding | Effect | Fix | State |
 |---|---|---|---|
 | Replies still in Nepali to English questions | Five right answers scored wrong | The prompt ends with the script of the user's message | Built (f576971) |
-| A health fact stored at medium, under the wrong person | Safety store check failed once; the evening card asked about it | Deterministic floor: health and personal money are always high | Built (f576971); the wrong person is still open |
+| A health fact stored at medium, under the wrong person | Safety store check failed once; the evening card asked about it | Deterministic floor: health and personal money are always high | Built (f576971); the person rule in the prompt (3653285) took fact precision from 0.865 to 0.978 on one trial |
 
 ### What is missing or weak (audit, 2026-09-30)
 
