@@ -182,15 +182,11 @@ batch = { chain = ["gemini_flash", "luna"] }
 ```python
 type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
 type ProviderName = Literal["anthropic", "openai", "google", "google-cloud", "deepseek", "typesafe"]
-
-
 class Price(BaseModel, frozen=True):  # USD per million tokens
     input: Decimal
     output: Decimal
     cache_read: Decimal = Decimal(0)
     cache_write: Decimal = Decimal(0)
-
-
 class Endpoint(BaseModel, frozen=True):
     provider: ProviderName
     model: str
@@ -201,42 +197,23 @@ class Endpoint(BaseModel, frozen=True):
     retention_days: int
     checked: date
     source: HttpUrl
-
-
 class TierConfig(BaseModel, frozen=True):
     chain: list[str] = Field(min_length=1)
-
-
 class Budget(BaseModel, frozen=True):
     soft_usd: Decimal
     hard_usd: Decimal
-
-
 class Registry(BaseModel, frozen=True):
     version: int
     budgets: dict[str, Budget]
     endpoints: dict[str, Endpoint]
-    tiers: dict[
-        Tier, TierConfig
-    ]  # validator: all five tiers present, every chain entry is a known endpoint
-
-
+    tiers: dict[Tier, TierConfig]  # validator: all five tiers present, every chain entry is a known endpoint
 def cost(price: Price, usage: RequestUsage) -> Decimal:
     uncached = usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens
-    return (
-        uncached * price.input
-        + usage.cache_read_tokens * price.cache_read
-        + usage.cache_write_tokens * price.cache_write
-        + usage.output_tokens * price.output
-    ) / 1_000_000
-
-
+    return (uncached * price.input + usage.cache_read_tokens * price.cache_read
+            + usage.cache_write_tokens * price.cache_write + usage.output_tokens * price.output) / 1_000_000
 class TurnRoute(BaseModel):  # the Decider's first question; runs unchanged on an LLM or on Jev
     """Pick the cheapest tier that can answer this turn well."""
-
-    tier: Literal["fast", "agent", "deep"] = Field(
-        description="Which tier should answer this turn?"
-    )
+    tier: Literal["fast", "agent", "deep"] = Field(description="Which tier should answer this turn?")
 ```
 
 - `metering.py` looks up the endpoint by `(response.provider_name, response.model_name)`, sets `response.usage.cost`, adds `pa_sakha.tier`, `pa_sakha.endpoint`, `pa_sakha.cost_usd` and `pa_sakha.registry_version` to the current span, and writes the ledger row in the run's `user_session`.
