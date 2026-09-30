@@ -26,6 +26,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 7. Bikram Sambat: `nepali_datetime` (MIT, BS 1975 to 2100, pure Python) behind `membench.bs`, checked against the published calendar (1 Asoj 2083 is 17 September 2026, Asoj has 31 days).
 8. SakhaMemBench v1, first slice: Nepali personas write days in Bikram Sambat, and two temporal questions per persona need two sessions; 280 questions, oracle 100%, v0 unchanged. `--system memory` runs Sakha's own path: each user turn through the real warm path as a dump said that evening, each question as a real chat turn with retrieval and tools. Full size (30 personas of 200K to 500K tokens) needs paid keys; a small profile sized from measured free-tier token limits comes first.
 
+### B2: one person across scripts (#114)
+
+9. Write-time alias canonicalization (ADR 0024), missing until now: extraction lists each person it names with the same name in the other scripts ("Sita didi": "Sita", "सीता", "सीता दिदी"), used only for names the dump itself says, so a later "सीता दिदी" joins the same entity. Aliases come from a model, so code keeps them from merging people: when they match several entities the spoken name decides, and an alias that already names someone else is never added.
+10. The gap list for the brain gate is now in the plan ([What is left](implementation-plan.md)).
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume

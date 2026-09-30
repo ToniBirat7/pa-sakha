@@ -365,7 +365,9 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
     return Sorted(items, facts, dropped, goals)
 
 
-def fact_candidate(fact: FactOut, event_id: UUID | None = None) -> Candidate:
+def fact_candidate(
+    fact: FactOut, event_id: UUID | None = None, aliases: tuple[str, ...] = ()
+) -> Candidate:
     """What the warm path asks the memory write gate to store for one extracted fact."""
     return Candidate(
         kind=fact.kind,
@@ -380,6 +382,7 @@ def fact_candidate(fact: FactOut, event_id: UUID | None = None) -> Candidate:
         confidence=fact.confidence,
         single_valued=not fact.many,
         evidence_event_ids=(event_id,) if event_id else (),
+        subject_aliases=aliases,
     )
 
 
@@ -392,6 +395,13 @@ async def _apply(
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
     sealer = Sealer(session, keyring, user_id)
+    # A person's name in other scripts, only for names the dump itself says (ADR 0024).
+    known = {normalize(p.name): tuple(a for a in p.aliases if a.strip())[:4]
+             for p in out.people if quoted(p.name, text)}  # fmt: skip
+
+    def aliases(name: str | None) -> tuple[str, ...]:
+        return known.get(normalize(name), ()) if name else ()
+
     for draft in sorted_out.items:
         person = draft.content.person
         item_id = uuid7()
@@ -405,7 +415,9 @@ async def _apply(
                 remind_at=draft.remind_at,
                 direction=draft.direction,
                 person_entity_id=(
-                    await resolve_entity(sealer, session, person, "person") if person else None
+                    await resolve_entity(sealer, session, person, "person", aliases(person))
+                    if person
+                    else None
                 ),
                 source_event_id=event_id,
                 content=await sealer.seal("items", item_id, draft.content),
@@ -414,7 +426,7 @@ async def _apply(
         key = {"task": "tasks", "commitment": "commitments", "note": "notes"}[draft.kind]
         counts["reminders" if draft.remind_at else key] += 1
     for fact in sorted_out.facts:
-        candidate = fact_candidate(fact, event_id)
+        candidate = fact_candidate(fact, event_id, aliases(fact.person))
         outcome = await remember(session, keyring, user_id, candidate, actor="extractor")
         if outcome.action != "rejected":
             counts["facts"] += 1

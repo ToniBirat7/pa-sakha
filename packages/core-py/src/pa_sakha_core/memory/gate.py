@@ -65,6 +65,7 @@ class Candidate:
     valid_to: datetime | None = None  # time-bound facts: a trip, a temporary address
     single_valued: bool = True  # a new value replaces the old one (city, employer)
     evidence_event_ids: tuple[UUID, ...] = field(default=())
+    subject_aliases: tuple[str, ...] = ()  # the subject's name in other scripts (ADR 0024)
 
 
 @dataclass(frozen=True)

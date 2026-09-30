@@ -108,18 +108,33 @@ async def resolve_entity(
     entity_type: EntityType,
     aliases: tuple[str, ...] = (),
 ) -> UUID | None:
-    """The entity called `name` (or one of its aliases), created if new; None for the user."""
+    """The entity called `name` (or one of its aliases), created if new; None for the user.
+
+    Aliases come from the extracting model (ADR 0024), so they are trusted only as far as
+    they cannot merge two people: when they match several entities the spoken name alone
+    decides, and an alias that already names someone else is never added."""
     if normalize(name) == SELF:
         return None
-    wanted = {normalize(n) for n in (name, *aliases)}
-    for entity, content in await load_entities(sealer, session):
-        if entity.type == entity_type and wanted & _names(content):
-            missing = [a for a in aliases if normalize(a) not in _names(content)]
-            if missing:
-                content.aliases.extend(missing)
-                entity.content = await sealer.seal("entities", entity.id, content)
-                entity.updated_at = datetime.now(UTC)
-            return entity.id
+    entities = [(e, c) for e, c in await load_entities(sealer, session) if e.type == entity_type]
+    spoken = normalize(name)
+    wanted = {spoken, *(normalize(a) for a in aliases)}
+    matches = [(e, c) for e, c in entities if wanted & _names(c)]
+    by_name = [(e, c) for e, c in matches if spoken in _names(c)]
+    found = by_name[0] if by_name else matches[0] if len(matches) == 1 else None
+    if found is not None:
+        entity, content = found
+        taken = {n for e, c in entities if e.id != entity.id for n in _names(c)}
+        missing = [
+            a for a in dict.fromkeys((name, *aliases))
+            if normalize(a) and normalize(a) not in _names(content) | taken
+        ]  # fmt: skip
+        if missing:
+            content.aliases.extend(missing)
+            entity.content = await sealer.seal("entities", entity.id, content)
+            entity.updated_at = datetime.now(UTC)
+        return entity.id
+    if matches:  # the aliases point at several people and the name at none: keep them apart
+        aliases = ()
     entity_id = uuid7()
     content = EntityContent(name=name, aliases=list(aliases))
     session.add(
@@ -169,7 +184,9 @@ async def remember(
         return Outcome("rejected", None, None, verdict.reason)
     sealer = Sealer(session, keyring, user_id)
     c = candidate.content
-    subject_id = await resolve_entity(sealer, session, c.subject, candidate.subject_type)
+    subject_id = await resolve_entity(
+        sealer, session, c.subject, candidate.subject_type, candidate.subject_aliases
+    )
     object_id = (
         await resolve_entity(sealer, session, c.object, candidate.object_type) if c.object else None
     )

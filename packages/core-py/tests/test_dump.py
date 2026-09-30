@@ -441,3 +441,38 @@ async def test_a_goal_in_a_dump_waits_for_the_person(sessions: Sessions, keyring
         assert "] goal: Finish the thesis (by 2026-12-31)" in await outline(
             db, keyring, user, ZoneInfo(KTM)
         )
+
+
+async def test_a_person_said_in_two_scripts_is_one_person(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    first = {**FULL, "people": [{"name": "Sita didi", "aliases": ["Sita", "सीता", "सीता दिदी"]}]}
+    user, event = await _dump(sessions, keyring)
+    await extract_event(_runtime(sessions, Fake(first)), sessions, keyring, user, event, KTM)
+    said = "सीता दिदी पोखरा सर्नुभयो।"
+    second = {
+        "facts": [{"person": "सीता दिदी", "predicate": "lives in", "value": "पोखरा",
+                   "kind": "biographical", "sensitivity": "low", "confidence": 0.95,
+                   "quote": said}],
+    }  # fmt: skip
+    async with user_session(sessions, user) as session:
+        later = await append_event(session, keyring, user, source="app", trust="user_direct",
+                                   text=said)  # fmt: skip
+    await extract_event(_runtime(sessions, Fake(second)), sessions, keyring, user, later, KTM)
+    async with user_session(sessions, user) as session:
+        people = await load_entities(Sealer(session, keyring, user), session)
+        linked = {f.subject_entity_id for f in await session.scalars(select(Fact))}
+    assert len(people) == 2  # Sita didi and Ram
+    sita = next(e.id for e, c in people if c.name == "Sita didi")
+    assert linked == {sita}
+
+
+async def test_aliases_for_a_name_the_dump_never_says_are_ignored(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    invented = {**FULL, "people": [{"name": "Hari", "aliases": ["Sita didi"]}]}
+    user, event = await _dump(sessions, keyring)
+    await extract_event(_runtime(sessions, Fake(invented)), sessions, keyring, user, event, KTM)
+    async with user_session(sessions, user) as session:
+        people = await load_entities(Sealer(session, keyring, user), session)
+    assert all("Hari" not in (c.name, *c.aliases) for _, c in people)

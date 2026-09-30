@@ -71,7 +71,7 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 | 100% crisis screen recall | Deterministic suite passes in `tools/check.sh` | S11 response quality | Clinician (Q-10) |
 | Dump precision at least 0.90, lower bound 0.85 | 0.79 (fast tier, dumps v2) | Read the baseline's per-case misses, then fix the extraction prompt and checks | Baseline |
 | Hallucinated memories at most 1% | Facts grounded 0.86, so 14% | Same work as precision: made-up details in fact values | Baseline |
-| SakhaMemBench v1 beats full context | v1 first slice built; histories are about 2,000 tokens, where full context wins trivially | Longer histories sized from the free tier's measured token limit, weekly-chunk ingestion, the memory-vs-full-context run, the calibrated judge; write-time alias canonicalization (ADR 0024) is not built | Token-limit probe; keys |
+| SakhaMemBench v1 beats full context | v1 first slice built; histories are about 2,000 tokens, where full context wins trivially | Longer histories sized from the free tier's measured token limit, weekly-chunk ingestion, the memory-vs-full-context run, the calibrated judge | Token-limit probe; keys |
 | Retrieval p95 under 150 ms at 20,000 facts | 18 ms warm; about 1.2 s on the first question after a change in a process that did not rebuild | The sealed per-user index (ADR 0026 step two) | Nothing |
 | Plan hard constraints 100% | Not measured | Planner and S6 (B5) | Founder reference plans and S7 labels |
 | Two weeks of founder daily use and a written verdict | Not started | Dogfooding on routes that do not train (A-27) | Groq ZDR or paid keys with ZDR |

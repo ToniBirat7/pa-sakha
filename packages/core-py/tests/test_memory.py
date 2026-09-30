@@ -436,3 +436,25 @@ async def test_retrieval_over_2000_facts_fits_the_latency_budget(
     assert hits[0] == "planning item number 1234"
     print(f"retrieval over 2000 facts: {elapsed * 1000:.0f} ms")
     assert elapsed < 1.0  # ADR 0021 budget is 150 ms; CI machines get slack
+
+
+async def test_model_aliases_join_scripts_but_never_merge_two_people(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    from pa_sakha_core.memory.store import load_entities, resolve_entity
+
+    user = await _user(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        sealer = Sealer(session, keyring, user)
+        sita = await resolve_entity(sealer, session, "सीता", "person")
+        hari = await resolve_entity(sealer, session, "Hari", "person")
+        # Romanised with the Devanagari alias: the same person, and the new spelling is kept.
+        assert await resolve_entity(sealer, session, "Sita didi", "person", ("सीता",)) == sita
+        # Aliases naming two known people and a name matching neither: a new person.
+        both = await resolve_entity(sealer, session, "Gita", "person", ("सीता", "Hari"))
+        assert both not in (sita, hari)
+        # Spoken name wins; an alias that is someone else's name is not added to it.
+        assert await resolve_entity(sealer, session, "Hari", "person", ("सीता",)) == hari
+        names = {e.id: {c.name, *c.aliases} for e, c in await load_entities(sealer, session)}
+    assert "Sita didi" in names[sita] and "सीता" not in names[hari]
+    assert names[both] == {"Gita"}

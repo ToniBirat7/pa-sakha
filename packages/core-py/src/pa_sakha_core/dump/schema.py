@@ -20,6 +20,9 @@ Write titles short, in the user's own language and script (English, Nepali, Hind
 Dates: resolve them against "now" and write local ISO 8601, "YYYY-MM-DD" for a day or \
 "YYYY-MM-DDTHH:MM" for a time; leave empty when the dump gives no date.
 People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here.
+List each person once under `people` with the same name in the other scripts and spellings \
+("Sita didi": "Sita", "सीता", "सीता दिदी"), so one person is one entry whatever the language; \
+never add a different person or a relation the dump does not state.
 Facts are lasting things about the user or someone they know (a birthday, where someone lives, \
 what someone likes); a one-off plan is a task, not a fact.
 Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
@@ -73,12 +76,20 @@ class FactOut(BaseModel):
     quote: str = Field(description="The exact words from the dump")
 
 
+class PersonOut(BaseModel):
+    name: str = Field(description="As the user said it")
+    aliases: list[str] = Field(
+        default=[], description="The same name in Devanagari, romanised and English forms"
+    )
+
+
 class DumpExtraction(BaseModel):
     tasks: list[TaskOut] = []
     commitments: list[CommitmentOut] = []
     notes: list[NoteOut] = []
     facts: list[FactOut] = []
     goals: list[GoalOut] = []
+    people: list[PersonOut] = []
 
 
 def extract_agent() -> Agent[None, DumpExtraction]:
