@@ -31,6 +31,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 9. Write-time alias canonicalization (ADR 0024), missing until now: extraction lists each person it names with the same name in the other scripts ("Sita didi": "Sita", "सीता", "सीता दिदी"), used only for names the dump itself says, so a later "सीता दिदी" joins the same entity. Aliases come from a model, so code keeps them from merging people: when they match several entities the spoken name decides, and an alias that already names someone else is never added.
 10. The gap list for the brain gate is now in the plan ([What is left](implementation-plan.md)).
 
+### Founder settings
+
+11. Mistral training on API calls is off (screenshot), so its endpoint is marked `trains = false`; it stays in no tier while the key answers 429.
+12. Groq "Inference APIs ZDR" is on in every organization behind the keys (the founder confirmed all of them), so Qwen on Groq is `zdr = true` and serves intimate turns; free Gemini still never sees them. Every turn now has a route that neither trains nor keeps data, which unblocks the founder's two weeks of daily use.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume

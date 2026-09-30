@@ -61,6 +61,7 @@ What follows for Sakha:
 
 - Free Gemini and Mistral endpoints carry `trains = true` in the registry, and the router serves them only when `PA_SAKHA_ALLOW_TRAINING_ENDPOINTS` is on and the environment is local or test; the eval commands turn it on because their data is synthetic.
 - The API, the pilot bot and the founder's own dogfooding (A-23) never reach a training endpoint; with the free registry their non-intimate turns go to Groq, and intimate turns stay held until a ZDR endpoint exists (A-14).
+  Correction 2026-09-30: the founder turned on "Inference APIs ZDR" in every Groq organization behind the keys (the Data Controls page says inputs and outputs are otherwise kept up to 30 days), so the registry marks Qwen on Groq `zdr = true` and intimate turns go to it; free Gemini still never sees them.
 - The speech harness sends the founder's own recordings and still reads only the single paid `PA_SAKHA_GEMINI_API_KEY`, so voice never goes to a free tier.
 
 ## 4. How the code uses several keys
