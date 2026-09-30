@@ -259,6 +259,23 @@ async def load_items(
     ]
 
 
+async def load_done(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, since: datetime
+) -> list[tuple[Item, ItemContent]]:
+    """Tasks and promises finished since `since`, newest first (a retired note is not one)."""
+    query = (
+        select(Item)
+        .where(Item.user_id == user_id, Item.status == "done", Item.updated_at >= since)
+        .where(Item.kind.in_(LISTED_KINDS))
+        .order_by(Item.updated_at.desc(), Item.id)
+    )
+    sealer = Sealer(session, keyring, user_id)
+    return [
+        (item, await sealer.open(ItemContent, "items", item.id, item.content))
+        for item in await session.scalars(query)
+    ]
+
+
 async def record_paused(
     session: AsyncSession, user_id: UUID, event_id: UUID, reason: str = "crisis"
 ) -> None:

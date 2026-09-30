@@ -39,7 +39,7 @@ ALL = frozenset(
     }
 )
 PINNED = {
-    "search_memory": "4d3dbacf0c60e7af", "list_items": "750c0940966e942d",
+    "search_memory": "4d3dbacf0c60e7af", "list_items": "8209e3002b69d6f2",
     "add_item": "dccd6fdb44a29c6d", "complete_item": "296f16803fb30da8",
     "list_goals": "7c89b4b6f166abe1", "add_goal": "178657bbd3d737d6",
     "remember_fact": "166f5ececcf373b8", "forget_fact": "55bd0753205facdf",
@@ -200,6 +200,11 @@ async def test_own_writes_run_and_are_audited(sessions: Sessions, keyring: Keyri
         ("add_item", "allow", "policy", "executed"),
         ("list_items", "allow", "policy", "executed"),
     ]
+    item_id = listed.result.split("[item ")[1].split("]")[0]
+    assert (await guard.call("complete_item", {"item_id": item_id})).status == "executed"
+    finished = await guard.call("list_items", {"done": True})
+    assert finished.result and "Buy milk" in finished.result and ", done " in finished.result
+    assert (await guard.call("list_items", {})).result == "No open items."
 
 
 async def test_deleting_waits_for_approval_of_the_exact_call(

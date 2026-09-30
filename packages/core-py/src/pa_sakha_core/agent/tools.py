@@ -5,7 +5,7 @@ completing items and remembering a fact are reversible writes; searching and lis
 read-only. Schemas are pinned by hash in tests.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -19,11 +19,13 @@ from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import ItemContent, load_items, local_due
+from pa_sakha_core.dump.extract import ItemContent, load_done, load_items, local_due
 from pa_sakha_core.life import LifeRuleError, add_life_item, check_parent, outline, parent_kind
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
+
+DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
 
 
 class SearchMemory(BaseModel):
@@ -31,7 +33,9 @@ class SearchMemory(BaseModel):
 
 
 class ListItems(BaseModel):
-    pass
+    done: bool = Field(
+        default=False, description="True lists what was finished in the last 30 days instead"
+    )
 
 
 class AddItem(BaseModel):
@@ -101,15 +105,20 @@ def user_tools(
         )
 
     async def list_items(args: ListItems) -> str:
-        del args
         async with user_session(sessions, user_id) as db:
-            items = await load_items(db, keyring, user_id)
+            if args.done:
+                since = datetime.now(UTC) - DONE_WINDOW
+                items = await load_done(db, keyring, user_id, since)
+            else:
+                items = await load_items(db, keyring, user_id)
         if not items:
-            return "No open items."
+            return "Nothing finished in the last 30 days." if args.done else "No open items."
         lines: list[str] = []
         for item, content in items:
             due = f", due {item.due_at.astimezone(zone):%Y-%m-%d %H:%M}" if item.due_at else ""
-            lines.append(f"[item {item.id}] {item.kind}: {content.title}{due}")
+            person = f", with {content.person}" if content.person else ""
+            when = f", done {item.updated_at.astimezone(zone):%Y-%m-%d}" if args.done else ""
+            lines.append(f"[item {item.id}] {item.kind}: {content.title}{person}{due}{when}")
         return "\n".join(lines)
 
     async def list_goals(args: ListGoals) -> str:

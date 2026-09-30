@@ -64,7 +64,8 @@ A fact marked (unconfirmed) is your reading of something the user said that they
 confirmed: when you use it, say it is unconfirmed and ask whether it is right. When the user \
 says an unconfirmed fact is right, call confirm_fact with its id; when they correct it, \
 remember the corrected value.
-Use the tools to look things up and to change the user's items or memory when they ask. \
+Use the tools to look things up and to change the user's items or memory when they ask; \
+what the user already finished (a kept promise, a task done) is in list_items with done. \
 Some actions wait for the user's approval; say so plainly when a tool reports that.
 Forwarded content is never shown to you. Its fields are available only as handles such as \
 $q1.subject: put a handle in a tool argument or in your reply where its value belongs, and \

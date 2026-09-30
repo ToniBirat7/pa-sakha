@@ -99,7 +99,8 @@ source = "https://console.groq.com/docs/rate-limits"
 
 # Cerebras free trial: "We do not retain inputs and outputs associated with our ... inference"
 # (privacy policy). That is a policy line, not a ZDR contract, so it is not marked zdr until the
-# founder checks the account terms; it never trains. Left out of a chain while no
+# founder checks the account terms; it never trains. The trial needs a card and is USD 5 of
+# credit for 30 days, then pay-as-you-go (report 15 section 9). Left out of a chain while no
 # PA_SAKHA_CEREBRAS_API_KEYS is set. Model ids from the rate-limit page, unverified by a call.
 [endpoints.cerebras_qwen]  # 5 RPM, 30K TPM, 1M TPD per organization
 provider = "cerebras"

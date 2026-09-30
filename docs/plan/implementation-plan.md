@@ -117,7 +117,7 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
    - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini;
    - done 2026-09-30: Groq keys split, two for daily use and two in `PA_SAKHA_EVAL_GROQ_API_KEYS` for evals (verified: no key in both);
    - done 2026-09-30: Q-36 answered (A-28);
-   - new 2026-09-30: a free Cerebras account and key in `PA_SAKHA_CEREBRAS_API_KEYS` (1M tokens a day per model, keeps no data), and read its account terms on retention so it can be marked ZDR, about 10 minutes;
+   - new 2026-09-30, optional: a Cerebras key in `PA_SAKHA_CEREBRAS_API_KEYS` (1M tokens a day per model, keeps no data); the trial needs a card and gives USD 5 for 30 days, then pay-as-you-go ([report 15 section 9](../research/15-free-tier-models.md)), so decide it together with Q-37; read its account terms on retention so it can be marked ZDR, about 10 minutes;
    - new 2026-09-30: commit the capacity and monitoring change the session could not commit (`git status` lists it; `tools/check.sh` passes on it).
 3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
 4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
