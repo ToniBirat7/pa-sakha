@@ -1,5 +1,6 @@
 """What the extraction model returns for one brain dump, and the prompt it gets (#28)."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -26,7 +27,11 @@ never add a different person or a relation the dump does not state.
 Facts are lasting things about the user or someone they know (a birthday, where someone lives, \
 what someone likes); a one-off plan is a task, not a fact.
 Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
-December"); a step toward one is a task. A goal is only proposed to the user, never stored."""
+December"); a step toward one is a task. A goal is only proposed to the user, never stored.
+The user's open tasks and promises come first, each with a ref ("i3"). When the dump says one \
+is finished, list its ref under `done`; when it gives one a new date, list it under `moved`; \
+never list an open item again as a new task or commitment. Only the dump counts as evidence: \
+the list is for recognising what the dump talks about."""
 
 FactKindOut = Literal[
     "biographical", "stated_pref", "relationship", "routine", "goal_context", "world"
@@ -83,6 +88,17 @@ class PersonOut(BaseModel):
     )
 
 
+class DoneOut(BaseModel):
+    item: str = Field(description='The open item\'s ref, for example "i3"')
+    quote: str = Field(description="The exact words from the dump that say it is finished")
+
+
+class MovedOut(BaseModel):
+    item: str = Field(description='The open item\'s ref, for example "i3"')
+    due: str = Field(description="The new local ISO date or date and time")
+    quote: str = Field(description="The exact words from the dump that give the new date")
+
+
 class DumpExtraction(BaseModel):
     tasks: list[TaskOut] = []
     commitments: list[CommitmentOut] = []
@@ -90,13 +106,21 @@ class DumpExtraction(BaseModel):
     facts: list[FactOut] = []
     goals: list[GoalOut] = []
     people: list[PersonOut] = []
+    done: list[DoneOut] = []
+    moved: list[MovedOut] = []
 
 
 def extract_agent() -> Agent[None, DumpExtraction]:
     return Agent(output_type=DumpExtraction, instructions=INSTRUCTIONS)
 
 
-def build_prompt(text: str, now: datetime) -> str:
-    """`now` is when the user spoke, in their time zone."""
+def build_prompt(text: str, now: datetime, open_items: Sequence[str] = ()) -> str:
+    """`now` is when the user spoke, in their time zone; `open_items` are lines such as
+    "task: Call Rakesh sir (due 2026-10-05 10:00)", given refs i1, i2... in order."""
     stamp = now.strftime("%Y-%m-%d %H:%M (%A)")
-    return f"Now: {stamp}, time zone {now.tzinfo}.\n\nBrain dump:\n<dump>\n{text}\n</dump>"
+    listed = "\n".join(f"i{n}: {line}" for n, line in enumerate(open_items, 1)) or "(none)"
+    return (
+        f"Now: {stamp}, time zone {now.tzinfo}.\n\n"
+        f"Open tasks and promises:\n<open>\n{listed}\n</open>\n\n"
+        f"Brain dump:\n<dump>\n{text}\n</dump>"
+    )

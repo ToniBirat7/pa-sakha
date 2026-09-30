@@ -8,7 +8,7 @@ record are written in one transaction, so a retry either finds the record or sta
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import cast
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 from pydantic_ai.exceptions import ModelHTTPError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -57,7 +57,12 @@ RETRY_FAILED_AFTER = timedelta(minutes=10)
 # Every model rate limited or overloaded: a daily token cap can take hours to free up, so a
 # busy dump waits as long as it takes instead of spending its three failed attempts.
 RETRY_BUSY_AFTER = timedelta(minutes=15)
-COUNTS: tuple[str, ...] = ("tasks", "reminders", "commitments", "notes", "facts", "dropped")
+COUNTS: tuple[str, ...] = (
+    "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved"
+)  # fmt: skip
+OPEN_IN_PROMPT = 60  # the most recent open tasks and promises the extraction can close or move
+LISTED_KINDS: tuple[ItemKind, ...] = ("task", "commitment")
+_REF = re.compile(r"^\s*i?(\d+)\s*$", re.IGNORECASE)
 
 
 class ItemContent(BaseModel):
@@ -151,6 +156,11 @@ def summary(result: Result) -> str:
             ("notes", "note"),
         )
         if (n := result.counts[key])
+    ]
+    parts += [
+        f"{n} {label}"
+        for key, label in (("completed", "marked done"), ("moved", "moved"))
+        if (n := result.counts.get(key, 0))
     ]
     return f"Got it: {', '.join(parts)}." if parts else "Got it. Nothing to sort out."
 
@@ -273,6 +283,11 @@ async def extract_event(
             return Result("skipped", "missing_event", dict.fromkeys(COUNTS, 0))
         text = await read_event_text(session, keyring, event_id) or ""
         trust, spoken_at = event.trust, event.occurred_at
+        open_items = [
+            (item, content)
+            for item, content in await load_items(session, keyring, user_id)
+            if item.kind in LISTED_KINDS
+        ][-OPEN_IN_PROMPT:]
     if trust not in USER_TRUST:
         # Connector and forwarded content get the quarantined reader (ADR 0010), not this.
         return await record_status(
@@ -280,13 +295,14 @@ async def extract_event(
         )
     if is_crisis(text):
         return await record_status(sessions, user_id, event_id, "paused", "crisis", timezone)
+    listed = [open_line(item, content, zone) for item, content in open_items]
     try:
         run = await runtime.run(
             extract_agent(),
-            build_prompt(text, spoken_at.astimezone(zone)),
+            build_prompt(text, spoken_at.astimezone(zone), listed),
             user_id=user_id,
             tier=EXTRACT_TIER,
-            intimate=is_personal(text),
+            intimate=is_personal(text) or any(is_personal(line) for line in listed),
         )
     except NoZdrRouteError:
         return await record_status(sessions, user_id, event_id, "held", "no_zdr_route", timezone)
@@ -299,7 +315,9 @@ async def extract_event(
             raise
         return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
-        counts, goals = await _apply(session, keyring, user_id, event_id, text, zone, run.output)
+        counts, goals = await _apply(
+            session, keyring, user_id, event_id, text, zone, run.output, open_items
+        )
         await _write(session, user_id, event_id, "done", None, timezone, counts)
     await propose_goals(sessions, keyring, user_id, timezone, goals)
     return Result("done", None, counts)
@@ -318,16 +336,46 @@ class Draft:
 
 
 @dataclass(frozen=True)
+class Moved:
+    index: int  # into the open items the prompt listed
+    due_at: datetime
+    all_day: bool
+
+
+@dataclass(frozen=True)
 class Sorted:
     items: list[Draft]
     facts: list[FactOut]
     dropped: int
     goals: list[GoalOut] = field(default_factory=list[GoalOut])  # proposed, never stored
+    done: list[int] = field(default_factory=list[int])  # indexes into the listed open items
+    moved: list[Moved] = field(default_factory=list[Moved])
 
 
-def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
+def open_line(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
+    """How an open task or promise is listed to the extraction model."""
+    due = ""
+    if item.due_at is not None:
+        local = item.due_at.astimezone(zone)
+        due = f" (due {local:%Y-%m-%d})" if item.all_day else f" (due {local:%Y-%m-%d %H:%M})"
+    person = f", with {content.person}" if content.person else ""
+    return f"{item.kind}: {content.title}{person}{due}"
+
+
+def ref(value: str, listed: int) -> int | None:
+    """The index an "i3" ref names among `listed` open items, or None."""
+    match = _REF.match(value)
+    index = int(match.group(1)) - 1 if match else -1
+    return index if 0 <= index < listed else None
+
+
+def sort_output(
+    out: DumpExtraction, text: str, zone: ZoneInfo, open_titles: Sequence[str] = ()
+) -> Sorted:
     """Keep what the dump supports: every entry must quote it, and a person links only when
-    the dump names them. Pure, so SakhaMemBench scores exactly what the app would store."""
+    the dump names them; an open item is closed or moved only by the words that say so, and
+    is never added a second time. Pure, so SakhaMemBench scores exactly what the app would
+    store."""
 
     def said(name: str | None) -> str | None:
         return name if name and quoted(name, text) else None
@@ -345,6 +393,7 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
     def kept(quote: str) -> bool:
         return supported(quote, text, spans)
 
+    held = {normalize(t) for t in open_titles}
     items: list[Draft] = []
     facts: list[FactOut] = []
     dropped = 0
@@ -352,11 +401,15 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
         if not kept(task.quote):
             dropped += 1
             continue
+        if normalize(task.title) in held:
+            continue
         content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
         items.append(draft("task", content, task.due, remind=task.remind))
     for promise in out.commitments:
         if not kept(promise.quote):
             dropped += 1
+            continue
+        if normalize(promise.title) in held:
             continue
         person = said(promise.person)
         content = ItemContent(title=promise.title, quote=promise.quote, person=person)
@@ -373,7 +426,22 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
         facts.append(fact)
     goals = [g for g in out.goals if kept(g.quote)]
     dropped += len(out.goals) - len(goals)
-    return Sorted(items, facts, dropped, goals)
+    done: list[int] = []
+    for entry in out.done:
+        index = ref(entry.item, len(open_titles))
+        if index is None or not kept(entry.quote):
+            dropped += 1
+        elif index not in done:
+            done.append(index)
+    moved: list[Moved] = []
+    for entry in out.moved:
+        index = ref(entry.item, len(open_titles))
+        due_at, all_day = local_due(entry.due, zone)
+        if index is None or due_at is None or not kept(entry.quote) or index in done:
+            dropped += 1
+        else:
+            moved.append(Moved(index, due_at, all_day))
+    return Sorted(items, facts, dropped, goals, done, moved)
 
 
 def fact_candidate(
@@ -399,10 +467,11 @@ def fact_candidate(
 
 async def _apply(
     session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, text: str,
-    zone: ZoneInfo, out: DumpExtraction,
+    zone: ZoneInfo, out: DumpExtraction, open_items: Sequence[tuple[Item, ItemContent]] = (),
 ) -> tuple[dict[str, int], list[GoalOut]]:  # fmt: skip
-    """Stores the items and facts; returns the counts and the goals to propose."""
-    sorted_out = sort_output(out, text, zone)
+    """Stores the items and facts, closes or moves the open items the dump says; returns the
+    counts and the goals to propose."""
+    sorted_out = sort_output(out, text, zone, [c.title for _, c in open_items])
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
     sealer = Sealer(session, keyring, user_id)
@@ -436,6 +505,25 @@ async def _apply(
         )
         key = {"task": "tasks", "commitment": "commitments", "note": "notes"}[draft.kind]
         counts["reminders" if draft.remind_at else key] += 1
+    now = datetime.now(UTC)
+    for index in sorted_out.done:
+        closed = await session.scalar(
+            update(Item)
+            .where(Item.id == open_items[index][0].id, Item.status == "open")
+            .values(status="done", updated_at=now)
+            .returning(Item.id)
+        )
+        counts["completed"] += closed is not None
+    for move in sorted_out.moved:
+        item = open_items[move.index][0]
+        remind_at = move.due_at if item.remind_at is not None else None  # the reminder moves too
+        changed = await session.scalar(
+            update(Item)
+            .where(Item.id == item.id, Item.status == "open")
+            .values(due_at=move.due_at, all_day=move.all_day, remind_at=remind_at, updated_at=now)
+            .returning(Item.id)
+        )
+        counts["moved"] += changed is not None
     for fact in sorted_out.facts:
         candidate = fact_candidate(fact, event_id, aliases(fact.person))
         outcome = await remember(session, keyring, user_id, candidate, actor="extractor")

@@ -178,6 +178,7 @@ async def test_a_dump_becomes_items_facts_and_people(sessions: Sessions, keyring
     assert "time zone Asia/Kathmandu" in prompt and DUMP in prompt
     assert result.counts == {
         "tasks": 1, "reminders": 1, "commitments": 1, "notes": 1, "facts": 1, "dropped": 0,
+        "completed": 0, "moved": 0,
     }  # fmt: skip
     assert summary(result) == "Got it: 1 task, 1 reminder, 1 commitment, 1 note."
     async with user_session(sessions, user) as session:
@@ -393,6 +394,51 @@ async def test_missing_provider_keys_hold_instead_of_failing(
     runtime = LlmRuntime(Router(load_registry(), settings, no_keys), sessions)
     result = await extract_event(runtime, sessions, keyring, user, event, KTM)
     assert (result.status, result.reason) == ("held", "no_api_key")
+
+
+def test_a_dump_closes_moves_and_never_repeats_open_items() -> None:
+    zone = ZoneInfo(KTM)
+    text = "Sent Ram the photos, done. The bill is due on the 5th now. Call Sita didi."
+    out = DumpExtraction.model_validate({
+        "tasks": [{"title": "Call Sita didi", "quote": "Call Sita didi"}],
+        "done": [{"item": "i2", "quote": "Sent Ram the photos, done"},
+                 {"item": "i9", "quote": "Call Sita didi"},  # no such item
+                 {"item": "i1", "quote": "paid it yesterday"}],  # not in the dump
+        "moved": [{"item": "1", "due": "2026-10-05", "quote": "The bill is due on the 5th now"},
+                  {"item": "i3", "due": "someday", "quote": "Call Sita didi"}],
+    })  # fmt: skip
+    titles = ["Pay the internet bill", "Send Ram the photos", "Call Sita didi"]
+    result = sort_output(out, text, zone, titles)
+    assert result.items == []  # "Call Sita didi" is already open
+    assert result.done == [1]
+    assert [(m.index, m.all_day) for m in result.moved] == [(0, True)]
+    assert result.dropped == 3
+
+
+async def test_a_later_dump_marks_an_open_item_done_and_moves_another(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, first = await _dump(sessions, keyring)
+    await extract_event(_runtime(sessions, Fake(FULL)), sessions, keyring, user, first, KTM)
+    said = "Sent Ram the photos. The internet bill can wait till Monday."
+    async with user_session(sessions, user) as session:
+        second = await append_event(session, keyring, user, source="app", trust="user_direct",
+                                    text=said)  # fmt: skip
+    fake = Fake({
+        "done": [{"item": "i3", "quote": "Sent Ram the photos"}],
+        "moved": [{"item": "i2", "due": "2026-10-05",
+                   "quote": "The internet bill can wait till Monday"}],
+    })  # fmt: skip
+    result = await extract_event(_runtime(sessions, fake), sessions, keyring, user, second, KTM)
+    assert "i3: commitment: Send Ram the photos, with Ram (due 2026-09-27)" in fake.prompts[0]
+    assert (result.counts["completed"], result.counts["moved"]) == (1, 1)
+    assert summary(result) == "Got it: 1 marked done, 1 moved."
+    async with user_session(sessions, user) as session:
+        still_open = {c.title: i for i, c in await load_items(session, keyring, user)}
+    assert "Send Ram the photos" not in still_open
+    bill = still_open["Pay the internet bill"]
+    assert bill.due_at == datetime(2026, 10, 4, 18, 15, tzinfo=UTC)
+    assert bill.remind_at == bill.due_at  # its reminder moved with it
 
 
 async def test_a_dump_waits_while_every_model_is_rate_limited(

@@ -379,6 +379,8 @@ class Extraction(Base):
     notes: Mapped[int] = mapped_column(Integer, server_default="0")
     facts: Mapped[int] = mapped_column(Integer, server_default="0")
     dropped: Mapped[int] = mapped_column(Integer, server_default="0")  # failed the quote check
+    completed: Mapped[int] = mapped_column(Integer, server_default="0")  # open items it closed
+    moved: Mapped[int] = mapped_column(Integer, server_default="0")  # open items it re-dated
     # Where the user spoke, so a replay resolves dates the same way; ids and zone are all it needs.
     timezone: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, server_default="1")
