@@ -119,11 +119,13 @@ The bar (ADR 0026) is p95 under 150 ms at 20,000 facts.
 No model is called; it runs against its own `pasakha_evals_<pid>` database.
 
 ```sh
-.venv/bin/python -m pa_sakha_evals.latency                        # 2,000 and 20,000 facts
+.venv/bin/python -m pa_sakha_evals.latency                        # 2,000 and 20,000 facts, warm and cold
 .venv/bin/python -m pa_sakha_evals.latency --facts 5000 --rounds 10
 ```
 
 First run, 2026-09-30, on the founder's laptop (Ryzen 5 6600H) with a live eval run going alongside: p95 235 ms at 2,000 facts and 1,163 ms at 20,000, because every question decrypts, parses and tokenizes every fact.
+With the per-process memory cache (ADR 0026 step one, `retrieve.CACHE`, fresh while `users.memory_version` is unchanged), same machine and day: warm p95 2.8 ms at 2,000 facts and 18 ms at 20,000, within the bar.
+Cold, the first question after the user's memory changed, still rebuilds everything: 95 ms at 2,000 and about 1.2 s at 20,000; rebuilding on the memory queue after a write, then the sealed index segments, take that off the request path.
 
 ## Regression gate (#37, #112)
 

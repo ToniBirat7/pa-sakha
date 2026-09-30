@@ -4,6 +4,9 @@ Seeds one synthetic user with N active facts about a few hundred people, sealed 
 ones, then times `memory.retrieve.retrieve` on questions a chat turn would ask, each in its
 own request session as the app runs it. The bar is p95 under 150 ms at 20,000 facts. No model
 is called and nothing leaves the machine; it runs against a `pasakha_evals_<pid>` database.
+
+Warm is the steady state: the process holds the user's decrypted memory (`retrieve.CACHE`).
+Cold is the first question after the user's memory changed, which rebuilds it.
 """
 
 import argparse
@@ -23,7 +26,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, FactContent
-from pa_sakha_core.memory.retrieve import retrieve
+from pa_sakha_core.memory.retrieve import CACHE, retrieve
 from pa_sakha_core.memory.store import EntityContent, Sealer
 
 type Sessions = async_sessionmaker[AsyncSession]
@@ -58,6 +61,7 @@ QUESTIONS = (
 class Timing:
     facts: int
     runs: list[float]  # milliseconds
+    cold: list[float] | None = None
 
     @property
     def p50(self) -> float:
@@ -101,10 +105,14 @@ async def seed(sessions: Sessions, keyring: Keyring, facts: int) -> UUID:
     return user_id
 
 
-async def measure(sessions: Sessions, keyring: Keyring, user_id: UUID, rounds: int) -> list[float]:
+async def measure(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, rounds: int, *, cold: bool = False
+) -> list[float]:
     runs: list[float] = []
     for _ in range(rounds):
         for question in QUESTIONS:
+            if cold:
+                CACHE.drop(user_id)
             start = time.perf_counter()
             async with user_session(sessions, user_id) as db:
                 await retrieve(db, keyring, user_id, question, now=NOW, limit=8, mark_used=False)
@@ -120,7 +128,8 @@ async def run(sizes: list[int], rounds: int) -> list[Timing]:
     for size in sizes:
         user_id = await seed(sessions, keyring, size)
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
-        timings.append(Timing(size, await measure(sessions, keyring, user_id, rounds)))
+        warm = await measure(sessions, keyring, user_id, rounds)
+        timings.append(Timing(size, warm, await measure(sessions, keyring, user_id, 1, cold=True)))
     return timings
 
 
@@ -133,8 +142,9 @@ def main() -> None:
     for t in asyncio.run(run(args.facts, args.rounds)):
         verdict = "within" if t.p95 < P95_BAR_MS else "over"
         print(
-            f"{t.facts:>7} facts: p50 {t.p50:7.1f} ms, p95 {t.p95:7.1f} ms "
-            f"({verdict} the {P95_BAR_MS:.0f} ms bar)"
+            f"{t.facts:>7} facts: warm p50 {t.p50:7.1f} ms, p95 {t.p95:7.1f} ms "
+            f"({verdict} the {P95_BAR_MS:.0f} ms bar); cold p50 "
+            f"{statistics.median(t.cold or [0.0]):7.1f} ms"
         )
 
 

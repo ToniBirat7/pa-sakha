@@ -50,6 +50,9 @@ class User(Base):
     telemetry_subject: Mapped[UUID] = mapped_column(
         unique=True, server_default=text("gen_random_uuid()")
     )
+    # New on every change to the user's facts or entities (migration 0020); the retrieval
+    # cache compares it instead of reading every fact.
+    memory_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
 class Identity(Base):

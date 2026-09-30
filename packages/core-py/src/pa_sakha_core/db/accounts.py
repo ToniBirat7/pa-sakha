@@ -83,6 +83,9 @@ async def delete_account(
         await roll_up_spend(session, user_id)
         await keyring.shred(session, user_id)
         await session.execute(delete(User).where(User.id == user_id))
+    from pa_sakha_core.memory.retrieve import CACHE  # memory imports the db layer
+
+    CACHE.drop(user_id)
 
 
 async def roll_up_spend(session: AsyncSession, user_id: UUID) -> None:
