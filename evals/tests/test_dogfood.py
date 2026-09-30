@@ -12,8 +12,10 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
+from pa_sakha_evals.dogfood.personas import PERSONAS
 from pa_sakha_evals.dogfood.run import Dogfood, answered, duplicate
-from pa_sakha_evals.dogfood.script import DUMPS, PROBES, Probe
+from pa_sakha_evals.dogfood.script import DUMPS, Persona, Probe
+from pa_sakha_evals.dogfood.sunita import SUNITA
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -34,10 +36,13 @@ def _builder(endpoint: Endpoint) -> Model:
     return FunctionModel(respond, model_name=endpoint.model)
 
 
-def test_the_script_runs_forward_in_time() -> None:
-    assert [d.day for d in DUMPS] == sorted(d.day for d in DUMPS)
-    assert all(p.expect for p in PROBES)
-    assert max(p.day for p in PROBES) > max(d.day for d in DUMPS)  # the last questions come after
+@pytest.mark.parametrize("persona", PERSONAS.values(), ids=PERSONAS.keys())
+def test_every_script_runs_forward_in_time(persona: Persona) -> None:
+    days = [d.day for d in persona.dumps]
+    assert days == sorted(days)
+    assert all(p.expect for p in persona.probes)
+    assert max(p.day for p in persona.probes) > max(days)  # the last questions come after
+    assert persona.forward_domain in " ".join(d.text for d in persona.dumps)
 
 
 def test_answers_need_an_expected_word_and_no_rejected_one() -> None:
@@ -80,3 +85,13 @@ def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatc
     assert not eval_settings(training=False).allow_training_endpoints
     monkeypatch.setenv("PA_SAKHA_EVAL_GROQ_API_KEYS", "")
     assert len(eval_settings().groq_api_keys) == 2  # none named: evals share the app's
+
+
+async def test_a_second_persona_runs_through_the_app(sessions: Sessions, keyring: Keyring) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    sim = Dogfood(LlmRuntime(Router(load_registry(), settings, _builder), sessions),
+                  sessions, keyring, SUNITA)  # fmt: skip
+    report = await sim.run(days=3)
+    assert report.failures == {}
+    assert report.extractions == {"done": sum(d.day <= 3 for d in SUNITA.dumps)}
+    assert len(report.probes) == sum(p.day <= 3 for p in SUNITA.probes)
