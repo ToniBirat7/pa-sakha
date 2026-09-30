@@ -28,6 +28,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import DailyRitual, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, extract_event
+from pa_sakha_core.llm import runtime as runtime_module
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
@@ -116,6 +117,16 @@ class Dogfood:
         self.log: list[dict[str, Any]] = []
 
     async def run(self, days: int | None = None) -> Report:
+        # Daily token caps count simulated days: six weeks run in about an hour of real time.
+        real_day = runtime_module.utc_day
+        self._now = at(0, time(6, 30))
+        runtime_module.utc_day = lambda: self._now
+        try:
+            return await self._run(days)
+        finally:
+            runtime_module.utc_day = real_day
+
+    async def _run(self, days: int | None) -> Report:
         last = max(d.day for d in DUMPS) + 1 if days is None else days
         self.user_id = await create_account(self._sessions, self._keyring)
         welcome = await complete(
@@ -138,7 +149,7 @@ class Dogfood:
         return self.report
 
     async def _step(self, day: int, clock: time, step: Dump | Probe | str) -> None:
-        now = at(day, clock)
+        now = self._now = at(day, clock)
         local = now.astimezone(ZoneInfo(ZONE)).date()
         if step == "morning" and day > 0:
             ritual_id = await run_ritual(

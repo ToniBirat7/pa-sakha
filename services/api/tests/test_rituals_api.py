@@ -55,7 +55,8 @@ async def test_settings_rituals_items_and_nudge_feedback(
     assert await run_ritual(runtime, sessions, keyring, user, "morning", today)
     (ritual,) = (await api.client.get("/v1/rituals/today", headers=headers)).json()
     assert ritual["kind"] == "morning" and ritual["status"] == "sent"
-    assert [p["title"] for p in ritual["priorities"]] == ["Renew the bus pass", "Pay rent"]
+    # Months overdue, the bus pass ranks after an undated task (fallback_plan).
+    assert [p["title"] for p in ritual["priorities"]] == ["Pay rent", "Renew the bus pass"]
     stranger = await api.adult("user_other_rituals")
     other = await api.client.post(f"/v1/rituals/{ritual['id']}/accept", headers=stranger)
     assert other.status_code == 404
@@ -80,7 +81,7 @@ async def test_settings_rituals_items_and_nudge_feedback(
         "reminder"
     ]
 
-    item_id = ritual["priorities"][0]["item_id"]
+    item_id = ritual["priorities"][1]["item_id"]  # the bus pass
     later = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     snoozed = await api.client.post(
         f"/v1/items/{item_id}/snooze", headers=headers, json={"until": later}

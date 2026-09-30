@@ -418,6 +418,23 @@ def test_a_dump_closes_moves_and_never_repeats_open_items() -> None:
     assert result.dropped == 3
 
 
+def test_a_promise_is_not_also_a_task_and_a_title_is_stored_once() -> None:
+    text = "Told Pratik I will send him the AI roadmap. Buy milk. Buy milk!"
+    out = DumpExtraction.model_validate({
+        "tasks": [{"title": "Send AI roadmap to Pratik", "quote": "I will send him the AI roadmap"},
+                  {"title": "Buy milk", "quote": "Buy milk"},
+                  {"title": "Buy milk", "quote": "Buy milk!"}],
+        "commitments": [{"title": "Send AI roadmap", "person": "Pratik", "direction": "i_owe",
+                         "quote": "I will send him the AI roadmap"}],
+    })  # fmt: skip
+    result = sort_output(out, text, ZoneInfo(KTM))
+    assert [(d.kind, d.content.title) for d in result.items] == [
+        ("task", "Buy milk"),
+        ("commitment", "Send AI roadmap"),
+    ]
+    assert result.dropped == 0
+
+
 async def test_a_later_dump_marks_an_open_item_done_and_moves_another(
     sessions: Sessions, keyring: Keyring
 ) -> None:

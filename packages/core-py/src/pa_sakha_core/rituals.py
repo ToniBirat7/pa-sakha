@@ -169,18 +169,30 @@ def due_rituals(row: RosterRow, now: datetime) -> list[tuple[RitualKind, date]]:
     return due
 
 
+FRESH = timedelta(days=7)  # the fallback plan's window around today
+
+
 def fallback_plan(items: list[tuple[Item, ItemContent]], today_end: datetime) -> list[Priority]:
-    """Without a model: due or overdue first by due time, then the oldest open tasks."""
+    """Without a model: what is due today, then last week's overdue (latest first), then the
+    coming week, then undated tasks. Older overdue items come last: a month-old slip should
+    not crowd out today (the six-week sim's plans froze on day 1's items)."""
+    today = today_end - timedelta(days=1)
+
+    def rank(pair: tuple[Item, ItemContent]) -> tuple[int, float, str]:
+        due = pair[0].due_at
+        if due is None:
+            return 3, 0.0, ""
+        if today <= due < today_end:
+            return 0, due.timestamp(), "due today"
+        if today - FRESH <= due < today:
+            return 1, -due.timestamp(), "overdue"
+        if today_end <= due < today_end + FRESH:
+            return 2, due.timestamp(), "due soon"
+        return 4, abs((due - today).total_seconds()), ""
+
     actionable = [(i, c) for i, c in items if i.kind in ("task", "commitment")]
-    dated = sorted(
-        (p for p in actionable if p[0].due_at and p[0].due_at < today_end),
-        key=lambda p: p[0].due_at or today_end,
-    )
-    rest = [p for p in actionable if p not in dated]
-    return [
-        Priority(item_id=i.id, title=c.title, why="due" if i.due_at else "")
-        for i, c in [*dated, *rest][:3]
-    ]
+    ranked = sorted(((rank(p), n, p) for n, p in enumerate(actionable)), key=lambda r: r[:2])
+    return [Priority(item_id=i.id, title=c.title, why=r[2]) for r, _, (i, c) in ranked[:3]]
 
 
 def _item_line(item: Item, content: ItemContent, zone: ZoneInfo) -> str:

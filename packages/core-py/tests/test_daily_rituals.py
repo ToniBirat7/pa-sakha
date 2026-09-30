@@ -25,6 +25,7 @@ from pa_sakha_core.rituals import (
     deliver_reminder,
     due_reminders,
     due_rituals,
+    fallback_plan,
     may_nudge,
     roster,
     run_ritual,
@@ -186,6 +187,31 @@ async def test_without_a_model_or_for_personal_items_the_plan_uses_due_dates(
         _runtime(sessions, planner.model), sessions, keyring, personal, "morning", DAY, _at("07:31")
     )
     assert planner.calls == 0  # no ZDR route: the personal title never reached a model
+
+
+def test_the_fallback_plan_puts_today_before_old_slips() -> None:
+    def item(title: str, due: datetime | None, kind: str = "task") -> tuple[Item, ItemContent]:
+        return Item(id=uuid7(), kind=kind, due_at=due), ItemContent(title=title, quote=title)
+
+    today_end = datetime.combine(DAY + timedelta(days=1), time(), ZoneInfo(KTM))
+    items = [
+        item("Office, a month ago", _at("10:00") - timedelta(days=30)),
+        item("Buy rice", None),
+        item("Report, due in three days", _at("12:00") + timedelta(days=3)),
+        item("Yesterday's call", _at("10:00") - timedelta(days=1)),
+        item("File taxes", _at("09:00")),
+        item("An idea", None, kind="note"),
+    ]
+    plan = fallback_plan(items, today_end)
+    assert [(p.title, p.why) for p in plan] == [
+        ("File taxes", "due today"),
+        ("Yesterday's call", "overdue"),
+        ("Report, due in three days", "due soon"),
+    ]
+    assert [p.title for p in fallback_plan(items[:2], today_end)] == [
+        "Buy rice",
+        "Office, a month ago",
+    ]
 
 
 async def test_evening_follows_up_on_the_morning_and_weekly_counts(

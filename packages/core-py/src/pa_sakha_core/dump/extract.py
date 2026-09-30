@@ -400,6 +400,8 @@ def sort_output(
         return supported(quote, text, spans)
 
     held = {normalize(t) for t in open_titles}
+    # One entry per thing: a promise is not also a task, and a title is stored once.
+    promised = {normalize(p.quote) for p in out.commitments if kept(p.quote)}
     items: list[Draft] = []
     facts: list[FactOut] = []
     dropped = 0
@@ -407,8 +409,9 @@ def sort_output(
         if not kept(task.quote):
             dropped += 1
             continue
-        if normalize(task.title) in held:
+        if normalize(task.title) in held or normalize(task.quote) in promised:
             continue
+        held.add(normalize(task.title))
         content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
         items.append(draft("task", content, task.due, remind=task.remind))
     for promise in out.commitments:
@@ -417,6 +420,7 @@ def sort_output(
             continue
         if normalize(promise.title) in held:
             continue
+        held.add(normalize(promise.title))
         person = said(promise.person)
         content = ItemContent(title=promise.title, quote=promise.quote, person=person)
         items.append(draft("commitment", content, promise.due, direction=promise.direction))
