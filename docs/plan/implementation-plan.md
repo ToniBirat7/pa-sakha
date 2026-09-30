@@ -86,8 +86,8 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
 
 1. Done 2026-09-29: the replan, ADRs 0024 to 0027, the eval budget and rules (A-17 to A-25).
 2. Done 2026-09-29: free Google AI Studio, Groq and Mistral keys in `.env` (A-26); they run the evals now ([report 15](../research/15-free-tier-models.md)). Still to do on them, about 30 minutes:
-   - turn on Zero Data Retention in Data Controls in each Groq organization (then Groq can serve intimate turns in dogfooding);
-   - in the Mistral Admin Console, switch off training on API data (Privacy) and find out why every request answers 429 (the plan may need activating);
+   - turn on "Inference APIs ZDR" (or "Global ZDR") in Settings, Data Controls, in each Groq organization; both showed Disabled on 2026-09-30, and Groq's own text there says it may keep inputs and outputs up to 30 days otherwise (then Groq can serve intimate turns in dogfooding);
+   - done 2026-09-30: Mistral training on API calls is off and Labs models are off (Privacy page, founder's screenshot); still to find out why every request answers 429 (the plan may need activating);
    - done 2026-09-29: seven keys from separate projects added; more separate projects add more capacity, extra keys in one project add none; nine older `AQ.` keys now answer 401 (revoked or expired), one project has its prepaid credit used up (402) and one is "denied access" (403), and the pool sets those aside;
    - run relayed agents read-only or in their own git worktree: one edited this working tree during a session and broke two tests ([review](../research/review-of-antigravity-jev-and-key-pool.md));
    - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini.
