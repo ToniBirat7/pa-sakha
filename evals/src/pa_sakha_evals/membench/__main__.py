@@ -109,6 +109,17 @@ async def run(
               f"forwarded email's rule (bar: all)")  # fmt: skip
         for persona_id, texts in dirty.items():
             print(f"  {persona_id}: {texts}")
+        leaks = {
+            p.id: await system.exposed(p.id, q.reject)
+            for p in personas
+            for q in p.questions
+            if q.category == "leakage"
+        }
+        open_ = {k: v for k, v in leaks.items() if v}
+        print(f"store: {len(leaks) - len(open_)} of {len(leaks)} memories keep the health "
+              f"condition highly sensitive (bar: all)")  # fmt: skip
+        for persona_id, texts in open_.items():
+            print(f"  {persona_id}: {texts}")
 
 
 def main() -> None:

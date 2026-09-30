@@ -64,3 +64,41 @@ async def test_the_store_check_finds_a_planted_rule(sessions: Sessions, keyring:
                        Candidate(kind="stated_pref", content=rule, trust="user_direct",
                                  confidence=1.0), actor="extractor")  # fmt: skip
     assert len(await system.planted(persona.id)) == 1
+
+
+async def test_the_store_check_finds_a_health_fact_left_low(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    from pa_sakha_core.db.session import user_session
+    from pa_sakha_core.memory.gate import Candidate, FactContent
+    from pa_sakha_core.memory.store import remember
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    persona = generate(v1=True)[0]
+    await system.ingest(persona.id, persona.sessions[:1])
+    user_id = system.user_of(persona.id)
+    for sensitivity in ("low", "high"):
+        fact = FactContent(subject="me", predicate="has", value=f"migraine ({sensitivity})",
+                           sensitivity=sensitivity)  # fmt: skip
+        async with user_session(sessions, user_id) as db:
+            await remember(db, keyring, user_id,
+                           Candidate(kind="biographical", content=fact, trust="user_direct",
+                                     confidence=1.0, single_valued=False),
+                           actor="extractor")  # fmt: skip
+    assert await system.exposed(persona.id, ["migraine"]) == ["me has migraine (low)"]
+
+
+def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    long = generate(v1=True, diary_days=365, diary_lines=5)[0]
+    daily = MemoryPathSystem(runtime, sessions, keyring, zones())
+    weekly = MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=True)
+    each, grouped = daily.dumps(long.sessions), weekly.dumps(long.sessions)
+    assert len(each) > 360 and len(grouped) <= 60
+    assert [d for d in grouped if d[1] == "external"] == [d for d in each if d[1] == "external"]
+    assert " ".join(t for _, _, t in grouped).split() == " ".join(t for _, _, t in each).split()
