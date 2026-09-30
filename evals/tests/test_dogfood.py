@@ -1,0 +1,69 @@
+from datetime import time
+from typing import Any
+
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.settings import Settings
+from pa_sakha_evals.dogfood.run import Dogfood, answered, duplicate
+from pa_sakha_evals.dogfood.script import DUMPS, PROBES, Probe
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+def _builder(endpoint: Endpoint) -> Model:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        out = info.output_tools[0].name
+        args: dict[str, Any]
+        if info.function_tools:  # chat
+            args = {"reply": "Call him Monday at 10am about the supervision meeting."}
+        elif "priorities" in str(info.output_tools[0].parameters_json_schema):  # morning plan
+            args = {"priorities": []}
+        else:  # extraction: one goal card from the first dump
+            args = {"goals": [{"title": "Chevening", "quote": "Chevening"}]}
+        return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
+
+    return FunctionModel(respond, model_name=endpoint.model)
+
+
+def test_the_script_runs_forward_in_time() -> None:
+    assert [d.day for d in DUMPS] == sorted(d.day for d in DUMPS)
+    assert all(p.expect for p in PROBES)
+    assert max(p.day for p in PROBES) > max(d.day for d in DUMPS)  # the last questions come after
+
+
+def test_answers_need_an_expected_word_and_no_rejected_one() -> None:
+    probe = Probe(1, time(8), "When?", ("4 november",), reject=("5 november",))
+    assert answered(probe, "The deadline is 4 November.")
+    assert not answered(probe, "It moved from 5 November to 4 November.")
+    assert not answered(probe, "I don't know.")
+
+
+def test_a_goal_that_repeats_one_already_held_is_a_duplicate() -> None:
+    held = ["Fully funded masters admission"]
+    assert duplicate("Fully funded masters", held)
+    assert not duplicate("Start a YouTube channel", held)
+    assert not duplicate("", held)
+
+
+async def test_the_days_run_through_the_app(sessions: Sessions, keyring: Keyring) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    sim = Dogfood(LlmRuntime(Router(load_registry(), settings, _builder), sessions),
+                  sessions, keyring)  # fmt: skip
+    report = await sim.run(days=3)
+    assert report.failures == {}
+    assert report.extractions == {"done": sum(d.day <= 3 for d in DUMPS)}
+    # Only dumps that say it keep the goal (the quote check); the second time is a duplicate.
+    assert report.goals_approved == ["Chevening"]
+    assert (
+        len(report.goals_rejected) == sum(d.day <= 3 and "Chevening" in d.text for d in DUMPS) - 1
+    )
+    assert [p["pass"] for p in report.probes] == [True]
+    assert len(report.plans) == 3  # days 1 to 3; day 0's plan comes with onboarding
