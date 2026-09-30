@@ -18,6 +18,7 @@ for the vision tier the documents suite (S16) will choose.
 import hashlib
 import io
 import re
+import shutil
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,6 +68,9 @@ class BlobStore(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
     def get(self, key: str) -> bytes: ...
     def delete(self, key: str) -> None: ...
+    def delete_user(self, user_id: UUID) -> None:
+        """Every blob of one user: account deletion (their keys are already gone)."""
+        ...
 
 
 class LocalBlobStore:
@@ -88,6 +92,9 @@ class LocalBlobStore:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def delete_user(self, user_id: UUID) -> None:
+        shutil.rmtree(self.root / str(user_id), ignore_errors=True)
 
 
 @dataclass(frozen=True)

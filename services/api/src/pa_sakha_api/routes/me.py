@@ -7,7 +7,13 @@ from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, PrincipalDep, SessionsDep
+from pa_sakha_api.deps import (
+    AdultPrincipalDep,
+    BlobsDep,
+    KeyringDep,
+    PrincipalDep,
+    SessionsDep,
+)
 from pa_sakha_core.db.accounts import confirm_adult, delete_account
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import MAX_DAYS, grant, revoke, sharing
@@ -30,13 +36,16 @@ async def adult_confirmation(principal: PrincipalDep, sessions: SessionsDep) -> 
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_me(principal: PrincipalDep, sessions: SessionsDep, keyring: KeyringDep) -> None:
+async def delete_me(
+    principal: PrincipalDep, sessions: SessionsDep, keyring: KeyringDep, blobs: BlobsDep
+) -> None:
     """Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.
 
     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
     the queued workflow retries until WorkOS confirms (#65).
     """
     await delete_account(sessions, keyring, principal.user_id)
+    blobs.delete_user(principal.user_id)  # unreadable already; now gone from disk too
     await workflows.enqueue_workos_deletion(principal.subject, principal.session_id)
 
 

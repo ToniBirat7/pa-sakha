@@ -146,6 +146,9 @@ async def test_documents_are_private_and_deleting_one_removes_its_bytes(
         assert await delete_document(db, blobs, owner, stored.attachment_id)
         assert (await db.scalars(select(DocumentChunk))).all() == []
     assert not (tmp_path / blob_key(owner, stored.attachment_id)).exists()
+    blobs.put(blob_key(owner, stored.attachment_id), b"sealed")
+    blobs.delete_user(owner)  # account deletion: every file of the user goes
+    assert not (tmp_path / str(owner)).exists()
 
 
 async def test_chat_lists_and_reads_documents_as_untrusted(
