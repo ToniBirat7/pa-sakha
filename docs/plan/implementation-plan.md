@@ -84,14 +84,23 @@ A fictional stand-in for the founder, 47 dumps and 20 questions over six weeks t
 
 | Finding | Effect | Fix | State |
 |---|---|---|---|
-| Extraction never saw stored items | Nothing closed in six weeks; plans led with month-old done tasks; repeats added again | Open items listed to extraction; `done` and `moved` backed by quotes; `followups` suite | Built, committed locally; gate run next session |
+| Extraction never saw stored items | Nothing closed in six weeks; plans led with month-old done tasks; repeats added again | Open items listed to extraction; `done` and `moved` backed by quotes; `followups` suite | Built (3f3ed65); second run: 11 done, 2 moved |
 | Model-read facts above low sensitivity stay pending, nobody confirms | Birthdays and a parent's diagnosis never used | A-28: evening confirm card, unconfirmed use on direct questions, `confirm_fact` | Built (c32912b) |
-| A list stored as one single-valued fact | Four startup ideas became one | Lists (`many`) in the prompt and a list-shaped predicate check; a dumps case | Next |
-| Dates said in passing lost | Deadline and final submission unanswerable | Dated facts or items for deadlines; a dumps case | Next |
-| One clause became task, note and goal; statements became tasks; 14 goal cards | Clutter, plan noise | Prompt: each thing once as one kind, no tasks for events that happen by themselves; goal precision in the gate | Next, measured by `dumps.precision` and `dumps.goal_precision` |
+| A list stored as one single-valued fact | Four startup ideas became one | Lists (`many`) in the prompt and a list-shaped predicate check; a dumps case | Built (9653d88); second run stored the four ideas as one list fact |
+| Dates said in passing lost | Deadline and final submission unanswerable | Dated facts or items for deadlines; a dumps case | Built (9653d88); a correction now retires the outdated note (6dc3021) |
+| One clause became task, note and goal; statements became tasks; 14 goal cards | Clutter, plan noise | Prompt: each thing once as one kind, no tasks for events that happen by themselves; goal precision in the gate | Built (9653d88): tasks 48 to 22, goal cards 14 to 3; a promise is no longer also a task (1a9ce1d) |
 | Chat saw only the 15 oldest open items | Recent tasks and ideas unanswerable | Soonest due and newest items, with dates | Built (c32912b) |
 | Owed money as a note, repeats re-added | Follow-up new-item precision 61.5% | Prompt: both commitment directions, a repeat stays open; scorer matches Devanagari case endings | Built (3f3ed65): 100%, closes and moves 30 of 32 |
-| Evals and daily use share Groq's daily cap | Daily use would have no model | Busy hold and replay (pushed); eval-only Groq organizations; Groq gpt-oss-120b and gpt-oss-20b and Cerebras in the chains ([report 15 section 8](../research/15-free-tier-models.md)); keyless endpoints skipped; per-user daily token caps; every provider attempt recorded and `python -m pa_sakha_core.ops health` for error rates and cap headroom | Keys split by the founder; the code is built and tested but uncommitted (the session's permission check refused commits containing the key split) |
+| Evals and daily use share Groq's daily cap | Daily use would have no model | Busy hold and replay (pushed); eval-only Groq organizations; Groq gpt-oss-120b and gpt-oss-20b and Cerebras in the chains ([report 15 section 8](../research/15-free-tier-models.md)); keyless endpoints skipped; per-user daily token caps; every provider attempt recorded and `python -m pa_sakha_core.ops health` for error rates and cap headroom | Built (f91c686) |
+
+Second run, same day ([progress log items 35 to 38](progress-log.md)):
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| Per-user token caps counted six simulated weeks as one real day | Every turn held from day 31 | The sim counts caps per simulated day | Built (1a9ce1d) |
+| Fallback plan ranked the oldest due date first | Plans froze on day 1's items while the model was held | Today, last week's overdue, the coming week, then undated | Built (1a9ce1d) |
+| A planned move stored as the current fact | "Where does Nabin live" wrong for a month | Prompt: a change still ahead is not a fact yet | Built (6dc3021), third run next |
+| Four steps failed with every model erroring (not all rate limits) | Those dumps were lost in the sim | The sim records each model's error | Third run running |
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
