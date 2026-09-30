@@ -140,3 +140,26 @@ The relay is input to verify ([relayed reviews rule](review-of-antigravity-plan.
 | 2.5 models restricted for new projects | Right, per the 2026-09-02 measurement |
 
 The earlier relay on B2 matches ADR 0024, except that `pa_sakha_core.db.items` does not exist, the trajectory suite has 24 cases, not 22, and "`recent.md` delivers state-of-the-art LongMemEval" is a hope for S3 to test, not a result.
+
+## 8. More capacity that never trains (checked 2026-09-30)
+
+The six-week simulation and a three-trial gate run used every Groq organization's daily cap at once, and Groq was the app's only route that neither trains nor keeps data ([progress log, 2026-09-30](../plan/progress-log.md)).
+The founder asked to use every key and model for reliability, and kept A-27: real content only goes to endpoints that do not train.
+What the providers publish:
+
+| Provider | Free limits | Data terms | Use |
+|---|---|---|---|
+| Groq gpt-oss-120b, gpt-oss-20b (production) | 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization, a row of their own in the table ([rate limits](https://console.groq.com/docs/rate-limits)) | ZDR in Data Controls covers every model; "Groq is not permitted to use Inputs or Outputs for training" ([your data](https://console.groq.com/docs/your-data), [services agreement 4.2](https://console.groq.com/docs/legal/services-agreement)) | Added behind qwen in every chain, ZDR |
+| Groq qwen3.8-27b | Same | Same | Still first; it is a preview model that "may be discontinued" ([models](https://console.groq.com/docs/models)), so gpt-oss is the long-term anchor |
+| Cerebras (free trial) | qwen-3.8-27b and gpt-oss-120b, each 5 RPM, 30K TPM, 1M TPD ([rate limits](https://inference-docs.cerebras.ai/support/rate-limits)) | "We do not retain inputs and outputs associated with our training, inference and chatbot Services" ([privacy policy](https://www.cerebras.ai/privacy-policy)) | Added to the chains, used once `PA_SAKHA_CEREBRAS_API_KEYS` is set; not marked ZDR until the account terms are read, so never for intimate turns |
+| Cloudflare Workers AI | 10,000 Neurons a day, then USD 0.011 per 1,000 ([pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)); hosts qwen3.8-27b with function calling ([model](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/)) | "does not use your Customer Content to ... train any AI models" ([data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)) | A later fallback; the free allowance is small |
+| Mistral free | "limited limits for testing" ([help](https://help.mistral.ai/en/articles/698531-why-am-i-hitting-api-rate-limits-and-how-do-i-increase-them)); 429 also means the free tier has no room for that model | Free mode may train unless opted out (done); ZDR only on pay-as-you-go, by request ([help](https://help.mistral.ai/en/articles/347612-can-i-activate-zero-data-retention-zdr)) | Unchanged, in no tier |
+| NVIDIA NIM trial | Community reports only | Trial terms let NVIDIA use content "to improve NVIDIA products and services, including AI models" ([terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf)) | Never for real content |
+| OpenRouter free models | 20 RPM, 50 RPD ([limits](https://openrouter.ai/docs/api-reference/limits)) | Free models may be logged and used to improve them (search summary, unverified) | Treat as training endpoints |
+| GitHub Models | Retired on 2026-07-30 ([changelog](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/)) | - | Gone |
+
+Unverified and to measure: whether Groq counts each model against its own daily bucket (the table lists them apart; the code keeps one key pool per model either way, and the ops health report shows it within a day), Cerebras tool calling and model ids, and Nepali quality of gpt-oss against qwen (no published source; the dumps and follow-up tracks measure it).
+
+The paid path for many users, cheapest with both ZDR and no training: Groq Developer, 1K RPM, 500K RPD and 250K TPM per model, gpt-oss-120b at USD 0.15 in and 0.60 out per million tokens, qwen3.8-27b at 0.80 and 4.00 ([rate limits](https://console.groq.com/docs/rate-limits), [models](https://console.groq.com/docs/models)); Cerebras pay-as-you-go has no daily cap ([rate limits](https://inference-docs.cerebras.ai/support/rate-limits)).
+Paid Gemini does not train but keeps logs for abuse checks, so it is not ZDR ([terms](https://ai.google.dev/gemini-api/terms)); OpenAI and Anthropic ZDR need sales approval.
+Free tiers cannot carry many users: past the founder and a few testers, daily caps are the limit, whatever the number of keys.

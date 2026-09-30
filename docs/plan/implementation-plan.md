@@ -85,11 +85,13 @@ A fictional stand-in for the founder, 47 dumps and 20 questions over six weeks t
 | Finding | Effect | Fix | State |
 |---|---|---|---|
 | Extraction never saw stored items | Nothing closed in six weeks; plans led with month-old done tasks; repeats added again | Open items listed to extraction; `done` and `moved` backed by quotes; `followups` suite | Built, committed locally; gate run next session |
-| Model-read facts above low sensitivity stay pending, nobody confirms | Birthdays and a parent's diagnosis never used | Q-36 (recommended: evening confirm card plus unconfirmed use on direct questions) | Waits on the founder |
+| Model-read facts above low sensitivity stay pending, nobody confirms | Birthdays and a parent's diagnosis never used | A-28: evening confirm card, unconfirmed use on direct questions, `confirm_fact` | Built (c32912b) |
 | A list stored as one single-valued fact | Four startup ideas became one | Lists (`many`) in the prompt and a list-shaped predicate check; a dumps case | Next |
 | Dates said in passing lost | Deadline and final submission unanswerable | Dated facts or items for deadlines; a dumps case | Next |
 | One clause became task, note and goal; statements became tasks; 14 goal cards | Clutter, plan noise | Prompt: each thing once as one kind, no tasks for events that happen by themselves; goal precision in the gate | Next, measured by `dumps.precision` and `dumps.goal_precision` |
-| Evals and daily use share Groq's daily cap | Daily use would have no model | Busy hold and replay (pushed); eval-only Groq organizations (staged) | Founder splits the keys |
+| Chat saw only the 15 oldest open items | Recent tasks and ideas unanswerable | Soonest due and newest items, with dates | Built (c32912b) |
+| Owed money as a note, repeats re-added | Follow-up new-item precision 61.5% | Prompt: both commitment directions, a repeat stays open; scorer matches Devanagari case endings | Built (3f3ed65): 100%, closes and moves 30 of 32 |
+| Evals and daily use share Groq's daily cap | Daily use would have no model | Busy hold and replay (pushed); eval-only Groq organizations; Groq gpt-oss-120b and gpt-oss-20b and Cerebras in the chains ([report 15 section 8](../research/15-free-tier-models.md)); keyless endpoints skipped; per-user daily token caps; every provider attempt recorded and `python -m pa_sakha_core.ops health` for error rates and cap headroom | Keys split by the founder; the code is built and tested but uncommitted (the session's permission check refused commits containing the key split) |
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
@@ -104,8 +106,10 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
    - done 2026-09-29: seven keys from separate projects added; more separate projects add more capacity, extra keys in one project add none; nine older `AQ.` keys now answer 401 (revoked or expired), one project has its prepaid credit used up (402) and one is "denied access" (403), and the pool sets those aside;
    - run relayed agents read-only or in their own git worktree: one edited this working tree during a session and broke two tests ([review](../research/review-of-antigravity-jev-and-key-pool.md));
    - done 2026-09-29: Q-35 answered no (A-27), so the founder's own content never goes to free Gemini;
-   - new 2026-09-30: keep evals off the Groq organizations daily use needs: move one or two of the Groq keys from `PA_SAKHA_GROQ_API_KEYS` to a new `PA_SAKHA_EVAL_GROQ_API_KEYS` line in `.env` (every eval command then uses only those), about 2 minutes;
-   - new 2026-09-30: answer Q-36, how you confirm facts Sakha read from your dumps.
+   - done 2026-09-30: Groq keys split, two for daily use and two in `PA_SAKHA_EVAL_GROQ_API_KEYS` for evals (verified: no key in both);
+   - done 2026-09-30: Q-36 answered (A-28);
+   - new 2026-09-30: a free Cerebras account and key in `PA_SAKHA_CEREBRAS_API_KEYS` (1M tokens a day per model, keeps no data), and read its account terms on retention so it can be marked ZDR, about 10 minutes;
+   - new 2026-09-30: commit the capacity and monitoring change the session could not commit (`git status` lists it; `tools/check.sh` passes on it).
 3. Paid provider keys for OpenAI, Gemini and Anthropic (#37) when the budget allows: the free Flash models answered 503 "high demand" on every try on 2026-09-29, so the strongest free model is often unavailable; then the ZDR requests (#20).
 4. Keep the eval budget in mind: about USD 400 to 700 a month in model calls during active development (A-19, [report 14 section 11.3](../research/14-evals-and-testing.md)).
 5. A clinician to approve the crisis rubric and rate transcripts (Q-10).

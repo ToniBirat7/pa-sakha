@@ -60,6 +60,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 21. `PA_SAKHA_EVAL_GROQ_API_KEYS`, when set, gives every eval command its own Groq organizations, so evals cannot spend the founder's daily cap; the commit was refused by the session's permission check, so the change is staged, not committed.
 22. Items 19 and 20 are committed locally, not pushed: every free model was exhausted, so the extraction change could not be run through the gate (ADR 0027); that run comes first next session.
 
+### Founder answers and capacity
+
+23. The founder confirmed the Groq keys are split (two for daily use, two for evals; checked by count, no key in both) and answered Q-36 with both options (A-28), keeping A-27: real content only reaches endpoints that do not train.
+24. Research on capacity that never trains ([report 15 section 8](../research/15-free-tier-models.md)): Groq's production gpt-oss-120b and gpt-oss-20b have the same free limits as qwen with rows of their own, ZDR covers them, and qwen is a preview model Groq may withdraw; Cerebras's free trial gives 1M tokens a day per model and keeps no data; GitHub Models is retired; NVIDIA's trial terms allow training on content.
+25. A relay pasted with the answers showed the first characters of four Groq keys; key prefixes are low risk, but keys should not be pasted into chats or relays at all.
+
+### Built
+
+26. Q-36 (c32912b): the evening check-in asks about up to three pending facts that are not highly sensitive, each at most twice in two weeks; chat retrieval returns pending facts marked unconfirmed and a `confirm_fact` tool confirms one on the user's word; chat lists the soonest-due and newest open items with dates instead of the 15 oldest (a cause of the simulation's misses on ideas and dates).
+27. Extraction and scorer (3f3ed65): money owed to the user is a commitment they owe, an open item said again stays open, no guessed dates; the scorer now matches Devanagari keys with case endings ("ट्रेकिङको"), which had marked right answers wrong. Follow-ups, live: new-item precision 61.5% to 100%, closes and moves 28 to 30 of 32; the main dumps track run failed on exhausted quota and is re-measured next.
+28. Capacity and monitoring, built and tested but not committed (the permission check refused every commit containing the eval-key split): gpt-oss and Cerebras in the free chains behind qwen; a chain skips an endpoint without keys; per-user daily token caps (free models cost nothing, so a spend cap never stopped one person from using a shared daily cap); every provider attempt is recorded without user or content (migration 0022) and `python -m pa_sakha_core.ops health [--check]` reports error rates, p95 latency and each key's use of its daily caps, warning at 80%.
+29. The three-trial baseline lost cases to exhausted quota; it is reviewed but not written, and is rerun once the eval keys have a fresh day.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume
