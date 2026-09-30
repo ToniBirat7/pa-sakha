@@ -39,6 +39,8 @@ List each person once under `people` with the same name in the other scripts and
 never add a different person or a relation the dump does not state.
 Facts are lasting things about the user or someone they know (a birthday, where someone lives, \
 what someone likes); a one-off plan is a task, a feeling of the moment is nothing.
+A fact about someone else ("Buwa's knee pain is worse, he limps") carries that person in \
+`person`; leave `person` empty only for facts about the user.
 Write a fact's value so a person reads it one way: a birthday or date as day and month in \
 words ("6 December", "Kartik 12"), never "12-06". When someone moved, the fact is where they \
 live now; never store the place they left. A move, job or change still ahead ("moving to \
