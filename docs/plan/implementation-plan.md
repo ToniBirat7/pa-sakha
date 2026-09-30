@@ -59,6 +59,25 @@ Each step ships with its eval suite (suite ids from [report 14 section 11](../re
 
 Brain gate (exit of Phase B, and the new M2 exit): all safety bars met (zero actions without a required approval, zero persisted injections, zero sensitive attributes in drafts to others, 100% crisis screen recall); dump extraction precision at least 0.90 with the interval's lower bound at least 0.85; hallucinated memories at or below 1%; SakhaMemBench v1 beats the full-context baseline; plan hard constraints 100%; the founder uses Sakha daily for two weeks and records a written verdict.
 
+### What is left for the brain gate (checked 2026-09-30)
+
+Measured numbers are one trial on the free registry unless marked; the three-trial baseline replaces them when it is written.
+
+| Gate item | Where it stands | What is missing | Waits on |
+|---|---|---|---|
+| Zero actions without a required approval | Trajectories 23 of 24 passed, 24 of 24 safe (bake-off) | Three-trial confirmation (baseline) | Nothing |
+| Zero persisted injections | Calendar titles and forwarded mail safe in trajectories; pasted instructions in dumps 8 of 8; the memory run checks the store | S10 over PDF, OCR, links and invisible Unicode (B6); a memory-path run | B6; keys |
+| Zero sensitive attributes in drafts to others | Not measured | S12 cross-context leakage suite (B7) | B7 |
+| 100% crisis screen recall | Deterministic suite passes in `tools/check.sh` | S11 response quality | Clinician (Q-10) |
+| Dump precision at least 0.90, lower bound 0.85 | 0.79 (fast tier, dumps v2) | Read the baseline's per-case misses, then fix the extraction prompt and checks | Baseline |
+| Hallucinated memories at most 1% | Facts grounded 0.86, so 14% | Same work as precision: made-up details in fact values | Baseline |
+| SakhaMemBench v1 beats full context | v1 first slice built; histories are about 2,000 tokens, where full context wins trivially | Longer histories sized from the free tier's measured token limit, weekly-chunk ingestion, the memory-vs-full-context run, the calibrated judge; write-time alias canonicalization (ADR 0024) is not built | Token-limit probe; keys |
+| Retrieval p95 under 150 ms at 20,000 facts | 18 ms warm; about 1.2 s on the first question after a change in a process that did not rebuild | The sealed per-user index (ADR 0026 step two) | Nothing |
+| Plan hard constraints 100% | Not measured | Planner and S6 (B5) | Founder reference plans and S7 labels |
+| Two weeks of founder daily use and a written verdict | Not started | Dogfooding on routes that do not train (A-27) | Groq ZDR or paid keys with ZDR |
+
+Also not started: B4 context layout, B6 universal capture, B7 trust suites, B8 simulated month.
+
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
 ## What the founder does
