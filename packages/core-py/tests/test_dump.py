@@ -461,6 +461,25 @@ async def test_a_later_dump_marks_an_open_item_done_and_moves_another(
     assert bill.remind_at == bill.due_at  # its reminder moved with it
 
 
+async def test_a_correction_retires_an_outdated_note(sessions: Sessions, keyring: Keyring) -> None:
+    user, first = await _dump(sessions, keyring)
+    await extract_event(_runtime(sessions, Fake(FULL)), sessions, keyring, user, first, KTM)
+    said = "Scrap the tea stall app, it was a bad idea."
+    async with user_session(sessions, user) as session:
+        second = await append_event(session, keyring, user, source="app", trust="user_direct",
+                                    text=said)  # fmt: skip
+    fake = Fake({
+        "done": [{"item": "i4", "quote": "Scrap the tea stall app"}],
+        "moved": [{"item": "i4", "due": "2026-10-05", "quote": "it was a bad idea"}],
+    })  # fmt: skip
+    result = await extract_event(_runtime(sessions, fake), sessions, keyring, user, second, KTM)
+    assert "i4: note: A tea stall app" in fake.prompts[0]  # notes come after tasks and promises
+    assert (result.counts["completed"], result.counts["moved"]) == (1, 0)
+    async with user_session(sessions, user) as session:
+        titles = [c.title for _, c in await load_items(session, keyring, user)]
+    assert "A tea stall app" not in titles
+
+
 async def test_a_dump_waits_while_every_model_is_rate_limited(
     sessions: Sessions, keyring: Keyring
 ) -> None:

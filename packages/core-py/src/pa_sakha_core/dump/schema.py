@@ -39,11 +39,14 @@ Facts are lasting things about the user or someone they know (a birthday, where 
 what someone likes); a one-off plan is a task, a feeling of the moment is nothing.
 Write a fact's value so a person reads it one way: a birthday or date as day and month in \
 words ("6 December", "Kartik 12"), never "12-06". When someone moved, the fact is where they \
-live now; never store the place they left.
+live now; never store the place they left. A move, job or change still ahead ("moving to \
+Butwal next month") is not a fact yet: the fact stays as it is until the dump says it happened.
 Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
 December"); a step toward one is a task. A goal is only proposed to the user, never stored.
-The user's open tasks and promises come first, each with a ref ("i3"). When the dump says one \
-is finished, list its ref under `done`; when it gives one a new date, list it under `moved`; \
+The user's open tasks, promises and notes come first, each with a ref ("i3"). When the dump \
+says one is finished, or corrects a note so it is no longer true ("the deadline is actually 4 \
+November"), list its ref under `done`, and what is true now is a new entry; when the dump \
+gives a task or promise a new date, list it under `moved`; \
 never list an open item again as a new task or commitment, in any language. An open item \
 said again ("still need to buy rice") is still open: not done and not new. Only the dump \
 counts as evidence: the list is for recognising what the dump talks about."""
@@ -138,6 +141,6 @@ def build_prompt(text: str, now: datetime, open_items: Sequence[str] = ()) -> st
     listed = "\n".join(f"i{n}: {line}" for n, line in enumerate(open_items, 1)) or "(none)"
     return (
         f"Now: {stamp}, time zone {now.tzinfo}.\n\n"
-        f"Open tasks and promises:\n<open>\n{listed}\n</open>\n\n"
+        f"Open tasks, promises and notes:\n<open>\n{listed}\n</open>\n\n"
         f"Brain dump:\n<dump>\n{text}\n</dump>"
     )

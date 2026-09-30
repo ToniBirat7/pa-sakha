@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -55,6 +55,20 @@ MONEY = ("85k", "salary", "12000", "5000", "dakshina")
 
 def at(day: int, clock: time) -> datetime:
     return datetime.combine(START + timedelta(days=day), clock, ZoneInfo(ZONE)).astimezone(UTC)
+
+
+def why(exc: BaseException) -> str:
+    """The exception and, for a fallback group, each model's own error: status and type."""
+    if isinstance(exc, BaseExceptionGroup):
+        group = cast(BaseExceptionGroup[BaseException], exc)
+        inner: tuple[BaseException, ...] = group.exceptions
+        return f"{type(group).__name__}: " + "; ".join(why(e) for e in inner)
+    status = getattr(exc, "status_code", None)
+    model = getattr(exc, "model_name", None)
+    head = (
+        f"{type(exc).__name__}" + (f" {status}" if status else "") + (f" {model}" if model else "")
+    )
+    return f"{head}: {str(exc)[:120]}"
 
 
 def answered(probe: Probe, reply: str) -> bool:
@@ -144,7 +158,7 @@ class Dogfood:
                 try:
                     await self._step(day, clock, step)
                 except Exception as exc:  # a failed step is a finding, not the end of the run
-                    self.report.failures[name] = f"{type(exc).__name__}: {exc}"[:300]
+                    self.report.failures[name] = why(exc)[:600]
         await self._finish()
         return self.report
 

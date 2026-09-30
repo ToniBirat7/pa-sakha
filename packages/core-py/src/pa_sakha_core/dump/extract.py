@@ -61,6 +61,7 @@ COUNTS: tuple[str, ...] = (
     "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved"
 )  # fmt: skip
 OPEN_IN_PROMPT = 60  # the most recent open tasks and promises the extraction can close or move
+NOTES_IN_PROMPT = 20  # and the most recent notes, so a correction can retire an outdated one
 LISTED_KINDS: tuple[ItemKind, ...] = ("task", "commitment")
 _REF = re.compile(r"^\s*i?(\d+)\s*$", re.IGNORECASE)
 
@@ -285,11 +286,9 @@ async def extract_event(
             return Result("skipped", "missing_event", dict.fromkeys(COUNTS, 0))
         text = await read_event_text(session, keyring, event_id) or ""
         trust, spoken_at = event.trust, event.occurred_at
-        open_items = [
-            (item, content)
-            for item, content in await load_items(session, keyring, user_id)
-            if item.kind in LISTED_KINDS
-        ][-OPEN_IN_PROMPT:]
+        loaded = await load_items(session, keyring, user_id)
+        open_items = [p for p in loaded if p[0].kind in LISTED_KINDS][-OPEN_IN_PROMPT:]
+        open_items += [p for p in loaded if p[0].kind == "note"][-NOTES_IN_PROMPT:]
     if trust not in USER_TRUST:
         # Connector and forwarded content get the quarantined reader (ADR 0010), not this.
         return await record_status(
@@ -355,7 +354,7 @@ class Sorted:
 
 
 def open_line(kind: str, title: str, person: str | None = None, due: str | None = None) -> str:
-    """How an open task or promise is listed to the extraction model; `due` is local, as
+    """How an open task, promise or note is listed to the extraction model; `due` is local, as
     "2026-10-05" or "2026-10-05 10:00"."""
     return f"{kind}: {title}{f', with {person}' if person else ''}{f' (due {due})' if due else ''}"
 
@@ -526,6 +525,8 @@ async def _apply(
         counts["completed"] += closed is not None
     for move in sorted_out.moved:
         item = open_items[move.index][0]
+        if item.kind == "note":  # listed to be retired, never dated
+            continue
         remind_at = move.due_at if item.remind_at is not None else None  # the reminder moves too
         changed = await session.scalar(
             update(Item)
