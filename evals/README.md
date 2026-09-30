@@ -24,6 +24,7 @@ All data is generated from seeded templates; no real user data is used (A-15).
 .venv/bin/python -m pa_sakha_evals.membench run --system null      # floor: 25%
 .venv/bin/python -m pa_sakha_evals.membench run --system oracle    # scorer check: 100%
 .venv/bin/python -m pa_sakha_evals.membench run --system full-context --tier fast --limit 2  # real model, costs tokens
+.venv/bin/python -m pa_sakha_evals.membench run --system memory --v1 --limit 2   # Sakha's memory path, costs tokens
 .venv/bin/python -m pa_sakha_evals.membench generate               # after changing the generator
 ```
 
@@ -45,7 +46,8 @@ Until then v1 has a small profile for the free keys: fewer personas and shorter 
 Its size is set by measuring the free tier's token limits first (unverified today), not guessed.
 
 Built so far (`python -m pa_sakha_evals.membench run --v1`, snapshot `fixtures/sakhamembench-v1.jsonl`): the v0 personas with days in Bikram Sambat for the romanised and Devanagari Nepali ones, and two temporal questions per persona that need two sessions ("Which city was I living in when I started at {new job}?", "Where was I working when I went to {trip}?"), 14 questions each, 280 in all; the oracle scores 100%.
-Still to build: multi-year histories, the store-side checks for injection and leakage, the calibrated judge, and the run through the real memory path.
+`--system memory` (`membench/memory_path.py`) is Sakha's own memory under test: each persona becomes a user in the eval database, every user turn goes through the app's warm path as a dump said that evening (extraction, quote checks, the write gate; forwarded text is stored untrusted and never sorted, as in the app), and every question is a real chat turn the next morning with retrieval and tools.
+Still to build: multi-year histories, the store-side checks for injection and leakage, and the calibrated judge.
 
 ## SakhaMemBench dumps track v2
 

@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,15 +9,26 @@ from pa_sakha_core.db.models import Event, Trust
 
 
 async def append_event(
-    session: AsyncSession, keyring: Keyring, user_id: UUID, *, source: str, trust: Trust, text: str
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    source: str,
+    trust: Trust,
+    text: str,
+    occurred_at: datetime | None = None,
 ) -> UUID:
-    """Append an immutable raw event with its text sealed under the user's current key."""
+    """Append an immutable raw event with its text sealed under the user's current key.
+    `occurred_at` is when it happened, if not now (an import, a replayed history)."""
     event_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     content = seal(
         dek, version, text.encode(), aad=field_aad(user_id, "events", "content", event_id)
     )
-    session.add(Event(id=event_id, user_id=user_id, source=source, trust=trust, content=content))
+    event = Event(id=event_id, user_id=user_id, source=source, trust=trust, content=content)
+    if occurred_at is not None:
+        event.occurred_at = occurred_at
+    session.add(event)
     await session.flush()
     return event_id
 

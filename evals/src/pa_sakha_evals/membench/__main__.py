@@ -1,7 +1,8 @@
 """`python -m pa_sakha_evals.membench generate|run|dumps`.
 
-`run --system full-context` and `dumps --system model` call real models (need provider keys,
-spend tokens); `null` and `oracle` are free and are what CI runs.
+`run --system full-context`, `run --system memory` (Sakha's own memory path, #115) and
+`dumps --system model` call real models (need provider keys, spend tokens); `null` and
+`oracle` are free and are what CI runs.
 """
 
 import argparse
@@ -11,6 +12,7 @@ from pydantic_ai.models import Model
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
+from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_evals import eval_settings
 from pa_sakha_evals.membench.dump_eval import (
     DumpSystem,
@@ -52,6 +54,16 @@ def build(name: str, tier: str) -> MemorySystem:
             return OracleSystem()
         case "full-context":
             return FullContextSystem(_model(tier))
+        case "memory":
+            from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
+            from pa_sakha_evals.trajectories.harness import eval_database
+
+            settings = eval_settings()
+            router = Router(
+                load_registry(settings.model_registry), settings, provider_builder(settings)
+            )
+            sessions, keyring = eval_database()
+            return MemoryPathSystem(LlmRuntime(router, sessions), sessions, keyring, zones())
         case _:
             raise SystemExit(f"unknown system {name}")
 
@@ -81,6 +93,8 @@ async def run(system: MemorySystem, limit: int | None, v1: bool = False) -> None
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
     print("\n".join(report.lines()))
+    if extractions := getattr(system, "extractions", None):
+        print(f"extractions by status: {extractions}")
 
 
 def main() -> None:
@@ -88,7 +102,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("generate", help="rewrite the snapshots from the generators")
     runner = commands.add_parser("run", help="score a memory system")
-    runner.add_argument("--system", choices=("null", "oracle", "full-context"), default="null")
+    runner.add_argument(
+        "--system", choices=("null", "oracle", "full-context", "memory"), default="null"
+    )
     runner.add_argument("--tier", default="fast", help="registry tier for model-backed systems")
     runner.add_argument("--limit", type=int, help="first N personas only")
     runner.add_argument(

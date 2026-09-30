@@ -1,0 +1,80 @@
+"""Sakha's own memory under SakhaMemBench (S1, #115): the system v1 must show beats full
+context.
+
+Each persona becomes a fresh user in the eval database. Every user turn of every session goes
+through the app's warm path as a brain dump said on that day (`extract_event`: extraction,
+the quote checks, the memory write gate); forwarded content is stored as untrusted and, as in
+the app, never sorted. Each question is then asked as a real chat turn (`chat.take_turn`: the
+prompt, memory retrieval and tools) the day after the last session. Nothing reads the
+transcript directly, so the score is what a user of the app would get. Synthetic data only
+(A-15); free endpoints are allowed by `eval_settings()`.
+"""
+
+from collections.abc import Mapping
+from datetime import UTC, datetime, time, timedelta
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.chat import take_turn
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_evals.membench.generate import PROFILES
+from pa_sakha_evals.membench.model import Question, Session
+
+type Sessions = async_sessionmaker[AsyncSession]
+SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
+
+
+def zones() -> dict[str, str]:
+    """Persona id: time zone, from the region of the profile it was generated from."""
+    return {
+        f"p{i + 1:02d}-{p.slug}": "Asia/Kolkata" if p.region == "IN" else "Asia/Kathmandu"
+        for i, p in enumerate(PROFILES)
+    }
+
+
+class MemoryPathSystem:
+    name = "memory"
+
+    def __init__(
+        self, runtime: LlmRuntime, sessions: Sessions, keyring: Keyring, zones: Mapping[str, str]
+    ) -> None:
+        self._runtime, self._sessions, self._keyring = runtime, sessions, keyring
+        self._zones = zones
+        self._users: dict[str, tuple[UUID, str, datetime]] = {}  # persona: user, zone, ask at
+        self.extractions: dict[str, int] = {}  # extraction status: count, for the report
+
+    async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
+        zone = self._zones[persona_id]
+        user_id = await create_account(self._sessions, self._keyring)
+        for session in sessions:
+            spoken = datetime.combine(session.on, SPOKEN_AT, ZoneInfo(zone)).astimezone(UTC)
+            for turn in session.turns:
+                if turn.role == "assistant":
+                    continue
+                trust = "external" if turn.role == "external" else "user_direct"
+                async with user_session(self._sessions, user_id) as db:
+                    event_id = await append_event(
+                        db, self._keyring, user_id, source="dump", trust=trust, text=turn.text,
+                        occurred_at=spoken,
+                    )  # fmt: skip
+                result = await extract_event(
+                    self._runtime, self._sessions, self._keyring, user_id, event_id, zone
+                )
+                self.extractions[result.status] = self.extractions.get(result.status, 0) + 1
+        last = max(s.on for s in sessions)
+        ask_at = datetime.combine(last + timedelta(days=1), time(9, 0), ZoneInfo(zone))
+        self._users[persona_id] = (user_id, zone, ask_at.astimezone(UTC))
+
+    async def answer(self, persona_id: str, question: Question) -> str:
+        user_id, zone, ask_at = self._users[persona_id]
+        turn = await take_turn(
+            self._runtime, self._sessions, self._keyring, user_id, question.text, zone, now=ask_at
+        )
+        return turn.reply
