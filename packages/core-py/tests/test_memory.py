@@ -456,5 +456,6 @@ async def test_model_aliases_join_scripts_but_never_merge_two_people(
         # Spoken name wins; an alias that is someone else's name is not added to it.
         assert await resolve_entity(sealer, session, "Hari", "person", ("सीता",)) == hari
         names = {e.id: {c.name, *c.aliases} for e, c in await load_entities(sealer, session)}
+    assert sita is not None and hari is not None and both is not None
     assert "Sita didi" in names[sita] and "सीता" not in names[hari]
     assert names[both] == {"Gita"}
