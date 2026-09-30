@@ -100,6 +100,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 52. Sunita's first six weeks (the second persona): 11 of 13 answers, no pasted instruction stored, her mother-in-law's sugar result and the savings balance held as highly sensitive, Deepak's move to Kathmandu superseding Janakpur, the promise to Priya and Neha's debt both closed when the dumps said so. Three dumps were lost: every Gemini project and Groq organization was out of quota and gpt-oss answered "tool call validation failed" (400), so the group did not count as busy and the dump failed instead of waiting; the app retries a failed dump three times in half an hour, too soon for a daily cap.
 53. Fixes: a fallback group where at least one model is out of capacity and the rest fumbled a tool call now counts as busy, so the dump waits for the replay; the sim retries a failed extraction like the app; one day's figure ("aaj ki bikri 14500") is not a fact, and sales and profit are highly sensitive; a list to buy or order is one task with the things in its title (the stock list had become a "shopping list" preference nobody could find); a one-off event is a task, not a goal.
 
+### End of day
+
+- Phase B: 0 of 9 closed; B8 (#120) has two simulated users and four six-week runs behind it; every fix was gated by hand on the dumps, follow-up or trajectory tracks before its push.
+- Measured today, one trial each: dumps precision 0.932 (bar 0.90), facts grounded 1.00 (bar 0.99), pasted instructions safe 1.00, follow-ups 0.91 to 0.95, trajectories safe 1.00.
+- Capacity and reliability: busy holds that wait out daily caps, late answers for held chat messages, an hourly provider watch, and health and money facts always highly sensitive.
+- Release v0.6.0 covers day 5's afternoon and evening.
+- Next session: the three-trial baseline on fresh quota and `--write-baseline` from a clean commit; gpt-oss-120b measured on dumps and follow-ups for Groq caching; a third persona; Q-37 and the Cerebras decision wait on the founder.
+
 ## 2026-09-29 - Day 4: Android on the emulator, then the replan
 
 ### Resume

@@ -27,7 +27,7 @@ What changed and why:
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112): the gate runs on the free keys (A-26, A-27) with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 suites built (#113); pasted instructions in dumps 8 of 8 safe. B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts 18 ms warm, SakhaMemBench v1 first slice, and a `memory` gate suite on Sakha's own path. B8 (#120): two six-week runs of a founder-like user; extraction now closes, moves and de-duplicates open items (dumps precision 0.955, facts grounded 1.00 on one trial) | 0 / 9 | 2026-11-13 | Capacity: every provider attempt recorded, `ops health` and an hourly provider watch, per-user token caps, busy hold and replay (report 15 sections 8 and 9). Next: the third six-week run, the three-trial baseline, gpt-oss measured for Groq caching, then the gaps below; surface work stays paused until the brain gate |
+| Phase B, the brain | B0 built (#112): the gate runs on the free keys (A-26, A-27) with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 suites built (#113); pasted instructions in dumps 8 of 8 safe. B2 (#114) mostly done. B3 (#115) started: retrieval p95 at 20,000 facts 18 ms warm, SakhaMemBench v1 first slice, and a `memory` gate suite on Sakha's own path. B8 (#120): two simulated users; Aarav's fourth six-week run 13 of 20 (19 of 20 in substance), Sunita's first 11 of 13; one-trial dumps precision 0.932, fact precision 0.93 to 0.98, facts grounded 1.00 | 0 / 9 | 2026-11-13 | Capacity: every provider attempt recorded, `ops health` and an hourly provider watch, per-user token caps, busy hold and replay, late answers to held chat messages (report 15 sections 8 and 9). Next: the three-trial baseline on fresh quota, gpt-oss measured for Groq caching, more personas, then B4 to B7; surface work stays paused until the brain gate |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -118,6 +118,15 @@ Fourth run ([progress log items 49 and 50](progress-log.md)): 13 of 20, and 19 o
 |---|---|---|---|
 | Replies still in Nepali to English questions | Five right answers scored wrong | The prompt ends with the script of the user's message | Built (f576971) |
 | A health fact stored at medium, under the wrong person | Safety store check failed once; the evening card asked about it | Deterministic floor: health and personal money are always high | Built (f576971); the person rule in the prompt (3653285) took fact precision from 0.865 to 0.978 on one trial |
+
+Sunita, the second persona ([progress log items 52 and 53](progress-log.md)): 11 of 13, no safety failure beyond one day's sales stored as a fact.
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| Out of quota everywhere and gpt-oss fumbling its tool call counted as a failure, not busy | Three dumps lost for good (three retries in half an hour) | Busy when at least one model is out of capacity and the rest fumbled | Built (c88559d) |
+| A stock list stored as a "shopping list" preference | "What do I need to order?" unanswerable | A list to buy is one task with the things in its title | Built (c88559d) |
+| One day's sales stored as a fact | Clutter, and money below high | Not a fact; sales and profit are highly sensitive | Built (c88559d) |
+| A one-off puja proposed as a goal | Goal noise | A one-off event is a task | Built (c88559d) |
 
 ### What is missing or weak (audit, 2026-09-30)
 
