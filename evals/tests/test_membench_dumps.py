@@ -105,8 +105,11 @@ async def test_distractors_and_inventions_cost_precision() -> None:
 async def test_one_stored_item_cannot_claim_two_gold_items() -> None:
     case = _case()
     out = await _oracle(case)
-    last = out.tasks[-1]  # the same words again under a new title (one title is stored once)
-    out.tasks.append(last.model_copy(update={"title": f"{last.title} again"}))
+    last = out.tasks[-1]  # part of the same words again under a new title (one title and
+    # one quote are stored once)
+    words = last.quote.split()
+    part = " ".join(words[: max(1, len(words) - 1)])
+    out.tasks.append(last.model_copy(update={"title": f"{last.title} again", "quote": part}))
     tally = score_case(case, out)
     assert (tally.stored, tally.correct) == (4, 3)
 

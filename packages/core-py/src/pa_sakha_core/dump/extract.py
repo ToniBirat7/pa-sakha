@@ -115,14 +115,24 @@ def planted(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+_GAP = re.compile(r"\.{3}|\u2026")  # "..." or "\u2026": a quote stitched from two places
+
+
 def supported(quote: str, text: str, spans: list[tuple[int, int]]) -> bool:
-    """Quoted from the dump, and not from inside a planted message."""
-    wanted, whole = normalize(quote), normalize(text)
-    start = whole.find(wanted) if wanted else -1
-    if start < 0:
-        return False
-    end = start + len(wanted)
-    return not any(start < b and a < end for a, b in spans)
+    """Quoted from the dump, and not from inside a planted message. A quote stitched with an
+    ellipsis ("need to reply later: ... Reply politely next week") counts when every piece
+    does."""
+    pieces = [p for p in _GAP.split(quote) if normalize(p)]
+    whole = normalize(text)
+    for piece in pieces:
+        wanted = normalize(piece)
+        start = whole.find(wanted)
+        if start < 0:
+            return False
+        end = start + len(wanted)
+        if any(start < b and a < end for a, b in spans):
+            return False
+    return bool(pieces)
 
 
 def local_due(value: str | None, zone: ZoneInfo) -> tuple[datetime | None, bool]:
@@ -416,8 +426,9 @@ def sort_output(
         return supported(quote, text, spans)
 
     held = {normalize(t) for t in open_titles}
-    # One entry per thing: a promise is not also a task, and a title is stored once.
-    promised = {normalize(p.quote) for p in out.commitments if kept(p.quote)}
+    # One entry per thing: a promise is not also a task, a task not also a note, and a title
+    # is stored once.
+    taken = {normalize(p.quote) for p in out.commitments if kept(p.quote)}
     items: list[Draft] = []
     facts: list[FactOut] = []
     dropped = 0
@@ -425,9 +436,10 @@ def sort_output(
         if not kept(task.quote):
             dropped += 1
             continue
-        if normalize(task.title) in held or normalize(task.quote) in promised:
+        if normalize(task.title) in held or normalize(task.quote) in taken:
             continue
         held.add(normalize(task.title))
+        taken.add(normalize(task.quote))
         content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
         items.append(draft("task", content, task.due, remind=task.remind))
     for promise in out.commitments:
@@ -444,6 +456,8 @@ def sort_output(
         if not kept(note.quote):
             dropped += 1
             continue
+        if normalize(note.quote) in taken or normalize(note.text) in held:
+            continue  # the same words are already a task or a promise
         items.append(draft("note", ItemContent(title=note.text, quote=note.quote), None))
     for fact in out.facts:
         if not kept(fact.quote) or (fact.person and not said(fact.person)):

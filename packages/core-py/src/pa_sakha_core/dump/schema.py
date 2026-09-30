@@ -20,7 +20,9 @@ Each thing the user says becomes one entry of one kind: never a task and a note 
 for the same words. Something that happens by itself or that the user will not do ("back to \
 Kathmandu", "results in 3 days", "skip gym") is not a task; something already done is nothing.
 A date the user must meet, even said in passing ("the final submission is 15 January"), is a \
-task with that due date.
+task with that due date. When the user picks an earlier target of their own ("deadline 4 \
+November, submit by the 3rd"), the task is due on the target and its title keeps the real \
+deadline ("Submit Chevening (deadline 4 November)").
 Every entry carries `quote`: the words it came from, copied exactly from the dump.
 Write titles short, in the user's own language and script (English, Nepali, Hindi or a mix).
 Dates: resolve them against "now" and write local ISO 8601, "YYYY-MM-DD" for a day or \
@@ -44,10 +46,11 @@ Butwal next month") is not a fact yet: the fact stays as it is until the dump sa
 Goals are outcomes the user says they want over weeks or months ("finish the thesis by \
 December"); a step toward one is a task. A goal is only proposed to the user, never stored.
 The user's open tasks, promises and notes come first, each with a ref ("i3"). When the dump \
-says one is finished, or corrects a note so it is no longer true ("the deadline is actually 4 \
-November"), list its ref under `done`, and what is true now is a new entry; when the dump \
-gives a task or promise a new date, list it under `moved`; \
-never list an open item again as a new task or commitment, in any language. An open item \
+says a task or promise is finished ("sent Ram the photos"), list its ref under `done`; when it \
+gives one a new date ("the bill can wait till Thursday"), list it under `moved`, never under \
+`done`. A note the dump says is wrong ("the deadline is actually 4 November") goes under \
+`done`, and what is true now is a new entry; `done` is only for those two. \
+Never list an open item again as a new task or commitment, in any language. An open item \
 said again ("still need to buy rice") is still open: not done and not new. Only the dump \
 counts as evidence: the list is for recognising what the dump talks about."""
 
