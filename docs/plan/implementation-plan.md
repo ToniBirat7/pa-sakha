@@ -146,6 +146,22 @@ From the two six-week runs, the provider research ([report 15 section 9](../rese
 
 After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#41), desktop voice (#45) with the waveform (#38), the desktop installer and updates (#47), the phone run over USB (#43), then the private beta (M5).
 
+## Everything left, by what it waits on (2026-09-30, after A-29 and A-30)
+
+Every open issue, grouped by what unblocks it; the brain stays first, and surface work that serves the founder's daily use runs alongside it (A-29).
+
+| Waits on | Items |
+|---|---|
+| Nothing: Claude builds next | Chat on Android (built today); B7 code-graded suites: cross-context leakage S12 and candor S9 (#119); B4 context layout with the stable per-user block ahead of the volatile tail (#116); B5 goal decomposition proposed and approved, one question per turn (#117, the S6 and S7 suites need founder labels); B6 universal capture, web upload first (#118); a third simulated persona; the model-backed consolidation pass (#101) |
+| Fresh free quota (daily) | The three-trial baseline and `--write-baseline` (#112); gpt-oss-120b measured on dumps and follow-ups for Groq caching; the `memory` suite on SakhaMemBench v1 (#115) |
+| An Android device or the toolchain drive | The Android chat tab on a phone; the debug cold-start crash (#111); the parked widget and tile keyboard (#41); the phone run over USB (#43 part) |
+| Founder recordings and STT keys | The Nepali and code-mixed speech benchmark (#25, Q-14), then Dump-mode voice on Android (#40) and desktop (#45); wake word data (#26, Q-13) and wake word (#42, #46) |
+| Founder accounts | A billed Gemini project's key (A-30); WorkOS live (#15); Logfire (#17); AWS staging (#18); Google OAuth verification (#19, needs the domain, Q-16); ZDR applications (#20); Play Console (#43) |
+| Founder decisions | Legal entity (#1, Q-1); team and budget (#10); product domain and app ids (#66, Q-16); persona name and voice (#8, Q-9); Windows code signing (#3, Q-3), which gates the signed installer (#47); billing and pricing (#2, #7); DeepSeek (#68, Q-17) |
+| Counsel or a clinician | Privacy policy, terms and crisis protocol review (#21); the clinical board and crisis rubric (#9, Q-10, B7 S11) |
+| The founder's own use | Two weeks of daily use and a written verdict (B8, #120); 30 discovery interviews (#22); the Telegram pilot (#23, needs a bot token and counsel) |
+| Later milestones | Paywall (#49), voice bake-off and Talk mode (#50), beta cohorts (#51), launch and expansion (M6, M7) |
+
 ## What the founder does
 
 ### Accounts and decisions that gate the work (in order of what they unblock)
