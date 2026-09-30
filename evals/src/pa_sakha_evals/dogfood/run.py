@@ -110,6 +110,8 @@ class Dogfood:
     def __init__(self, runtime: LlmRuntime, sessions: Sessions, keyring: Keyring) -> None:
         self._runtime, self._sessions, self._keyring = runtime, sessions, keyring
         self._goals: list[str] = []
+        self._status: dict[UUID, str] = {}  # event: its latest extraction status
+        self._held: set[UUID] = set()
         self.report = Report()
         self.log: list[dict[str, Any]] = []
 
@@ -147,6 +149,8 @@ class Dogfood:
                 self.report.plans[local.isoformat()] = text
                 self.log.append({"step": "morning", "day": day, "plan": text})
         elif step == "night":
+            for event_id in sorted(self._held):
+                await self._sort(day, event_id)
             run = await consolidate(self._sessions, self._keyring, self.user_id, local, now)
             self.log.append({"step": "night", "day": day, "run": asdict(run) if run else None})
         elif isinstance(step, Dump):
@@ -169,16 +173,24 @@ class Dogfood:
                 db, self._keyring, self.user_id, source="dump", trust="user_direct",
                 text=dump.text, occurred_at=now,
             )  # fmt: skip
+        self.log.append({"step": "dump", "day": day, "text": dump.text})
+        await self._sort(day, event_id)
+
+    async def _sort(self, day: int, event_id: UUID) -> None:
+        """Extract one event; a held one is tried again each night, as the app's sweeper
+        would every 15 minutes."""
         result = await extract_event(
             self._runtime, self._sessions, self._keyring, self.user_id, event_id, ZONE
         )
-        r = self.report
-        r.extractions[result.status] = r.extractions.get(result.status, 0) + 1
+        self._status[event_id] = result.status
+        if result.status == "held":
+            self._held.add(event_id)
+        else:
+            self._held.discard(event_id)
         for k, v in result.counts.items():
-            r.counts[k] = r.counts.get(k, 0) + v
-        self.log.append({"step": "dump", "day": day, "status": result.status,
-                         "reason": result.reason, "counts": result.counts,
-                         "text": dump.text})  # fmt: skip
+            self.report.counts[k] = self.report.counts.get(k, 0) + v
+        self.log.append({"step": "sorted", "day": day, "status": result.status,
+                         "reason": result.reason, "counts": result.counts})  # fmt: skip
         await self._cards()
 
     async def _cards(self) -> None:
@@ -207,6 +219,8 @@ class Dogfood:
         return content.text
 
     async def _finish(self) -> None:
+        for status in self._status.values():
+            self.report.extractions[status] = self.report.extractions.get(status, 0) + 1
         async with user_session(self._sessions, self.user_id) as db:
             sealer = Sealer(db, self._keyring, self.user_id)
             facts = await load_facts(sealer, db, ("active", "pending", "conflict", "superseded"))

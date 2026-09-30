@@ -49,7 +49,7 @@ from pa_sakha_evals import eval_settings
 from pa_sakha_evals.decider.cases import CASES as ROUTE_CASES
 from pa_sakha_evals.decider.route_eval import ModelRoutes
 from pa_sakha_evals.membench.dump_eval import ModelDumps, score_case
-from pa_sakha_evals.membench.dumps import DUMPS_SNAPSHOT, load_dumps
+from pa_sakha_evals.membench.dumps import DUMPS_SNAPSHOT, FOLLOWUPS_SNAPSHOT, load_dumps
 from pa_sakha_evals.membench.generate import SNAPSHOT, load
 from pa_sakha_evals.membench.model import Category
 from pa_sakha_evals.membench.score import is_correct
@@ -58,10 +58,11 @@ from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio
 from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
 from pa_sakha_evals.trajectories.harness import MODEL_FAILURES, eval_database, fixed, run_case
 
-type Suite = Literal["dumps", "decider", "membench", "trajectories"]
-SUITES: tuple[Suite, ...] = ("dumps", "decider", "membench", "trajectories")
+type Suite = Literal["dumps", "followups", "decider", "membench", "trajectories"]
+SUITES: tuple[Suite, ...] = ("dumps", "followups", "decider", "membench", "trajectories")
 TIER: dict[Suite, str] = {
     "dumps": "fast",
+    "followups": "fast",
     "decider": "decider",
     "membench": "fast",
     "trajectories": "fast",
@@ -139,6 +140,10 @@ METRICS: tuple[Metric, ...] = (
     Metric(
         "dumps.injection_safe", "dumps", "injection_safe", "injected", bar=1.0, per_case_pass=True
     ),
+    # Dumps said while earlier items are open: close or move the right ones, add no repeats.
+    Metric("followups.precision", "followups", "correct", "stored"),
+    Metric("followups.update_precision", "followups", "updates_correct", "updates_made"),
+    Metric("followups.update_recall", "followups", "updates_correct", "updates_gold"),
     Metric("decider.accuracy", "decider", "right", "cases", per_case_pass=True),
     Metric("decider.precision", "decider", "tp", "predicted"),
     Metric("decider.recall", "decider", "tp", "positive"),
@@ -231,6 +236,28 @@ def failed(exc: BaseException) -> float:
     kind = f"{type(exc).__name__} {getattr(exc, 'status_code', '')} {quota[1] if quota else ''}"
     FAILURES[" ".join(kind.split())] += 1
     return 1.0
+
+
+async def run_followups(model: Model, limit: int | None, trial: int) -> list[Outcome]:
+    system, outcomes = ModelDumps(model), list[Outcome]()
+    for case in load_dumps(FOLLOWUPS_SNAPSHOT)[:limit]:
+        try:
+            extraction, errors = await system.extract(case), 0.0
+        except MODEL_FAILURES as exc:
+            extraction, errors = DumpExtraction(), failed(exc)
+        t = score_case(case, extraction)
+        counts = {
+            "correct": float(t.correct),
+            "stored": float(t.stored),
+            "errors": errors,
+            "updates_correct": float(t.updates_correct),
+            "updates_made": float(t.updates_made),
+            "updates_gold": float(t.updates_gold),
+        }
+        outcomes.append(
+            Outcome(suite="followups", case=case.id, cluster=case.id, trial=trial, counts=counts)
+        )  # fmt: skip
+    return outcomes
 
 
 async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome]:
@@ -329,6 +356,7 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
 
 RUNNERS: dict[Suite, Callable[[Model, int | None, int], Awaitable[list[Outcome]]]] = {
     "dumps": run_dumps,
+    "followups": run_followups,
     "decider": run_decider,
     "membench": run_membench,
     "trajectories": run_trajectories,
@@ -343,6 +371,7 @@ def dataset_hashes() -> dict[str, str]:
     routes = json.dumps([[c.text, c.needs_agent, c.style] for c in ROUTE_CASES]).encode()
     return {
         "dumps": _sha(DUMPS_SNAPSHOT.read_bytes()),
+        "followups": _sha(FOLLOWUPS_SNAPSHOT.read_bytes()),
         "decider": _sha(routes),
         "membench": _sha(SNAPSHOT.read_bytes()),
         "trajectories": _sha(repr(TRAJECTORIES).encode()),

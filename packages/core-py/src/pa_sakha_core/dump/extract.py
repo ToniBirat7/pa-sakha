@@ -295,14 +295,14 @@ async def extract_event(
         )
     if is_crisis(text):
         return await record_status(sessions, user_id, event_id, "paused", "crisis", timezone)
-    listed = [open_line(item, content, zone) for item, content in open_items]
+    lines = [listed(item, content, zone) for item, content in open_items]
     try:
         run = await runtime.run(
             extract_agent(),
-            build_prompt(text, spoken_at.astimezone(zone), listed),
+            build_prompt(text, spoken_at.astimezone(zone), lines),
             user_id=user_id,
             tier=EXTRACT_TIER,
-            intimate=is_personal(text) or any(is_personal(line) for line in listed),
+            intimate=is_personal(text) or any(is_personal(line) for line in lines),
         )
     except NoZdrRouteError:
         return await record_status(sessions, user_id, event_id, "held", "no_zdr_route", timezone)
@@ -352,14 +352,18 @@ class Sorted:
     moved: list[Moved] = field(default_factory=list[Moved])
 
 
-def open_line(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
-    """How an open task or promise is listed to the extraction model."""
-    due = ""
+def open_line(kind: str, title: str, person: str | None = None, due: str | None = None) -> str:
+    """How an open task or promise is listed to the extraction model; `due` is local, as
+    "2026-10-05" or "2026-10-05 10:00"."""
+    return f"{kind}: {title}{f', with {person}' if person else ''}{f' (due {due})' if due else ''}"
+
+
+def listed(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
+    due = None
     if item.due_at is not None:
         local = item.due_at.astimezone(zone)
-        due = f" (due {local:%Y-%m-%d})" if item.all_day else f" (due {local:%Y-%m-%d %H:%M})"
-    person = f", with {content.person}" if content.person else ""
-    return f"{item.kind}: {content.title}{person}{due}"
+        due = f"{local:%Y-%m-%d}" if item.all_day else f"{local:%Y-%m-%d %H:%M}"
+    return open_line(item.kind, content.title, content.person, due)
 
 
 def ref(value: str, listed: int) -> int | None:

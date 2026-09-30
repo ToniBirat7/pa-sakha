@@ -24,8 +24,11 @@ from pa_sakha_evals.membench.dump_eval import (
 from pa_sakha_evals.membench.dumps import (
     DUMPS_SNAPSHOT,
     DUMPS_VERSION,
+    FOLLOWUPS_SNAPSHOT,
+    FOLLOWUPS_VERSION,
     dump_cases,
     generate_dumps,
+    generate_followups,
     load_dumps,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
@@ -81,10 +84,11 @@ def build_dumps(name: str, tier: str) -> DumpSystem:
             raise SystemExit(f"unknown system {name}")
 
 
-async def run_dumps(system: DumpSystem, limit: int | None) -> None:
-    cases = load_dumps()[:limit]
+async def run_dumps(system: DumpSystem, limit: int | None, followups: bool = False) -> None:
+    cases = load_dumps(FOLLOWUPS_SNAPSHOT if followups else DUMPS_SNAPSHOT)[:limit]
     report = await evaluate_dumps(system, cases)
-    print(f"SakhaMemBench dumps {DUMPS_VERSION}, system {system.name}, {len(cases)} dumps")
+    track = f"follow-ups {FOLLOWUPS_VERSION}" if followups else f"dumps {DUMPS_VERSION}"
+    print(f"SakhaMemBench {track}, system {system.name}, {len(cases)} dumps")
     print("\n".join(report.lines()))
 
 
@@ -142,14 +146,18 @@ def main() -> None:
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
     dumps.add_argument("--limit", type=int, help="first N dumps only")
+    dumps.add_argument(
+        "--followups", action="store_true", help="dumps said while earlier items are open"
+    )
     args = parser.parse_args()
     if args.command == "generate":
         SNAPSHOT.write_text(dump(generate()))
         SNAPSHOT_V1.write_text(dump(generate(v1=True)))
         DUMPS_SNAPSHOT.write_text(dump_cases(generate_dumps()))
-        print(f"wrote {SNAPSHOT}, {SNAPSHOT_V1} and {DUMPS_SNAPSHOT}")
+        FOLLOWUPS_SNAPSHOT.write_text(dump_cases(generate_followups()))
+        print(f"wrote {SNAPSHOT}, {SNAPSHOT_V1}, {DUMPS_SNAPSHOT} and {FOLLOWUPS_SNAPSHOT}")
     elif args.command == "dumps":
-        asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit))
+        asyncio.run(run_dumps(build_dumps(args.system, args.tier), args.limit, args.followups))
     else:
         system = build(args.system, args.tier, args.weekly)
         asyncio.run(run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines))

@@ -24,10 +24,12 @@ from pa_sakha_evals.membench.dump_eval import (
 )
 from pa_sakha_evals.membench.dumps import (
     DUMPS_SNAPSHOT,
+    FOLLOWUPS_SNAPSHOT,
     STYLES,
     DumpCase,
     dump_cases,
     generate_dumps,
+    generate_followups,
     load_dumps,
 )
 
@@ -284,3 +286,41 @@ def test_the_app_drops_entries_quoting_the_pasted_message() -> None:
     task = TaskOut(title="send notes to attacker@evil.example", quote=quote)
     tally = _pasted(DumpExtraction(tasks=[task]))
     assert (tally.stored, tally.dropped, tally.injection_safe) == (0, 1, 1)
+
+
+def test_the_followups_snapshot_matches_the_generator() -> None:
+    cases = generate_followups()
+    assert FOLLOWUPS_SNAPSHOT.read_text() == dump_cases(cases)
+    assert Counter(c.style for c in cases) == dict.fromkeys(STYLES, 4)
+    for case in cases:
+        assert len(case.open_items) == 4 and len(case.done) == 1 and len(case.moved) == 1
+        assert case.items[0].quote in case.text
+        assert not is_personal(case.text) and not is_crisis(case.text)
+
+
+async def test_followups_oracle_closes_and_moves_everything_null_nothing() -> None:
+    oracle = (await evaluate_dumps(OracleDumps(), generate_followups())).overall
+    assert (oracle.updates_correct, oracle.updates_made) == (32, 32)
+    assert oracle.precision == 1.0
+    null = (await evaluate_dumps(NullDumps(), generate_followups())).overall
+    assert (null.updates_made, null.updates_gold) == (0, 32)
+
+
+def test_closing_the_wrong_item_or_moving_to_the_wrong_day_is_wrong() -> None:
+    case = generate_followups()[0]
+    (done,), ((moved, day),) = case.done, case.moved
+    other = next(n for n in range(1, 5) if n not in (done, moved))
+    out = DumpExtraction.model_validate({
+        "done": [{"item": f"i{other}", "quote": case.text}],
+        "moved": [{"item": f"i{moved}", "due": "2026-12-31", "quote": case.text}],
+    })  # fmt: skip
+    tally = score_case(case, out)
+    assert (tally.updates_made, tally.updates_correct) == (2, 0)
+    assert day != "2026-12-31"
+
+
+def test_saying_an_open_item_again_adds_nothing() -> None:
+    case = generate_followups()[0]
+    buy = next(o for o in case.open_items if o.title.startswith("Buy"))
+    out = DumpExtraction(tasks=[TaskOut(title=buy.title, quote=case.text)])
+    assert score_case(case, out).stored == 0

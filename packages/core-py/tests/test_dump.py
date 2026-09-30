@@ -460,9 +460,10 @@ async def test_a_dump_waits_while_every_model_is_rate_limited(
     assert event in {r.event_id for r in await replayable(sessions)}
 
 
-def test_only_rate_limits_and_overload_count_as_busy() -> None:
+def test_only_rate_limits_overload_and_timeouts_count_as_busy() -> None:
     limited, overloaded = ModelHTTPError(429, "m"), ModelHTTPError(503, "m")
     assert out_of_capacity(limited) and out_of_capacity(overloaded)
+    assert out_of_capacity(ExceptionGroup("all tried", [limited, ModelHTTPError(504, "m")]))
     assert out_of_capacity(ExceptionGroup("all tried", [limited, overloaded]))
     assert not out_of_capacity(ExceptionGroup("all tried", [limited, ModelHTTPError(400, "m")]))
     assert not out_of_capacity(ValueError("bad output"))

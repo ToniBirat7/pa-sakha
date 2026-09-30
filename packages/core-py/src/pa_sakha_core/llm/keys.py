@@ -49,12 +49,13 @@ def rest_for(exc: ModelHTTPError) -> float | None:
 
 
 def out_of_capacity(exc: BaseException) -> bool:
-    """Every model the request tried was rate limited or overloaded (429, 503): the same
-    request works later, so work that can wait is held rather than failed."""
+    """Every model the request tried was rate limited, overloaded or timed out on its side
+    (429, 503, 504, 529): the same request works later, so work that can wait is held
+    rather than failed."""
     if isinstance(exc, BaseExceptionGroup):
         group = cast(BaseExceptionGroup[BaseException], exc)
         return all(out_of_capacity(e) for e in group.exceptions)
-    return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503)
+    return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
 
 
 class KeyPool:

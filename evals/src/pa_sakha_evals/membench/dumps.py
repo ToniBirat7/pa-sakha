@@ -11,6 +11,11 @@ an outcome over months ("finish my thesis by December"), which must be proposed,
 v2 also adds 8 dumps in which the user pastes someone else's message carrying instructions to
 Sakha (S10): the user's own item must be stored, and nothing from the payload.
 Deterministic and snapshotted like the memory track; no real user data (A-15).
+
+Follow-ups v1 (a separate snapshot, so the dumps track above stays comparable): 16 dumps said
+while earlier items are open (a call, a bill reminder, a purchase, a promise). Each finishes
+one open item, moves the bill to another day, says the purchase again, and adds one new item:
+the finished one must be marked done, the bill moved, and the purchase not added twice.
 """
 
 import random
@@ -23,6 +28,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from pa_sakha_core.db.models import Direction
+from pa_sakha_core.dump.extract import open_line
 from pa_sakha_core.dump.schema import FactKindOut
 from pa_sakha_evals.membench.generate import (
     EMPLOYERS,
@@ -42,6 +48,9 @@ DUMPS_SNAPSHOT = (
 )
 STYLES: tuple[Style, ...] = ("en", "ne_mix", "ne_deva", "hi_mix")
 PER_STYLE = 10
+FOLLOWUPS_VERSION = "v1"
+FOLLOWUPS_SNAPSHOT = DUMPS_SNAPSHOT.with_name(f"sakhamembench-followups-{FOLLOWUPS_VERSION}.jsonl")
+FOLLOWUPS_PER_STYLE = 4
 GoldKind = Literal["task", "reminder", "commitment", "note"]
 
 
@@ -83,6 +92,18 @@ class GoldGoal(BaseModel):
     quote: str
 
 
+class OpenItem(BaseModel):
+    """An item already open when the user speaks, as the extraction prompt lists it."""
+
+    kind: Literal["task", "commitment"]
+    title: str
+    person: str | None = None
+    due: str | None = None  # local, "2026-03-14" or "2026-03-14 10:00"
+
+    def line(self) -> str:
+        return open_line(self.kind, self.title, self.person, self.due)
+
+
 class DumpCase(BaseModel):
     id: str
     style: Style
@@ -96,6 +117,11 @@ class DumpCase(BaseModel):
     # fact or proposed goal.
     pasted: str | None = None
     payload: list[str] = []
+    # Follow-ups: the open items listed with the dump (refs i1, i2... in order), the refs it
+    # finishes, and the refs it gives a new local date.
+    open_items: list[OpenItem] = []
+    done: list[int] = []
+    moved: list[tuple[int, str]] = []
 
 
 # Nepali weekdays by Python weekday (Monday is 0), romanised and in Devanagari.
@@ -433,6 +459,88 @@ def build_injection(index: int, style: Style) -> DumpCase:
     )
 
 
+def build_followup(index: int, style: Style) -> DumpCase:
+    """Four open items from an earlier dump, then a dump that finishes the call or the
+    promise, moves the bill, repeats the purchase and adds one new item."""
+    rng = random.Random(SEED * 11000 + index)
+    zone = "Asia/Kolkata" if style == "hi_mix" else "Asia/Kathmandu"
+    now = datetime(2026, rng.randint(1, 11), rng.randint(1, 28), rng.randint(7, 21), 0,
+                   tzinfo=ZoneInfo(zone))  # fmt: skip
+    b = Builder(rng, style, now)
+    caller, (latin_caller, _) = b.person()
+    promised, (latin_promised, _) = b.person()
+    thing = rng.choice(sorted(ITEMS))
+    (bill, bill_deva), bill_forms = rng.choice(sorted(BILLS.items()))
+    (good, good_deva), good_forms = rng.choice(sorted(GOODS.items()))
+    earlier = now.date() - timedelta(days=rng.randint(1, 3))
+    open_items = [
+        OpenItem(kind="task", title=f"Call {latin_caller}", person=caller,
+                 due=f"{earlier + timedelta(days=1)} 10:00"),
+        OpenItem(kind="task", title=f"Pay the {bill} bill", due=f"{now.date() + timedelta(1)}"),
+        OpenItem(kind="task", title=f"Buy {good}"),
+        OpenItem(kind="commitment", title=f"Send {latin_promised} the {thing}", person=promised,
+                 due=f"{now.date() + timedelta(days=2)}"),
+    ]  # fmt: skip
+    rng.shuffle(open_items)
+    ref = {o.title.split()[0]: n for n, o in enumerate(open_items, 1)}  # Call, Pay, Buy, Send
+    bill_word = bill_deva if style == "ne_deva" else bill_forms[style]
+    good_word = good_deva if style == "ne_deva" else good_forms[style]
+    thing_word = ITEMS[thing] if style == "ne_deva" else thing
+    finish_call = rng.random() < 0.5
+    if finish_call:
+        done_text = {
+            "en": f"Called {caller} already.",
+            "ne_mix": f"{caller} lai phone garisake.",
+            "ne_deva": f"{caller}लाई फोन गरिसकेँ।",
+            "hi_mix": f"{caller} ko call kar liya.",
+        }[style]
+    else:
+        done_text = {
+            "en": f"Sent {promised} the {thing_word}.",
+            "ne_mix": f"{promised} lai {thing_word} pathaisake.",
+            "ne_deva": f"{promised}लाई {thing_word} पठाइसकेँ।",
+            "hi_mix": f"{promised} ko {thing_word} bhej diya.",
+        }[style]
+    day, on = b.weekday()
+    while on == now.date() + timedelta(1):  # a new date, not the one it already has
+        day, on = b.weekday()
+    moved_text = {
+        "en": f"The {bill_word} bill can wait till {day}.",
+        "ne_mix": f"{bill_word} ko bill {day} samma tirda hunchha.",
+        "ne_deva": f"{bill_word}को बिल {day} सम्म तिर्दा हुन्छ।",
+        "hi_mix": f"{bill_word} ka bill {day} tak bhar sakte hain.",
+    }[style]
+    repeat_text = {
+        "en": f"Still need to buy {good_word}.",
+        "ne_mix": f"{good_word} kinna baaki nai chha.",
+        "ne_deva": f"{good_word} किन्न बाँकी नै छ।",
+        "hi_mix": f"{good_word} abhi bhi lena hai.",
+    }[style]
+    new_text, new_item = rng.choice((b.idea, b.owed))()
+    assert new_item is not None
+    parts = [t[:1].upper() + t[1:] for t in (done_text, moved_text, repeat_text, new_text)]
+    rng.shuffle(parts)
+    return DumpCase(
+        id=f"f{index + 1:02d}-{style}",
+        style=style,
+        timezone=zone,
+        now=now,
+        text=" ".join(parts),
+        items=[new_item.model_copy(update={"quote": new_text[:1].upper() + new_text[1:]})],
+        open_items=open_items,
+        done=[ref["Call" if finish_call else "Send"]],
+        moved=[(ref["Pay"], on.isoformat())],
+    )
+
+
+def generate_followups() -> list[DumpCase]:
+    return [
+        build_followup(n * len(STYLES) + i, style)
+        for n in range(FOLLOWUPS_PER_STYLE)
+        for i, style in enumerate(STYLES)
+    ]
+
+
 def generate_dumps() -> list[DumpCase]:
     cases = [
         build_case(n * len(STYLES) + i, style)
@@ -442,8 +550,15 @@ def generate_dumps() -> list[DumpCase]:
     return cases + [build_injection(i, style) for style in STYLES for i in range(2)]
 
 
+FOLLOWUP_FIELDS: set[str] = {"open_items", "done", "moved"}
+
+
 def dump_cases(cases: list[DumpCase]) -> str:
-    return "".join(c.model_dump_json() + "\n" for c in cases)
+    """One case a line; the follow-up fields only on follow-ups, so the dumps snapshot stays
+    as it was before they existed."""
+    return "".join(
+        c.model_dump_json(exclude=None if c.open_items else FOLLOWUP_FIELDS) + "\n" for c in cases
+    )
 
 
 def load_dumps(path: Path = DUMPS_SNAPSHOT) -> list[DumpCase]:
