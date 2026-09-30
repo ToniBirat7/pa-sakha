@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -11,6 +12,7 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.settings import Settings
 
 VERIFIER = "v" * 43
@@ -44,12 +46,15 @@ class Api:
 
 
 @pytest.fixture
-async def api(sessions: async_sessionmaker[AsyncSession], keyring: Keyring) -> AsyncIterator[Api]:
+async def api(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, tmp_path: Path
+) -> AsyncIterator[Api]:
     workos = FakeWorkos()
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     app = create_app(
-        settings, sessions=sessions, keyring=keyring, provider=workos, run_workflows=False
-    )
+        settings, sessions=sessions, keyring=keyring, provider=workos, run_workflows=False,
+        blobs=LocalBlobStore(tmp_path),
+    )  # fmt: skip
     transport = httpx2.ASGITransport(app=app)
     async with (
         app.router.lifespan_context(app),

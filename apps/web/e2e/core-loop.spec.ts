@@ -92,3 +92,25 @@ test('a message held while every model is busy is answered on the page later', a
   await expect(log.getByText('Answered later')).toBeVisible({ timeout: 30_000 })
   await expect(log.getByText(/Sorry for the wait/)).toBeVisible()
 })
+
+test('a file is kept, listed, and deleted', async ({ page }) => {
+  await newUser(page)
+  await page.getByLabel('I wrote this').check()
+  await page.getByLabel('Add a file').setInputFiles({
+    name: 'plan.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Idea: a podcast about local food.'),
+  })
+  await expect(page.getByRole('status')).toHaveText(
+    'Kept plan.txt. Sakha is sorting it like anything you say.',
+  )
+  const files = page.getByRole('region', { name: 'Files' })
+  await expect(files.getByRole('link', { name: 'plan.txt' })).toBeVisible()
+  await expect(files.getByText('1 page, yours')).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: 'Open items' }).getByText('a podcast about local food'),
+  ).toBeVisible()
+  await files.getByRole('button', { name: 'Delete plan.txt' }).click()
+  await expect(page.getByRole('status')).toHaveText('Deleted plan.txt.')
+  await expect(page.getByRole('region', { name: 'Files' })).toHaveCount(0)
+})

@@ -12,6 +12,7 @@ import argparse
 import html
 import os
 import re
+import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,6 +39,7 @@ from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -206,6 +208,7 @@ def main() -> None:
         provider=workos,
         runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
         google=google,
+        blobs=LocalBlobStore(Path(tempfile.mkdtemp(prefix="pasakha-e2e-blobs-"))),
     )
     app.mount("/e2e/google", google_page(google))
     app.mount("/e2e", sign_in_page(workos))

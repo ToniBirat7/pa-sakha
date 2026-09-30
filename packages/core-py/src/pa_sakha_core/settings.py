@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     # words never reach such an endpoint (Gemini's free tier terms forbid personal data).
     allow_training_endpoints: bool = False
 
+    # Uploaded files, sealed with each user's key (ADR 0025); staging moves them to S3.
+    blob_dir: Path = Path.home() / ".local" / "share" / "pa-sakha" / "blobs"
+
     # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
     # headers as "Authorization=<write token>". Unset means no export.
     otlp_endpoint: str | None = None

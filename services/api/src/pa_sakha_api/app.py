@@ -18,6 +18,7 @@ from pa_sakha_api.routes import (
     auth,
     chat,
     connectors,
+    documents,
     dumps,
     events,
     me,
@@ -30,6 +31,7 @@ from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.documents import BlobStore, LocalBlobStore
 from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
@@ -61,6 +63,7 @@ def create_app(
     runtime: LlmRuntime | None = None,
     run_workflows: bool = True,
     google: GoogleCalendar | None = None,
+    blobs: BlobStore | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -73,6 +76,7 @@ def create_app(
         app.state.provider = provider or create_provider(settings)
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
         app.state.cookies = CookieSealer(settings)
+        app.state.blobs = blobs or LocalBlobStore(settings.blob_dir)
         http = httpx2.AsyncClient(timeout=10)
         app.state.google = google or _google(settings, http)
         if sessions is None:
@@ -149,4 +153,5 @@ def create_app(
     app.include_router(onboarding.router)
     app.include_router(webhooks.router)
     app.include_router(connectors.router)
+    app.include_router(documents.router)
     return app

@@ -232,3 +232,20 @@ html {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.app-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ps-space-md);
+  margin-top: var(--ps-space-sm);
+}
+
+.app-upload label.ps-button {
+  cursor: pointer;
+}
+
+.app-upload label.ps-button:focus-within {
+  outline: 2px solid var(--ps-accent);
+  outline-offset: 2px;
+}

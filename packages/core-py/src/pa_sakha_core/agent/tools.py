@@ -19,6 +19,7 @@ from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import document_text, list_documents
 from pa_sakha_core.dump.extract import ItemContent, load_done, load_items, local_due
 from pa_sakha_core.life import LifeRuleError, add_life_item, check_parent, outline, parent_kind
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
@@ -86,6 +87,15 @@ class ConfirmFact(BaseModel):
 
 class CalendarFor(BaseModel):
     day: date = Field(description="The local date to look at, for example 2026-10-02")
+
+
+class ReadDocuments(BaseModel):
+    document_id: UUID | None = Field(
+        default=None, description="Leave empty to list the documents; give one id to read it"
+    )
+
+
+DOCUMENT_CHARS = 8_000  # of one document's text, into one turn
 
 
 def user_tools(
@@ -197,6 +207,23 @@ def user_tools(
             gone = await forget(db, user_id, args.fact_id)
         return "Forgotten." if gone else "No such fact."
 
+    async def documents(args: ReadDocuments) -> str:
+        async with user_session(sessions, user_id) as db:
+            if args.document_id is None:
+                views = await list_documents(db, keyring, user_id)
+                return (
+                    "\n".join(
+                        f"[document {v.id}] {v.name}, {v.pages} pages, "
+                        f"{'written by the user' if v.mine else 'from someone else'}"
+                        for v in views
+                    )
+                    or "No documents."
+                )
+            text = await document_text(db, keyring, user_id, args.document_id)
+        if text is None:
+            return "No such document."
+        return text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
+
     async def calendar_for(args: CalendarFor) -> str:
         async with user_session(sessions, user_id) as db:
             events = await events_on(db, keyring, user_id, args.day, zone)
@@ -227,5 +254,9 @@ def user_tools(
              frozenset({"user_data"}), ForgetFact, forget_fact),
         Tool("calendar_for", "The user's Google Calendar events on one day (others may have "
              "written the titles).", "read", frozenset({"none"}), CalendarFor, calendar_for,
+             untrusted_output=True),
+        # A document's text may be anyone's words (ADR 0025): reading one taints the turn.
+        Tool("documents", "List the files the user uploaded, or read one's text (others may "
+             "have written it).", "read", frozenset({"none"}), ReadDocuments, documents,
              untrusted_output=True),
     ]  # fmt: skip

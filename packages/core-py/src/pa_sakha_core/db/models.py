@@ -709,3 +709,42 @@ class UsageDailyGlobal(Base):
     input_tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")
     output_tokens: Mapped[int] = mapped_column(BigInteger, server_default="0")
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 8), server_default="0")
+
+
+# Documents (#118, ADR 0025): the sealed bytes live in the blob store (pa_sakha_core.documents).
+AttachmentTrust = Literal["user_direct", "external"]
+AttachmentStatus = Literal["extracted", "no_text", "failed"]
+
+
+class Attachment(Base):
+    __tablename__ = "attachments"
+    __table_args__ = (
+        CheckConstraint("trust IN ('user_direct', 'external')", name="attachment_trust"),
+        CheckConstraint("status IN ('extracted', 'no_text', 'failed')", name="status"),
+        Index("ix_attachments_user_id_created_at", "user_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    event_id: Mapped[UUID | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    mime: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(Integer)
+    pages: Mapped[int] = mapped_column(Integer, server_default="0")
+    trust: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    hidden_chars: Mapped[int] = mapped_column(Integer, server_default="0")
+    blob_sha256: Mapped[str] = mapped_column(Text)
+    content: Mapped[bytes] = mapped_column(LargeBinary)  # sealed: the file name
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    attachment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), index=True
+    )
+    page: Mapped[int] = mapped_column(Integer)
+    content: Mapped[bytes] = mapped_column(LargeBinary)

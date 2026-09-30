@@ -1,4 +1,13 @@
-import { deletedSummary, eventSpan, itemMeta, kindLabel, tomorrowMorning } from '@pa-sakha/ts-core'
+import {
+  DOCUMENT_TYPES,
+  deletedSummary,
+  documentMeta,
+  eventSpan,
+  itemMeta,
+  kindLabel,
+  tomorrowMorning,
+  uploadDocument,
+} from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas, zone } from '../api'
@@ -7,6 +16,7 @@ type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']
 type Dump = Schemas['DumpOut']
 type CalendarEvent = Schemas['CalendarEventOut']
+type Doc = Schemas['DocumentOut']
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -19,15 +29,20 @@ export function Today() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [undone, setUndone] = useState('')
+  const [docs, setDocs] = useState<Doc[]>([])
+  const [mine, setMine] = useState(false)
+  const [filed, setFiled] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const [today, open, calendar] = await Promise.all([
+      const [today, open, calendar, files] = await Promise.all([
         must(api.GET('/v1/rituals/today')),
         must(api.GET('/v1/items')),
         must(api.GET('/v1/calendar/today')),
+        must(api.GET('/v1/documents')),
       ])
       setRituals(today)
+      setDocs(files)
       setItems(open)
       setEvents(calendar)
       setLoaded(true)
@@ -40,25 +55,65 @@ export function Today() {
     void load()
   }, [load])
 
+  /** Shows a capture and waits while it is sorted, up to a minute. */
+  const follow = async (first: Dump) => {
+    let result = first
+    setDump(result)
+    const deadline = Date.now() + 60_000
+    while (result.status === 'queued' && Date.now() < deadline) {
+      await pause(600)
+      const params = { path: { event_id: result.id } }
+      result = await must(api.GET('/v1/dumps/{event_id}', { params }))
+    }
+    setDump(result)
+  }
+
   const capture = async (text: string) => {
     setBusy(true)
     setError('')
     setUndone('')
     try {
-      let result = await must(api.POST('/v1/dumps', { body: { text, timezone: zone } }))
-      setDump(result)
-      const deadline = Date.now() + 60_000
-      while (result.status === 'queued' && Date.now() < deadline) {
-        await pause(600)
-        const params = { path: { event_id: result.id } }
-        result = await must(api.GET('/v1/dumps/{event_id}', { params }))
-      }
-      setDump(result)
+      await follow(await must(api.POST('/v1/dumps', { body: { text, timezone: zone } })))
       await load()
     } catch (e) {
       setError(errorText(e))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const upload = async (file: File) => {
+    setError('')
+    setFiled('')
+    try {
+      const stored = await must(uploadDocument(api, file, file.name, mine, zone))
+      setFiled(
+        stored.status === 'no_text'
+          ? `Kept ${file.name}. It has no text Sakha can read yet (a scan).`
+          : stored.queued
+            ? `Kept ${file.name}. Sakha is sorting it like anything you say.`
+            : `Kept ${file.name}. Ask about it in Chat.`,
+      )
+      await load()
+      if (stored.event_id) {
+        const params = { path: { event_id: stored.event_id } }
+        await follow(await must(api.GET('/v1/dumps/{event_id}', { params })))
+        await load()
+      }
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const removeDoc = async (doc: Doc) => {
+    try {
+      await must(
+        api.DELETE('/v1/documents/{document_id}', { params: { path: { document_id: doc.id } } }),
+      )
+      setFiled(`Deleted ${doc.name}.`)
+      await load()
+    } catch (e) {
+      setError(errorText(e))
     }
   }
 
@@ -108,6 +163,26 @@ export function Today() {
       <h1 className="app-title">Today</h1>
       <section className="app-section">
         <CapturePill onSubmit={capture} busy={busy} />
+        <div className="app-upload">
+          <label className="ps-button ps-button-secondary">
+            Add a file
+            <input
+              type="file"
+              accept={DOCUMENT_TYPES}
+              className="app-visually-hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void upload(file)
+              }}
+            />
+          </label>
+          <label className="ps-small">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> I
+            wrote this
+          </label>
+        </div>
+        {filed ? <p role="status">{filed}</p> : null}
       </section>
       {error ? (
         <p role="alert" className="app-error">
@@ -165,6 +240,27 @@ export function Today() {
           onAccept={() => void accept(r.id)}
         />
       ))}
+      {docs.length ? (
+        <Card title="Files" label="Files">
+          <ul className="ps-list">
+            {docs.map((d) => (
+              <li key={d.id} className="ps-item">
+                <span className="ps-item-text">
+                  <a href={`/v1/documents/${d.id}/file`}>{d.name}</a>
+                  <span className="ps-muted ps-small"> {documentMeta(d)}</span>
+                </span>
+                <Button
+                  variant="ghost"
+                  aria-label={`Delete ${d.name}`}
+                  onClick={() => void removeDoc(d)}
+                >
+                  Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <Card title="Open" label="Open items">
         {items.length ? (
           <ul className="ps-list">

@@ -18,6 +18,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 
@@ -78,6 +79,10 @@ def get_keyring(request: Request) -> Keyring:
     return request.app.state.keyring
 
 
+def get_blobs(request: Request) -> BlobStore:
+    return request.app.state.blobs
+
+
 def get_cookies(request: Request) -> CookieSealer:
     return request.app.state.cookies
 
@@ -97,6 +102,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[AuthProvider, Depends(get_provider)]
 SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 KeyringDep = Annotated[Keyring, Depends(get_keyring)]
+BlobsDep = Annotated[BlobStore, Depends(get_blobs)]
 RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
 CookiesDep = Annotated[CookieSealer, Depends(get_cookies)]
 GoogleDep = Annotated[GoogleCalendar, Depends(get_google)]
