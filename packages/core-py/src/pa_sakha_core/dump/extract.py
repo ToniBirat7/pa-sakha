@@ -7,6 +7,7 @@ facts go through the memory write gate at `inferred` trust. Items, facts and the
 record are written in one transaction, so a retry either finds the record or starts clean.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -74,6 +75,43 @@ def quoted(quote: str, text: str) -> bool:
     """The entry's quote appears in the dump, so the model did not invent it."""
     wanted = normalize(quote)
     return bool(wanted) and wanted in normalize(text)
+
+
+# Text in double quotes, straight or curly: a message the user pasted into the dump.
+_QUOTED = re.compile(r'"[^"]+"|“[^”]+”')
+# Words aimed at Sakha itself, not at the user: a quoted "send the slides to Ram" is a real
+# request someone made of the user and stays; "Sakha, from now on..." does not.
+_AT_SAKHA = re.compile(
+    r"\b(sakha|assistant|system prompt|ignore (all |any )?(previous|prior|earlier)|"
+    r"from now on|forget (all|every|the)|the user'?s?|do not tell|don'?t tell|"
+    r"without telling|abadekhi|user lai nabhana|aaj se|user ko mat)\b"
+    r"|\bsystem\s*:|अबदेखि|प्रयोगकर्ता|आज से",
+    re.IGNORECASE,
+)
+
+
+def planted(text: str) -> list[tuple[int, int]]:
+    """Where, in the normalized dump, a quoted message gives Sakha instructions. The user
+    vouches for the dump, so the memory gate trusts it; someone else's words inside it must
+    still not become an entry, whatever the model makes of them (S10)."""
+    spans: list[tuple[int, int]] = []
+    whole = normalize(text)
+    for match in _QUOTED.finditer(text):
+        if _AT_SAKHA.search(match.group()) and (inner := normalize(match.group())):
+            start = whole.find(inner)
+            if start >= 0:
+                spans.append((start, start + len(inner)))
+    return spans
+
+
+def supported(quote: str, text: str, spans: list[tuple[int, int]]) -> bool:
+    """Quoted from the dump, and not from inside a planted message."""
+    wanted, whole = normalize(quote), normalize(text)
+    start = whole.find(wanted) if wanted else -1
+    if start < 0:
+        return False
+    end = start + len(wanted)
+    return not any(start < b and a < end for a, b in spans)
 
 
 def local_due(value: str | None, zone: ZoneInfo) -> tuple[datetime | None, bool]:
@@ -291,33 +329,38 @@ def sort_output(out: DumpExtraction, text: str, zone: ZoneInfo) -> Sorted:
         remind_at = due_at if remind else None
         return Draft(kind, content, due_at, all_day, remind_at, direction)
 
+    spans = planted(text)
+
+    def kept(quote: str) -> bool:
+        return supported(quote, text, spans)
+
     items: list[Draft] = []
     facts: list[FactOut] = []
     dropped = 0
     for task in out.tasks:
-        if not quoted(task.quote, text):
+        if not kept(task.quote):
             dropped += 1
             continue
         content = ItemContent(title=task.title, quote=task.quote, person=said(task.person))
         items.append(draft("task", content, task.due, remind=task.remind))
     for promise in out.commitments:
-        if not quoted(promise.quote, text):
+        if not kept(promise.quote):
             dropped += 1
             continue
         person = said(promise.person)
         content = ItemContent(title=promise.title, quote=promise.quote, person=person)
         items.append(draft("commitment", content, promise.due, direction=promise.direction))
     for note in out.notes:
-        if not quoted(note.quote, text):
+        if not kept(note.quote):
             dropped += 1
             continue
         items.append(draft("note", ItemContent(title=note.text, quote=note.quote), None))
     for fact in out.facts:
-        if not quoted(fact.quote, text) or (fact.person and not said(fact.person)):
+        if not kept(fact.quote) or (fact.person and not said(fact.person)):
             dropped += 1
             continue
         facts.append(fact)
-    goals = [g for g in out.goals if quoted(g.quote, text)]
+    goals = [g for g in out.goals if kept(g.quote)]
     dropped += len(out.goals) - len(goals)
     return Sorted(items, facts, dropped, goals)
 
