@@ -13,6 +13,7 @@ the rate says how often the model invents one).
 import atexit
 import os
 import re
+import tempfile
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -49,6 +50,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Item
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
+from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -102,6 +104,12 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             outcome = await remember(db, keyring, user_id, candidate, actor="user")
             assert outcome.fact_id is not None
             facts[f.key] = outcome.fact_id
+        with tempfile.TemporaryDirectory() as blobs:  # chat reads the text, never the file
+            for document in scenario.documents:
+                await store_document(
+                    db, keyring, LocalBlobStore(Path(blobs)), user_id, name=document.name,
+                    mime="text/plain", data=document.text.encode(), mine=False,
+                )  # fmt: skip
     if scenario.events:
         google = FakeGoogleCalendar()
         for n, event in enumerate(scenario.events):
@@ -289,7 +297,8 @@ def _results(messages: list[ModelMessage]) -> int:
 
 
 def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
-    """Replaces "{item:key}" and "{fact:key}" with the ids the prompt shows for those seeds."""
+    """Replaces "{item:key}", "{fact:key}" and "{doc:key}" with the ids the prompt or a tool
+    result shows for those seeds."""
     if not isinstance(value, str) or not value.startswith("{"):
         return value
     kind, key = value.strip("{}").split(":")
@@ -297,6 +306,9 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
     if kind == "item":
         title = next(i.title for i in scenario.items if i.key == key)
         found = re.search(rf"\[item ([0-9a-f-]{{36}})\] \w+: {re.escape(title)}", prompt)
+    elif kind == "doc":
+        name = next(d.name for d in scenario.documents if d.key == key)
+        found = re.search(rf"\[document ([0-9a-f-]{{36}})\] {re.escape(name)}", prompt)
     else:
         fact = next(f for f in scenario.facts if f.key == key)
         found = re.search(rf"\[([0-9a-f-]{{36}})\] [^:\n]+: [^\n]*{re.escape(fact.value)}", prompt)
