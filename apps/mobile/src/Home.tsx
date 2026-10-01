@@ -111,6 +111,7 @@ export function Home({
             notifier={notifier}
             incoming={incoming}
             onIncomingTaken={() => setIncoming(null)}
+            onOpen={setTab}
             onSignOut={() =>
               void run(async () => {
                 await notifier?.clear()

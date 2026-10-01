@@ -55,5 +55,5 @@ Not decided here, and left for the founder ([open questions](../plan/open-questi
 ## As built (2026-10-01)
 
 Migration 0025, `pa_sakha_core.questions`, the `ask` tier in the policy engine, `GET /v1/questions` and `POST /v1/questions/answers`, the card on the web and Android chat screens, and three clarify scenarios in the trajectories suite.
-Since then: `GET /v1/inbox` and the "Needs you" strip on the web Today page.
-Not built yet: a consequence line per answer, "ask me later", questions raised by workflows, the inbox on Android, the desktop pill, and push.
+Since then: `GET /v1/inbox` and the "Needs you" strip on the web and Android Today screens.
+Not built yet: a consequence line per answer, "ask me later", questions raised by workflows, the desktop pill, and push.

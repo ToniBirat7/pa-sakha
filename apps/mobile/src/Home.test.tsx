@@ -188,6 +188,29 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       })
     }),
     questions: jest.fn(() => Promise.resolve(asked)),
+    inbox: jest.fn(() =>
+      Promise.resolve({
+        questions: asked,
+        approvals: cards,
+        to_confirm: facts.filter((f) => f.status === 'pending'),
+      }),
+    ),
+    coverage: jest.fn(() =>
+      Promise.resolve<Schemas['CoverageLine'][]>([
+        {
+          area: 'Goals and projects',
+          state: 'told',
+          says: '1 goal.',
+          as_of: '2026-09-28T09:00:00Z',
+        },
+        {
+          area: 'Money',
+          state: 'not_seen',
+          says: 'I do not see your bank, wallet or card. I know only the amounts you tell me.',
+          as_of: null,
+        },
+      ]),
+    ),
     answer: jest.fn((id: string, chosen: string[], other: string | null, skip = false) => {
       asked = asked.filter((q) => q.id !== id)
       if (skip) return Promise.resolve(null)
@@ -517,6 +540,26 @@ describe('Questions', () => {
     expect(await screen.findByText('Which meeting should I move?')).toBeOnTheScreen()
   }
 
+  it('points from Today to what waits, and stops once it is answered', async () => {
+    const session = fakeSession(signedIn)
+    session.ask()
+    render(<Home session={session} />)
+    expect(await screen.findByText('1 question.')).toBeOnTheScreen()
+    expect(
+      screen.getByText('1 thing Sakha read from what you said and is not sure of.'),
+    ).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Answer in Chat' }))
+    expect(await screen.findByText('Which meeting should I move?')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('radio', { name: 'The dentist on Tuesday' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Answer: Which meeting' }))
+    expect(await screen.findByText('Done: The dentist on Tuesday.')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('tab', { name: 'Today' }))
+    expect(await screen.findByRole('button', { name: 'Check in Memory' })).toBeOnTheScreen()
+    await waitFor(() => expect(screen.queryByText('1 question.')).toBeNull())
+    fireEvent.press(screen.getByRole('button', { name: 'Check in Memory' }))
+    expect(await screen.findByText('Is this right?')).toBeOnTheScreen()
+  })
+
   it('answers a question by picking one of the answers offered', async () => {
     const session = fakeSession(signedIn)
     session.ask()
@@ -579,6 +622,14 @@ describe('Memory', () => {
     expect(screen.getByText('Work')).toBeOnTheScreen()
     expect(screen.getByText('Nepa Wholesale')).toBeOnTheScreen()
     expect(screen.getByRole('tab', { name: 'Memory' })).toBeSelected()
+  })
+
+  it('says what Sakha can see and what it does not look at', async () => {
+    await openMemory()
+    expect(screen.getByText('What Sakha can see')).toBeOnTheScreen()
+    expect(screen.getByText('Goals and projects: You told me')).toBeOnTheScreen()
+    expect(screen.getByText('Money: Not seen')).toBeOnTheScreen()
+    expect(screen.getByText(/I do not see your bank, wallet or card/)).toBeOnTheScreen()
   })
 
   it('confirms a guess', async () => {

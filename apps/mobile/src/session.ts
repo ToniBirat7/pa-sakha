@@ -228,6 +228,16 @@ export class Session {
     return out.turn ?? null
   }
 
+  /** Everything that waits for the person: questions, approvals, facts to confirm. */
+  async inbox(): Promise<Schemas['InboxOut']> {
+    return need(await this.authed(() => this.api.GET('/v1/inbox')))
+  }
+
+  /** What Sakha sees, was told, and does not look at (ADR 0029). */
+  async coverage(): Promise<Schemas['CoverageLine'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/memory/coverage')))
+  }
+
   /** Today's rituals, every open item, and the day's calendar (empty until connected). */
   async today(): Promise<Today> {
     const [rituals, items, events] = await Promise.all([

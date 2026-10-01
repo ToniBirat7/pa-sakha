@@ -11,6 +11,7 @@ export {
   uploadDocument,
 } from './documents'
 export { fetchHealth, type Health } from './health'
+export { seenLabel, waitingLines } from './inbox'
 export {
   deletedSummary,
   dueLabel,

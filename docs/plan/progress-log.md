@@ -189,17 +189,23 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 90. Phase C is on GitHub as #121 to #126.
 91. One inbox (C1, ADR 0031): `GET /v1/inbox` returns the questions asked, the actions waiting for approval and the facts read but not confirmed; Today on the web shows them as "Needs you" with a link to where each is answered, and the strip goes when nothing waits (browser test).
 
+### Android catches up, and the stack
+
+92. Android shows what waits and what is seen (C1 and C3): Today has the "Needs you" card with a button to Chat for questions and approvals and to Memory for facts to confirm, and it goes when nothing waits; Memory opens with "What Sakha can see", every area with its state. The wording for both lives once in `@pa-sakha/ts-core` (`waitingLines`, `seenLabel`), so web and phone say the same thing. Tested in jest (61 tests); not seen on a device.
+93. The production-shaped stack smoke passes with migrations 0025 to 0027 (`tools/check.sh stack`), after the home partition had room again (7.9 GB free before the builds, 6.6 GB after).
+94. A second pasted review arrived with recommended answers to Q-39 to Q-42. It is input, not a decision: the four questions stay open until the founder answers in their own words. Checked against the repository: it gave the running trial as 58 cases (it is 60), and its advice to delete the Rust build folder and move it to `/tmp` was not followed (the folder is a cache the desktop checks would rebuild from nothing, and `/tmp` is memory, emptied at every restart).
+
 ### End of the evening session
 
 - Phase B: 0 of 9 closed; B5 gains the question card, the safety bars gain the cross-turn rule. Phase C is new (#121 to #126): C1, C2 and C3 have their first slices.
 - Not verified: the question card on a real phone; `ask_user` on the fallback models (the trials were 88% and 96% Gemini); three trials of anything.
-- No release: the production-shaped stack smoke was not run with migrations 0025 to 0027, because the home partition had 3.8 GB free and the image builds need more. v0.8.0 waits for that smoke.
+- The stack smoke has since passed (item 93), so v0.8.0 is no longer blocked by it.
 - From the audit, not yet done, in order: a turn that survives a crash; an explicit workflow version; chat read into memory (Q-41); versions and rollback of derived memory.
 - Founder: Q-39 to Q-42 (four decision records to accept, with the choices inside them); the earlier list is unchanged.
 - Resume here, in order:
     1. Read the last trajectories trial (60 cases, from clean commit a4a5de3) and promote it if it is fit.
-    2. C1 (#121): the question card in the pill, the inbox on Android, the evening confirmations as a sheet.
-    3. C3 (#123): facts labelled by life area at extraction, with a dumps trial; the "does not assume" suite; the map on Android.
+    2. C1 (#121): the question card in the pill, the evening confirmations as a sheet.
+    3. C3 (#123): facts labelled by life area at extraction, with a dumps trial; the "does not assume" suite.
     4. C2 (#122): the workflow version with a redeploy test on the stack, then the turn as a workflow.
     5. Day 6's earlier list, items 2, 3, 5 and 6 (dumps and Maya on fresh quota, a real page through `links.fetch` with the founder's permission, gpt-oss on dumps, screenshots).
 

@@ -5,6 +5,7 @@ import {
   keptNote,
   kindLabel,
   type Schemas,
+  waitingLines,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native'
@@ -16,7 +17,16 @@ import { useTheme } from './theme'
 
 export type TodaySession = Pick<
   Session,
-  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget' | 'settings' | 'pick' | 'keep'
+  | 'today'
+  | 'act'
+  | 'accept'
+  | 'capture'
+  | 'settle'
+  | 'forget'
+  | 'settings'
+  | 'pick'
+  | 'keep'
+  | 'inbox'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -29,12 +39,15 @@ export function Today({
   notifier,
   incoming,
   onIncomingTaken,
+  onOpen,
 }: {
   session: TodaySession
   onSignOut: () => void
   notifier?: Notifier | undefined
   incoming?: Incoming | null
   onIncomingTaken?: () => void
+  /** Goes to the tab where what waits is answered. */
+  onOpen?: (tab: 'chat' | 'memory') => void
 }) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
@@ -49,6 +62,7 @@ export function Today({
   const [error, setError] = useState('')
   const [file, setFile] = useState<DeviceFile | null>(null) // chosen, not yet kept
   const [mine, setMine] = useState(false)
+  const [waits, setWaits] = useState({ chat: '', memory: '' })
   const box = useRef<TextInput>(null)
 
   // Shared text is someone else's words until the person reads it and presses Send: it goes
@@ -71,6 +85,11 @@ export function Today({
       setEvents(today.events)
       setLoaded(true)
       setError('')
+      // What waits is a pointer to the other tabs: Today still shows if it cannot be read.
+      void session
+        .inbox()
+        .then((inbox) => setWaits(waitingLines(inbox)))
+        .catch(() => {})
       // Best effort: a refused permission or an offline phone never blocks Today.
       if (notifier) {
         void session
@@ -197,6 +216,26 @@ export function Today({
       >
         Today
       </Text>
+      {waits.chat || waits.memory ? (
+        <Card accent title="Needs you">
+          {waits.chat ? (
+            <>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.chat}</Text>
+              <Button variant="secondary" label="Answer in Chat" onPress={() => onOpen?.('chat')} />
+            </>
+          ) : null}
+          {waits.memory ? (
+            <>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.memory}</Text>
+              <Button
+                variant="secondary"
+                label="Check in Memory"
+                onPress={() => onOpen?.('memory')}
+              />
+            </>
+          ) : null}
+        </Card>
+      ) : null}
       <TextInput
         ref={box}
         accessibilityLabel="Capture"

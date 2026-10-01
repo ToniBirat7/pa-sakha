@@ -1,4 +1,11 @@
-import { dayLabel, domainTitle, historyLine, type Schemas, sourceLine } from '@pa-sakha/ts-core'
+import {
+  dayLabel,
+  domainTitle,
+  historyLine,
+  type Schemas,
+  seenLabel,
+  sourceLine,
+} from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
@@ -7,7 +14,7 @@ import { useTheme } from './theme'
 
 export type MemorySession = Pick<
   Session,
-  'knowledge' | 'why' | 'correct' | 'confirm' | 'deleteFact' | 'audit' | 'pages'
+  'knowledge' | 'why' | 'correct' | 'confirm' | 'deleteFact' | 'audit' | 'pages' | 'coverage'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -20,6 +27,7 @@ export function Memory({ session }: { session: MemorySession }) {
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
   const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
   const [pages, setPages] = useState<Schemas['PageOut'][]>([])
+  const [seen, setSeen] = useState<Schemas['CoverageLine'][]>([])
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -27,11 +35,13 @@ export function Memory({ session }: { session: MemorySession }) {
 
   const load = useCallback(async () => {
     try {
-      const [memory, did, compiled] = await Promise.all([
+      const [memory, did, compiled, map] = await Promise.all([
         session.knowledge(),
         session.audit(),
         session.pages(),
+        session.coverage(),
       ])
+      setSeen(map)
       setKnown(memory)
       setAudit(did)
       setPages(compiled)
@@ -142,6 +152,23 @@ export function Memory({ session }: { session: MemorySession }) {
             <Text key={h.version} style={muted}>
               {historyLine(h)}
             </Text>
+          ))}
+        </Card>
+      ) : null}
+      {seen.length ? (
+        <Card title="What Sakha can see">
+          <Text style={muted}>
+            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
+            instead of guessing.
+          </Text>
+          {seen.map((line) => (
+            <View key={line.area}>
+              <Text style={{ ...body, fontWeight: '600' }}>
+                {line.area}: {seenLabel(line.state)}
+              </Text>
+              <Text style={body}>{line.says}</Text>
+              {line.as_of ? <Text style={muted}>Latest: {dayLabel(line.as_of)}.</Text> : null}
+            </View>
           ))}
         </Card>
       ) : null}

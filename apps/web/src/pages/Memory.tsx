@@ -1,4 +1,4 @@
-import { dayLabel, domainTitle, historyLine, sourceLine } from '@pa-sakha/ts-core'
+import { dayLabel, domainTitle, historyLine, seenLabel, sourceLine } from '@pa-sakha/ts-core'
 import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
@@ -10,12 +10,12 @@ type Audit = Schemas['AuditOut']
 type PageOut = Schemas['PageOut']
 type Seen = Schemas['CoverageLine']
 
-// How each state of the coverage map reads, and how loud it is.
-const STATE: Record<Seen['state'], [string, 'success' | 'accent' | 'neutral']> = {
-  live: ['Live', 'success'],
-  snapshot: ['As you gave it', 'accent'],
-  told: ['You told me', 'accent'],
-  not_seen: ['Not seen', 'neutral'],
+// How loud each state of the coverage map is.
+const TONE: Record<Seen['state'], 'success' | 'accent' | 'neutral'> = {
+  live: 'success',
+  snapshot: 'accent',
+  told: 'accent',
+  not_seen: 'neutral',
 }
 
 export function Memory() {
@@ -155,7 +155,7 @@ export function Memory() {
               <li key={line.area} className="ps-item">
                 <span className="ps-item-text">
                   <strong>{line.area}</strong>
-                  <Badge tone={STATE[line.state][1]}>{STATE[line.state][0]}</Badge>
+                  <Badge tone={TONE[line.state]}>{seenLabel(line.state)}</Badge>
                   <br />
                   {line.says}
                   {line.as_of ? (

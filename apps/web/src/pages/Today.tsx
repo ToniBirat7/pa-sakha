@@ -10,6 +10,7 @@ import {
   linkName,
   tomorrowMorning,
   uploadDocument,
+  waitingLines,
 } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
@@ -22,8 +23,6 @@ type Dump = Schemas['DumpOut']
 type CalendarEvent = Schemas['CalendarEventOut']
 type Doc = Schemas['DocumentOut']
 type Inbox = Schemas['InboxOut']
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -180,28 +179,21 @@ export function Today() {
     }
   }
 
+  const waits = inbox ? waitingLines(inbox) : { chat: '', memory: '' }
+
   return (
     <>
       <h1 className="app-title">Today</h1>
-      {inbox && inbox.questions.length + inbox.approvals.length + inbox.to_confirm.length > 0 ? (
+      {waits.chat || waits.memory ? (
         <Card title="Needs you" tone="accent" label="Needs you">
-          {inbox.questions.length + inbox.approvals.length > 0 ? (
+          {waits.chat ? (
             <p>
-              {[
-                inbox.questions.length ? plural(inbox.questions.length, 'question') : '',
-                inbox.approvals.length
-                  ? `${plural(inbox.approvals.length, 'action')} waiting for your approval`
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(' and ')}
-              . <Link to="/chat">Answer in Chat</Link>
+              {waits.chat} <Link to="/chat">Answer in Chat</Link>
             </p>
           ) : null}
-          {inbox.to_confirm.length ? (
+          {waits.memory ? (
             <p>
-              {plural(inbox.to_confirm.length, 'thing')} Sakha read from what you said and is not
-              sure of. <Link to="/memory">Check in Memory</Link>
+              {waits.memory} <Link to="/memory">Check in Memory</Link>
             </p>
           ) : null}
         </Card>
