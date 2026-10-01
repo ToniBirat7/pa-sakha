@@ -1,6 +1,6 @@
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorText, must, type Schemas, zone } from '../api'
+import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
@@ -88,7 +88,11 @@ export function Chat() {
     setBusy(true)
     setError('')
     try {
-      await shown(await must(api.POST('/v1/chat', { body: { text: said, timezone: zone } })))
+      // A dropped connection sends the same id again, so it is still one message.
+      const turn = await sendOnce((id) =>
+        must(api.POST('/v1/chat', { body: { text: said, timezone: zone, id } })),
+      )
+      await shown(turn)
       setText('')
     } catch (e) {
       setError(errorText(e))

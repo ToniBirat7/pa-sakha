@@ -617,6 +617,19 @@
       },
       "DumpIn": {
         "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Made by the client for this capture. Sent again (a retry, an offline queue), it returns the first capture and stores no second one",
+            "title": "Id"
+          },
           "source": {
             "default": "app",
             "maxLength": 32,
@@ -1716,6 +1729,19 @@
             ],
             "description": "Pasted or forwarded content, untrusted",
             "title": "Forwarded"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Made by the client for this message. Sent again (a retry after no answer), it returns the first reply and starts no second turn",
+            "title": "Id"
           },
           "text": {
             "maxLength": 8000,

@@ -11,10 +11,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.db.events import append_event
+from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Direction, Event, Extraction, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
@@ -36,6 +40,11 @@ class DumpIn(BaseModel):
     text: Said = Field(min_length=1, max_length=20_000)
     timezone: str = Field(description="IANA time zone of the device, for example Asia/Kathmandu")
     source: str = Field(default="app", min_length=1, max_length=32, pattern=r"^[a-z0-9_-]+$")
+    id: UUID | None = Field(
+        default=None,
+        description="Made by the client for this capture. Sent again (a retry, an offline "
+        "queue), it returns the first capture and stores no second one",
+    )
 
     @field_validator("timezone")
     @classmethod
@@ -86,23 +95,33 @@ async def create_dump(
 ) -> DumpOut:
     crisis = is_crisis(body.text)
     minor = not crisis and is_minor_signal(body.text)
-    async with user_session(sessions, principal.user_id) as session:
-        event_id = await append_event(
-            session,
-            keyring,
-            principal.user_id,
-            source=body.source,
-            trust="user_direct",
-            text=body.text,
-        )
-        if crisis:
-            await record_paused(session, principal.user_id, event_id)
-            await record_crisis(session, "dump", "rules")
-        if minor:
-            await record_paused(session, principal.user_id, event_id, "minor")
-            await restrict_minor(session, principal.user_id)
-        if not crisis and not minor:
-            await mark_engaged(session, principal.user_id, datetime.now(UTC))
+    try:
+        async with user_session(sessions, principal.user_id) as session:
+            if body.id is not None and (first := await _arrived(session, body.id)):
+                return await _again(session, keyring, principal.user_id, first, body.timezone)
+            event_id = await append_event(
+                session,
+                keyring,
+                principal.user_id,
+                source=body.source,
+                trust="user_direct",
+                text=body.text,
+                client_id=body.id,
+            )
+            if crisis:
+                await record_paused(session, principal.user_id, event_id)
+                await record_crisis(session, "dump", "rules")
+            if minor:
+                await record_paused(session, principal.user_id, event_id, "minor")
+                await restrict_minor(session, principal.user_id)
+            if not crisis and not minor:
+                await mark_engaged(session, principal.user_id, datetime.now(UTC))
+    except IntegrityError:  # the same id arrived twice at once: the other arrival stored it
+        async with user_session(sessions, principal.user_id) as session:
+            first = await _arrived(session, body.id) if body.id is not None else None
+            if first is None:
+                raise
+            return await _again(session, keyring, principal.user_id, first, body.timezone)
     if crisis:
         return DumpOut(id=event_id, status="paused", message=crisis_message(None))
     if minor:
@@ -118,8 +137,29 @@ async def get_dump(
     async with user_session(sessions, principal.user_id) as session:
         if await session.get(Event, event_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "dump not found")
-        row = await session.get(Extraction, event_id)
-        items = await load_items(session, keyring, principal.user_id, event_id=event_id)
+        return await _state(session, keyring, principal.user_id, event_id)
+
+
+async def _arrived(session: AsyncSession, client_id: UUID) -> UUID | None:
+    """The capture a client already sent under this id, if any (row-level security keeps it
+    to the caller's own)."""
+    return await session.scalar(select(Event.id).where(Event.client_id == client_id))
+
+
+async def _again(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, timezone: str
+) -> DumpOut:
+    """A capture that arrived before: its state now. If the first arrival stored it and died
+    before queuing the sort, this one queues it (once per capture, by the workflow's id)."""
+    state = await _state(session, keyring, user_id, event_id)
+    if state.status == "queued":
+        await workflows.enqueue_extraction(user_id, event_id, timezone)
+    return state
+
+
+async def _state(session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID) -> DumpOut:
+    row = await session.get(Extraction, event_id)
+    items = await load_items(session, keyring, user_id, event_id=event_id)
     if row is None:
         return DumpOut(id=event_id, status="queued", message="Got it.")
     result = result_of(row)

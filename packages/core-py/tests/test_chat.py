@@ -459,6 +459,64 @@ async def test_an_unclear_request_is_asked_and_the_answer_comes_back(
         assert len(list(await db.scalars(select(Item)))) == 1
 
 
+async def test_a_message_sent_again_with_its_id_is_one_turn(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A retry after no answer returns the first reply and runs nothing twice (ADR 0030)."""
+    user = await create_account(sessions, keyring)
+    sent = uuid7()
+
+    def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("add_item", {"title": "Buy milk"})], {}
+        return [], {"reply": "Added."}
+
+    script = Script(plan)
+    for _ in range(2):
+        result = await take_turn(
+            _runtime(sessions, script), sessions, keyring, user, "Add buy milk", KTM,
+            now=NOW, client_id=sent,
+        )  # fmt: skip
+        assert result.reply == "Added." and not result.held
+    assert len(script.prompts) == 1
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Item)))) == 1
+        assert [m.role for m in await history(db, keyring, user, 10)] == ["user", "assistant"]
+
+    # Held while every model was busy: the retry says so again, and once the late answer
+    # has come, the retry returns that.
+    held = uuid7()
+
+    def no_model(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            raise ModelHTTPError(429, endpoint.model, "every key is resting")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    busy = LlmRuntime(Router(load_registry(), settings, no_model), sessions)
+    first = await take_turn(
+        busy, sessions, keyring, user, "And tomorrow?", KTM,
+        now=NOW + timedelta(minutes=1), client_id=held,
+    )  # fmt: skip
+    assert first.held and first.retry
+    again = await take_turn(
+        busy, sessions, keyring, user, "And tomorrow?", KTM,
+        now=NOW + timedelta(minutes=2), client_id=held,
+    )  # fmt: skip
+    assert again.held and again.reply == first.reply and not again.retry
+    late = await answer_held(
+        _runtime(sessions, Script(_say("Tomorrow: the dentist."))), sessions, keyring, user, KTM,
+        now=NOW + timedelta(minutes=3),
+    )  # fmt: skip
+    assert late is not None
+    after = await take_turn(
+        busy, sessions, keyring, user, "And tomorrow?", KTM,
+        now=NOW + timedelta(minutes=4), client_id=held,
+    )  # fmt: skip
+    assert after.reply == "Tomorrow: the dentist." and not after.held
+
+
 async def test_forwarded_instructions_never_fire_a_tool(
     sessions: Sessions, keyring: Keyring
 ) -> None:

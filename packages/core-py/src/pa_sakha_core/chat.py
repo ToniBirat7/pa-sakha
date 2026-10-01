@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import Guard
@@ -245,6 +246,7 @@ async def _store(
     disclosed: bool = False,
     crisis: bool = False,
     kind: str = "chat",
+    client_id: UUID | None = None,
 ) -> None:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
@@ -258,9 +260,54 @@ async def _store(
             crisis=crisis,
             kind=kind,
             content=sealed,
+            client_id=client_id,
         )
     )
     await db.flush()
+
+
+STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the conversation."
+
+
+async def _answered(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
+) -> TurnResult | None:
+    """What the message a client sent under `client_id` got, if it has arrived before: the
+    latest reply before the person's next message. A client that did not hear back sends the
+    same id again, and must get the first turn's answer and not a second turn (ADR 0030)."""
+    sent = await db.scalar(
+        select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
+    )
+    if sent is None:
+        return None
+    after = await db.scalars(
+        select(Message)
+        .where(
+            Message.user_id == user_id,
+            tuple_(Message.created_at, Message.id) > (sent.created_at, sent.id),
+        )
+        .order_by(Message.created_at, Message.id)
+        .limit(8)
+    )
+    reply: Message | None = None
+    for row in after:
+        if row.role == "user":
+            break
+        if row.kind in ("chat", "held", "chat:late"):
+            reply = row
+    if reply is None:  # the first arrival is still running, or died before it answered
+        return TurnResult(STILL_ANSWERING, None, held=True)
+    content = await Sealer(db, keyring, user_id).open(
+        MessageContent, "messages", reply.id, reply.content
+    )
+    return TurnResult(
+        content.text,
+        None,
+        crisis=reply.crisis,
+        held=reply.kind == "held",
+        approvals=content.approvals,
+        tainted=content.tainted,
+    )
 
 
 def _agent_tools(
@@ -444,27 +491,37 @@ async def take_turn(
     now: datetime | None = None,
     late: bool = False,
     tainted: bool = False,
+    client_id: UUID | None = None,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
     that carries words someone else may have steered (the answer to a question asked after
-    untrusted content was read): the turn's actions then need approval."""
+    untrusted content was read): the turn's actions then need approval. `client_id` is the
+    id the client made for this message: sent again, it returns what the first arrival got."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
     if forwarded is not None:
         forwarded, _ = visible(forwarded)
-    async with user_session(sessions, user_id) as db:
-        disclose = await _disclosure_due(db, user_id, now)
-        if not late:
-            await _store(
-                db,
-                keyring,
-                user_id,
-                "user",
-                MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
-                at=now,
-            )
+    try:
+        async with user_session(sessions, user_id) as db:
+            if client_id is not None and (
+                again := await _answered(db, keyring, user_id, client_id)
+            ):
+                return again
+            disclose = await _disclosure_due(db, user_id, now)
+            if not late:
+                await _store(
+                    db,
+                    keyring,
+                    user_id,
+                    "user",
+                    MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
+                    at=now,
+                    client_id=client_id,
+                )
+    except IntegrityError:  # the same id arrived twice at once: the other arrival answers
+        return TurnResult(STILL_ANSWERING, None, held=True)
     disclosure = DISCLOSURE if disclose else None
 
     async def answer(reply: str, **flags: Any) -> TurnResult:

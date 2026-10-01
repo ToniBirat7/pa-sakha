@@ -243,6 +243,8 @@ describe('a signed-in session', () => {
       text: 'call Sita about rent',
       timezone: 'Asia/Kathmandu',
       source: 'android',
+      // Made on the phone, so a retry after a dropped connection is the same capture.
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     expect(dump?.auth).toBe('Bearer access-1')
   })

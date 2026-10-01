@@ -36,6 +36,17 @@ class Base(DeclarativeBase):
     pass
 
 
+def _once_per_client(table: str) -> Index:
+    """A client-made id arrives once per user: the second arrival is a retry (ADR 0030)."""
+    return Index(
+        f"uq_{table}_user_id_client_id",
+        "user_id",
+        "client_id",
+        unique=True,
+        postgresql_where=text("client_id IS NOT NULL"),
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -103,6 +114,7 @@ class Event(Base):
         CheckConstraint(
             "trust IN (" + ", ".join(f"'{t}'" for t in TRUST_LEVELS) + ")", name="trust_level"
         ),
+        _once_per_client("events"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -113,6 +125,8 @@ class Event(Base):
     source: Mapped[str] = mapped_column(Text)
     trust: Mapped[str] = mapped_column(Text)
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # Made by the client before sending, so a retry finds the first arrival (ADR 0030).
+    client_id: Mapped[UUID | None] = mapped_column()
 
 
 class ModelCall(Base):
@@ -510,6 +524,7 @@ class Message(Base):
     __table_args__ = (
         _check("role", MESSAGE_ROLES),
         Index("ix_messages_user_id_created_at", "user_id", "created_at"),
+        _once_per_client("messages"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -521,6 +536,7 @@ class Message(Base):
     disclosed: Mapped[bool] = mapped_column(server_default=text("false"))  # carried the AI notice
     crisis: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    client_id: Mapped[UUID | None] = mapped_column()  # as on events
 
 
 # Rituals and nudges (#29). Times are local to the user's time zone.

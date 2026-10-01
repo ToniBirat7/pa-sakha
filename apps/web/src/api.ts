@@ -1,6 +1,7 @@
-import { createApi, type Schemas } from '@pa-sakha/ts-core'
+import { createApi, type Schemas, sendOnce } from '@pa-sakha/ts-core'
 
 export type { Schemas }
+export { sendOnce }
 
 // Same origin as the page (Vite proxies /v1), so the session cookie does the signing in.
 export const api = createApi({ baseUrl: '' })

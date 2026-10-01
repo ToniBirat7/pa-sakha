@@ -203,6 +203,31 @@ async def test_the_same_dump_is_never_sorted_twice(dumps: DumpApi) -> None:
     assert len(dumps.calls) == before
 
 
+async def test_a_capture_sent_again_with_its_id_is_one_capture(dumps: DumpApi) -> None:
+    """A client that did not hear back sends the same id again (ADR 0030): one event, one
+    sort, the same answer; another person's use of that id is a capture of their own."""
+    headers = await dumps.api.adult("user_retrier")
+    body = {"text": DUMP, "timezone": KTM, "id": "01999999-0000-7000-8000-000000000001"}
+    first = (await dumps.api.client.post("/v1/dumps", headers=headers, json=body)).json()
+    again = (await dumps.api.client.post("/v1/dumps", headers=headers, json=body)).json()
+    assert again["id"] == first["id"] != body["id"]  # the row id stays the server's
+    done = await _settled(dumps.api, headers, first["id"])
+    sorted_once = len(dumps.calls)
+    later = (await dumps.api.client.post("/v1/dumps", headers=headers, json=body)).json()
+    assert (later["id"], later["status"], later["message"]) == (
+        first["id"], "done", done["message"],
+    )  # fmt: skip
+    await asyncio.sleep(1.5)
+    assert len(later["items"]) == 2 and len(dumps.calls) == sorted_once
+    listed = (await dumps.api.client.get("/v1/items", headers=headers)).json()
+    assert len(listed) == 2
+
+    other = await dumps.api.adult("user_other_retrier")
+    theirs = (await dumps.api.client.post("/v1/dumps", headers=other, json=body)).json()
+    assert theirs["id"] != first["id"] and theirs["status"] == "queued"
+    await _settled(dumps.api, other, theirs["id"])  # leave nothing sorting for the next test
+
+
 async def test_crisis_language_gets_the_fixed_message_and_no_workflow(dumps: DumpApi) -> None:
     headers = await dumps.api.adult("user_crisis")
     before = len(dumps.calls)

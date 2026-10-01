@@ -18,6 +18,7 @@ async def append_event(
     trust: Trust,
     text: str,
     occurred_at: datetime | None = None,
+    client_id: UUID | None = None,
 ) -> UUID:
     """Append an immutable raw event with its text sealed under the user's current key.
     `occurred_at` is when it happened, if not now (an import, a replayed history). Characters
@@ -29,7 +30,14 @@ async def append_event(
     content = seal(
         dek, version, text.encode(), aad=field_aad(user_id, "events", "content", event_id)
     )
-    event = Event(id=event_id, user_id=user_id, source=source, trust=trust, content=content)
+    event = Event(
+        id=event_id,
+        user_id=user_id,
+        source=source,
+        trust=trust,
+        content=content,
+        client_id=client_id,
+    )
     if occurred_at is not None:
         event.occurred_at = occurred_at
     session.add(event)

@@ -1159,6 +1159,11 @@ export interface components {
         /** DumpIn */
         DumpIn: {
             /**
+             * Id
+             * @description Made by the client for this capture. Sent again (a retry, an offline queue), it returns the first capture and stores no second one
+             */
+            id?: string | null;
+            /**
              * Source
              * @default app
              */
@@ -1628,6 +1633,11 @@ export interface components {
              * @description Pasted or forwarded content, untrusted
              */
             forwarded?: string | null;
+            /**
+             * Id
+             * @description Made by the client for this message. Sent again (a retry after no answer), it returns the first reply and starts no second turn
+             */
+            id?: string | null;
             /** Text */
             text: string;
             /**

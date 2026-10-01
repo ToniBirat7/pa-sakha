@@ -26,6 +26,11 @@ class TurnIn(BaseModel):
     forwarded: str | None = Field(
         default=None, max_length=50_000, description="Pasted or forwarded content, untrusted"
     )
+    id: UUID | None = Field(
+        default=None,
+        description="Made by the client for this message. Sent again (a retry after no "
+        "answer), it returns the first reply and starts no second turn",
+    )
 
     @field_validator("timezone")
     @classmethod
@@ -75,11 +80,12 @@ async def run_turn(
     forwarded: str | None = None,
     *,
     tainted: bool = False,
+    client_id: UUID | None = None,
 ) -> TurnOut:
     """One turn from something the person said, typed or picked on a question card."""
     result = await take_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
-        forwarded=forwarded, tainted=tainted,
+        forwarded=forwarded, tainted=tainted, client_id=client_id,
     )  # fmt: skip
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
@@ -110,8 +116,9 @@ async def chat(
     runtime: RuntimeDep,
 ) -> TurnOut:
     return await run_turn(
-        principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded
-    )
+        principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+        client_id=body.id,
+    )  # fmt: skip
 
 
 @router.get("/v1/chat")

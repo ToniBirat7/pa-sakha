@@ -13,7 +13,7 @@ import {
 } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errorText, must, type Schemas, zone } from '../api'
+import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
 
 type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']
@@ -77,7 +77,10 @@ export function Today() {
     setError('')
     setUndone('')
     try {
-      await follow(await must(api.POST('/v1/dumps', { body: { text, timezone: zone } })))
+      // A dropped connection sends the same id again, so it is still one capture.
+      await follow(
+        await sendOnce((id) => must(api.POST('/v1/dumps', { body: { text, timezone: zone, id } }))),
+      )
       await load()
     } catch (e) {
       setError(errorText(e))

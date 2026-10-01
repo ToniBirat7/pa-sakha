@@ -3,6 +3,7 @@ import {
   createApi,
   type DeviceFile,
   type Schemas,
+  sendOnce,
   tomorrowMorning,
   uploadDocument,
 } from '@pa-sakha/ts-core'
@@ -133,10 +134,13 @@ export class Session {
   }
 
   async capture(text: string): Promise<Schemas['DumpOut']> {
-    const { data } = await this.authed(() =>
-      this.api.POST('/v1/dumps', {
-        body: { text, timezone: this.platform.timezone(), source: PLATFORM },
-      }),
+    // A dropped connection sends the same id again, so it is still one capture (ADR 0030).
+    const { data } = await sendOnce((id) =>
+      this.authed(() =>
+        this.api.POST('/v1/dumps', {
+          body: { text, timezone: this.platform.timezone(), source: PLATFORM, id },
+        }),
+      ),
     )
     if (!data) throw new Error('Sakha could not save that. Try again.')
     return data
@@ -181,8 +185,12 @@ export class Session {
   /** One chat turn. A reply held while every model is busy comes later as a `chat:late`
    * message in the conversation. */
   async say(text: string): Promise<Schemas['TurnOut']> {
-    const body = { text, timezone: this.platform.timezone() }
-    return need(await this.authed(() => this.api.POST('/v1/chat', { body })))
+    return need(
+      await sendOnce((id) => {
+        const body = { text, timezone: this.platform.timezone(), id }
+        return this.authed(() => this.api.POST('/v1/chat', { body }))
+      }),
+    )
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */
