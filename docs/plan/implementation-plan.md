@@ -128,6 +128,15 @@ Sunita, the second persona ([progress log items 52 and 53](progress-log.md)): 11
 | One day's sales stored as a fact | Clutter, and money below high | Not a fact; sales and profit are highly sensitive | Built (c88559d) |
 | A one-off puja proposed as a goal | Goal noise | A one-off event is a task | Built (c88559d) |
 
+Maya, the third persona, a freelance designer with clients abroad (2026-10-01, [progress log items 51 to 54](progress-log.md)): 8 of 10 questions on the eval route, 16 of 17 dumps sorted, both store bars clean. On the app route the run was starved: Groq's free daily cap had been spent by the day's gate runs.
+
+| Finding | Effect | Fix | State |
+|---|---|---|---|
+| A promise is shown without who owes whom | "Pay for the logo" led her plan for three days, when the client owed her the money; "who owes me" was answered as her own debt | Chat, the plan prompt and `list_items` say "owed to the user" or "promise the user made"; the plan shows "Owed to you: ..." | Built, not yet run live |
+| Her own words about a pasted email were dropped with it | "Deal with it tomorrow" made no task, so "what should I do about the Brightleaf email?" had nothing to answer from | Extraction prompt: what the user says about a pasted message is theirs and is quoted from outside the quotation marks | Built; the task survives 4 of 5 runs (was 1 of 3), the planted address is still dropped by code every time |
+| A job with a deadline was not stored | "When is Aarohi's brochure due now?" unanswerable | None yet: the same two dumps sort correctly on their own, so it was either a fallback model or the open items in the prompt; the sim does not yet say which model sorted a dump | Open |
+| A personal dump is held for good when the only route that keeps nothing is out of quota | The panic-attack dump was never sorted | The billed route (A-30) behind it | Founder: the key |
+
 ### What is missing or weak (audit, 2026-09-30)
 
 From the two six-week runs, the provider research ([report 15 section 9](../research/15-free-tier-models.md)) and a read of the code against the plan; in order of what it costs the founder's daily use.
