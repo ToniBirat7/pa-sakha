@@ -65,26 +65,25 @@ class MessageOut(BaseModel):
     crisis: bool
 
 
-@router.post("/v1/chat")
-async def chat(
-    body: TurnIn,
+async def run_turn(
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
     keyring: KeyringDep,
     runtime: RuntimeDep,
+    text: str,
+    timezone: str,
+    forwarded: str | None = None,
+    *,
+    tainted: bool = False,
 ) -> TurnOut:
+    """One turn from something the person said, typed or picked on a question card."""
     result = await take_turn(
-        runtime,
-        sessions,
-        keyring,
-        principal.user_id,
-        body.text,
-        body.timezone,
-        forwarded=body.forwarded,
-    )
+        runtime, sessions, keyring, principal.user_id, text, timezone,
+        forwarded=forwarded, tainted=tainted,
+    )  # fmt: skip
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
-        await workflows.enqueue_late_answer(principal.user_id, body.timezone, str(minute))
+        await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
     async with user_session(sessions, principal.user_id) as db:
         await mark_engaged(db, principal.user_id, datetime.now(UTC))
         cards = [
@@ -99,6 +98,19 @@ async def chat(
         held=result.held,
         citations=[CitationOut(**asdict(c)) for c in result.citations],
         approvals=[ActionCard(**asdict(c)) for c in cards],
+    )
+
+
+@router.post("/v1/chat")
+async def chat(
+    body: TurnIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    runtime: RuntimeDep,
+) -> TurnOut:
+    return await run_turn(
+        principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded
     )
 
 

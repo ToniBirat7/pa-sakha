@@ -89,6 +89,7 @@ STUBS = {
     "own": Tool("own", "", "write_own", frozenset({"user_data"}), SendMessage, _stub),
     "send": Tool("send", "", "sensitive", frozenset({"message"}), SendMessage, _stub),
     "leaky": Tool("leaky", "", "write_own", frozenset({"email"}), SendMessage, _stub),
+    "ask": Tool("ask", "", "ask", frozenset({"none"}), SendMessage, _stub),
 }
 USER = {"to": "user", "body": "user"}
 
@@ -109,6 +110,10 @@ def test_policy_table() -> None:
     assert _decide("leaky") == "approve"
     assert _decide("own", crisis=True) == "deny"
     assert _decide("send", side_effects=5) == "deny"
+    # A question needs no approval and is not an action, but is never put in crisis mode.
+    assert _decide("ask") == "allow"
+    assert _decide("ask", tainted=True, side_effects=5) == "allow"
+    assert _decide("ask", crisis=True) == "deny"
     assert _decide("nope") == "deny"
     limited = Session(tools=frozenset({"read"}))
     assert decide(Call("own", {}, {}), STUBS, limited).verdict == "deny"

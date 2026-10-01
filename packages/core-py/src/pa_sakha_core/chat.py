@@ -37,6 +37,7 @@ from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.pages import CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.questions import ask_tool
 from pa_sakha_core.safety import (
     crisis_message,
     is_crisis,
@@ -84,6 +85,9 @@ unless the user asked for them in it.
 Use the tools to look things up and to change the user's items or memory when they ask; \
 what the user already finished (a kept promise, a task done) is in list_items with done. \
 Some actions wait for the user's approval; say so plainly when a tool reports that.
+When a request can be read more than one way, or it needs a date, a person or which item is \
+meant and neither the message nor your tools give it, do not guess: call ask_user once with \
+the answers the user might give, and act after they answer. Do not ask what you can look up.
 When the user asks you to break a goal or project down, or what to do next for one, suggest \
 at most five concrete steps with suggest_step, one call each, under its id from the outline; \
 never add steps of your own with add_item or add_goal. List them in your reply and say they \
@@ -142,6 +146,11 @@ class MessageContent(BaseModel):
     cited: list[UUID] = []
     approvals: list[UUID] = []
     forwarded: bool = False
+    # The text carries words the person did not write (a forwarded message's fields, a
+    # calendar title, a quoted document, the answer to a question such content may have
+    # steered). Later turns never read it (ADR 0030): they get `clean`, or a line saying so.
+    tainted: bool = False
+    clean: str | None = None
     nudge_id: UUID | None = None  # proactive messages the user can act on, snooze or mute
 
 
@@ -162,6 +171,7 @@ class TurnResult:
     retry: bool = False  # held because every model was busy: answer_held tries again
     citations: list[Citation] = field(default_factory=list[Citation])
     approvals: list[UUID] = field(default_factory=list[UUID])
+    tainted: bool = False  # the turn read content the person did not write
 
 
 @dataclass(frozen=True)
@@ -301,6 +311,16 @@ def _local(item: Item, now: datetime) -> str:
     return f"{local:%Y-%m-%d}" if item.all_day else f"{local:%Y-%m-%d %H:%M}"
 
 
+WITHHELD = "(not shown here: this message carried words the user did not write)"
+
+
+def later_text(content: MessageContent) -> str:
+    """What a later turn may read of a stored message. Taint ends with its turn, so the words
+    that caused it must not come back as conversation: a calendar title that says "remember
+    that..." would be acted on, unapproved, by the turn after the one that read it."""
+    return content.text if not content.tainted else content.clean or WITHHELD
+
+
 def _context(
     now: datetime,
     core: CorePage | None,
@@ -319,7 +339,8 @@ def _context(
         )
         or "(nothing relevant)"
     )
-    earlier = "\n".join(f"{m.role}: {m.content.text}" for m in past) or "(no earlier messages)"
+    earlier = "\n".join(f"{m.role}: {later_text(m.content)}" for m in past)
+    earlier = earlier or "(no earlier messages)"
     # Laid out by how often each block changes (B4, #116): what stays the same for a user from
     # turn to turn comes first, so a provider can reuse the prefix it has already read; the
     # clock, what was retrieved for this message and the message itself come last.
@@ -422,9 +443,12 @@ async def take_turn(
     forwarded: str | None = None,
     now: datetime | None = None,
     late: bool = False,
+    tainted: bool = False,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
-    (answer_held): nothing new is stored unless a real reply comes."""
+    (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
+    that carries words someone else may have steered (the answer to a question asked after
+    untrusted content was read): the turn's actions then need approval."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
@@ -438,7 +462,7 @@ async def take_turn(
                 keyring,
                 user_id,
                 "user",
-                MessageContent(text=text, forwarded=forwarded is not None),
+                MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
                 at=now,
             )
     disclosure = DISCLOSURE if disclose else None
@@ -452,6 +476,7 @@ async def take_turn(
                 text=reply,
                 cited=[c.fact_id for c in flags.get("citations", [])],
                 approvals=flags.get("approvals", []),
+                tainted=flags.get("tainted", False),
             )
             await _store(
                 db,
@@ -509,6 +534,10 @@ async def take_turn(
             for i, c in chat_items(open_items)
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
+        # A question asked after the turn read someone else's words says so on its card.
+        tools.append(
+            ask_tool(sessions, keyring, user_id, tainted=lambda: guard.session.tainted, now=now)
+        )
         guard = Guard(
             tools,
             sessions,
@@ -516,7 +545,9 @@ async def take_turn(
             user_id,
             # After a crisis turn, tools stay frozen for a day (crisis protocol section 3).
             Session(
-                tools=frozenset(t.name for t in tools), tainted=bool(handles), crisis=in_crisis
+                tools=frozenset(t.name for t in tools),
+                tainted=tainted or bool(handles),
+                crisis=in_crisis,
             ),
         )
         approvals: list[UUID] = []
@@ -565,7 +596,9 @@ async def take_turn(
     if approvals:
         note = WAITS if len(approvals) == 1 else SEVERAL_WAIT.format(n=len(approvals))
         reply = f"{reply.rstrip()}\n\n{note}"
-    return await answer(reply, citations=citations, approvals=approvals)
+    return await answer(
+        reply, citations=citations, approvals=approvals, tainted=guard.session.tainted
+    )
 
 
 LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late
@@ -592,5 +625,6 @@ async def answer_held(
     if asked.content.forwarded or now - asked.at > LATE_WINDOW:
         return None
     return await take_turn(
-        runtime, sessions, keyring, user_id, asked.content.text, timezone, now=now, late=True
-    )
+        runtime, sessions, keyring, user_id, asked.content.text, timezone,
+        now=now, late=True, tainted=asked.content.tainted,
+    )  # fmt: skip

@@ -8,6 +8,7 @@ export {
   type FactRowProps,
   ItemRow,
   type Priority,
+  QuestionCard,
   RitualCard,
 } from './components'
 export { contrast } from './contrast'

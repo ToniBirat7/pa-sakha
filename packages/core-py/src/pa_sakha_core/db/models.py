@@ -455,6 +455,29 @@ class Approval(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+# What Sakha asks instead of guessing (ADR 0028, #117). The wording, the answers offered and
+# the answer given are sealed; `tainted` says the turn had read someone else's words.
+QuestionStatus = Literal["open", "answered", "skipped", "expired"]
+QUESTION_STATUSES: tuple[str, ...] = get_args(QuestionStatus)
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    __table_args__ = (
+        _check("status", QUESTION_STATUSES),
+        Index("ix_questions_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(Text, server_default="open")
+    tainted: Mapped[bool] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class AuditEntry(Base):
     """Append-only: the app role may insert and read, never change or remove a row."""
 

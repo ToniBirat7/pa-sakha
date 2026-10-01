@@ -1,11 +1,14 @@
 import type { Schemas } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScrollView, Text, TextInput, View } from 'react-native'
-import { ApprovalCard, Button } from './components'
+import { ApprovalCard, Button, QuestionCard } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
-export type ChatSession = Pick<Session, 'conversation' | 'say' | 'approvals' | 'decide'>
+export type ChatSession = Pick<
+  Session,
+  'conversation' | 'say' | 'approvals' | 'decide' | 'questions' | 'answer'
+>
 
 // A message held while every model was busy is answered later (a `chat:late` message); the
 // API keeps trying for half an hour, so the screen looks again every few seconds until then.
@@ -19,6 +22,7 @@ export function Chat({ session }: { session: ChatSession }) {
   const { color, font, radius, space } = useTheme()
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
+  const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
   const [loaded, setLoaded] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,9 +33,14 @@ export function Chat({ session }: { session: ChatSession }) {
 
   const load = useCallback(async () => {
     try {
-      const [log, pending] = await Promise.all([session.conversation(), session.approvals()])
+      const [log, pending, questions] = await Promise.all([
+        session.conversation(),
+        session.approvals(),
+        session.questions(),
+      ])
       setMessages(log)
       setCards(pending)
+      setAsked(questions)
       setLoaded(true)
     } catch (e) {
       setError(message(e))
@@ -53,17 +62,39 @@ export function Chat({ session }: { session: ChatSession }) {
     return () => clearInterval(timer)
   }, [waiting, load])
 
+  const shown = async (turn: Schemas['TurnOut'] | null) => {
+    if (turn?.disclosure) setDisclosure(turn.disclosure)
+    setCitations(turn?.citations ?? [])
+    await load()
+  }
+
+  // What the person picks on a card is their next message: Sakha's reply comes back with it.
+  const answer = async (
+    card: Schemas['QuestionCard'],
+    chosen: string[],
+    other: string | null,
+    skip = false,
+  ) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await shown(await session.answer(card.id, chosen, other, skip))
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const send = async () => {
     const said = text.trim()
     if (!said || busy) return
     setBusy(true)
     setError('')
     try {
-      const turn = await session.say(said)
+      await shown(await session.say(said))
       setText('')
-      if (turn.disclosure) setDisclosure(turn.disclosure)
-      setCitations(turn.citations)
-      await load()
     } catch (e) {
       setError(message(e))
     } finally {
@@ -142,6 +173,15 @@ export function Chat({ session }: { session: ChatSession }) {
             </View>
           )
         })}
+        {asked.map((card) => (
+          <QuestionCard
+            key={card.id}
+            card={card}
+            busy={busy}
+            onAnswer={(chosen, other) => void answer(card, chosen, other)}
+            onSkip={() => void answer(card, [], null, true)}
+          />
+        ))}
         {disclosure ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{disclosure}</Text>
         ) : null}

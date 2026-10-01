@@ -80,6 +80,41 @@ test('compiled pages show what Sakha knows, and a delete leaves them at once', a
   await expect(pages.getByText(/name: Asha/)).toHaveCount(0)
 })
 
+// ADR 0028: an unclear request becomes a card with answers to pick from, and the pick is the
+// person's next message.
+test('an unclear request is asked as a card, and the answer picked is acted on', async ({
+  page,
+}) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Chat' }).click()
+  await page.getByLabel('Message').fill('Move my meeting to Friday')
+  await page.getByLabel('Message').press('Enter')
+  const card = page.getByRole('region', { name: 'Question: Which meeting' })
+  await expect(card.getByRole('group', { name: /Which meeting should I move\?/ })).toBeVisible()
+  const answer = card.getByRole('button', { name: 'Answer' })
+  await expect(answer).toBeDisabled()
+  await card.getByLabel('Something else', { exact: true }).check()
+  await expect(answer).toBeDisabled() // nothing written yet
+  await card.getByLabel('The review with Prakash').check()
+  await answer.click()
+  const log = page.getByRole('list', { name: 'Conversation' })
+  await expect(log.getByText('Done: The review with Prakash.')).toBeVisible()
+  await expect(card).toHaveCount(0)
+
+  // In their own words, and a card can be skipped.
+  await page.getByLabel('Message').fill('Move my meeting again')
+  await page.getByLabel('Message').press('Enter')
+  await card.getByLabel('Something else', { exact: true }).check()
+  await card.getByLabel(/^Something else: /).fill('The call with Aama')
+  await card.getByLabel(/^Something else: /).press('Enter')
+  await expect(log.getByText('Done: The call with Aama.')).toBeVisible()
+  await page.getByLabel('Message').fill('Move my meeting once more')
+  await page.getByLabel('Message').press('Enter')
+  await card.getByRole('button', { name: 'Skip' }).click()
+  await expect(card).toHaveCount(0)
+  await expect(log.getByText(/^Done: /)).toHaveCount(2)
+})
+
 test('a message held while every model is busy is answered on the page later', async ({ page }) => {
   await newUser(page)
   await page.getByRole('link', { name: 'Chat' }).click()

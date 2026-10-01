@@ -758,6 +758,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Waiting */
+        get: operations["waiting_v1_questions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/questions/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer */
+        post: operations["answer_v1_questions_answers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/rituals/today": {
         parameters: {
             query?: never;
@@ -869,6 +903,26 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** AnswerIn */
+        AnswerIn: {
+            /**
+             * Chosen
+             * @default []
+             */
+            chosen?: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Other */
+            other?: string | null;
+            /**
+             * Skip
+             * @default false
+             */
+            skip?: boolean;
+        };
         /** Answers */
         Answers: {
             /**
@@ -911,6 +965,20 @@ export interface components {
              * @default Sunday
              */
             weekly_day?: string;
+        };
+        /** AnswersIn */
+        AnswersIn: {
+            /** Answers */
+            answers: components["schemas"]["AnswerIn"][];
+            /**
+             * Timezone
+             * @description IANA time zone of the device
+             */
+            timezone: string;
+        };
+        /** AnswersOut */
+        AnswersOut: {
+            turn: components["schemas"]["TurnOut"] | null;
         };
         /** AuditOut */
         AuditOut: {
@@ -1320,6 +1388,29 @@ export interface components {
              * @default
              */
             why?: string;
+        };
+        /** QuestionCard */
+        QuestionCard: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Header */
+            header: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Multi */
+            multi: boolean;
+            /** Options */
+            options: string[];
+            /** Question */
+            question: string;
+            /** Tainted */
+            tainted: boolean;
         };
         /** QuestionOut */
         QuestionOut: {
@@ -3211,6 +3302,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WelcomeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    waiting_v1_questions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionCard"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_v1_questions_answers_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswersIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswersOut"];
                 };
             };
             /** @description Validation Error */

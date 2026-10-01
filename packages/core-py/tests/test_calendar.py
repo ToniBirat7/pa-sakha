@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import Guard
 from pa_sakha_core.agent.policy import Session
 from pa_sakha_core.agent.tools import user_tools
-from pa_sakha_core.chat import history
+from pa_sakha_core.chat import history, later_text
 from pa_sakha_core.connectors.calendar import (
     RosterRow,
     Vault,
@@ -206,6 +206,11 @@ async def test_the_morning_plan_shows_the_day_without_a_model(
     assert message.content.text.endswith(
         "On your calendar:\n- all day: Sita's birthday\n"
         "- 09:00-09:30 Standup with Ram (Zoom)\n- 13:00-14:00 Lunch with Sita"
+    )
+    # Event titles are other people's words: a later chat turn reads the plan without them.
+    assert message.content.tainted
+    assert later_text(message.content) == (
+        "Good morning. Nothing is on your list yet; tell me what today is for."
     )
 
 

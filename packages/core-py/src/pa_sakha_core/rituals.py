@@ -63,6 +63,9 @@ class RitualContent(BaseModel):
     text: str
     priorities: list[Priority] = []
     confirm: list[UUID] = []  # pending facts this check-in asked about
+    # The plan was made with the day's calendar in view: its reasons may echo event titles,
+    # which are other people's words (ADR 0030).
+    calendar: bool = False
 
 
 CONFIRM_AT_ONCE = 3
@@ -384,15 +387,14 @@ async def run_ritual(
                 DailyRitual.local_day == local_day,
             )
         )
-        planned = (
-            (
-                await Sealer(db, keyring, user_id).open(
-                    RitualContent, "rituals", morning.id, morning.content
-                )
-            ).priorities
+        earlier = (
+            await Sealer(db, keyring, user_id).open(
+                RitualContent, "rituals", morning.id, morning.content
+            )
             if morning
-            else []
+            else None
         )
+        planned = earlier.priorities if earlier else []
         to_confirm = (
             await facts_to_confirm(db, keyring, user_id, now)
             if kind in ("evening", "weekly")
@@ -412,7 +414,14 @@ async def run_ritual(
         text=_render(kind, priorities, extra) + confirm_text(to_confirm),
         priorities=priorities,
         confirm=[f.row.id for f in to_confirm],
+        calendar=bool(calendar),
     )
+    # What later chat turns may read of this message: the items by title, without the event
+    # titles and without reasons written by a model that had read them.
+    clean = None
+    if calendar or (earlier is not None and earlier.calendar and priorities):
+        bare = [Priority(item_id=p.item_id, title=p.title) for p in priorities]
+        clean = _render(kind, bare, "" if calendar else extra) + confirm_text(to_confirm)
     ritual_id = uuid7()
     async with user_session(sessions, user_id) as db:
         sealer = Sealer(db, keyring, user_id)
@@ -430,7 +439,7 @@ async def run_ritual(
         )
         if claimed is None:
             return None
-        await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now)
+        await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now, clean=clean)
     return ritual_id
 
 
@@ -462,8 +471,12 @@ async def post_message(
     said: str,
     at: datetime,
     nudge_id: UUID | None = None,
+    *,
+    clean: str | None = None,
 ) -> None:
-    """A proactive assistant message in the user's conversation."""
+    """A proactive assistant message in the user's conversation. `clean` is given when the
+    message carries someone else's words (calendar titles): it is what later chat turns may
+    read in its place (ADR 0030)."""
     message_id = uuid7()
     db.add(
         Message(
@@ -473,7 +486,11 @@ async def post_message(
             kind=kind,
             created_at=at,
             content=await sealer.seal(
-                "messages", message_id, MessageContent(text=said, nudge_id=nudge_id)
+                "messages",
+                message_id,
+                MessageContent(
+                    text=said, nudge_id=nudge_id, tainted=clean is not None, clean=clean
+                ),
             ),
         )
     )

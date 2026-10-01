@@ -199,6 +199,27 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
+  /** What Sakha asked instead of guessing (ADR 0028). */
+  async questions(): Promise<Schemas['QuestionCard'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/questions')))
+  }
+
+  /** Answers or skips one question. What the person picked is their next message, so
+   * Sakha's reply comes back with it; null when the card was skipped or already closed. */
+  async answer(
+    questionId: string,
+    chosen: string[],
+    other: string | null,
+    skip = false,
+  ): Promise<Schemas['TurnOut'] | null> {
+    const body = {
+      answers: [{ id: questionId, chosen, other, skip }],
+      timezone: this.platform.timezone(),
+    }
+    const out = need(await this.authed(() => this.api.POST('/v1/questions/answers', { body })))
+    return out.turn ?? null
+  }
+
   /** Today's rituals, every open item, and the day's calendar (empty until connected). */
   async today(): Promise<Today> {
     const [rituals, items, events] = await Promise.all([

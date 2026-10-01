@@ -1,10 +1,12 @@
-import { ApprovalCard, Button } from '@pa-sakha/ui'
+import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas, zone } from '../api'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
 type Citation = Schemas['CitationOut']
+type Asked = Schemas['QuestionCard']
+type Turn = Schemas['TurnOut']
 
 // A message held while every model was busy is answered later (a `chat:late` message); the
 // API keeps trying for half an hour, so the page looks again every few seconds until then.
@@ -15,6 +17,7 @@ export function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loaded, setLoaded] = useState(false)
   const [pending, setPending] = useState<Card[]>([])
+  const [asked, setAsked] = useState<Asked[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -24,12 +27,14 @@ export function Chat() {
 
   const load = useCallback(async () => {
     try {
-      const [log, cards] = await Promise.all([
+      const [log, cards, questions] = await Promise.all([
         must(api.GET('/v1/chat')),
         must(api.GET('/v1/approvals')),
+        must(api.GET('/v1/questions')),
       ])
       setMessages(log)
       setPending(cards)
+      setAsked(questions)
       setLoaded(true)
     } catch (e) {
       setError(errorText(e))
@@ -56,17 +61,35 @@ export function Chat() {
     end.current?.scrollIntoView?.({ block: 'end' })
   }, [messages])
 
+  const shown = async (turn: Turn | null | undefined) => {
+    if (turn?.disclosure) setDisclosure(turn.disclosure)
+    setCitations(turn?.citations ?? [])
+    await load()
+  }
+
+  // What the person picks on a card is their next message: Sakha's reply comes back with it.
+  const answer = async (card: Asked, chosen: string[], other: string | null, skip = false) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const body = { answers: [{ id: card.id, chosen, other, skip }], timezone: zone }
+      await shown((await must(api.POST('/v1/questions/answers', { body }))).turn)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const send = async () => {
     const said = text.trim()
     if (!said || busy) return
     setBusy(true)
     setError('')
     try {
-      const turn = await must(api.POST('/v1/chat', { body: { text: said, timezone: zone } }))
+      await shown(await must(api.POST('/v1/chat', { body: { text: said, timezone: zone } })))
       setText('')
-      if (turn.disclosure) setDisclosure(turn.disclosure)
-      setCitations(turn.citations)
-      await load()
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -131,6 +154,19 @@ export function Chat() {
           </li>
         ))}
       </ol>
+      {asked.map((card) => (
+        <QuestionCard
+          key={card.id}
+          header={card.header}
+          question={card.question}
+          options={card.options}
+          multi={card.multi}
+          tainted={card.tainted}
+          busy={busy}
+          onAnswer={(chosen, other) => void answer(card, chosen, other)}
+          onSkip={() => void answer(card, [], null, true)}
+        />
+      ))}
       <div ref={end} />
       {disclosure ? <p className="ps-muted ps-small">{disclosure}</p> : null}
       {error ? (

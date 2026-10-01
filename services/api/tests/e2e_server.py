@@ -28,7 +28,13 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import create_engine, make_url, text
@@ -60,6 +66,16 @@ REPLY = "Start with the first thing on your list; I will keep the rest in mind."
 BUSY, BUSY_FOR = "(all models busy)", 3.0
 LATE_REPLY = "Sorry for the wait: start with the first thing on your list."
 _busy_since: dict[str, float] = {}
+
+
+# A chat message containing UNCLEAR makes the fake model ask instead of answering (ADR 0028);
+# the answer picked on the card comes back as "Q: ...\nA: ..." and is echoed in the reply.
+UNCLEAR = "Move my meeting"
+ASKS: dict[str, Any] = {
+    "header": "Which meeting",
+    "question": "Which meeting should I move?",
+    "options": ["The dentist on Tuesday", "The review with Prakash"],
+}
 
 
 def fresh_database() -> str:
@@ -102,6 +118,10 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
         return {"priorities": [{"item_id": i, "title": t, "why": "on your list"} for i, t in found]}
     if "reply" in fields:
         said = prompt.rsplit("The user says:\n", 1)[-1]
+        if UNCLEAR in said:
+            return {"reply": ASKS["question"]}
+        if said.startswith("Q: "):
+            return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if BUSY in said:
             first = _busy_since.setdefault(said, time.monotonic())
             if time.monotonic() - first < BUSY_FOR:
@@ -113,6 +133,12 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
 
 def build(endpoint: Endpoint) -> Model:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        said = _prompt(messages).rsplit("The user says:\n", 1)[-1]
+        returned = any(
+            isinstance(p, ToolReturnPart) for m in messages for p in getattr(m, "parts", ())
+        )
+        if UNCLEAR in said and info.function_tools and not returned:
+            return ModelResponse(parts=[ToolCallPart("ask_user", ASKS)], model_name=endpoint.model)
         output = answer(messages, info)
         return ModelResponse(
             parts=[ToolCallPart(info.output_tools[0].name, output)], model_name=endpoint.model

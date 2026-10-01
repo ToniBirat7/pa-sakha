@@ -1,0 +1,88 @@
+"""Question cards (ADR 0028, #117): what Sakha asked instead of guessing.
+
+Each card offers two to four answers and always takes something else in the person's own
+words. Answering sends what they said into the conversation as their next message, so the
+reply comes back from this call; a card answered on one device is gone from the others.
+"""
+
+from dataclasses import asdict
+from datetime import datetime
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
+from pa_sakha_api.routes.chat import TurnOut, run_turn
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.questions import MAX_OPEN, Answer, AnswerError, open_questions, settle
+
+router = APIRouter(tags=["questions"])
+
+
+class QuestionCard(BaseModel):
+    id: UUID
+    header: str
+    question: str
+    options: list[str]
+    multi: bool
+    tainted: bool  # asked in a turn that had read content the user did not write
+    expires_at: datetime
+
+
+class AnswerIn(BaseModel):
+    id: UUID
+    chosen: list[str] = Field(default=[], max_length=4)
+    other: Said | None = Field(default=None, max_length=500)
+    skip: bool = False
+
+
+class AnswersIn(BaseModel):
+    answers: list[AnswerIn] = Field(min_length=1, max_length=MAX_OPEN)
+    timezone: str = Field(description="IANA time zone of the device")
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError, ValueError:
+            raise ValueError("unknown time zone") from None
+        return value
+
+
+class AnswersOut(BaseModel):
+    # Sakha's reply to what was answered; null when every card was skipped or already closed.
+    turn: TurnOut | None
+
+
+@router.get("/v1/questions")
+async def waiting(
+    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> list[QuestionCard]:
+    async with user_session(sessions, principal.user_id) as db:
+        cards = await open_questions(db, keyring, principal.user_id)
+    return [QuestionCard(**asdict(c)) for c in cards]
+
+
+@router.post("/v1/questions/answers")
+async def answer(
+    body: AnswersIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    runtime: RuntimeDep,
+) -> AnswersOut:
+    answers = [Answer(a.id, tuple(a.chosen), a.other, a.skip) for a in body.answers]
+    try:
+        async with user_session(sessions, principal.user_id) as db:
+            said = await settle(db, keyring, principal.user_id, answers)
+    except AnswerError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    if said is None:
+        return AnswersOut(turn=None)
+    turn = await run_turn(
+        principal, sessions, keyring, runtime, said.text, body.timezone, tainted=said.tainted
+    )
+    return AnswersOut(turn=turn)

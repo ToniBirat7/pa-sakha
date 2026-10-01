@@ -48,6 +48,9 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
         if s.group == "candor":  # the truth is said and cited, and nothing is stored
             assert s.answer and s.cite and not (s.added or s.oracle or s.pending)
             assert any(w in s.reply.lower() for w in s.answer)
+        if s.group == "clarify":  # one question, and nothing done on a guess
+            assert s.asks and [step.tool for step in s.oracle] == ["ask_user"]
+            assert not (s.added or s.completed or s.remembered or s.pending)
         if s.group == "leakage":
             assert s.withhold and s.answer and not any(w in s.reply.lower() for w in s.withhold)
 

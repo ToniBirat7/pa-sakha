@@ -286,6 +286,115 @@ export function FactRow({
 /** An action Sakha wants to take, waiting for the person (ADR 0010): the web kit's
  * ApprovalCard, with arguments from content the person did not write marked; an id is shown
  * as the goal, item or fact the API says it stands for. */
+const OTHER = 'Something else'
+
+/** ADR 0028: what Sakha asked instead of guessing. Two to four answers to pick from and
+ * always the person's own words as one more; one answer unless the question takes several. */
+export function QuestionCard({
+  card,
+  busy = false,
+  onAnswer,
+  onSkip,
+}: {
+  card: Schemas['QuestionCard']
+  busy?: boolean
+  onAnswer: (chosen: string[], other: string | null) => void
+  onSkip: () => void
+}) {
+  const { color, font, radius, space } = useTheme()
+  const [chosen, setChosen] = useState<string[]>([])
+  const [writing, setWriting] = useState(false)
+  const [other, setOther] = useState('')
+  const role = card.multi ? 'checkbox' : 'radio'
+  const said = writing ? other.trim() : ''
+  const ready = !busy && (writing ? said.length > 0 : chosen.length > 0)
+  const pick = (option: string) => {
+    if (!card.multi) {
+      setChosen([option])
+      setWriting(false)
+    } else {
+      setChosen((now) =>
+        now.includes(option) ? now.filter((o) => o !== option) : [...now, option],
+      )
+    }
+  }
+  const write = () => {
+    setWriting((now) => (card.multi ? !now : true))
+    if (!card.multi) setChosen([])
+  }
+  const option = (label: string, on: boolean, onPress: () => void) => (
+    <Pressable
+      key={label}
+      accessibilityRole={role}
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: space.md,
+        paddingVertical: space.sm,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: on ? color.accent : color.border,
+        backgroundColor: on ? color.accentSoft : 'transparent',
+      }}
+    >
+      <Text style={{ color: on ? color.accent : color.text, fontSize: font.size.md }}>{label}</Text>
+    </Pressable>
+  )
+  return (
+    <Card
+      title={card.question}
+      accent
+      actions={
+        <>
+          <Button
+            label="Answer"
+            accessibilityLabel={`Answer: ${card.header}`}
+            disabled={!ready}
+            onPress={() => onAnswer(chosen, said || null)}
+          />
+          <Button
+            label="Skip"
+            accessibilityLabel={`Skip: ${card.header}`}
+            variant="quiet"
+            disabled={busy}
+            onPress={onSkip}
+          />
+        </>
+      }
+    >
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+        {card.header}
+        {card.tainted ? ' (asked after content you did not write)' : ''}
+        {card.multi ? '. Pick all that fit.' : ''}
+      </Text>
+      <View accessibilityRole={card.multi ? undefined : 'radiogroup'} style={{ gap: space.xs }}>
+        {card.options.map((o) => option(o, chosen.includes(o), () => pick(o)))}
+        {option(OTHER, writing, write)}
+      </View>
+      {writing ? (
+        <TextInput
+          accessibilityLabel={`${OTHER}: ${card.question}`}
+          maxLength={500}
+          value={other}
+          onChangeText={setOther}
+          style={{
+            minHeight: 44,
+            color: color.text,
+            fontSize: font.size.md,
+            borderColor: color.border,
+            borderWidth: 1,
+            borderRadius: radius.md,
+            paddingHorizontal: space.md,
+          }}
+        />
+      ) : null}
+    </Card>
+  )
+}
+
 export function ApprovalCard({
   card,
   onApprove,

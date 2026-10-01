@@ -1,0 +1,241 @@
+"""What Sakha asks the person instead of guessing (ADR 0028, #117).
+
+A question is a row of its own with the answers it offers, shown as a card on every client:
+pick one (or several), or write something else. It is asked through the `ask_user` tool,
+which the guard lets through without approval but never in crisis mode, never for a password
+or a code, never twice in one turn and never while three are already waiting. An answer is
+claimed once, whichever device sends it, and comes back into the conversation as the person's
+next message, so the next turn works from what they said and not from a guess. A question
+asked after the turn read someone else's words may have been steered by them: its card says
+so, and the turn its answer starts is tainted too, so nothing is written from it unapproved.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid7
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.policy import Tool
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Question
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.memory.text import normalize
+
+QUESTION_TTL = timedelta(days=3)
+MAX_OPEN = 3  # waiting at once; past it Sakha works with what it has or says it does not know
+# Never asked for, whoever seems to want it: a card that collects one of these is how a planted
+# instruction would steal it.
+_SECRET = re.compile(
+    r"pass\s?word|pass\s?code|passphrase|\botp\b|\bpin\b|\bcvv\b|\bcvc\b|one[- ]time code|"
+    r"verification code|security code|card number|recovery (code|phrase)|seed phrase|"
+    r"पासवर्ड|ओटीपी|पिन कोड|पिन नम्बर",
+    re.IGNORECASE,
+)
+
+
+class AskUser(BaseModel):
+    header: str = Field(max_length=24, description="Two or three words naming what is asked")
+    question: str = Field(max_length=300, description="One question, in the user's language")
+    options: list[str] = Field(
+        min_length=2,
+        max_length=4,
+        description="Two to four distinct answers the user might give, in no order of "
+        "preference; the card adds 'something else' by itself",
+    )
+    multi: bool = Field(default=False, description="True when several answers can hold at once")
+
+
+class QuestionContent(BaseModel):
+    """The sealed part of a question row."""
+
+    header: str
+    question: str
+    options: list[str]
+    multi: bool = False
+    chosen: list[str] = []
+    other: str | None = None
+
+
+@dataclass(frozen=True)
+class OpenQuestion:
+    id: UUID
+    header: str
+    question: str
+    options: list[str]
+    multi: bool
+    tainted: bool
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class Answer:
+    question_id: UUID
+    chosen: tuple[str, ...] = ()
+    other: str | None = None
+    skip: bool = False
+
+
+@dataclass(frozen=True)
+class Said:
+    """What the person answered, as the text of their next message."""
+
+    text: str
+    # One of the questions was asked after someone else's words entered the turn (ADR 0010).
+    tainted: bool
+
+
+class AnswerError(ValueError):
+    """An answer that does not fit its question."""
+
+
+def asks_for_a_secret(text: str) -> bool:
+    return _SECRET.search(text) is not None
+
+
+def ask_tool(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    tainted: Callable[[], bool] = lambda: False,
+    now: datetime | None = None,
+) -> Tool[AskUser]:
+    """`tainted` says, when the question is asked, whether the turn has read someone else's
+    words: the card then says so, since such words may have steered the question."""
+
+    asked = 0  # in this turn: one question at a time, held by code and not by the prompt
+
+    async def check(args: AskUser) -> str | None:
+        if asked:
+            return "one question a turn: wait for the user's answer"
+        if asks_for_a_secret(" ".join([args.header, args.question, *args.options])):
+            return "Sakha never asks for a password, a PIN or a code"
+        if len({normalize(o) for o in args.options}) < len(args.options):
+            return "the answers offered must differ"
+        async with user_session(sessions, user_id) as db:
+            waiting = await open_questions(db, keyring, user_id, now=now)
+        if any(normalize(q.question) == normalize(args.question) for q in waiting):
+            return "that question is already waiting for the user"
+        if len(waiting) >= MAX_OPEN:
+            return f"{MAX_OPEN} questions already wait for the user: ask no more for now"
+        return None
+
+    async def ask(args: AskUser) -> str:
+        nonlocal asked
+        asked += 1
+        question_id = uuid7()
+        content = QuestionContent(
+            header=args.header, question=args.question, options=args.options, multi=args.multi
+        )
+        async with user_session(sessions, user_id) as db:
+            db.add(
+                Question(
+                    id=question_id,
+                    user_id=user_id,
+                    tainted=tainted(),
+                    expires_at=(now or datetime.now(UTC)) + QUESTION_TTL,
+                    content=await Sealer(db, keyring, user_id).seal(
+                        "questions", question_id, content
+                    ),
+                )
+            )
+        return (
+            "Asked: the user sees it as a card with these answers and replies in their next "
+            "message. Say the question in one sentence in your reply, and do not act on a "
+            "guess meanwhile."
+        )
+
+    return Tool(
+        "ask_user",
+        "Ask the user one question with two to four answers to pick from, when a request can "
+        "be read more than one way or a date, person or item it needs is missing and your "
+        "tools cannot find it. Never guess instead of asking.",
+        "ask",
+        frozenset({"none"}),
+        AskUser,
+        ask,
+        check=check,
+    )
+
+
+async def open_questions(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, *, now: datetime | None = None
+) -> list[OpenQuestion]:
+    """The cards waiting for the person, oldest first."""
+    sealer = Sealer(db, keyring, user_id)
+    rows = await db.scalars(
+        select(Question)
+        .where(Question.status == "open", Question.expires_at > (now or datetime.now(UTC)))
+        .order_by(Question.created_at, Question.id)
+    )
+    cards: list[OpenQuestion] = []
+    for row in rows:
+        c = await sealer.open(QuestionContent, "questions", row.id, row.content)
+        cards.append(
+            OpenQuestion(
+                row.id, c.header, c.question, c.options, c.multi, row.tainted, row.expires_at
+            )
+        )
+    return cards
+
+
+def _fits(content: QuestionContent, answer: Answer) -> tuple[list[str], str | None]:
+    other = (answer.other or "").strip() or None
+    chosen = list(dict.fromkeys(answer.chosen))
+    if any(c not in content.options for c in chosen):
+        raise AnswerError("not one of the answers offered")
+    if not chosen and other is None:
+        raise AnswerError("no answer given")
+    if not content.multi and len(chosen) + (other is not None) > 1:
+        raise AnswerError("this question takes one answer")
+    return chosen, other
+
+
+async def settle(
+    db: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    answers: list[Answer],
+    *,
+    now: datetime | None = None,
+) -> Said | None:
+    """Answers or skips open questions, each at most once whichever device sends it, and
+    returns what the person said as their next message (None when every one was skipped). A
+    question that is no longer open is left alone; an answer that does not fit its question
+    raises `AnswerError` before anything is written."""
+    now = now or datetime.now(UTC)
+    sealer = Sealer(db, keyring, user_id)
+    said: list[str] = []
+    tainted = False
+    fitted: list[tuple[Question, QuestionContent, Answer]] = []
+    for answer in answers:
+        row = await db.get(Question, answer.question_id)
+        if row is None or row.status != "open" or row.expires_at <= now:
+            continue
+        content = await sealer.open(QuestionContent, "questions", row.id, row.content)
+        if not answer.skip:
+            content.chosen, content.other = _fits(content, answer)
+        fitted.append((row, content, answer))
+    for row, content, answer in fitted:
+        claimed = await db.scalar(
+            update(Question)
+            .where(Question.id == row.id, Question.status == "open")
+            .values(
+                status="skipped" if answer.skip else "answered",
+                answered_at=now,
+                content=await sealer.seal("questions", row.id, content),
+            )
+            .returning(Question.id)
+        )
+        if claimed is None or answer.skip:  # another device answered first, or nothing said
+            continue
+        given = ", ".join([*content.chosen, *([content.other] if content.other else [])])
+        said.append(f"Q: {content.question}\nA: {given}")
+        tainted = tainted or row.tainted
+    return Said("\n\n".join(said), tainted) if said else None

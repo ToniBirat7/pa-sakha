@@ -24,6 +24,7 @@ from pa_sakha_api.routes import (
     me,
     memory,
     onboarding,
+    questions,
     rituals,
     webhooks,
 )
@@ -159,6 +160,7 @@ def create_app(
     app.include_router(memory.router)
     app.include_router(approvals.router)
     app.include_router(chat.router)
+    app.include_router(questions.router)
     app.include_router(rituals.router)
     app.include_router(onboarding.router)
     app.include_router(webhooks.router)

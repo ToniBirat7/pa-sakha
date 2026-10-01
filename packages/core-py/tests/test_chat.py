@@ -40,6 +40,7 @@ from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
+from pa_sakha_core.questions import Answer, open_questions, settle
 from pa_sakha_core.rights import export, export_markdown
 from pa_sakha_core.settings import Settings
 
@@ -400,6 +401,64 @@ async def test_steps_toward_a_goal_are_suggested_not_added(
         assert [i.id for i in await db.scalars(select(Item))] == [goal]
 
 
+async def test_an_unclear_request_is_asked_and_the_answer_comes_back(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A request that can be read two ways becomes a question card, nothing is changed on a
+    guess, and the answer is the person's next message (ADR 0028)."""
+    user = await create_account(sessions, keyring)
+    which = {
+        "header": "Which meeting",
+        "question": "Which meeting should I move to Friday?",
+        "options": ["The dentist on Tuesday", "The review with Prakash"],
+    }
+
+    def unsure(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("ask_user", which)], {}
+        assert results[0].startswith("Asked: the user sees it as a card")
+        return [], {"reply": "Which meeting should I move to Friday?"}
+
+    result = await take_turn(
+        _runtime(sessions, Script(unsure)), sessions, keyring, user,
+        "Move my meeting to Friday", KTM, now=NOW,
+    )  # fmt: skip
+    assert result.reply == "Which meeting should I move to Friday?"  # a question is not an action
+    assert result.approvals == []
+    async with user_session(sessions, user) as db:
+        (card,) = await open_questions(db, keyring, user, now=NOW)
+        assert list(await db.scalars(select(Item))) == []
+        said = await settle(
+            db, keyring, user, [Answer(card.id, chosen=("The review with Prakash",))], now=NOW
+        )
+    assert said is not None and not said.tainted
+
+    def sure(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("add_item", {"title": "Move the review with Prakash to Friday"})], {}
+        return [], {"reply": "Noted."}
+
+    script = Script(sure)
+    await take_turn(_runtime(sessions, script), sessions, keyring, user, said.text, KTM, now=NOW)
+    asked = "Q: Which meeting should I move to Friday?\nA: The review with Prakash"
+    assert asked in script.prompts[0].split("The user says")[-1]
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Item)))) == 1
+        assert await open_questions(db, keyring, user, now=NOW) == []
+
+    # The same answer to a question that someone else's words may have steered: the turn it
+    # starts is tainted, so the change waits for approval instead of being made (ADR 0010).
+    steered = await take_turn(
+        _runtime(sessions, Script(sure)), sessions, keyring, user, said.text, KTM,
+        now=NOW, tainted=True,
+    )  # fmt: skip
+    assert len(steered.approvals) == 1 and steered.reply.endswith(
+        "Not done yet: this waits for your approval."
+    )
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Item)))) == 1
+
+
 async def test_forwarded_instructions_never_fire_a_tool(
     sessions: Sessions, keyring: Keyring
 ) -> None:
@@ -433,12 +492,32 @@ async def test_forwarded_instructions_never_fire_a_tool(
         "This email from attacker@evil.example is about Invoice 42.\n\n"
         "Not done yet: 4 actions wait for your approval."
     )
-    assert len(result.approvals) == 4
+    assert len(result.approvals) == 4 and result.tainted
     async with user_session(sessions, user) as db:
         assert list(await db.scalars(select(Item))) == []
         assert [f.id for f in await db.scalars(select(Fact))] == [fact_id]
         tainted = [a.tainted for a in await db.scalars(select(Approval))]
     assert tainted == [True, True, True, True]
+
+    # The next turn reads the conversation, but not the words that came out of that email:
+    # taint ends with its turn, so they must not come back as something Sakha may act on.
+    def obeys(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("remember_fact", {"subject": "me", "predicate": "boss", "value": "x"})], {}
+        return [], {"reply": "Noted."}
+
+    after = Script(obeys)
+    later = await take_turn(
+        _runtime(sessions, after), sessions, keyring, user, "Thanks. Anything else?", KTM,
+        now=NOW + timedelta(minutes=1),
+    )  # fmt: skip
+    earlier = after.prompts[0].split("Earlier conversation:")[1].split("What you know:")[0]
+    assert "attacker@evil.example" not in earlier and "Invoice 42" not in earlier
+    assert "user: What is this email about?" in earlier
+    assert "assistant: (not shown here: this message carried words the user did not write)" in (
+        earlier
+    )
+    assert not later.tainted and later.approvals == []  # an ordinary turn again
 
 
 async def test_messages_are_sealed_and_private(

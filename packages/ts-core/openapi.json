@@ -58,6 +58,46 @@
         "title": "ActionCard",
         "type": "object"
       },
+      "AnswerIn": {
+        "properties": {
+          "chosen": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Chosen",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other"
+          },
+          "skip": {
+            "default": false,
+            "title": "Skip",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AnswerIn",
+        "type": "object"
+      },
       "Answers": {
         "properties": {
           "evening_at": {
@@ -121,6 +161,49 @@
           "name"
         ],
         "title": "Answers",
+        "type": "object"
+      },
+      "AnswersIn": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerIn"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Answers",
+            "type": "array"
+          },
+          "timezone": {
+            "description": "IANA time zone of the device",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answers",
+          "timezone"
+        ],
+        "title": "AnswersIn",
+        "type": "object"
+      },
+      "AnswersOut": {
+        "properties": {
+          "turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "AnswersOut",
         "type": "object"
       },
       "AuditOut": {
@@ -1136,6 +1219,54 @@
           "title"
         ],
         "title": "Priority",
+        "type": "object"
+      },
+      "QuestionCard": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "multi": {
+            "title": "Multi",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "tainted": {
+            "title": "Tainted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "header",
+          "question",
+          "options",
+          "multi",
+          "tainted",
+          "expires_at"
+        ],
+        "title": "QuestionCard",
         "type": "object"
       },
       "QuestionOut": {
@@ -4392,6 +4523,118 @@
         "summary": "Finish",
         "tags": [
           "onboarding"
+        ]
+      }
+    },
+    "/v1/questions": {
+      "get": {
+        "operationId": "waiting_v1_questions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionCard"
+                  },
+                  "title": "Response Waiting V1 Questions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Waiting",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
+    "/v1/questions/answers": {
+      "post": {
+        "operationId": "answer_v1_questions_answers_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer",
+        "tags": [
+          "questions"
         ]
       }
     },

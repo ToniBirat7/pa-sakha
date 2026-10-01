@@ -190,6 +190,105 @@ export function ApprovalCard({
   )
 }
 
+const OTHER = 'Something else'
+
+/** ADR 0028: what Sakha asked instead of guessing. Two to four answers to pick from, and
+ * always the person's own words as one more; one answer unless `multi`. Native radio buttons
+ * and checkboxes in a fieldset, so the keyboard and screen readers work as they do anywhere. */
+export function QuestionCard({
+  header,
+  question,
+  options,
+  multi,
+  tainted,
+  busy = false,
+  onAnswer,
+  onSkip,
+}: {
+  header: string
+  question: string
+  options: string[]
+  multi: boolean
+  tainted: boolean
+  busy?: boolean
+  onAnswer: (chosen: string[], other: string | null) => void
+  onSkip: () => void
+}) {
+  const [chosen, setChosen] = useState<string[]>([])
+  const [writing, setWriting] = useState(false)
+  const [other, setOther] = useState('')
+  const pick = (option: string, on: boolean) =>
+    setChosen((now) =>
+      multi ? (on ? [...now, option] : now.filter((o) => o !== option)) : [option],
+    )
+  const said = writing ? other.trim() : ''
+  const ready = !busy && (writing ? said.length > 0 : chosen.length > 0)
+  const kind = multi ? 'checkbox' : 'radio'
+  return (
+    <Card
+      label={`Question: ${header}`}
+      tone={tainted ? 'warning' : 'accent'}
+      actions={
+        <>
+          <Button disabled={!ready} onClick={() => onAnswer(chosen, said || null)}>
+            Answer
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={onSkip}>
+            Skip
+          </Button>
+        </>
+      }
+    >
+      <fieldset className="ps-question">
+        <legend>
+          <Badge tone="accent">{header}</Badge>
+          {tainted ? <Badge tone="warning">asked after content you did not write</Badge> : null}
+          <span className="ps-question-text">{question}</span>
+        </legend>
+        {multi ? <p className="ps-muted ps-small">Pick all that fit.</p> : null}
+        {options.map((option) => (
+          <label key={option} className="ps-option">
+            <input
+              type={kind}
+              name={question}
+              checked={chosen.includes(option)}
+              onChange={(e) => {
+                pick(option, e.target.checked)
+                if (!multi) setWriting(false)
+              }}
+            />
+            <span>{option}</span>
+          </label>
+        ))}
+        <label className="ps-option">
+          <input
+            type={kind}
+            name={question}
+            checked={writing}
+            onChange={(e) => {
+              setWriting(e.target.checked)
+              if (!multi) setChosen([])
+            }}
+          />
+          <span>{OTHER}</span>
+        </label>
+        {writing ? (
+          <input
+            className="ps-input ps-option-other"
+            aria-label={`${OTHER}: ${question}`}
+            maxLength={500}
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+              if (e.key === 'Enter' && ready) onAnswer(chosen, said || null)
+            }}
+          />
+        ) : null}
+      </fieldset>
+    </Card>
+  )
+}
+
 export function ItemRow({
   title,
   meta,

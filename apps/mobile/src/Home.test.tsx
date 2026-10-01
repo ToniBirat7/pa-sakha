@@ -41,6 +41,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   let log: Schemas['MessageOut'][] = []
   let cards: Schemas['ActionCard'][] = []
+  let asked: Schemas['QuestionCard'][] = []
   let busyReplies = 0 // the next N turns find every model busy
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
@@ -186,6 +187,38 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         approvals: [],
       })
     }),
+    questions: jest.fn(() => Promise.resolve(asked)),
+    answer: jest.fn((id: string, chosen: string[], other: string | null, skip = false) => {
+      asked = asked.filter((q) => q.id !== id)
+      if (skip) return Promise.resolve(null)
+      const said = [...chosen, ...(other ? [other] : [])].join(', ')
+      log = [
+        ...log,
+        message(`u${log.length}`, 'user', 'chat', `A: ${said}`),
+        message(`a${log.length}`, 'assistant', 'chat', `Done: ${said}.`),
+      ]
+      return Promise.resolve({
+        reply: `Done: ${said}.`,
+        disclosure: null,
+        crisis: false,
+        held: false,
+        citations: [],
+        approvals: [],
+      })
+    }),
+    ask: (multi = false) => {
+      asked = [
+        {
+          id: 'q1',
+          header: 'Which meeting',
+          question: 'Which meeting should I move?',
+          options: ['The dentist on Tuesday', 'The review with Prakash'],
+          multi,
+          tainted: false,
+          expires_at: '2026-10-04T00:00:00Z',
+        },
+      ]
+    },
     decide: jest.fn((id: string) => {
       cards = cards.filter((c) => c.id !== id)
       return Promise.resolve()
@@ -474,6 +507,61 @@ describe('Chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
     await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
     await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())
+  })
+})
+
+describe('Questions', () => {
+  async function openChat(session: ReturnType<typeof fakeSession>) {
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+    expect(await screen.findByText('Which meeting should I move?')).toBeOnTheScreen()
+  }
+
+  it('answers a question by picking one of the answers offered', async () => {
+    const session = fakeSession(signedIn)
+    session.ask()
+    await openChat(session)
+    const answer = screen.getByRole('button', { name: 'Answer: Which meeting' })
+    expect(answer).toBeDisabled()
+    fireEvent.press(screen.getByRole('radio', { name: 'The dentist on Tuesday' }))
+    fireEvent.press(screen.getByRole('radio', { name: 'The review with Prakash' }))
+    expect(screen.getByRole('radio', { name: 'The dentist on Tuesday' })).not.toBeChecked()
+    fireEvent.press(answer)
+    expect(await screen.findByText('Done: The review with Prakash.')).toBeOnTheScreen()
+    expect(session.answer).toHaveBeenCalledWith('q1', ['The review with Prakash'], null, false)
+    expect(screen.queryByText('Which meeting should I move?')).toBeNull()
+  })
+
+  it("takes the person's own words, and several answers when the question allows", async () => {
+    const session = fakeSession(signedIn)
+    session.ask(true)
+    await openChat(session)
+    fireEvent.press(screen.getByRole('checkbox', { name: 'The dentist on Tuesday' }))
+    fireEvent.press(screen.getByRole('checkbox', { name: 'Something else' }))
+    const answer = screen.getByRole('button', { name: 'Answer: Which meeting' })
+    expect(answer).toBeDisabled() // nothing written yet
+    fireEvent.changeText(
+      screen.getByLabelText('Something else: Which meeting should I move?'),
+      ' The call with Aama ',
+    )
+    fireEvent.press(answer)
+    await waitFor(() =>
+      expect(session.answer).toHaveBeenCalledWith(
+        'q1',
+        ['The dentist on Tuesday'],
+        'The call with Aama',
+        false,
+      ),
+    )
+  })
+
+  it('skips a question without saying anything', async () => {
+    const session = fakeSession(signedIn)
+    session.ask()
+    await openChat(session)
+    fireEvent.press(screen.getByRole('button', { name: 'Skip: Which meeting' }))
+    await waitFor(() => expect(session.answer).toHaveBeenCalledWith('q1', [], null, true))
+    await waitFor(() => expect(screen.queryByText('Which meeting should I move?')).toBeNull())
   })
 })
 

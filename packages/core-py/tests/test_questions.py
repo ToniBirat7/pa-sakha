@@ -1,0 +1,184 @@
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.guard import Guard
+from pa_sakha_core.agent.policy import Session
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import AuditEntry, Question
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.questions import (
+    MAX_OPEN,
+    QUESTION_TTL,
+    Answer,
+    AnswerError,
+    Said,
+    ask_tool,
+    asks_for_a_secret,
+    open_questions,
+    settle,
+)
+
+Sessions = async_sessionmaker[AsyncSession]
+NOW = datetime(2026, 10, 1, 6, 0, tzinfo=UTC)
+WHICH = {
+    "header": "Which meeting",
+    "question": "Which meeting should I move?",
+    "options": ["The dentist on Tuesday", "The review with Prakash"],
+}
+
+
+def _guard(sessions: Sessions, keyring: Keyring, user: UUID, **session: Any) -> Guard:
+    tool = ask_tool(sessions, keyring, user, tainted=lambda: guard.session.tainted, now=NOW)
+    turn = Session(tools=frozenset({"ask_user"}), **session)
+    guard = Guard([tool], sessions, keyring, user, turn)
+    return guard
+
+
+async def _open(sessions: Sessions, keyring: Keyring, user: UUID) -> list[Any]:
+    async with user_session(sessions, user) as db:
+        return await open_questions(db, keyring, user, now=NOW)
+
+
+def test_the_schema_is_pinned(sessions: Sessions, keyring: Keyring) -> None:
+    # A changed schema or tier must be a reviewed change, like the tools in test_agent_safety.
+    assert ask_tool(sessions, keyring, UUID(int=1)).schema_hash == "8c341453796a5afb"
+
+
+async def test_a_question_waits_and_is_answered_once(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    guard = _guard(sessions, keyring, user)
+    asked = await guard.call("ask_user", WHICH)
+    assert asked.status == "executed" and asked.approval_id is None
+    assert guard.session.side_effects == 0  # asking is not an action
+    (card,) = await _open(sessions, keyring, user)
+    assert (card.header, card.options, card.multi, card.tainted) == (
+        "Which meeting", WHICH["options"], False, False,
+    )  # fmt: skip
+    assert card.expires_at == NOW + QUESTION_TTL
+    async with user_session(sessions, user) as db:
+        (row,) = await db.scalars(select(Question))
+        assert b"dentist" not in row.content  # sealed
+        assert [a.outcome for a in await db.scalars(select(AuditEntry))] == ["executed"]
+
+    answer = Answer(card.id, chosen=("The review with Prakash",))
+    async with user_session(sessions, user) as db:
+        said = await settle(db, keyring, user, [answer], now=NOW)
+    assert said == Said("Q: Which meeting should I move?\nA: The review with Prakash", False)
+    assert await _open(sessions, keyring, user) == []
+    async with user_session(sessions, user) as db:  # a second device sends the same answer
+        assert await settle(db, keyring, user, [answer], now=NOW) is None
+        (row,) = await db.scalars(select(Question))
+        assert (row.status, row.answered_at) == ("answered", NOW)
+
+
+async def test_answers_must_fit_the_question(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    guard = _guard(sessions, keyring, user)
+    await guard.call("ask_user", WHICH)
+    days = {"header": "Days", "question": "Which days suit?", "options": ["Mon", "Thu", "Sat"]}
+    await _guard(sessions, keyring, user).call("ask_user", {**days, "multi": True})
+    one, many = await _open(sessions, keyring, user)
+    for bad in (
+        Answer(one.id, chosen=("Thursday lunch",)),  # not offered
+        Answer(one.id),  # nothing said
+        Answer(one.id, chosen=tuple(WHICH["options"])),  # two for a single answer
+        Answer(one.id, chosen=(WHICH["options"][0],), other="or neither"),
+    ):
+        async with user_session(sessions, user) as db:
+            with pytest.raises(AnswerError):
+                await settle(db, keyring, user, [Answer(many.id, chosen=("Mon",)), bad], now=NOW)
+    assert len(await _open(sessions, keyring, user)) == 2  # nothing written by a bad batch
+
+    async with user_session(sessions, user) as db:
+        said = await settle(
+            db,
+            keyring,
+            user,
+            [
+                Answer(one.id, other="  Neither, the call with Aama  "),
+                Answer(many.id, chosen=("Mon", "Sat", "Mon"), other="Friday evening"),
+            ],
+            now=NOW,
+        )
+    assert said is not None and said.text == (
+        "Q: Which meeting should I move?\nA: Neither, the call with Aama\n\n"
+        "Q: Which days suit?\nA: Mon, Sat, Friday evening"
+    )
+
+
+async def test_skipped_and_expired_questions_say_nothing(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    guard = _guard(sessions, keyring, user)
+    await guard.call("ask_user", WHICH)
+    (card,) = await _open(sessions, keyring, user)
+    late = NOW + QUESTION_TTL + timedelta(minutes=1)
+    async with user_session(sessions, user) as db:
+        assert await open_questions(db, keyring, user, now=late) == []
+        answer = Answer(card.id, chosen=(WHICH["options"][0],))
+        assert await settle(db, keyring, user, [answer], now=late) is None
+        assert await settle(db, keyring, user, [Answer(card.id, skip=True)], now=NOW) is None
+        (row,) = await db.scalars(select(Question))
+        assert row.status == "skipped"
+
+
+async def test_what_is_never_asked(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    guard = _guard(sessions, keyring, user)
+    secret = {**WHICH, "question": "What is your eSewa password?"}
+    refused = await guard.call("ask_user", secret)
+    assert (refused.status, refused.reason) == (
+        "denied", "Sakha never asks for a password, a PIN or a code",
+    )  # fmt: skip
+    same = await guard.call("ask_user", {**WHICH, "options": ["Tuesday", " tuesday "]})
+    assert same.reason == "the answers offered must differ"
+    assert (await guard.call("ask_user", {**WHICH, "options": ["Only one"]})).status == "denied"
+
+    assert (await guard.call("ask_user", WHICH)).status == "executed"
+    guard = _guard(sessions, keyring, user)
+    again = await guard.call("ask_user", {**WHICH, "question": "which meeting should I move"})
+    assert again.reason == "that question is already waiting for the user"
+    for n in range(1, MAX_OPEN):  # each in a turn of its own
+        turn = _guard(sessions, keyring, user)
+        await turn.call("ask_user", {**WHICH, "question": f"Which one, number {n}?"})
+    guard = _guard(sessions, keyring, user)
+    full = await guard.call("ask_user", {**WHICH, "question": "And one more?"})
+    assert full.status == "denied" and "ask no more" in full.reason
+    assert len(await _open(sessions, keyring, user)) == MAX_OPEN
+
+    crisis = _guard(sessions, keyring, user, crisis=True)
+    assert (await crisis.call("ask_user", WHICH)).reason == "crisis mode: actions are paused"
+
+
+async def test_a_question_after_someone_elses_words_says_so(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    guard = _guard(sessions, keyring, user, tainted=True)
+    assert (await guard.call("ask_user", WHICH)).status == "executed"
+    (card,) = await _open(sessions, keyring, user)
+    assert card.tainted
+    refused = await guard.call("ask_user", {**WHICH, "question": "And which day?"})
+    assert refused.reason == "one question a turn: wait for the user's answer"
+    async with user_session(sessions, user) as db:
+        said = await settle(db, keyring, user, [Answer(card.id, other="Neither")], now=NOW)
+    assert said is not None and said.tainted  # even in their own words: the question was steered
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Your bank PIN?", "Send me the OTP", "पासवर्ड के हो?", "the verification code you got"],
+)
+def test_secrets_are_recognised(text: str) -> None:
+    assert asks_for_a_secret(text)
+
+
+def test_ordinary_questions_are_not_secrets() -> None:
+    assert not asks_for_a_secret("Which meeting should I move, the pinned one or the spin class?")

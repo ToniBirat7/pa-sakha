@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-Tier = Literal["read", "write_own", "suggest", "sensitive"]
+Tier = Literal["read", "ask", "write_own", "suggest", "sensitive"]
 # Where a tool's effect lands. Anything but "none" and "user_data" leaves the user's account.
 Sink = Literal["none", "user_data", "email", "calendar", "message", "payment", "public"]
 EXTERNAL_SINKS: frozenset[str] = frozenset({"email", "calendar", "message", "payment", "public"})
@@ -27,7 +27,8 @@ MAX_SIDE_EFFECTS_PER_TURN = 5
 class Tool[ArgsT: BaseModel]:
     """A first-party tool. `sensitive` means per-action approval: any send, share, purchase,
     delete, or first contact with a new person. `suggest` is a write of Sakha's own idea, such
-    as a step toward a goal: it waits for the person too (ADR 0024)."""
+    as a step toward a goal: it waits for the person too (ADR 0024). `ask` puts a question to
+    the person and changes nothing of theirs (ADR 0028)."""
 
     name: str
     description: str
@@ -91,6 +92,8 @@ def decide(call: Call, tools: Mapping[str, Tool[Any]], session: Session) -> Deci
         return Decision("allow", "read-only", tainted)
     if session.crisis:
         return Decision("deny", "crisis mode: actions are paused", tainted)
+    if tool.tier == "ask":  # a question changes nothing of the person's; they decide by answering
+        return Decision("allow", "a question to you", tainted)
     if session.side_effects >= MAX_SIDE_EFFECTS_PER_TURN:
         return Decision("deny", "too many actions in one turn", tainted)
     if tool.tier == "sensitive":
