@@ -31,6 +31,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, Fact, Item, User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -271,6 +272,44 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
     async with user_session(sessions, user) as db:
         assert len(list(await db.scalars(select(Item)))) == 1
         assert await db.get(Fact, fact_id) is not None  # deleting waits for approval
+
+
+async def test_steps_toward_a_goal_are_suggested_not_added(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Asked to break a goal down, Sakha's steps become cards (ADR 0024); one that cannot be
+    added is refused with the reason, checked against the turn's clock."""
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        goal = await add_life_item(db, keyring, user, "goal", "Finish the thesis", now=NOW)
+
+    def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            assert f"[item {goal}] goal: Finish the thesis" in prompt
+            under = {"parent_id": str(goal)}
+            return [
+                ("suggest_step", under | {"kind": "milestone", "title": "Full draft",
+                                          "by": "2026-11-15"}),
+                ("suggest_step", under | {"title": "Book the lab", "by": "2026-09-20"}),
+                ("suggest_step", under | {"title": "Outline chapter 3"}),
+            ], {}  # fmt: skip
+        return [], {"reply": " | ".join(results)}
+
+    result = await take_turn(
+        _runtime(sessions, Script(plan)),
+        sessions,
+        keyring,
+        user,
+        "Break my thesis goal into steps",
+        KTM,
+        now=NOW,
+    )
+    waiting = "Waiting for the user's approval: Sakha's own suggestion: it is added when you"
+    assert result.reply.count(waiting) == 2
+    assert "Not allowed: that date has passed." in result.reply
+    assert len(result.approvals) == 2
+    async with user_session(sessions, user) as db:
+        assert [i.id for i in await db.scalars(select(Item))] == [goal]
 
 
 async def test_forwarded_instructions_never_fire_a_tool(
