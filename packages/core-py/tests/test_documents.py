@@ -39,17 +39,23 @@ def _docx(*paragraphs: str) -> bytes:
     return out.getvalue()
 
 
-def _pdf(line: str) -> bytes:
-    """A one-page PDF with a text layer, written by hand (no PDF writer in the dependencies)."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({line}) Tj ET".encode()
+def _pdf(stream: bytes, form: bytes | None = None) -> bytes:
+    """A one-page PDF written by hand (no PDF writer in the dependencies): `stream` is the
+    page's drawing instructions, `form` an optional nested drawing the page shows as /X1."""
+    resources = b"/Font << /F1 5 0 R >>" + (b" /XObject << /X1 6 0 R >>" if form else b"")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"/Resources << " + resources + b" >> >>",
         b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
+    if form:
+        objects.append(
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font "
+            b"<< /F1 5 0 R >> >> /Length %d >>\nstream\n" % len(form) + form + b"\nendstream"
+        )
     out, offsets = io.BytesIO(), list[int]()
     out.write(b"%PDF-1.4\n")
     for n, body in enumerate(objects, 1):
@@ -64,12 +70,62 @@ def _pdf(line: str) -> bytes:
     return out.getvalue()
 
 
+def _pdf_pages(count: int) -> bytes:
+    """A PDF of `count` empty pages."""
+    kids = b" ".join(b"%d 0 R" % n for n in range(3, 3 + count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [" + kids + b"] /Count %d >>" % count,
+        *[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"] * count,
+    ]
+    body = b"".join(b"%d 0 obj\n" % n + o + b"\nendobj\n" for n, o in enumerate(objects, 1))
+    return b"%PDF-1.4\n" + body + b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+
+
+def _line(text: str, y: int, *, size: int = 12, before: str = "", after: str = "") -> bytes:
+    return f"{before} BT /F1 {size} Tf 72 {y} Td ({text}) Tj ET {after} ".encode()
+
+
 def test_text_comes_out_of_pdf_word_and_text_files() -> None:
-    assert "Pay the rent" in extract(PDF, _pdf("Pay the rent on the 5th"))[0].text
+    assert extract(PDF, _pdf(_line("Pay the rent on the 5th", 720)))[0].text == (
+        "Pay the rent on the 5th"
+    )
     assert extract(DOCX, _docx("One", "Two"))[0].text == "One\nTwo"
     assert extract("text/plain", "नमस्ते".encode())[0].text == "नमस्ते"
     with pytest.raises(DocumentError):
         extract("image/png", b"\x89PNG")
+
+
+def test_a_pdf_gives_only_the_text_a_reader_can_see() -> None:
+    white, black = "1 1 1 rg", "0 0 0 rg"
+    stream = b"".join([
+        _line("Pay the rent.", 720),
+        _line("TINY", 700, size=1),
+        _line("WHITE", 680, before=white, after=black),
+        b"0 0 1 rg 60 640 200 30 re f ",  # a blue banner
+        _line("Banner", 650, before=white, after=black),
+        _line("OFFPAGE", -500),
+        _line("UNSEEN", 600, before="3 Tr", after="0 Tr"),
+        _line("Call Sita", 560),
+        _line("OVERLAP", 560, before=white, after=black),  # white, on top of the line above
+        _line("COVERED", 520, after="1 g 60 510 200 30 re f 0 g"),  # then a white box over it
+        b"0 g 70 470 3 14 re f 76 470 2 14 re f 81 470 4 14 re f 88 470 2 14 re f ",  # a "scan"
+        b"BT 3 Tr /F1 12 Tf 70 472 Td (Scan) Tj 0 Tr ET /X1 Do",
+    ])  # fmt: skip
+    form = _line("In a form", 420) + _line("FORMWHITE", 400, before="1 g")
+    (page,) = extract(PDF, _pdf(stream, form))
+    assert page.text.split("\n") == [
+        "Pay the rent.", "Banner", "Call Sita", "Scan", "In a form",
+    ]  # fmt: skip
+    hidden = "TINY WHITE OFFPAGE UNSEEN OVERLAP COVERED FORMWHITE"
+    assert page.hidden == len(hidden.replace(" ", ""))
+
+
+def test_a_pdf_that_is_too_long_or_broken_is_refused_or_kept_without_text() -> None:
+    with pytest.raises(DocumentError):
+        extract(PDF, _pdf_pages(51))
+    with pytest.raises(Exception):  # noqa: B017  store_document keeps it, as "failed"
+        extract(PDF, b"%PDF-1.4 not really")
 
 
 async def test_my_document_is_sealed_kept_and_sorted_like_a_dump(

@@ -41,6 +41,10 @@ EXCEPTIONS: dict[str, str] = {
     # Metadata says only "Dual License"; its LICENSE file puts all code under BSD-3-Clause and
     # contributions after 2017-12-01 also under Apache-2.0, both allowed. Needed by DBOS.
     "python-dateutil": "BSD-3-Clause AND Apache-2.0 per its LICENSE file",
+    # Its wheel bundles PDFium with the libraries PDFium is built from; the wheel carries every
+    # license text (dist-info/licenses), all permissive: BSD, Apache-2.0, MIT, FreeType, IJG,
+    # libpng, libtiff, zlib, Unicode (report 16 section 5).
+    "pypdfium2": "BSD-3-Clause OR Apache-2.0, bundling PDFium and its permissive build libraries",
     # Desktop app (Rust, build time and bundled).
     "target-lexicon": "Apache-2.0 WITH LLVM-exception: the exception only adds permissions",
     "webpki-root-certs": "CDLA-Permissive-2.0: permissive terms for the Mozilla root CA data",

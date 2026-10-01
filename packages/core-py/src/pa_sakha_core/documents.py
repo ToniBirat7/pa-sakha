@@ -1,9 +1,10 @@
 """Documents (#118, ADR 0025): one capture path for files, sealed end to end.
 
 A file's bytes are sealed with the user's data key (bound to user, table and row) and kept in a
-blob store; its name is sealed in `attachments`; its text is extracted per page, cleaned of
-invisible characters (the usual carrier of hidden instructions), and sealed in
-`document_chunks`. What the file may change depends on who wrote it:
+blob store; its name is sealed in `attachments`; its text is extracted per page, without what
+a reader would not see (invisible characters, and in a PDF text that does not show on the page:
+the usual carriers of hidden instructions), and sealed in `document_chunks`. What the file may
+change depends on who wrote it:
 
 - the user's own document (`mine`) is user content: its text becomes an event that extraction
   sorts like any dump;
@@ -15,6 +16,7 @@ v1 reads files with a text layer (PDF, Word, plain text and Markdown); scans and
 for the vision tier the documents suite (S16) will choose.
 """
 
+import asyncio
 import hashlib
 import io
 import re
@@ -29,6 +31,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pa_sakha_core import pdftext
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -101,6 +104,7 @@ class LocalBlobStore:
 class Page:
     number: int  # from 1
     text: str
+    hidden: int = 0  # characters left out because they do not show on the page
 
 
 @dataclass(frozen=True)
@@ -126,12 +130,11 @@ def clean(text: str) -> tuple[str, int]:
 def extract(mime: str, data: bytes) -> list[Page]:
     """The text of each page (a Word or text file is one page)."""
     if mime == PDF:
-        from pypdf import PdfReader
-
-        reader = PdfReader(io.BytesIO(data))
-        if len(reader.pages) > MAX_PAGES:
-            raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now")
-        return [Page(n, page.extract_text() or "") for n, page in enumerate(reader.pages, 1)]
+        try:
+            pages = pdftext.read(data, MAX_PAGES)
+        except pdftext.TooLong:
+            raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now") from None
+        return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
     if mime == DOCX:
         from docx import Document
 
@@ -164,14 +167,14 @@ async def store_document(
     if mime not in ACCEPTED:
         raise DocumentError("PDF, Word, plain text or Markdown for now")
     try:
-        pages = extract(mime, data)
+        pages = await asyncio.to_thread(extract, mime, data)  # drawing a PDF takes a while
         status = "extracted"
     except DocumentError:
         raise
     except Exception:  # a damaged file is kept, with no text, rather than lost
         pages, status = [], "failed"
     cleaned = [(p.number, *clean(p.text)) for p in pages]
-    hidden = sum(removed for _, _, removed in cleaned)
+    hidden = sum(removed for _, _, removed in cleaned) + sum(p.hidden for p in pages)
     if status == "extracted" and not any(text.strip() for _, text, _ in cleaned):
         status = "no_text"  # a scan: waits for the vision tier
     attachment_id = uuid7()

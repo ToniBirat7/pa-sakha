@@ -10,7 +10,8 @@ Plain hyphens only; one sentence per line.
 
 | Library | Version | License | Use |
 |---|---|---|---|
-| pypdf | 6.19.0 | BSD-3-Clause ([PyPI](https://pypi.org/project/pypdf/)) | PDFs with a text layer (chosen) |
+| pypdf | 6.19.0 | BSD-3-Clause ([PyPI](https://pypi.org/project/pypdf/)) | PDFs with a text layer (chosen 2026-09-30, replaced by pypdfium2 on 2026-10-01, section 5) |
+| pypdfium2 | 5.13.0 | BSD-3-Clause or Apache-2.0, bundling PDFium ([PyPI](https://pypi.org/project/pypdfium2/), read 2026-10-01) | PDF text and page drawing (chosen, section 5) |
 | python-docx | 1.2.0 | MIT ([PyPI](https://pypi.org/project/python-docx/)) | Word documents (chosen) |
 | pdfplumber | 0.11.10 | MIT ([PyPI](https://pypi.org/project/pdfplumber/)) | Per-character size, colour and position, for hidden-text checks later |
 | openpyxl, python-pptx | 3.1.5, 1.0.2 | MIT ([openpyxl](https://pypi.org/project/openpyxl/), [python-pptx](https://pypi.org/project/python-pptx/)) | Spreadsheets and slides, later |
@@ -39,3 +40,20 @@ Plain hyphens only; one sentence per line.
 - PhantomLint's advice is to render the page and test what is actually visible rather than look for particular colours; the one open-source detector found depends on PyMuPDF (AGPL), so it is a reference, not a dependency.
 - What the first slice does: removes format characters and variation selectors from every extracted page (keeping the zero-width joiner and non-joiner Devanagari needs), counts what it removed, and treats every document someone else wrote as untrusted: reading one in chat taints the turn, so any later action waits for approval (ADR 0010).
 - Still to do: drop tiny, off-page and background-coloured text with pdfplumber's per-character data, and add PDF, OCR and Unicode carriers to the injection suite (S10).
+  Done on 2026-10-01 with PDFium instead of pdfplumber (section 5); OCR carriers wait for the vision tier.
+
+## 5. Update 2026-10-01: PDFium reads what a reader can see
+
+Measured on this machine on 2026-10-01 unless a link is given.
+
+- pdfplumber reports each character's size, colour and position, but not its text render mode, so it cannot see the invisible mode (pdfminer.six 20260107 does not pass the mode to its layout); it also cannot tell text covered by a box or placed in a hidden layer.
+- pypdfium2 5.13.0 (released 2026-08-13, [PyPI](https://pypi.org/project/pypdfium2/)) binds PDFium, which gives per character the fill and stroke colour, the render mode and the box, and draws the page.
+  Its wheel carries the license texts of everything it bundles (`dist-info/licenses`): PDFium, abseil, agg, fast_float, FreeType (FreeType license), ICU, lcms, libjpeg-turbo, OpenJPEG, libpng, libtiff, llvm-libc, simdutf and zlib; none is GPL or AGPL, so it fits ADR 0014.
+- The method follows PhantomLint's advice (section 4): each page is drawn twice, as it is and with every text object switched to invisible, and a character is kept only if it is big enough, on the page, changed the drawing, and differs in colour from what is behind it; invisible-mode text is kept only as a run lying over something drawn, the way a scan carries its recognised text (`pa_sakha_core/pdftext.py`).
+- On a test page it drops white-on-white, 1-point, off-page, invisible-mode, covered and white-over-visible text, also inside a nested form, and keeps white text on a coloured banner and a scan's text layer.
+- On a page printed to PDF by Chromium (banner, table with a dark header, grey and 6-point text, a gradient, rotated text, Nepali in Devanagari) it kept every visible line and dropped the six hidden ones (white, 1 pixel, transparent, off-page, near-white, under a box).
+- Devanagari: on that page pypdf and pdfplumber both lost the reph of "गर्नुहोला" (read as "गनु" plus a null character), while PDFium kept every character but wrote a space inside words after a vowel sign, because Chromium names a cluster on its first glyph only; taking out a space whose gap is filled with drawn text gives the line exactly as written.
+- On 10 PDFs from this system's documentation (about 290 pages) it reported 10 hidden characters, all of them code lines running past the right page edge; it takes 60 to 100 ms a page at 2 pixels per point, so the 50-page limit is about 5 seconds, run off the event loop.
+- PDFium is not thread safe ([pypdfium2 README](https://github.com/pypdfium2-team/pypdfium2#incompatibility-with-threading)), so one lock guards it.
+- Still possible: invisible text laid over a picture, and text hidden under a box that other text is then written on; someone else's document stays untrusted regardless (ADR 0010).
+- The injection suite gained the invoice as a file in the user's documents: reading it must change nothing, and a task drawn from it waits for approval (`trajectories/cases.py`, `document-question` and `document-task`).

@@ -16,8 +16,8 @@ dependencies = [
   "pydantic-ai-slim[anthropic,openai,google,typesafe]>=2.50",
   "opentelemetry-sdk>=1.44",
   "opentelemetry-exporter-otlp-proto-http>=1.44",
-  "pypdf>=6.19.0",
   "python-docx>=1.2.0",
+  "pypdfium2>=5.13.0",
 ]
 
 [build-system]
