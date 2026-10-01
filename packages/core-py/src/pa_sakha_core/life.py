@@ -5,6 +5,7 @@ The database keeps a parent the same user's item and refuses cycles (migration 0
 rules are about meaning, so they live in code where a test can read them.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -120,9 +121,10 @@ async def add_life_item(
     return item_id
 
 
-async def outline(session: AsyncSession, keyring: Keyring, user_id: UUID, zone: ZoneInfo) -> str:
-    """The user's open life items as an indented outline with ids, for the model to place new
-    items and to cite the goal behind a plan."""
+async def _open_life(
+    session: AsyncSession, keyring: Keyring, user_id: UUID
+) -> tuple[list[Item], dict[UUID, str]]:
+    """The user's open life items, oldest first, and their titles."""
     rows = list(
         await session.scalars(
             select(Item)
@@ -132,6 +134,37 @@ async def outline(session: AsyncSession, keyring: Keyring, user_id: UUID, zone: 
     )
     sealer = Sealer(session, keyring, user_id)
     titles = {i.id: (await sealer.open(ItemContent, "items", i.id, i.content)).title for i in rows}
+    return rows, titles
+
+
+@dataclass(frozen=True)
+class Serves:
+    """What an item placed under a life item is for, so a plan can weigh it and say it."""
+
+    title: str  # the goal above; the life item itself when no goal is above it
+    by: datetime | None  # the earliest date on the way up: a milestone's before its goal's
+
+
+async def serves(session: AsyncSession, keyring: Keyring, user_id: UUID) -> dict[UUID, Serves]:
+    """By the id of each open life item: what a task sitting under it serves."""
+    rows, titles = await _open_life(session, keyring, user_id)
+    by_id = {i.id: i for i in rows}
+    found: dict[UUID, Serves] = {}
+    for item in rows:
+        chain, parent = [item], item.parent_id
+        while parent is not None and (higher := by_id.get(parent)) is not None:
+            chain.append(higher)
+            parent = higher.parent_id
+        goal = next((i for i in chain if i.kind == "goal"), item)
+        dates = [i.target_at for i in chain if i.target_at is not None]
+        found[item.id] = Serves(titles[goal.id], min(dates, default=None))
+    return found
+
+
+async def outline(session: AsyncSession, keyring: Keyring, user_id: UUID, zone: ZoneInfo) -> str:
+    """The user's open life items as an indented outline with ids, for the model to place new
+    items and to cite the goal behind a plan."""
+    rows, titles = await _open_life(session, keyring, user_id)
     children: dict[UUID | None, list[Item]] = {}
     known = set(titles)
     for item in rows:

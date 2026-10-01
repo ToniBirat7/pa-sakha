@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -209,6 +210,40 @@ async def test_a_long_list_never_hides_what_is_due_behind_what_is_old(
     assert len(listed) == PLAN_ITEMS and "Submit the visa form" in listed[0]
     ((_, plan),) = await _rituals(sessions, keyring, user)
     assert plan.priorities[0].title == "Submit the visa form"
+
+
+async def test_the_plan_knows_which_goal_a_task_serves(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A task under a goal outranks a loose one, the nearest date above it first, and the
+    plan says which goal it is for (B5, ADR 0024)."""
+    user = await _user(sessions, keyring)
+    add = partial(_item, sessions, keyring, user)
+    await add("Buy rice")
+    fit = await add("Run 10 km", kind="goal")
+    thesis = await add("Finish the thesis", kind="goal", target_at=_at("12:00") + timedelta(80))
+    chapter = await add("Chapter 3 to the supervisor", kind="milestone", parent_id=thesis,
+                        target_at=_at("12:00") + timedelta(20))  # fmt: skip
+    await add("Stretch", parent_id=fit)
+    await add("Format the references", parent_id=thesis)
+    await add("Rerun the bootstrap", parent_id=chapter)
+    planner = Planner()  # picks nothing, so the order alone decides
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    listed = planner.prompts[0].split("Open items:\n")[1].split("\n\nCalendar")[0].splitlines()
+    assert [line.split("task: ")[1] for line in listed] == [
+        "Rerun the bootstrap, for Finish the thesis (by 2026-10-16)",
+        "Format the references, for Finish the thesis (by 2026-12-15)",
+        "Stretch, for Run 10 km",
+        "Buy rice",
+    ]
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert [(p.title, p.why) for p in plan.priorities] == [
+        ("Rerun the bootstrap", "for Finish the thesis"),
+        ("Format the references", "for Finish the thesis"),
+        ("Stretch", "for Run 10 km"),
+    ]
 
 
 async def test_concurrent_sweeps_make_one_ritual(sessions: Sessions, keyring: Keyring) -> None:
