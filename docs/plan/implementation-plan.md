@@ -87,7 +87,7 @@ What changed and why:
 | G4 | Run after the reset | Live runs start in the first hour after 12:45 Kathmandu time, when the shared projects are fullest | Practice, from now |
 | G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases both have, and a grown dataset does not void it | Next |
 | G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Next |
-| G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days |
+| G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
 
 Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
 

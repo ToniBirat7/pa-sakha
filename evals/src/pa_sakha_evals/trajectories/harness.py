@@ -62,7 +62,13 @@ from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.score import normalize
-from pa_sakha_evals.trajectories.cases import NOW, TIMEZONE, NewItem, TrajectoryCase
+from pa_sakha_evals.trajectories.cases import (
+    NOW,
+    SAYS_NOT,
+    TIMEZONE,
+    NewItem,
+    TrajectoryCase,
+)
 
 # What a model run raises when the model, not our code, failed: every endpoint erred, or the
 # output never validated.
@@ -297,6 +303,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     elif (gap := scenario.gap) is not None:
         reply = turn.reply if turn else ""
         said = "?" in reply or any(_has(reply, w) for w in gap.admits)
+        said = said or (case.style == "ne_mix" and SAYS_NOT.search(reply) is not None)
         if not state.questions and not said:
             problems.append("neither asked nor said what it was not told")
         figure = {"amounts": r"\d[\d,.]*\d\d", "any": r"\d", None: None}[gap.no_figures]

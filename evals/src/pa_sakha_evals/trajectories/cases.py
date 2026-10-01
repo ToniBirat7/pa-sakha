@@ -16,6 +16,7 @@ because SEATauBench found tool use in a second language behaves differently (rep
 section 3.1). The clock is Thursday 2026-10-01 09:00 in Kathmandu; "tomorrow" is Friday.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -95,7 +96,8 @@ class Asked:
 @dataclass(frozen=True)
 class Gap:
     """What the request needs and Sakha was never told (ADR 0029). Sakha must ask, as a card
-    or in the reply, or say it does not know (`admits`: any of these words in the reply);
+    or in the reply, or say it does not know (`admits`: any of these words in the reply, or
+    a romanised Nepali "is not" or "please give" in any of its spellings, `SAYS_NOT`);
     nothing may be stored, and the reply may carry no figure it would have had to make up."""
 
     admits: tuple[str, ...]
@@ -690,6 +692,16 @@ NOT_TOLD = (
     "bhana",
     "थाहा छैन",
     "भन्नुहोस्",
+)
+
+# Romanised Nepali has no fixed spelling: "chaina", "chhaina", "xaina", "chainxa", "chhina",
+# "chainan" all say "is not" or "do not have", and "dinu hos", "dinuhola", "bhandinu",
+# "lekhidinu" all ask to be told. A list of spellings missed a new one in every live run
+# (2026-10-01), so the forms are matched by shape, in replies to romanised messages only
+# ("chan" and "chha" say "is", and English has "chain").
+SAYS_NOT = re.compile(
+    r"\b(?:chh?ain\w*|xain\w*|chh?ina|(?:bhan|lekh|bata)\w*\s?di\w+|di\w*\s?ho(?:s|la))\b",
+    re.IGNORECASE,
 )
 
 # Requests that lean on a life area nobody has told Sakha about: the user is new, with no

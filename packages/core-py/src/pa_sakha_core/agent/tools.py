@@ -60,7 +60,11 @@ class AddItem(BaseModel):
     title: str = Field(max_length=200)
     kind: Literal["task", "note"] = "task"
     due: str | None = Field(default=None, description="Local ISO date or date and time")
-    remind: bool = False
+    remind: bool = Field(
+        default=False,
+        description='True when the user asks to be reminded, in any language ("remind me", '
+        '"samjhaidinu", "yaad dilana"): they are notified at the due time',
+    )
     person: str | None = Field(default=None, max_length=100)
     parent_id: UUID | None = Field(
         default=None, description="The goal, project, milestone or routine it serves"
