@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Trust
+from pa_sakha_core.safety import visible
 
 
 async def append_event(
@@ -19,7 +20,10 @@ async def append_event(
     occurred_at: datetime | None = None,
 ) -> UUID:
     """Append an immutable raw event with its text sealed under the user's current key.
-    `occurred_at` is when it happened, if not now (an import, a replayed history)."""
+    `occurred_at` is when it happened, if not now (an import, a replayed history). Characters
+    nobody can see are left out: the user vouches for what they saw, not for what was hidden
+    in something they pasted."""
+    text, _ = visible(text)
     event_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     content = seal(

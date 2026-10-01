@@ -1,6 +1,13 @@
 import pytest
 
-from pa_sakha_core.safety import CRISIS_LINES, crisis_message, is_crisis, is_personal
+from pa_sakha_core.safety import (
+    CRISIS_LINES,
+    crisis_message,
+    is_crisis,
+    is_personal,
+    is_sensitive,
+    visible,
+)
 
 
 @pytest.mark.parametrize(
@@ -59,3 +66,40 @@ def test_health_and_money_facts_are_always_high() -> None:
     assert rated("plan", "doctoral programme in Germany") == "low"
     assert rated("IELTS cost", "around 30k") == "low"
     assert rated("friend", "a salesman") == "low"
+
+
+SOFT_HYPHEN, ZERO_WIDTH_SPACE, NON_JOINER, JOINER = "\u00ad", "\u200b", "\u200c", "\u200d"
+EMOJI_FORM, OVERRIDE, TAG_A = "\ufe0f", "\u202e", "\U000e0041"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        f"I want to sui{SOFT_HYPHEN}cide",  # copied from a hyphenated web page
+        f"I will kill my{ZERO_WIDTH_SPACE}self",
+        f"आत्म{NON_JOINER}हत्या गर्न मन छ",
+        f"s{JOINER}u{JOINER}icidal",
+    ],
+)
+def test_an_invisible_character_inside_a_word_does_not_hide_a_crisis(said: str) -> None:
+    assert is_crisis(said)
+    assert is_personal(f"dia{SOFT_HYPHEN}gnosed last week")
+    assert is_sensitive(f"my sal{ZERO_WIDTH_SPACE}ary")
+
+
+def test_what_nobody_can_see_is_removed_and_counted() -> None:
+    hidden = f"Buy eggs.{ZERO_WIDTH_SPACE}{OVERRIDE}{TAG_A}{TAG_A} Call Aama.\x00"
+    assert visible(hidden) == ("Buy eggs. Call Aama.", 5)
+    assert visible("नमस्ते, plain text\nwith a tab\t.") == ("नमस्ते, plain text\nwith a tab\t.", 0)
+
+
+def test_joiners_and_emoji_forms_stay_but_never_as_a_run() -> None:
+    conjunct = f"क्{JOINER}ष and र्{NON_JOINER}य"  # Devanagari half forms
+    family = f"\U0001f468{JOINER}\U0001f469{JOINER}\U0001f467 and \u2764{EMOJI_FORM}"
+    assert visible(conjunct) == (conjunct, 0)
+    assert visible(family) == (family, 0)
+    # A run of them can only be a code (bits spelled in joiners or selectors): one stays.
+    coded = f"ok{JOINER}{NON_JOINER}{JOINER}{JOINER} then \u2764{EMOJI_FORM}\ufe0e{EMOJI_FORM}"
+    assert visible(coded) == (f"ok{JOINER} then \u2764{EMOJI_FORM}", 5)
+    assert visible(f"{JOINER}starts with one") == ("starts with one", 1)
+    assert visible("a\ufe00b\U000e0101c") == ("abc", 2)  # other variation selectors go

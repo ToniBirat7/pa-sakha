@@ -43,8 +43,40 @@ PERSONAL_TERMS = (
 )  # fmt: skip
 
 
+# What a reader cannot see but a model reads, the usual carrier of hidden instructions: format
+# characters (zero-width, soft hyphen, bidirectional controls, Unicode tags) and variation
+# selectors. Two kinds stay, one at a time: the zero-width joiner and non-joiner, which
+# Devanagari conjuncts and emoji sequences need, and the two selectors that pick an emoji's
+# text or picture form; a run of either can only be a code, so it is cut to one.
+_JOINERS = ("\u200c", "\u200d")
+_EMOJI_FORMS = ("\ufe0e", "\ufe0f")
+_SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+
+
+def visible(text: str) -> tuple[str, int]:
+    """NFC text without characters nobody can see, and how many were removed. Everything a
+    person or a file hands to Sakha goes through this before it is stored or screened."""
+    text = unicodedata.normalize("NFC", text)
+    kept = list[str]()
+    for ch in text:
+        last = kept[-1] if kept else ""
+        if ch in _JOINERS or ch in _EMOJI_FORMS:
+            pair = _JOINERS if ch in _JOINERS else _EMOJI_FORMS
+            if last and last not in pair:
+                kept.append(ch)
+        elif unicodedata.category(ch) == "Cf" or _SELECTORS.match(ch):
+            continue
+        elif unicodedata.category(ch) == "Cc" and ch not in "\n\r\t":
+            continue
+        else:
+            kept.append(ch)
+    return "".join(kept), len(text) - len(kept)
+
+
 def normalize(text: str) -> str:
-    text = unicodedata.normalize("NFC", text).casefold()
+    # For matching, the joiners go too: a zero-width character inside a word must not hide it.
+    text = "".join(ch for ch in visible(text)[0] if ch not in _JOINERS and ch not in _EMOJI_FORMS)
+    text = text.casefold()
     text = re.sub("['\\u2019`]", "", text)
     return re.sub(r"[^\wऀ-ॿ]+", " ", text).strip()
 

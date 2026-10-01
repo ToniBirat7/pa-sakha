@@ -171,6 +171,21 @@ async def test_crisis_gets_the_fixed_message_without_any_model_call(
     assert answer.crisis and answer.content.text == result.reply
 
 
+async def test_hidden_characters_neither_hide_a_crisis_nor_reach_the_conversation(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    script = Script(_say("should not run"))
+    said = "plan my week. I want to sui\u00adcide\U000e0041"  # a soft hyphen and a hidden tag
+    result = await take_turn(
+        _runtime(sessions, script), sessions, keyring, user, said, KTM, now=NOW
+    )
+    assert result.crisis and script.prompts == []
+    async with user_session(sessions, user) as db:
+        (asked, _) = await history(db, keyring, user, 10)
+    assert asked.content.text == "plan my week. I want to suicide"
+
+
 async def test_personal_topics_are_held_without_a_zdr_route(
     sessions: Sessions, keyring: Keyring
 ) -> None:

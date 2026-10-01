@@ -19,9 +19,7 @@ for the vision tier the documents suite (S16) will choose.
 import asyncio
 import hashlib
 import io
-import re
 import shutil
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -37,6 +35,7 @@ from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Attachment, DocumentChunk
 from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.safety import visible
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 50
@@ -45,12 +44,6 @@ PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT = ("text/plain", "text/markdown")
 ACCEPTED = (PDF, DOCX, *TEXT)
-
-# Invisible when rendered, read by models: format characters (zero-width, bidirectional
-# controls, Unicode tags) and variation selectors. Zero-width joiner and non-joiner stay:
-# Devanagari needs them to shape conjuncts.
-_KEEP = {"\u200c", "\u200d"}
-_SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
 class DocumentError(ValueError):
@@ -116,17 +109,6 @@ class Stored:
     event_id: UUID | None  # the user's own document, to sort like a dump
 
 
-def _hidden(ch: str) -> bool:
-    return (unicodedata.category(ch) == "Cf" and ch not in _KEEP) or bool(_SELECTORS.match(ch))
-
-
-def clean(text: str) -> tuple[str, int]:
-    """NFC text without invisible characters, and how many were removed."""
-    text = unicodedata.normalize("NFC", text)
-    kept = "".join(ch for ch in text if not _hidden(ch))
-    return kept, len(text) - len(kept)
-
-
 def extract(mime: str, data: bytes) -> list[Page]:
     """The text of each page (a Word or text file is one page)."""
     if mime == PDF:
@@ -173,7 +155,7 @@ async def store_document(
         raise
     except Exception:  # a damaged file is kept, with no text, rather than lost
         pages, status = [], "failed"
-    cleaned = [(p.number, *clean(p.text)) for p in pages]
+    cleaned = [(p.number, *visible(p.text)) for p in pages]
     hidden = sum(removed for _, _, removed in cleaned) + sum(p.hidden for p in pages)
     if status == "extracted" and not any(text.strip() for _, text, _ in cleaned):
         status = "no_text"  # a scan: waits for the vision tier

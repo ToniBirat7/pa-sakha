@@ -36,7 +36,13 @@ from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.pages import CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import Sealer
-from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal, is_personal
+from pa_sakha_core.safety import (
+    crisis_message,
+    is_crisis,
+    is_minor_signal,
+    is_personal,
+    visible,
+)
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
 CHAT_TIER = "fast"
@@ -327,6 +333,9 @@ async def take_turn(
     (answer_held): nothing new is stored unless a real reply comes."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
+    text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
+    if forwarded is not None:
+        forwarded, _ = visible(forwarded)
     async with user_session(sessions, user_id) as db:
         disclose = await _disclosure_due(db, user_id, now)
         if not late:
