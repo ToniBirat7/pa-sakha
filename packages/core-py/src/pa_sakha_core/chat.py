@@ -29,7 +29,7 @@ from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item, Message
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import ItemContent, load_items
+from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
@@ -500,7 +500,7 @@ async def take_turn(
         shown = {h.fact_id for h in hits}
         hits += [h for h in asked if h.fact_id not in shown]
         items = [
-            f"[item {i.id}] {i.kind}: {c.title}"
+            f"[item {i.id}] {kind_word(i)}: {c.title}"
             + (f" (due {_local(i, local_now)})" if i.due_at else "")
             for i, c in chat_items(open_items)
         ]

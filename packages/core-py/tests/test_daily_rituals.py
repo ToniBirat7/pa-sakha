@@ -246,6 +246,29 @@ async def test_the_plan_knows_which_goal_a_task_serves(
     ]
 
 
+async def test_money_owed_to_the_user_is_not_planned_as_their_own_payment(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A promise says who owes whom, to the model and in the plan (Maya's run: "Pay for the
+    logo" was planned for her, when the client owed it to her)."""
+    user = await _user(sessions, keyring)
+    add = partial(_item, sessions, keyring, user, kind="commitment", due_at=_at("18:00"))
+    await add("450 dollars for the logo", direction="they_owe")
+    await add("Send Ram the photos", direction="i_owe")
+    planner = Planner()
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    listed = planner.prompts[0].split("Open items:\n")[1].split("\n\nCalendar")[0]
+    assert "owed to the user: 450 dollars for the logo" in listed
+    assert "promise the user made: Send Ram the photos" in listed
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert [p.title for p in plan.priorities] == [
+        "Owed to you: 450 dollars for the logo",
+        "Send Ram the photos",
+    ]
+
+
 async def test_concurrent_sweeps_make_one_ritual(sessions: Sessions, keyring: Keyring) -> None:
     user = await _user(sessions, keyring)
     await _item(sessions, keyring, user, "Pay rent")

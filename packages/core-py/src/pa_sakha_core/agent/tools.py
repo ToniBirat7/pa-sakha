@@ -22,7 +22,13 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import document_text, list_documents
-from pa_sakha_core.dump.extract import ItemContent, load_done, load_items, local_due
+from pa_sakha_core.dump.extract import (
+    ItemContent,
+    kind_word,
+    load_done,
+    load_items,
+    local_due,
+)
 from pa_sakha_core.life import (
     LifeRuleError,
     add_life_item,
@@ -160,7 +166,7 @@ def user_tools(
             due = f", due {item.due_at.astimezone(zone):%Y-%m-%d %H:%M}" if item.due_at else ""
             person = f", with {content.person}" if content.person else ""
             when = f", done {item.updated_at.astimezone(zone):%Y-%m-%d}" if args.done else ""
-            lines.append(f"[item {item.id}] {item.kind}: {content.title}{person}{due}{when}")
+            lines.append(f"[item {item.id}] {kind_word(item)}: {content.title}{person}{due}{when}")
         return "\n".join(lines)
 
     async def list_goals(args: ListGoals) -> str:

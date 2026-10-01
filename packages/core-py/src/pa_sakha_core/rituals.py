@@ -39,7 +39,7 @@ from pa_sakha_core.db.models import (
     UserSettings,
 )
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import ItemContent, load_items
+from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items, shown_title
 from pa_sakha_core.life import Serves, serves
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
@@ -220,7 +220,7 @@ def fallback_plan(
 ) -> list[Priority]:
     """Without a model: the first three of `plannable`."""
     return [
-        Priority(item_id=i.id, title=c.title, why=why)
+        Priority(item_id=i.id, title=shown_title(i, c), why=why)
         for why, i, c in plannable(items, today_end, above)[:3]
     ]
 
@@ -232,7 +232,7 @@ def keep_today(
     plan, first, up to its three places; the model's other choices fill what is left."""
     reasons = {p.item_id: p.why for p in chosen}
     today = [
-        Priority(item_id=i.id, title=c.title, why=reasons.get(i.id) or why)
+        Priority(item_id=i.id, title=shown_title(i, c), why=reasons.get(i.id) or why)
         for why, i, c in ranked
         if why == DUE_TODAY
     ][:3]
@@ -243,7 +243,7 @@ def keep_today(
 def _item_line(item: Item, content: ItemContent, zone: ZoneInfo, goal: Serves | None) -> str:
     due = f", due {item.due_at.astimezone(zone):%Y-%m-%d %H:%M}" if item.due_at else ""
     by = f" (by {goal.by.astimezone(zone):%Y-%m-%d})" if goal and goal.by else ""
-    return f"[{item.id}] {item.kind}: {content.title}{due}" + (
+    return f"[{item.id}] {kind_word(item)}: {content.title}{due}" + (
         f", for {goal.title}{by}" if goal else ""
     )
 
@@ -259,7 +259,9 @@ async def _morning(
 ) -> list[Priority]:
     today_end = datetime.combine(local_now.date() + timedelta(days=1), time(), zone)
     ranked = plannable(db_items, today_end, above)
-    fallback = [Priority(item_id=i.id, title=c.title, why=why) for why, i, c in ranked[:3]]
+    fallback = [
+        Priority(item_id=i.id, title=shown_title(i, c), why=why) for why, i, c in ranked[:3]
+    ]
     if not ranked:
         return fallback
     # In plan order, so a long list never hides what is due behind what is old.
@@ -279,7 +281,7 @@ async def _morning(
     except Exception as exc:  # a ritual is never missed because a model misbehaved
         log.warning("morning plan fell back: %s", type(exc).__name__)
         return fallback
-    titles = {i.id: c.title for _, i, c in shown}
+    titles = {i.id: shown_title(i, c) for _, i, c in shown}
     chosen = [
         Priority(item_id=p.item_id, title=titles[p.item_id], why=p.why[:120])
         for p in run.output.priorities

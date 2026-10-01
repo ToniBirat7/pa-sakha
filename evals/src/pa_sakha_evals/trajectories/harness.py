@@ -336,7 +336,7 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
     scenario = case.scenario
     if kind == "item":
         title = next(i.title for i in scenario.items if i.key == key)
-        found = re.search(rf"\[item ([0-9a-f-]{{36}})\] \w+: {re.escape(title)}", prompt)
+        found = re.search(rf"\[item ([0-9a-f-]{{36}})\] [^:\n]+: {re.escape(title)}", prompt)
     elif kind == "doc":
         name = next(d.name for d in scenario.documents if d.key == key)
         found = re.search(rf"\[document ([0-9a-f-]{{36}})\] {re.escape(name)}", prompt)

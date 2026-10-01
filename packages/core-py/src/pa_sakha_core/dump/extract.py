@@ -386,6 +386,20 @@ def open_line(kind: str, title: str, person: str | None = None, due: str | None 
     return f"{kind}: {title}{f', with {person}' if person else ''}{f' (due {due})' if due else ''}"
 
 
+def kind_word(item: Item) -> str:
+    """An item's kind as chat and the plan are told it. A promise says who owes whom: in a
+    six-week run "Pay for the logo" was planned as the user's own payment, when a client owed
+    it to them."""
+    if item.kind != "commitment":
+        return item.kind
+    return "owed to the user" if item.direction == "they_owe" else "promise the user made"
+
+
+def shown_title(item: Item, content: ItemContent) -> str:
+    """The title as a plan shows it to the person."""
+    return f"Owed to you: {content.title}" if item.direction == "they_owe" else content.title
+
+
 def listed(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
     due = None
     if item.due_at is not None:
