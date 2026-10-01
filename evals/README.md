@@ -153,13 +153,16 @@ The bar (ADR 0026) is p95 under 150 ms at 20,000 facts.
 No model is called; it runs against its own `pasakha_evals_<pid>` database.
 
 ```sh
-.venv/bin/python -m pa_sakha_evals.latency                        # 2,000 and 20,000 facts, warm and cold
+.venv/bin/python -m pa_sakha_evals.latency                        # 2,000 and 20,000 facts: warm, and cold three ways
 .venv/bin/python -m pa_sakha_evals.latency --facts 5000 --rounds 10
 ```
 
 First run, 2026-09-30, on the founder's laptop (Ryzen 5 6600H) with a live eval run going alongside: p95 235 ms at 2,000 facts and 1,163 ms at 20,000, because every question decrypts, parses and tokenizes every fact.
 With the per-process memory cache (ADR 0026 step one, `retrieve.CACHE`, fresh while `users.memory_version` is unchanged), same machine and day: warm p95 2.8 ms at 2,000 facts and 18 ms at 20,000, within the bar.
 Cold, the first question after the user's memory changed, still rebuilds everything: 95 ms at 2,000 and about 1.2 s at 20,000; rebuilding on the memory queue after a write, then the sealed index segments, take that off the request path.
+With the sealed index segment (ADR 0026 step two, 2026-10-01, same machine): a process that does not hold the user's memory answers in 18 ms at 2,000 facts and 72 ms at 20,000 (a 4.5 MB sealed segment), and in 23 ms and 78 ms when 50 facts changed after the segment was sealed; decrypting everything took 166 ms and 1,863 ms in the same run.
+Warm p95 in that run: 2.8 ms and 10.8 ms.
+Most of the old cold cost was not crypto or tokenizing but rating the sensitivity of every fact again each time it was opened.
 
 ## Six weeks as a founder-like user (B8, #120)
 

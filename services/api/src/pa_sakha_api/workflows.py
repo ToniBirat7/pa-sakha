@@ -47,7 +47,7 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.memory.retrieve import snapshot
+from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health
 from pa_sakha_core.rituals import (
@@ -121,12 +121,13 @@ async def record_failure(user_id: str, event_id: str, timezone: str) -> None:
 
 @DBOS.step()
 async def warm_memory(user_id: str) -> None:
-    """Rebuild the user's retrieval cache now, so their next question does not pay for it.
-    Best effort: a cold cache only costs the next question some time."""
+    """Rebuild the user's retrieval cache now, so their next question does not pay for it,
+    and seal a new index segment when theirs has drifted, so other processes do not either
+    (ADR 0026). Best effort: a cold cache only costs the next question some time."""
     deps = _get()
     try:
         async with user_session(deps.sessions, UUID(user_id)) as session:
-            await snapshot(session, deps.keyring, UUID(user_id))
+            await store_index(session, deps.keyring, UUID(user_id))
     except Exception as exc:
         log.warning("warming memory failed: %s", type(exc).__name__)
 

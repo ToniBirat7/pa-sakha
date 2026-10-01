@@ -33,7 +33,7 @@ from pa_sakha_api.workflows import (
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import User
+from pa_sakha_core.db.models import IndexSegment, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -171,6 +171,15 @@ async def test_a_dump_is_acknowledged_then_sorted_by_the_workflow(
             break
         await asyncio.sleep(0.1)
     assert CACHE.get(user_id, version) is not None
+    # ... and sealed as the user's index segment, for the processes that do not hold it.
+    sealed = None
+    for _ in range(50):
+        async with user_session(dumps.sessions, user_id) as session:
+            sealed = await session.get(IndexSegment, user_id)
+        if sealed is not None:
+            break
+        await asyncio.sleep(0.1)
+    assert sealed is not None and sealed.version == version
     # The workflow carried ids only: nothing the user said is in DBOS's tables.
     stored = await _workflow_store(owner_engine)
     assert queued["id"].encode() in stored

@@ -258,6 +258,8 @@ class Entity(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Stamped by a trigger from the memory version sequence on every change (migration 0024).
+    changed_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
 class Fact(Base):
@@ -271,6 +273,7 @@ class Fact(Base):
         ),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
         Index("ix_facts_user_id_status", "user_id", "status"),
+        Index("ix_facts_user_id_changed_version", "user_id", "changed_version"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -301,6 +304,27 @@ class Fact(Base):
     # When Sakha stopped believing it; stamped by a trigger on supersede (migration 0018).
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Stamped by a trigger from the memory version sequence on every change retrieval would
+    # see (migration 0024), so "changed since a segment was built" is one indexed read.
+    changed_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class IndexSegment(Base):
+    """One user's facts, tokenized and sealed, as of one memory version (ADR 0026): what a
+    process loads instead of decrypting every fact. Rebuildable; dropped by a trigger when a
+    fact or an entity is deleted, so nothing a person deleted stays in it."""
+
+    __tablename__ = "memory_index_segments"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    id: Mapped[UUID] = mapped_column()  # the sealed content is bound to it
+    version: Mapped[int] = mapped_column(BigInteger)
+    format: Mapped[str] = mapped_column(Text)  # of the code that tokenized it
+    facts: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 

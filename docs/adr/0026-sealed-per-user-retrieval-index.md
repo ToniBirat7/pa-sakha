@@ -41,3 +41,10 @@ Option 4, in two steps.
 - A heavy user's cache can reach about 100 MB; processes need memory caps and eviction.
 - Index freshness lags the warm path by the debounce window; the live fact filter covers deletions.
 - Nightly memory work costs more without batch discounts; the cheap tier does nightly extraction and the stronger tier only weekly compiles.
+
+## As built (2026-10-01)
+
+The lexical part of step two is in migration 0024 and `pa_sakha_core.memory.retrieve`: one base segment per user, and the delta is not stored as segments but read from the rows themselves, since every fact and entity carries the memory version it last changed at.
+Deleting a fact or an entity drops the user's segment in the same transaction, so nothing deleted stays sealed in one; the next reader decrypts everything once and the memory queue seals a new segment.
+A segment carries a fingerprint of the tokenizer and the sensitivity rules and is rebuilt when they change.
+Sealed vectors and the alias map are not built yet.

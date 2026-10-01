@@ -13,7 +13,7 @@ Sessions = async_sessionmaker[AsyncSession]
 async def test_the_seeded_user_has_the_facts_and_retrieval_finds_them(
     sessions: Sessions, keyring: Keyring
 ) -> None:
-    user_id = await seed(sessions, keyring, 300)
+    user_id, _ = await seed(sessions, keyring, 300)
     async with user_session(sessions, user_id) as db:
         assert await db.scalar(select(func.count()).select_from(Fact)) == 300
         hits = await retrieve(db, keyring, user_id, "Where does Hari live now?", now=NOW)

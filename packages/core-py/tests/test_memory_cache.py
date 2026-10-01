@@ -1,25 +1,43 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid7
 
-from sqlalchemy import select, update
+import pytest
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, User
+from pa_sakha_core.db.models import Fact, IndexSegment, User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory import retrieve as retrieval
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.retrieve import CACHE, MemoryCache, Snapshot, retrieve, snapshot
-from pa_sakha_core.memory.store import Sealer, forget, remember, resolve_entity
+from pa_sakha_core.memory.retrieve import (
+    CACHE,
+    Columns,
+    MemoryCache,
+    Snapshot,
+    retrieve,
+    snapshot,
+    store_index,
+)
+from pa_sakha_core.memory.store import (
+    Sealer,
+    StoredFact,
+    forget,
+    load_facts,
+    remember,
+    resolve_entity,
+)
 
 Sessions = async_sessionmaker[AsyncSession]
 NOW = datetime(2026, 9, 30, tzinfo=UTC)
 
 
-def _fact(predicate: str, value: str) -> Candidate:
+def _fact(predicate: str, value: str, subject: str = "me") -> Candidate:
     return Candidate(
         kind="biographical",
-        content=FactContent(subject="me", predicate=predicate, value=value),
+        content=FactContent(subject=subject, predicate=predicate, value=value),
         trust="user_direct",
         confidence=1.0,
     )
@@ -121,8 +139,143 @@ async def test_a_deleted_account_leaves_nothing_decrypted(
         assert await snapshot(db, keyring, user) is None
 
 
+# The sealed index segment (ADR 0026 step two).
+
+
+async def _cold(sessions: Sessions, keyring: Keyring, user: UUID, query: str) -> list[str]:
+    """The answer of a process that does not hold the user's memory."""
+    async with user_session(sessions, user) as db:
+        hits = await retrieve(db, keyring, user, query, now=NOW, cache=MemoryCache())
+    return [h.content.value for h in hits]
+
+
+async def _store(sessions: Sessions, keyring: Keyring, user: UUID) -> bool:
+    async with user_session(sessions, user) as db:
+        return await store_index(db, keyring, user, MemoryCache())
+
+
+async def _segment(sessions: Sessions, user: UUID) -> IndexSegment | None:
+    async with user_session(sessions, user) as db:
+        return await db.get(IndexSegment, user)
+
+
+def _never_decrypt_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(*args: object, **kwargs: object) -> list[object]:
+        raise AssertionError("every fact was decrypted although a segment exists")
+
+    monkeypatch.setattr(retrieval, "load_facts", refuse)
+
+
+async def test_another_process_loads_the_segment_and_only_what_changed_since(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _fact("works at", "Himal Bank"))
+    home = await _remember(sessions, keyring, user, _fact("lives in", "Dharan"))
+    await _remember(sessions, keyring, user, _fact("birthday", "12 October", subject="Sita"))
+    assert await _segment(sessions, user) is None
+    assert await _store(sessions, keyring, user) is True
+    assert await _store(sessions, keyring, user) is False  # nothing changed since
+    stored = await _segment(sessions, user)
+    assert stored is not None
+    assert (stored.version, stored.facts) == (await _version(sessions, user), 3)
+    assert b"Himal" not in stored.content and b"Sita" not in stored.content  # sealed
+
+    _never_decrypt_everything(monkeypatch)
+    assert await _cold(sessions, keyring, user, "where do I work") == ["Himal Bank"]
+    # Written behind the segment: a new fact, a corrected one, and a new name for Sita.
+    await _remember(sessions, keyring, user, _fact("likes", "momo"))
+    async with user_session(sessions, user) as db:
+        sealer = Sealer(db, keyring, user)
+        moved = FactContent(subject="me", predicate="lives in", value="Butwal")
+        await db.execute(
+            update(Fact).where(Fact.id == home)
+            .values(content=await sealer.seal("facts", home, moved))
+        )  # fmt: skip
+        await resolve_entity(sealer, db, "Sita", "person", ("Situ",))
+    assert await _cold(sessions, keyring, user, "what do I like") == ["momo"]
+    assert await _cold(sessions, keyring, user, "where do I live") == ["Butwal"]
+    assert await _cold(sessions, keyring, user, "Situ ko birthday kahile ho") == ["12 October"]
+    async with user_session(sessions, user) as db:
+        memory = await snapshot(db, keyring, user, MemoryCache())
+    assert memory is not None and memory.live == 4 and "situ" in memory.columns.postings
+    # A fact that stopped being searched leaves the answer, though the segment still has it.
+    async with user_session(sessions, user) as db:
+        await db.execute(update(Fact).where(Fact.id == home).values(status="superseded"))
+    assert await _cold(sessions, keyring, user, "where do I live") == []
+    stale = await _segment(sessions, user)
+    assert stale is not None and stale.id == stored.id  # a few changes do not rewrite it
+
+
+async def test_a_new_segment_is_sealed_once_enough_has_changed(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval, "REBASE_AT", 2)
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _fact("works at", "Himal Bank"))
+    assert await _store(sessions, keyring, user) is True
+    await _remember(sessions, keyring, user, _fact("likes", "momo"))
+    assert await _store(sessions, keyring, user) is False
+    await _remember(sessions, keyring, user, _fact("lives in", "Dharan"))
+    assert await _store(sessions, keyring, user) is True
+    stored = await _segment(sessions, user)
+    assert stored is not None
+    assert (stored.version, stored.facts) == (await _version(sessions, user), 3)
+
+
+async def test_a_segment_tokenized_by_other_code_is_rebuilt_not_read(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _fact("works at", "Himal Bank"))
+    assert await _store(sessions, keyring, user) is True
+    monkeypatch.setattr(retrieval, "FORMAT", "other code")
+    read: list[str] = []
+
+    async def counted(*args: Any, **kwargs: Any) -> list[StoredFact]:
+        read.append("every fact")
+        return await load_facts(*args, **kwargs)
+
+    monkeypatch.setattr(retrieval, "load_facts", counted)
+    assert await _cold(sessions, keyring, user, "where do I work") == ["Himal Bank"]
+    assert read == ["every fact"]
+    assert await _store(sessions, keyring, user) is True  # sealed again by this code
+    stored = await _segment(sessions, user)
+    assert stored is not None and stored.format == "other code"
+
+
+async def test_what_a_person_deletes_does_not_stay_in_a_segment(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _fact("works at", "Himal Bank"))
+    secret = await _remember(sessions, keyring, user, _fact("likes", "momo"))
+    assert await _store(sessions, keyring, user) is True
+    before = await _segment(sessions, user)
+    assert before is not None
+    kept = {c.name: getattr(before, c.name) for c in IndexSegment.__table__.columns}
+    async with user_session(sessions, user) as db:
+        await forget(db, user, secret)
+    assert await _segment(sessions, user) is None  # dropped with the fact
+    assert await _cold(sessions, keyring, user, "what do I like") == []
+    # Should a segment that still holds the fact ever be stored again, it is not believed:
+    # the count of live facts no longer matches it.
+    async with user_session(sessions, user) as db:
+        db.add(IndexSegment(**kept))
+    assert await _cold(sessions, keyring, user, "what do I like") == []
+    assert await _cold(sessions, keyring, user, "where do I work") == ["Himal Bank"]
+    # Deleting a person drops it too.
+    async with user_session(sessions, user) as db:
+        await db.execute(delete(IndexSegment).where(IndexSegment.user_id == user))
+    await _remember(sessions, keyring, user, _fact("birthday", "12 October", subject="Sita"))
+    assert await _store(sessions, keyring, user) is True
+    async with user_session(sessions, user) as db:
+        await db.execute(text("DELETE FROM entities"))
+    assert await _segment(sessions, user) is None
+
+
 def _snap(version: int) -> Snapshot:
-    return Snapshot(version, [], {}, {}, {}, {})
+    return Snapshot(version, Columns(), {})
 
 
 def test_the_cache_forgets_idle_users_and_keeps_the_most_recent() -> None:

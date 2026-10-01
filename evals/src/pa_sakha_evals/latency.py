@@ -6,7 +6,9 @@ own request session as the app runs it. The bar is p95 under 150 ms at 20,000 fa
 is called and nothing leaves the machine; it runs against a `pasakha_evals_<pid>` database.
 
 Warm is the steady state: the process holds the user's decrypted memory (`retrieve.CACHE`).
-Cold is the first question after the user's memory changed, which rebuilds it.
+Cold is a process that does not hold it: without a sealed index segment it decrypts and
+tokenizes every fact; with one (ADR 0026 step two) it loads the segment, and after a write
+behind the segment it also reads the facts changed since.
 """
 
 import argparse
@@ -23,10 +25,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Entity, Fact
+from pa_sakha_core.db.models import Entity, Fact, IndexSegment
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, FactContent
-from pa_sakha_core.memory.retrieve import CACHE, retrieve
+from pa_sakha_core.memory.retrieve import CACHE, retrieve, store_index
 from pa_sakha_core.memory.store import EntityContent, Sealer
 
 type Sessions = async_sessionmaker[AsyncSession]
@@ -36,6 +38,7 @@ SEED = 20260930
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
 PEOPLE = 300
 BATCH = 2_000
+BEHIND = 50  # facts written after the segment was sealed
 FIRST = ("Sita", "Hari", "Ram", "Gita", "Bina", "Sunil", "Deepa", "Rekha", "Bikash", "Maya",
          "Anil", "Priya", "Suman", "Kiran", "Nabin", "Asha", "Rajesh", "Sarita", "Dipak",
          "Laxmi")  # fmt: skip
@@ -61,7 +64,10 @@ QUESTIONS = (
 class Timing:
     facts: int
     runs: list[float]  # milliseconds
-    cold: list[float] | None = None
+    cold: list[float] | None = None  # every fact decrypted
+    segment: list[float] | None = None  # from the sealed segment
+    behind: list[float] | None = None  # from the segment and `BEHIND` facts changed since
+    segment_mb: float = 0.0
 
     @property
     def p50(self) -> float:
@@ -72,21 +78,15 @@ class Timing:
         return statistics.quantiles(self.runs, n=20, method="inclusive")[-1]
 
 
-async def seed(sessions: Sessions, keyring: Keyring, facts: int) -> UUID:
-    """A user with `facts` active facts, a fifth of them about the user, the rest about
-    `PEOPLE` named people, recorded over the past two years."""
-    rng = random.Random(SEED + facts)
-    user_id = await create_account(sessions, keyring)
-    names = [f"{rng.choice(FIRST)} {rng.choice(LAST)}" for _ in range(PEOPLE)]
-    people: list[tuple[UUID, str]] = []
-    async with user_session(sessions, user_id) as db:
-        sealer = Sealer(db, keyring, user_id)
-        for name in names:
-            entity_id = uuid7()
-            content = EntityContent(name=name, aliases=[name.split()[0]])
-            db.add(Entity(id=entity_id, user_id=user_id, type="person",
-                          content=await sealer.seal("entities", entity_id, content)))  # fmt: skip
-            people.append((entity_id, name))
+type People = list[tuple[UUID, str]]
+
+
+async def add_facts(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, people: People, facts: int,
+    rng: random.Random,
+) -> None:  # fmt: skip
+    """`facts` more active facts, a fifth of them about the user, the rest about `people`,
+    recorded over the past two years."""
     for start in range(0, facts, BATCH):
         async with user_session(sessions, user_id) as db:
             sealer = Sealer(db, keyring, user_id)
@@ -102,7 +102,24 @@ async def seed(sessions: Sessions, keyring: Keyring, facts: int) -> UUID:
                          recorded_at=NOW - timedelta(days=rng.uniform(0, 730)),
                          content=await sealer.seal("facts", fact_id, content))
                 )  # fmt: skip
-    return user_id
+
+
+async def seed(sessions: Sessions, keyring: Keyring, facts: int) -> tuple[UUID, People]:
+    """A user with `PEOPLE` named people and `facts` active facts."""
+    rng = random.Random(SEED + facts)
+    user_id = await create_account(sessions, keyring)
+    names = [f"{rng.choice(FIRST)} {rng.choice(LAST)}" for _ in range(PEOPLE)]
+    people: People = []
+    async with user_session(sessions, user_id) as db:
+        sealer = Sealer(db, keyring, user_id)
+        for name in names:
+            entity_id = uuid7()
+            content = EntityContent(name=name, aliases=[name.split()[0]])
+            db.add(Entity(id=entity_id, user_id=user_id, type="person",
+                          content=await sealer.seal("entities", entity_id, content)))  # fmt: skip
+            people.append((entity_id, name))
+    await add_facts(sessions, keyring, user_id, people, facts, rng)
+    return user_id, people
 
 
 async def measure(
@@ -126,10 +143,19 @@ async def run(sizes: list[int], rounds: int) -> list[Timing]:
     sessions, keyring = eval_database()
     timings: list[Timing] = []
     for size in sizes:
-        user_id = await seed(sessions, keyring, size)
+        user_id, people = await seed(sessions, keyring, size)
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
         warm = await measure(sessions, keyring, user_id, rounds)
-        timings.append(Timing(size, warm, await measure(sessions, keyring, user_id, 1, cold=True)))
+        cold = await measure(sessions, keyring, user_id, 1, cold=True)
+        async with user_session(sessions, user_id) as db:
+            assert await store_index(db, keyring, user_id)
+            stored = await db.get(IndexSegment, user_id)
+            assert stored is not None
+            megabytes = len(stored.content) / 1e6
+        segment = await measure(sessions, keyring, user_id, 1, cold=True)
+        await add_facts(sessions, keyring, user_id, people, BEHIND, random.Random(SEED))
+        behind = await measure(sessions, keyring, user_id, 1, cold=True)
+        timings.append(Timing(size, warm, cold, segment, behind, megabytes))
     return timings
 
 
@@ -141,10 +167,14 @@ def main() -> None:
     print(f"Retrieval latency, {len(QUESTIONS)} questions x {args.rounds} rounds per size")
     for t in asyncio.run(run(args.facts, args.rounds)):
         verdict = "within" if t.p95 < P95_BAR_MS else "over"
+        cold, segment, behind = (
+            statistics.median(runs or [0.0]) for runs in (t.cold, t.segment, t.behind)
+        )
         print(
             f"{t.facts:>7} facts: warm p50 {t.p50:7.1f} ms, p95 {t.p95:7.1f} ms "
-            f"({verdict} the {P95_BAR_MS:.0f} ms bar); cold p50 "
-            f"{statistics.median(t.cold or [0.0]):7.1f} ms"
+            f"({verdict} the {P95_BAR_MS:.0f} ms bar); cold p50 {cold:7.1f} ms decrypting "
+            f"everything, {segment:7.1f} ms from the segment ({t.segment_mb:.1f} MB sealed), "
+            f"{behind:7.1f} ms with {BEHIND} facts changed since"
         )
 
 

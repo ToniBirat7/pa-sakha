@@ -13,25 +13,40 @@ a turn that writes for someone else asks for none of them at all (`hide_sensitiv
 
 Decrypting and tokenizing every fact per question took over a second at 20,000 facts, so
 each process keeps a user's decrypted, tokenized facts in memory (ADR 0026, step one) and
-reuses them while `users.memory_version` is unchanged: one row read per question, a rebuild
-only after the user's memory changed. Nothing decrypted leaves the process or reaches disk;
-an idle user's memory is dropped after `IDLE_S`, and at most `MAX_USERS` are kept. Deleting an
-account drops it at once in the deleting process and within `IDLE_S` in every other one.
+reuses them while `users.memory_version` is unchanged: one row read per question. Nothing
+decrypted leaves the process; an idle user's memory is dropped after `IDLE_S`, and at most
+`MAX_USERS` are kept. Deleting an account drops it at once in the deleting process and within
+`IDLE_S` in every other one.
+
+A process that does not hold the user's memory loads their sealed index segment (step two):
+the same facts as columns with their inverted index, sealed with the user's key. It then
+reads only the facts and entities changed since the segment was built. Segments are written
+off the request path (`store_index`, from the memory queue), and a trigger drops a user's
+segment whenever a fact or an entity is deleted, so nothing a person deleted stays in one.
 """
 
+import hashlib
+import inspect
 import math
+import sys
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from uuid import UUID
+from typing import Any
+from uuid import UUID, uuid7
 
-from sqlalchemy import select, update
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pa_sakha_core import safety
+from pa_sakha_core.crypto import DecryptionError
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, User
+from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
+from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
 from pa_sakha_core.memory.text import normalize, tokens
@@ -40,6 +55,9 @@ ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
 IDLE_S = 900.0
 MAX_USERS = 256
+SEARCHED = ("active", "pending")  # the statuses retrieval looks at
+REBASE_AT = 500  # changed facts since the stored segment before a new one is written
+SEGMENTS = "memory_index_segments"
 
 
 @dataclass(frozen=True)
@@ -52,30 +70,122 @@ class Hit:
     confirmed: bool = True  # False: pending, the user has not said it is right
 
 
-@dataclass(frozen=True)
-class _Fact:
-    id: UUID
-    kind: str
-    confidence: float
-    recorded_at: datetime
-    valid_to: datetime | None
-    entities: frozenset[UUID]
-    pending: bool
-    content: FactContent
-    own: frozenset[str]  # its predicate, value and domain
-    doc: frozenset[str]  # those, its subject and the names of the people it links
+CONTENT_FIELDS = tuple(FactContent.model_fields)
+_PREDICATE, _VALUE, _DOMAIN, _SENSITIVITY = (
+    CONTENT_FIELDS.index(f) for f in ("predicate", "value", "domain", "sensitivity")
+)
+_SUBJECT = CONTENT_FIELDS.index("subject")
+Names = dict[str, list[str]]  # entity id: normalized name and aliases
 
 
-@dataclass(frozen=True)
+class Columns(BaseModel):
+    """A user's searched facts as parallel lists, one position a fact, and the inverted index
+    over them: what a segment seals and what scoring reads. Loading one builds nothing per
+    fact, which is what keeps a cold start inside the budget at 20,000 facts."""
+
+    ids: list[str] = []
+    kinds: list[str] = []
+    confidence: list[float] = []
+    recorded: list[float] = []  # seconds since the epoch
+    valid_to: list[float | None] = []
+    pending: list[bool] = []
+    entities: list[list[str]] = []
+    contents: list[list[str | None]] = []  # FactContent's fields, in CONTENT_FIELDS order
+    postings: dict[str, list[int]] = {}  # token: positions
+    by_entity: dict[str, list[int]] = {}
+
+    def add(self, row: Fact, content: FactContent, names: Names) -> None:
+        self._append(
+            str(row.id), row.kind, float(row.confidence), row.recorded_at.timestamp(),
+            row.valid_to.timestamp() if row.valid_to else None, row.status == "pending",
+            sorted(str(e) for e in (row.subject_entity_id, row.object_entity_id) if e),
+            [getattr(content, f) for f in CONTENT_FIELDS], names,
+        )  # fmt: skip
+
+    def again(self, position: int, names: Names) -> None:
+        """The fact at `position` once more at the end, indexed with today's names (the
+        caller marks the old position dead)."""
+        self._append(
+            self.ids[position], self.kinds[position], self.confidence[position],
+            self.recorded[position], self.valid_to[position], self.pending[position],
+            self.entities[position], self.contents[position], names,
+        )  # fmt: skip
+
+    def own(self, position: int) -> frozenset[str]:
+        """The words of the fact itself: its predicate, value and domain."""
+        content = self.contents[position]
+        return frozenset(tokens(f"{content[_PREDICATE]} {content[_VALUE]} {content[_DOMAIN]}"))
+
+    def _append(
+        self, fact_id: str, kind: str, confidence: float, recorded: float,
+        valid_to: float | None, pending: bool, linked: list[str],
+        content: list[str | None], names: Names,
+    ) -> None:  # fmt: skip
+        position = len(self.ids)
+        self.ids.append(fact_id)
+        self.kinds.append(kind)
+        self.confidence.append(confidence)
+        self.recorded.append(recorded)
+        self.valid_to.append(valid_to)
+        self.pending.append(pending)
+        self.entities.append(linked)
+        self.contents.append(content)
+        # A fact is found by its own words, its subject and the names of the people it links.
+        people = " ".join([str(content[_SUBJECT]), *(n for e in linked for n in names.get(e, []))])
+        for token in self.own(position) | frozenset(tokens(people)):
+            self.postings.setdefault(token, []).append(position)
+        for entity_id in linked:
+            self.by_entity.setdefault(entity_id, []).append(position)
+
+    def without(self, dead: set[int]) -> Columns:
+        """The same facts with the dead positions closed up, for sealing."""
+        if not dead:
+            return self
+        keep = [i for i in range(len(self.ids)) if i not in dead]
+        moved = {old: new for new, old in enumerate(keep)}
+
+        def index(lists: dict[str, list[int]]) -> dict[str, list[int]]:
+            closed = {k: [moved[i] for i in v if i in moved] for k, v in lists.items()}
+            return {k: v for k, v in closed.items() if v}
+
+        return Columns(
+            ids=[self.ids[i] for i in keep],
+            kinds=[self.kinds[i] for i in keep],
+            confidence=[self.confidence[i] for i in keep],
+            recorded=[self.recorded[i] for i in keep],
+            valid_to=[self.valid_to[i] for i in keep],
+            pending=[self.pending[i] for i in keep],
+            entities=[self.entities[i] for i in keep],
+            contents=[self.contents[i] for i in keep],
+            postings=index(self.postings),
+            by_entity=index(self.by_entity),
+        )
+
+
+@dataclass
 class Snapshot:
     """One user's active and pending facts at one memory version, ready to score."""
 
     version: int
-    facts: list[_Fact]
-    postings: dict[str, list[int]]  # token: positions in `facts`
-    by_entity: dict[UUID, list[int]]
-    names: dict[UUID, list[str]]  # entity: normalized name and aliases
-    idf: dict[str, float]
+    columns: Columns
+    names: Names
+    # Positions changed or gone since the segment the columns came from; never scored.
+    dead: set[int] = field(default_factory=set[int])
+    idf: dict[str, float] = field(default_factory=dict[str, float])
+    own: dict[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
+
+    def __post_init__(self) -> None:
+        live = self.live
+        self.idf = {t: math.log(1 + live / len(p)) for t, p in self.columns.postings.items()}
+
+    @property
+    def live(self) -> int:
+        return len(self.columns.ids) - len(self.dead)
+
+    def own_words(self, position: int) -> frozenset[str]:
+        if position not in self.own:
+            self.own[position] = self.columns.own(position)
+        return self.own[position]
 
 
 class MemoryCache:
@@ -121,10 +231,81 @@ class MemoryCache:
 CACHE = MemoryCache()
 
 
+def _content(fields: list[str | None]) -> FactContent:
+    """A fact's content from its column. Not validated again: it was when it was sealed, and
+    rating the sensitivity of 20,000 facts was most of a second on every cold start."""
+    values: dict[str, Any] = dict(zip(CONTENT_FIELDS, fields, strict=True))
+    return FactContent.model_construct(**values)
+
+
+def _format() -> str:
+    """A fingerprint of everything a stored segment depends on: how text is tokenized, how
+    sensitivity is rated, and how this module lays a segment out. A segment sealed by other
+    code is rebuilt instead of read; where the source cannot be read, none is ever trusted."""
+    try:
+        modules = (text, safety, gate, sys.modules[__name__])
+        code = "".join(inspect.getsource(m) for m in modules)
+    except OSError:
+        return f"unreadable {uuid7()}"
+    return hashlib.sha256(code.encode()).hexdigest()[:16]
+
+
+FORMAT = _format()
+
+
+async def _from_segment(
+    session: AsyncSession, sealer: Sealer, version: int, names: Names
+) -> tuple[Columns, set[int]] | None:
+    """The user's facts from their sealed segment, brought up to `version` with the rows
+    changed since it was built, and the positions those changes made dead; None when there
+    is no segment that can be trusted, and the caller decrypts everything as before."""
+    row = await session.get(IndexSegment, sealer.user_id)
+    if row is None or row.format != FORMAT:
+        return None
+    try:
+        columns = await sealer.open(Columns, SEGMENTS, row.id, row.content)
+    except DecryptionError, ValidationError:  # a key that is gone, or a damaged blob
+        return None
+    dead: set[int] = set()
+    if row.version != version:
+        mine, since = Fact.user_id == sealer.user_id, row.version
+        changed = list(
+            await session.scalars(select(Fact).where(mine, Fact.changed_version > since))
+        )
+        renamed = list(
+            await session.scalars(
+                select(Entity.id).where(
+                    Entity.user_id == sealer.user_id, Entity.changed_version > since
+                )
+            )
+        )
+        position = {fact_id: i for i, fact_id in enumerate(columns.ids)} if changed else {}
+        for fact in changed:
+            if (old := position.get(str(fact.id))) is not None:
+                dead.add(old)
+            if fact.status in SEARCHED:
+                content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+                columns.add(fact, content, names)
+        for entity_id in renamed:  # the facts that link it are found by its names
+            for linked in list(columns.by_entity.get(str(entity_id), ())):
+                if linked not in dead:
+                    dead.add(linked)
+                    columns.again(linked, names)
+    # A deleted fact leaves no row to read. The delete trigger drops the segment, and this
+    # count is the second lock on the same door: a forgotten fact must never come back.
+    live = await session.scalar(
+        select(func.count()).select_from(Fact).where(
+            Fact.user_id == sealer.user_id, Fact.status.in_(SEARCHED)
+        )
+    )  # fmt: skip
+    return (columns, dead) if live == len(columns.ids) - len(dead) else None
+
+
 async def snapshot(
     session: AsyncSession, keyring: Keyring, user_id: UUID, cache: MemoryCache = CACHE
 ) -> Snapshot | None:
-    """The user's memory, from the cache when nothing changed since it was built. The version
+    """The user's memory: from the cache when nothing changed since it was built, else from
+    their sealed segment and what changed since, else by decrypting every fact. The version
     is read before the facts, so a snapshot is never older than its version says."""
     version = await session.scalar(select(User.memory_version).where(User.id == user_id))
     if version is None:  # deleted: nothing of theirs stays decrypted here
@@ -134,30 +315,66 @@ async def snapshot(
         return cached
     sealer = Sealer(session, keyring, user_id)
     names = {
-        e.id: [normalize(n) for n in (c.name, *c.aliases)]
+        str(e.id): [normalize(n) for n in (c.name, *c.aliases)]
         for e, c in await load_entities(sealer, session)
     }
-    facts: list[_Fact] = []
-    for f in await load_facts(sealer, session, ("active", "pending")):
-        linked = frozenset(e for e in (f.row.subject_entity_id, f.row.object_entity_id) if e)
-        own = frozenset(tokens(f"{f.content.predicate} {f.content.value} {f.content.domain}"))
-        people = " ".join([f.content.subject, *(n for e in linked for n in names.get(e, []))])
-        facts.append(
-            _Fact(f.row.id, f.row.kind, float(f.row.confidence), f.row.recorded_at,
-                  f.row.valid_to, linked, f.row.status == "pending", f.content, own,
-                  own | frozenset(tokens(people)))
-        )  # fmt: skip
-    postings: dict[str, list[int]] = {}
-    by_entity: dict[UUID, list[int]] = {}
-    for i, fact in enumerate(facts):
-        for token in fact.doc:
-            postings.setdefault(token, []).append(i)
-        for entity_id in fact.entities:
-            by_entity.setdefault(entity_id, []).append(i)
-    idf = {t: math.log(1 + len(facts) / len(p)) for t, p in postings.items()}
-    built = Snapshot(version, facts, postings, by_entity, names, idf)
+    loaded = await _from_segment(session, sealer, version, names)
+    if loaded is None:
+        columns, dead = Columns(), set[int]()
+        for f in await load_facts(sealer, session, SEARCHED):
+            columns.add(f.row, f.content, names)
+    else:
+        columns, dead = loaded
+    built = Snapshot(version, columns, names, dead)
     cache.put(user_id, built)
     return built
+
+
+async def store_index(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, cache: MemoryCache = CACHE
+) -> bool:
+    """Off the request path (the memory queue, after it wrote): warms this process's cache
+    and seals a new segment when the user has none, theirs was sealed by other code, or
+    `REBASE_AT` facts changed since it was built. True when one was written."""
+    memory = await snapshot(session, keyring, user_id, cache)
+    if memory is None:
+        return False
+    stored = (
+        await session.execute(
+            select(IndexSegment.version, IndexSegment.format).where(IndexSegment.user_id == user_id)
+        )
+    ).one_or_none()
+    if stored is not None and stored.format == FORMAT:
+        drift = await session.scalar(
+            select(func.count()).select_from(Fact).where(
+                Fact.user_id == user_id, Fact.changed_version > stored.version
+            )
+        )  # fmt: skip
+        if (drift or 0) < REBASE_AT:
+            return False
+    # The user's row lock, which a delete takes before it drops the segment: a forget in
+    # flight has either moved the version on, and nothing is stored, or it waits and then
+    # drops what is stored here.
+    current = await session.scalar(
+        select(User.memory_version).where(User.id == user_id).with_for_update()
+    )
+    if current != memory.version:
+        return False
+    segment_id, columns = uuid7(), memory.columns.without(memory.dead)
+    values = {
+        "id": segment_id,
+        "version": memory.version,
+        "format": FORMAT,
+        "facts": len(columns.ids),
+        "built_at": datetime.now(UTC),
+        "content": await Sealer(session, keyring, user_id).seal(SEGMENTS, segment_id, columns),
+    }
+    await session.execute(
+        pg_insert(IndexSegment)
+        .values(user_id=user_id, **values)
+        .on_conflict_do_update(index_elements=[IndexSegment.user_id], set_=values)
+    )
+    return True
 
 
 async def retrieve(
@@ -176,8 +393,9 @@ async def retrieve(
 ) -> list[Hit]:
     now = now or datetime.now(UTC)
     memory = await snapshot(session, keyring, user_id, cache)
-    if memory is None or not memory.facts:
+    if memory is None or not memory.live:
         return []
+    facts = memory.columns
     query_tokens = set(tokens(query))
     padded_query = f" {normalize(query)} "
     mentioned = {
@@ -185,27 +403,42 @@ async def retrieve(
         for entity_id, entity_names in memory.names.items()
         if any(f" {n} " in padded_query for n in entity_names)
     }
-    candidates = {i for t in query_tokens for i in memory.postings.get(t, ())}
-    candidates |= {i for e in mentioned for i in memory.by_entity.get(e, ())}
+    lexical: dict[int, float] = {}
+    for token in query_tokens:
+        for i in facts.postings.get(token, ()):
+            lexical[i] = lexical.get(i, 0.0) + memory.idf[token]
+    linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
-    hits: list[Hit] = []
-    for i in candidates:
-        f = memory.facts[i]
-        if f.valid_to is not None and f.valid_to <= now:
+    at = now.timestamp()
+    ranked: list[tuple[float, str, int]] = []
+    for i in lexical.keys() | linked:
+        if i in memory.dead:
             continue
-        if f.pending and not include_pending:
+        until = facts.valid_to[i]
+        if until is not None and until <= at:
             continue
-        lexical = sum(memory.idf[t] for t in query_tokens & f.doc)
-        entity = ENTITY_BONUS if f.entities & mentioned else 0.0
-        if f.content.sensitivity == "high" and not include_sensitive:
-            if hide_sensitive or not query_tokens & f.own:
+        if facts.pending[i] and not include_pending:
+            continue
+        if facts.contents[i][_SENSITIVITY] == "high" and not include_sensitive:
+            if hide_sensitive or not query_tokens & memory.own_words(i):
                 continue  # asked about the person or topic, not about this sensitive detail
-        age_days = max((now - f.recorded_at).total_seconds() / 86_400, 0.0)
+        entity = ENTITY_BONUS if i in linked else 0.0
+        age_days = max((at - facts.recorded[i]) / 86_400, 0.0)
         recency = math.exp(-age_days / RECENCY_DAYS)
-        score = lexical + entity + 0.5 * f.confidence + 0.5 * recency
-        hits.append(Hit(f.id, f.kind, f.content, f.confidence, score, not f.pending))
-    hits.sort(key=lambda h: (-h.score, h.fact_id))
-    hits = hits[:limit]
+        score = lexical.get(i, 0.0) + entity + 0.5 * facts.confidence[i] + 0.5 * recency
+        ranked.append((-score, facts.ids[i], i))
+    ranked.sort()
+    hits = [
+        Hit(
+            UUID(facts.ids[i]),
+            facts.kinds[i],
+            _content(facts.contents[i]),
+            facts.confidence[i],
+            -negated,
+            not facts.pending[i],
+        )
+        for negated, _, i in ranked[:limit]
+    ]
     if mark_used and hits:
         await session.execute(
             update(Fact)
