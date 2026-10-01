@@ -20,9 +20,10 @@ import asyncio
 import hashlib
 import io
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
@@ -40,6 +41,7 @@ from pa_sakha_core.safety import visible
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 50
 MAX_EVENT_CHARS = 20_000  # what of the user's own document goes to extraction as one dump
+MAX_PAGE_CHARS = 100_000  # of one page's text that is kept
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT = ("text/plain", "text/markdown")
@@ -109,8 +111,80 @@ class Stored:
     event_id: UUID | None  # the user's own document, to sort like a dump
 
 
+@dataclass(frozen=True)
+class Reading:
+    """A file's text as a reader sees it, before anything is stored."""
+
+    pages: list[Page]
+    status: str  # extracted, no_text (a scan: waits for the vision tier) or failed
+    hidden: int  # characters left out, across the pages
+
+
+MIN_POINTS = 5  # Word text smaller than this cannot be read, as in a PDF (pdftext)
+NEAR_WHITE = 0xE0  # every colour channel at or above this: white on the page
+
+
+def _unseen(run: Any, paragraph: Any) -> bool:
+    """A Word run nobody reads on the page: marked hidden, too small, or white with nothing
+    behind it. Each setting may come from the run or from the styles it and its paragraph use."""
+
+    def setting[T](of: Callable[[Any], T | None]) -> T | None:
+        if (own := of(run.font)) is not None:
+            return own
+        for style in (run.style, paragraph.style):
+            while style is not None:
+                if (inherited := of(style.font)) is not None:
+                    return inherited
+                style = style.base_style
+        return None
+
+    if setting(lambda font: font.hidden):
+        return True
+    size = setting(lambda font: font.size)
+    if size is not None and size.pt < MIN_POINTS:
+        return True
+    colour = setting(lambda font: font.color.rgb if font.color is not None else None)
+    if colour is None or min(colour) < NEAR_WHITE:
+        return False
+    # White text shows on a highlight or a shaded paragraph or table cell.
+    shaded = "./w:rPr/w:shd | ./w:rPr/w:highlight | ancestor::w:p/w:pPr/w:shd"
+    return not run.element.xpath(shaded + " | ancestor::w:tc/w:tcPr/w:shd")
+
+
+def _word(data: bytes) -> Page:
+    """A Word file as one page: paragraphs and table cells in reading order, without the runs
+    nobody sees."""
+    from docx import Document
+    from docx.table import Table
+    from docx.text.run import Run
+
+    lines, hidden, seen = list[str](), 0, set[int]()
+
+    def walk(holder: Any) -> None:
+        nonlocal hidden
+        for block in holder.iter_inner_content():
+            if isinstance(block, Table):
+                for row in block.rows:
+                    for cell in row.cells:
+                        if id(cell._tc) not in seen:  # pyright: ignore[reportPrivateUsage]
+                            seen.add(id(cell._tc))  # pyright: ignore[reportPrivateUsage]
+                            walk(cell)  # a merged cell comes once per column it spans
+                continue
+            kept = list[str]()
+            for part in block.iter_inner_content():
+                for run in [part] if isinstance(part, Run) else part.runs:
+                    if _unseen(run, block):
+                        hidden += sum(not ch.isspace() for ch in run.text)
+                    else:
+                        kept.append(run.text)
+            lines.append("".join(kept))
+
+    walk(Document(io.BytesIO(data)))
+    return Page(1, "\n".join(lines), hidden)
+
+
 def extract(mime: str, data: bytes) -> list[Page]:
-    """The text of each page (a Word or text file is one page)."""
+    """The text of each page that a reader would see (a Word or text file is one page)."""
     if mime == PDF:
         try:
             pages = pdftext.read(data, MAX_PAGES)
@@ -118,13 +192,37 @@ def extract(mime: str, data: bytes) -> list[Page]:
             raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now") from None
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
     if mime == DOCX:
-        from docx import Document
-
-        paragraphs = [p.text for p in Document(io.BytesIO(data)).paragraphs]
-        return [Page(1, "\n".join(paragraphs))]
+        return [_word(data)]
     if mime in TEXT:
         return [Page(1, data.decode("utf-8", errors="replace"))]
     raise DocumentError("PDF, Word, plain text or Markdown for now")
+
+
+def read_file(mime: str, data: bytes) -> Reading:
+    """Extracts and cleans a file's text. Slow for a long PDF: call `read_document` from async
+    code. Raises DocumentError for a file Sakha does not take; a damaged one, or one that would
+    cost too much to read, comes back as failed and is kept without text rather than lost."""
+    if len(data) > MAX_BYTES:
+        raise DocumentError(f"files up to {MAX_BYTES // (1024 * 1024)} MB for now")
+    if mime not in ACCEPTED:
+        raise DocumentError("PDF, Word, plain text or Markdown for now")
+    try:
+        pages = extract(mime, data)
+    except DocumentError:
+        raise
+    except Exception:
+        return Reading([], "failed", 0)
+    cleaned = [(page, *visible(page.text)) for page in pages]
+    hidden = sum(page.hidden + removed for page, _, removed in cleaned)
+    pages = [Page(page.number, text[:MAX_PAGE_CHARS], page.hidden) for page, text, _ in cleaned]
+    status = "extracted" if any(page.text.strip() for page in pages) else "no_text"
+    return Reading(pages, status, hidden)
+
+
+async def read_document(mime: str, data: bytes) -> Reading:
+    """`read_file` off the event loop. Call it before opening a database session: reading can
+    take seconds, and a transaction should not wait for it."""
+    return await asyncio.to_thread(read_file, mime, data)
 
 
 def blob_key(user_id: UUID, attachment_id: UUID) -> str:
@@ -141,24 +239,14 @@ async def store_document(
     mime: str,
     data: bytes,
     mine: bool,
+    reading: Reading | None = None,
 ) -> Stored:
-    """Seal and keep a file, extract its text, and for the user's own document add the event
-    that extraction will sort. Raises DocumentError before anything is stored."""
-    if len(data) > MAX_BYTES:
-        raise DocumentError(f"files up to {MAX_BYTES // (1024 * 1024)} MB for now")
-    if mime not in ACCEPTED:
-        raise DocumentError("PDF, Word, plain text or Markdown for now")
-    try:
-        pages = await asyncio.to_thread(extract, mime, data)  # drawing a PDF takes a while
-        status = "extracted"
-    except DocumentError:
-        raise
-    except Exception:  # a damaged file is kept, with no text, rather than lost
-        pages, status = [], "failed"
-    cleaned = [(p.number, *visible(p.text)) for p in pages]
-    hidden = sum(removed for _, _, removed in cleaned) + sum(p.hidden for p in pages)
-    if status == "extracted" and not any(text.strip() for _, text, _ in cleaned):
-        status = "no_text"  # a scan: waits for the vision tier
+    """Seal and keep a file with its text, and for the user's own document add the event that
+    extraction will sort. `reading` is the file already read (`read_document`), so that the
+    session does not wait for it; without one the file is read here. Raises DocumentError
+    before anything is stored."""
+    reading = reading or await read_document(mime, data)
+    pages, status, hidden = reading.pages, reading.status, reading.hidden
     attachment_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     sealed = seal(dek, version, data, aad=field_aad(user_id, "attachments", "blob", attachment_id))
@@ -166,7 +254,7 @@ async def store_document(
     sealer = Sealer(session, keyring, user_id)
     event_id = None
     if mine and status == "extracted":
-        text = "\n\n".join(t for _, t, _ in cleaned if t.strip())[:MAX_EVENT_CHARS]
+        text = "\n\n".join(p.text for p in pages if p.text.strip())[:MAX_EVENT_CHARS]
         event_id = await append_event(
             session, keyring, user_id, source="document", trust="user_direct", text=text
         )
@@ -179,12 +267,12 @@ async def store_document(
         )
     )  # fmt: skip
     await session.flush()
-    for number, text, _ in cleaned:
+    for page in pages:
         chunk_id = uuid7()
         session.add(
             DocumentChunk(
-                id=chunk_id, user_id=user_id, attachment_id=attachment_id, page=number,
-                content=await sealer.seal("document_chunks", chunk_id, ChunkText(text=text)),
+                id=chunk_id, user_id=user_id, attachment_id=attachment_id, page=page.number,
+                content=await sealer.seal("document_chunks", chunk_id, ChunkText(text=page.text)),
             )
         )  # fmt: skip
     await session.flush()

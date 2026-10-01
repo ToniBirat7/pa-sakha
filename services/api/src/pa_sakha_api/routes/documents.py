@@ -21,6 +21,7 @@ from pa_sakha_core.documents import (
     delete_document,
     list_documents,
     original,
+    read_document,
     store_document,
 )
 from pa_sakha_core.rituals import mark_engaged
@@ -69,14 +70,15 @@ async def upload(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "files up to 10 MB for now")
     mime = (file.content_type or "").split(";")[0].strip()
     try:
-        async with user_session(sessions, principal.user_id) as db:
-            stored = await store_document(
-                db, keyring, blobs, principal.user_id, name=file.filename or "document",
-                mime=mime, data=data, mine=mine,
-            )  # fmt: skip
-            await mark_engaged(db, principal.user_id, datetime.now(UTC))
+        reading = await read_document(mime, data)  # before the session: it can take seconds
     except DocumentError as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from None
+    async with user_session(sessions, principal.user_id) as db:
+        stored = await store_document(
+            db, keyring, blobs, principal.user_id, name=file.filename or "document",
+            mime=mime, data=data, mine=mine, reading=reading,
+        )  # fmt: skip
+        await mark_engaged(db, principal.user_id, datetime.now(UTC))
     if stored.event_id is not None and workflows.running():
         await workflows.enqueue_extraction(principal.user_id, stored.event_id, timezone)
     return StoredOut(

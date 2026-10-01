@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, SessionsDep
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
 from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import history, take_turn
@@ -21,7 +21,7 @@ router = APIRouter(tags=["chat"])
 
 
 class TurnIn(BaseModel):
-    text: str = Field(min_length=1, max_length=8_000)
+    text: Said = Field(min_length=1, max_length=8_000)
     timezone: str = Field(description="IANA time zone of the device")
     forwarded: str | None = Field(
         default=None, max_length=50_000, description="Pasted or forwarded content, untrusted"

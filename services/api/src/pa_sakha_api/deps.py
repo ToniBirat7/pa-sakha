@@ -3,6 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request, Response, status
+from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER, AuthProvider, Claims, GrantError, TokenError
@@ -20,6 +21,7 @@ from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
 
 
@@ -148,3 +150,15 @@ async def adult_principal(principal: Annotated[Principal, Depends(current_princi
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
 AdultPrincipalDep = Annotated[Principal, Depends(adult_principal)]
+
+
+def _seen(text: str) -> str:
+    """What a person typed, without characters nobody can see; nothing left is nothing said."""
+    text, _ = visible(text)
+    if not text.strip():
+        raise ValueError("nothing to read")
+    return text
+
+
+# Text from a person in a request body: cleaned before any route sees it.
+Said = Annotated[str, AfterValidator(_seen)]

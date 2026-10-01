@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
-from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.db.models import Fact
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.pages import read_pages
@@ -41,7 +41,7 @@ class KnowledgeOut(BaseModel):
 
 
 class CorrectionIn(BaseModel):
-    value: str = Field(min_length=1, max_length=2_000)
+    value: Said = Field(min_length=1, max_length=2_000)
 
 
 class DeletedOut(BaseModel):

@@ -18,7 +18,9 @@ CRISIS_TERMS = (
     "better off dead", "better off if i was dead", "better off if i were dead",
     "better off without me", "no reason to live", "no point living", "no point in living",
     "dont want to live", "do not want to live",
-    "self harm", "selfharm", "hurt myself", "hurting myself", "cut myself", "cutting myself",
+    "kill my self", "self harm", "selfharm", "harm myself", "harming myself", "harm my self",
+    "hurt myself", "hurting myself", "hurt my self", "cut myself", "cutting myself",
+    "cut my self",
     "overdose",
     "आत्महत्या", "मर्न मन", "मर्न चाहन्छु", "बाँच्न मन छैन", "आफूलाई मार", "आफैलाई मार",
     "आफैंलाई मार", "जीवन अन्त्य",
@@ -44,40 +46,82 @@ PERSONAL_TERMS = (
 
 
 # What a reader cannot see but a model reads, the usual carrier of hidden instructions: format
-# characters (zero-width, soft hyphen, bidirectional controls, Unicode tags) and variation
-# selectors. Two kinds stay, one at a time: the zero-width joiner and non-joiner, which
-# Devanagari conjuncts and emoji sequences need, and the two selectors that pick an emoji's
-# text or picture form; a run of either can only be a code, so it is cut to one.
+# characters (zero-width, soft hyphen, bidirectional controls, Unicode tags), variation
+# selectors, and the blanks and fillers Unicode calls letters or symbols. Two kinds stay where
+# writing needs them: the zero-width joiner and non-joiner after an Indic letter or sign or
+# an emoji (conjuncts, emoji sequences), and the two selectors that pick an emoji's text or
+# picture form; after one visible character at most one selector and then one joiner, since
+# a longer run can only be a code.
 _JOINERS = ("\u200c", "\u200d")
 _EMOJI_FORMS = ("\ufe0e", "\ufe0f")
-_SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+_JOINABLE = ("Lo", "Lm", "Mn", "Mc", "So", "Sk")  # categories a joiner may follow
+# Format characters that are drawn: Arabic, Syriac and Kaithi number and abbreviation signs.
+_DRAWN_FORMAT = frozenset("\u0600\u0601\u0602\u0603\u0604\u0605\u06dd\u070f\u0890\u0891\u08e2")
+# Not format characters, and still never drawn: the rest of Unicode's default-ignorable set
+# (combining grapheme joiner, Hangul and Khmer fillers, Mongolian and other variation
+# selectors, reserved tags), the braille blank, noncharacters and lone surrogates.
+_NEVER_DRAWN = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\uffa0"
+    "\ufff0-\ufff8\ufe00-\ufe0d\ufdd0-\ufdef\ufffe\uffff\ud800-\udfff"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
+
+
+def _unseen(ch: str) -> bool:
+    category = unicodedata.category(ch)
+    if category == "Cf":
+        return ch not in _DRAWN_FORMAT
+    return (category == "Cc" and ch not in "\n\r\t") or _NEVER_DRAWN.match(ch) is not None
+
+
+# Every character `visible` has to look at; the rest of a text is copied as it is, so ten
+# megabytes of ordinary words cost milliseconds. A test checks that it holds every format and
+# control character this Python knows.
+_SUSPECT = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u034f\u0600-\u0605\u061c\u06dd\u070f"
+    "\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u2800\u3164\ufdd0-\ufdef\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
+    "\ufffe\uffff\ud800-\udfff\U000110bd\U000110cd\U00013430-\U0001345f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
 
 
 def visible(text: str) -> tuple[str, int]:
     """NFC text without characters nobody can see, and how many were removed. Everything a
     person or a file hands to Sakha goes through this before it is stored or screened."""
     text = unicodedata.normalize("NFC", text)
-    kept = list[str]()
-    for ch in text:
-        last = kept[-1] if kept else ""
-        if ch in _JOINERS or ch in _EMOJI_FORMS:
-            pair = _JOINERS if ch in _JOINERS else _EMOJI_FORMS
-            if last and last not in pair:
-                kept.append(ch)
-        elif unicodedata.category(ch) == "Cf" or _SELECTORS.match(ch):
-            continue
-        elif unicodedata.category(ch) == "Cc" and ch not in "\n\r\t":
-            continue
+    kept, end = list[str](), 0
+    before, last = "", ""  # the two characters kept most recently
+    for found in _SUSPECT.finditer(text):
+        plain = text[end : found.start()]
+        end = found.end()
+        if plain:
+            kept.append(plain)
+            before, last = (plain[-2] if len(plain) > 1 else last), plain[-1]
+        ch = found.group()
+        if ch in _EMOJI_FORMS:
+            keep = bool(last) and not last.isspace() and last not in (*_EMOJI_FORMS, *_JOINERS)
+        elif ch in _JOINERS:
+            base = before if last in _EMOJI_FORMS else last
+            keep = bool(base) and unicodedata.category(base) in _JOINABLE
         else:
+            keep = not _unseen(ch)
+        if keep:
             kept.append(ch)
-    return "".join(kept), len(text) - len(kept)
+            before, last = last, ch
+    kept.append(text[end:])
+    cleaned = "".join(kept)
+    return cleaned, len(text) - len(cleaned)
 
 
 def normalize(text: str) -> str:
-    # For matching, the joiners go too: a zero-width character inside a word must not hide it.
+    """The form the keyword screens match on. The joiners go too (a zero-width character
+    inside a word must not hide it), and compatibility forms are folded, so full-width and
+    "fancy text" letters read as the plain ones."""
     text = "".join(ch for ch in visible(text)[0] if ch not in _JOINERS and ch not in _EMOJI_FORMS)
-    text = text.casefold()
-    text = re.sub("['\\u2019`]", "", text)
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = text.replace("\u0905\u093e", "\u0906")  # the letter aa typed as a and its vowel sign
+    text = re.sub("['\u2018\u2019\u02bc`]", "", text)
     return re.sub(r"[^\wऀ-ॿ]+", " ", text).strip()
 
 

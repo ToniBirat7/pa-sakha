@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.models import Direction, Event, Extraction, Item
 from pa_sakha_core.db.session import user_session
@@ -33,7 +33,7 @@ DumpStatus = Literal["queued", "done", "held", "paused", "skipped", "failed"]
 
 
 class DumpIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+    text: Said = Field(min_length=1, max_length=20_000)
     timezone: str = Field(description="IANA time zone of the device, for example Asia/Kathmandu")
     source: str = Field(default="app", min_length=1, max_length=32, pattern=r"^[a-z0-9_-]+$")
 

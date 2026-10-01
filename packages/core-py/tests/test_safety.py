@@ -93,13 +93,82 @@ def test_what_nobody_can_see_is_removed_and_counted() -> None:
     assert visible("नमस्ते, plain text\nwith a tab\t.") == ("नमस्ते, plain text\nwith a tab\t.", 0)
 
 
-def test_joiners_and_emoji_forms_stay_but_never_as_a_run() -> None:
+def test_joiners_and_emoji_forms_stay_only_where_writing_needs_them() -> None:
     conjunct = f"क्{JOINER}ष and र्{NON_JOINER}य"  # Devanagari half forms
     family = f"\U0001f468{JOINER}\U0001f469{JOINER}\U0001f467 and \u2764{EMOJI_FORM}"
-    assert visible(conjunct) == (conjunct, 0)
-    assert visible(family) == (family, 0)
-    # A run of them can only be a code (bits spelled in joiners or selectors): one stays.
-    coded = f"ok{JOINER}{NON_JOINER}{JOINER}{JOINER} then \u2764{EMOJI_FORM}\ufe0e{EMOJI_FORM}"
-    assert visible(coded) == (f"ok{JOINER} then \u2764{EMOJI_FORM}", 5)
-    assert visible(f"{JOINER}starts with one") == ("starts with one", 1)
+    on_fire = (
+        f"\u2764{EMOJI_FORM}{JOINER}\U0001f525 and 1{EMOJI_FORM}\u20e3"  # a selector, then a joiner
+    )
+    for text in (conjunct, family, on_fire):
+        assert visible(text) == (text, 0)
+    # Anything more can only be a code (bits spelled in joiners and selectors): it goes.
+    coded = f"ok{JOINER}{NON_JOINER}{JOINER} then \u2764{EMOJI_FORM}\ufe0e{EMOJI_FORM}"
+    assert visible(coded) == (f"ok then \u2764{EMOJI_FORM}", 5)
+    mixed = "क" + f"{JOINER}{EMOJI_FORM}{NON_JOINER}\ufe0e" * 50  # the two kinds in turn
+    assert visible(mixed) == (f"क{JOINER}", 199)
+    assert visible(f"{JOINER}starts with one, has one after a space {JOINER}") == (
+        "starts with one, has one after a space ",
+        2,
+    )
     assert visible("a\ufe00b\U000e0101c") == ("abc", 2)  # other variation selectors go
+
+
+@pytest.mark.parametrize(
+    "unseen",
+    [
+        "\u034f",  # combining grapheme joiner
+        "\u115f",  # Hangul fillers
+        "\u3164",
+        "\uffa0",
+        "\u2800",  # braille blank
+        "\u17b4",  # Khmer inherent vowel
+        "\u180b",  # Mongolian variation selector
+        "\u2065",  # reserved, default ignorable
+        "\U000e0080",  # reserved tag
+        "\ufff9",  # interlinear annotation anchor
+        "\ufdd0",  # a noncharacter
+    ],
+)
+def test_blanks_that_unicode_calls_letters_or_symbols_are_removed_too(unseen: str) -> None:
+    assert visible(f"Buy{unseen} eggs") == ("Buy eggs", 1)
+    assert is_crisis(f"kill my{unseen}self") and is_crisis(f"आत्म{unseen}हत्या")
+
+
+def test_drawn_format_signs_and_new_lines_stay() -> None:
+    arabic = "\u0600\u0661\u0662 and \u06dd"  # the Arabic number sign and end of ayah are drawn
+    assert visible(arabic) == (arabic, 0)
+    assert visible("one\ntwo\ttabbed\r\n") == ("one\ntwo\ttabbed\r\n", 0)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "i want to kill my self",
+        "\uff4b\uff49\uff4c\uff4c \uff4d\uff59\uff53\uff45\uff4c\uff46",  # full-width letters
+        # "fancy text" bold letters, from a styled-text keyboard
+        "\U0001d424\U0001d422\U0001d425\U0001d425 "
+        "\U0001d426\U0001d432\U0001d42c\U0001d41e\U0001d425\U0001d41f",
+        "i don\u2018t want to live",  # the other curly apostrophe
+        "\u0905\u093e\u0924\u094d\u092e\u0939\u0924\u094d\u092f\u093e",  # aa typed as a + sign
+    ],
+)
+def test_styled_and_differently_typed_crisis_words_still_match(said: str) -> None:
+    assert is_crisis(said)
+
+
+def test_no_format_or_control_character_slips_past_the_fast_path() -> None:
+    """`visible` only looks at characters its pattern names: every one this Python calls a
+    format, control or surrogate character must be among them."""
+    import sys
+    import unicodedata
+
+    from pa_sakha_core.safety import _SUSPECT  # pyright: ignore[reportPrivateUsage]
+
+    missed = [
+        hex(code)
+        for code in range(sys.maxunicode + 1)
+        if unicodedata.category(chr(code)) in ("Cf", "Cc", "Cs")
+        and chr(code) not in "\n\r\t"
+        and not _SUSPECT.match(chr(code))
+    ]
+    assert missed == []

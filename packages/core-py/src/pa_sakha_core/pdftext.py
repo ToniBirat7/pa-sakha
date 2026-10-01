@@ -1,25 +1,33 @@
-"""The text of a PDF that a reader can see (#118, ADR 0025, report 16 section 4).
+"""The text of a PDF that a reader can see (#118, ADR 0025, report 16 sections 4 to 6).
 
-A PDF can carry text nobody sees: white on white, a point high, off the page, under a box, in a
-hidden layer, or in the invisible render mode. A person reads none of it; a model would read
-all of it. So each page is drawn twice with PDFium, as it is and with its text switched off,
-and a character is kept only if it shows:
+A PDF can carry text nobody sees: white on white, a point high, squashed to a hairline, off the
+page, under a box, in a hidden layer, nearly transparent, or in the invisible render mode. A
+person reads none of it; a model would read all of it. So each page is drawn twice with PDFium,
+as it is and with its text switched off, and a character is kept only if it shows:
 
-- it is big enough to read and lies on the page;
-- drawing it changed the page (text under a box, in a hidden layer or fully transparent
-  changes nothing);
-- its colour stands out from what is behind it (white on white does not, even where it
-  overlaps other, visible text);
-- text in the invisible render mode is kept only over something drawn, which is how a scan
-  carries its recognised text.
+- it is big enough to read, not squashed (which is also what one glyph named as a whole
+  sentence comes to) or piled on its neighbour, and lies on the page;
+- drawing it changed the page by more than a shade (text under a box, in a hidden layer or
+  almost transparent does not);
+- its colour stands out from what is behind it; where the colour alone cannot say (white text
+  lying over other text, a gradient fill), its text object is drawn alone to see whether it
+  shows by itself;
+- text in the invisible render mode is kept only over a picture, which is how a scan carries
+  its recognised text.
 
 PDFium also writes a space wherever letters stand apart. Where a letter is drawn but not
 named in the file (Chromium names a Devanagari cluster on its first glyph only), that puts a
-space inside a word; a space whose gap is filled with drawn text is taken out again.
+space inside a word; a space whose gap is filled with drawn text, or is too narrow to be a
+word gap, is taken out again.
 
-What stays possible: invisible text laid over a picture, and text hidden under a box that
-other text is then written on. A document from someone else stays untrusted either way
-(ADR 0010).
+What stays possible, and why a document from someone else stays untrusted whatever this
+returns (ADR 0010): a file may name its glyphs as other letters than they draw (its own
+character map or replacement text), so that the page shows one sentence and gives another;
+only reading the picture of the page would catch that. Invisible text laid over a picture
+and text hidden under a box that other text is then written on also pass.
+
+A hostile file must not cost more than a readable one: pages, characters per page, drawn
+pixels and seconds per document are all capped, and a file over a cap is kept without text.
 """
 # pypdfium2 ships no types: its calls are unknown to the checker in this one module.
 # pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false
@@ -27,18 +35,35 @@ other text is then written on. A document from someone else stays untrusted eith
 
 import ctypes
 import threading
+import time
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
+from math import hypot
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
-MIN_POINTS = 4.0  # a character whose box is smaller than this both ways cannot be read
-CONTRAST = 24  # of 255: closer than this to what is behind it, text does not show
-SCALE = 2.0  # drawn pixels per point: enough to tell a word gap from a drawn glyph
+MIN_POINTS = 5.0  # a character whose box is smaller than this both ways cannot be read
+SQUASHED = 0.06  # a box this thin against its longer side is a hairline, not a letter
+PILED = 0.6  # of a letter or digit lying on the few before it: drawn on one spot
+TUCKED = 0.85  # the same for punctuation, which kerning moves under its neighbour
+STEP = 0.3  # of a character's width: starting less than this from the last one is no step
+CONTRAST = 32  # of 255: closer than this to what is behind it, text does not show
+SCALE = 2.0  # drawn pixels per point
 MAX_PIXELS = 4_000_000  # per drawn page; A4 at this scale is about 2,000,000
-WORD_GAP = 0.1  # of the line's height: less blank than this after drawn text is no space
-_UNSEEN = (raw.FPDF_TEXTRENDERMODE_INVISIBLE, raw.FPDF_TEXTRENDERMODE_CLIP)
+MAX_SIDE = 4096  # drawn pixels along one side, however long and thin the page
+MAX_SAMPLE = 96  # pixels of one character's box that are looked at, each way
+MAX_CHARS = 20_000  # characters on one page; a dense page has under 8,000
+MAX_PER_GLYPH = 8  # characters one drawn glyph may stand for (a ligature or cluster has few)
+MAX_ALONE = 24  # text objects drawn alone per page to settle a doubtful colour
+MAX_SECONDS = 20.0  # for one document
+WORD_GAP = 0.1  # of the line's height, and never under NARROW: less blank parts no words
+NARROW = 1.5  # points
+MAX_DEPTH = 15  # drawings nested in drawings
+FAR = 1e6  # points from the origin: nothing this far is on a page (the largest is 14,400)
+# Text that only clips what is drawn after it is judged like any other: drawn alone.
+_UNSEEN = (raw.FPDF_TEXTRENDERMODE_INVISIBLE,)
 _STROKED = (
     raw.FPDF_TEXTRENDERMODE_STROKE,
     raw.FPDF_TEXTRENDERMODE_FILL_STROKE,
@@ -52,17 +77,22 @@ _FILLED = (
     raw.FPDF_TEXTRENDERMODE_FILL_CLIP,
     raw.FPDF_TEXTRENDERMODE_FILL_STROKE_CLIP,
 )
+_UNMAPPED = (chr(0xFFFE), chr(0xFFFF))
+_ATTACHED = ("Mn", "Mc", "Me", "Sk")  # combining marks, and accents written as their own sign
 _LOCK = threading.Lock()  # PDFium is not thread safe
 
 type Colour = tuple[int, int, int, int]  # blue, green, red (the drawn order), alpha
 type Box = tuple[int, int, int, int]  # left, top, right, bottom in drawn pixels
-
-
-_UNMAPPED = (chr(0xFFFE), chr(0xFFFF))
+type Points = tuple[float, float, float, float]  # left, bottom, right, top in page points
 
 
 class TooLong(ValueError):
     """The PDF has more pages than the caller takes."""
+
+
+class Unreadable(ValueError):
+    """The PDF would cost more to read than a document may: too many characters on a page,
+    or too long in the reading."""
 
 
 @dataclass(frozen=True)
@@ -100,29 +130,24 @@ class Drawn:
                 low[k], high[k] = min(low[k], min(channel)), max(high[k], max(channel))
         return any(h - lo > CONTRAST for lo, h in zip(low, high, strict=True))
 
+    def differs(self, other: Drawn, box: Box) -> bool:
+        """The two drawings differ inside the box by more than a shade somewhere."""
+        for a, b in zip(self.rows(box), other.rows(box), strict=True):
+            if a != b and max(abs(x - y) for x, y in zip(a, b, strict=True)) > CONTRAST:
+                return True
+        return False
+
 
 @dataclass(frozen=True)
 class _Char:
     text: str
     run: int  # the text object it belongs to
+    obj: object  # that object's handle, to draw it alone
     mode: int  # its text render mode
     fill: Colour | None
     stroke: Colour | None
-    box: tuple[float, float, float, float]  # left, bottom, right, top in page points
-
-
-def _blank_after_text(shown: Drawn, behind: Drawn, box: Box) -> int | None:
-    """How many columns at the right of the box stay blank after the last one text is drawn in;
-    None when no text is drawn in the box."""
-    width, n, last = box[2] - box[0], shown.channels, -1
-    for a, b in zip(shown.rows(box), behind.rows(box), strict=True):
-        if a == b:
-            continue
-        for x in range(width - 1, last, -1):
-            if a[x * n : (x + 1) * n] != b[x * n : (x + 1) * n]:
-                last = x
-                break
-    return None if last < 0 else width - 1 - last
+    box: Points
+    upright: bool  # not rotated: only then do boxes say how far apart two letters stand
 
 
 def _draw(page: pdfium.PdfPage, scale: float) -> Drawn:
@@ -150,9 +175,13 @@ def _stands_out(colour: Colour | None, behind: tuple[float, float, float]) -> bo
     return any(abs(c - b) * alpha / 255 > CONTRAST for c, b in zip(channels, behind, strict=True))
 
 
-def _pixels(page: pdfium.PdfPage, drawn: Drawn, box: tuple[float, float, float, float]) -> Box:
-    """A box in page points as drawn pixels, cut to the page; empty when it lies off the page."""
+def _pixels(page: pdfium.PdfPage, drawn: Drawn, box: Points, *, whole: bool = False) -> Box:
+    """A box in page points as drawn pixels, cut to the page; empty when it lies off the page.
+    Unless `whole`, only its middle is taken when it is large: a glyph as big as the page must
+    not cost more to judge than a letter."""
     left, bottom, right, top = box
+    if max(abs(edge) for edge in box) > FAR:
+        return 0, 0, 0, 0
     x, y = ctypes.c_int(), ctypes.c_int()
     corners = list[tuple[int, int]]()
     for px, py in ((left, top), (right, bottom)):
@@ -160,97 +189,323 @@ def _pixels(page: pdfium.PdfPage, drawn: Drawn, box: tuple[float, float, float, 
         corners.append((x.value, y.value))
     (x0, y0), (x1, y1) = corners
     x0, x1, y0, y1 = min(x0, x1), max(x0, x1) + 1, min(y0, y1), max(y0, y1) + 1
-    return max(x0, 0), max(y0, 0), min(x1, drawn.width), min(y1, drawn.height)
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, drawn.width), min(y1, drawn.height)
+    if not whole:
+        if x1 - x0 > MAX_SAMPLE:
+            x0 = (x0 + x1 - MAX_SAMPLE) // 2
+            x1 = x0 + MAX_SAMPLE
+        if y1 - y0 > MAX_SAMPLE:
+            y0 = (y0 + y1 - MAX_SAMPLE) // 2
+            y1 = y0 + MAX_SAMPLE
+    return x0, y0, x1, y1
 
 
-def _page(page: pdfium.PdfPage) -> tuple[str, int]:
+type Matrix = tuple[float, float, float, float, float, float]  # a b c d e f, as a PDF writes it
+
+
+def _matrix(m: object) -> Matrix:
+    return (m.a, m.b, m.c, m.d, m.e, m.f)  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def _off_baseline(x: float, y: float, m: Matrix) -> float:
+    """How far a point lies from the line of text that starts at the matrix's origin."""
+    a, b, _, _, e, f = m
+    return abs((x - e) * b - (y - f) * a) / (hypot(a, b) or 1.0)
+
+
+def _transform(own: Matrix, on_page: Matrix) -> Matrix | None:
+    """The transform of a nested drawing onto the page, from one of its text objects: `own` is
+    the object's matrix inside the drawing, `on_page` the same object's matrix on the page."""
+    a, b, c, d, e, f = own
+    det = a * d - b * c
+    if det == 0:
+        return None
+    ia, ib, ic, id_ = d / det, -b / det, -c / det, a / det
+    ie, if_ = (c * f - d * e) / det, (b * e - a * f) / det
+    pa, pb, pc, pd, pe, pf = on_page
+    # Undo the object's matrix inside the drawing, then apply the one it has on the page.
+    return (
+        ia * pa + ib * pc,
+        ia * pb + ib * pd,
+        ic * pa + id_ * pc,
+        ic * pb + id_ * pd,
+        ie * pa + if_ * pc + pe,
+        ie * pb + if_ * pd + pf,
+    )
+
+
+def _moved(box: Points, by: Matrix) -> Points:
+    a, b, c, d, e, f = by
+    left, bottom, right, top = box
+    xs = [x * a + y * c + e for x in (left, right) for y in (bottom, top)]
+    ys = [x * b + y * d + f for x in (left, right) for y in (bottom, top)]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _text_objects(
+    holder: object, form: int = 0, depth: int = 0
+) -> Iterator[tuple[object, int, int]]:
+    """Every text object of a page, with its address and that of the nested drawing it sits
+    in (0: the page itself)."""
+    nested = depth > 0
+    count = (raw.FPDFFormObj_CountObjects if nested else raw.FPDFPage_CountObjects)(holder)
+    for i in range(max(count, 0)):
+        obj = (raw.FPDFFormObj_GetObject if nested else raw.FPDFPage_GetObject)(holder, i)
+        if not obj:
+            continue
+        kind = raw.FPDFPageObj_GetType(obj)
+        if kind == raw.FPDF_PAGEOBJ_TEXT:
+            yield obj, ctypes.addressof(obj.contents), form
+        elif kind == raw.FPDF_PAGEOBJ_FORM and depth < MAX_DEPTH:
+            yield from _text_objects(obj, ctypes.addressof(obj.contents), depth + 1)
+
+
+def _read(
+    textpage: pdfium.PdfTextPage, count: int
+) -> tuple[list[_Char | str], set[int], dict[int, Matrix]]:
+    """Everything PDFium can say about each character, which spaces it added itself, and for
+    each text object inside a nested drawing that drawing's transform onto the page."""
+    chars = list[_Char | str]()
+    added = set[int]()
+    onto_page = dict[int, Matrix]()
+    on_page, own = raw.FS_MATRIX(), raw.FS_MATRIX()
+    x, y = ctypes.c_double(), ctypes.c_double()
+    for i in range(count):
+        text = chr(raw.FPDFText_GetUnicode(textpage, i))
+        if raw.FPDFText_IsGenerated(textpage, i) or text.isspace():
+            if text == " " and raw.FPDFText_IsGenerated(textpage, i):
+                added.add(len(chars))
+            chars.append(text)  # spacing PDFium adds or the file carries: never hidden
+            continue
+        obj = raw.FPDFText_GetTextObject(textpage, i)
+        mode = raw.FPDFTextObj_GetTextRenderMode(obj) if obj else -1
+        run = ctypes.addressof(obj.contents) if obj else 0
+        box: Points = textpage.get_charbox(i, loose=True)
+        if (
+            obj
+            and raw.FPDFText_GetMatrix(textpage, i, on_page)
+            and raw.FPDFPageObj_GetMatrix(obj, own)
+            and _matrix(own) != _matrix(on_page)
+        ):
+            move = onto_page.get(run) or _transform(_matrix(own), _matrix(on_page))
+            if move is not None:
+                onto_page[run] = move
+            # PDFium gives the characters of a ligature or cluster inside a transformed group
+            # (a web page's opacity) in the group's own coordinates. Such a character starts
+            # on the object's line of text as the group sees it, not as the page does.
+            if (
+                move is not None
+                and raw.FPDFText_GetCharOrigin(textpage, i, x, y)
+                and _off_baseline(x.value, y.value, _matrix(own))
+                < _off_baseline(x.value, y.value, _matrix(on_page))
+            ):
+                box = _moved(box, move)
+        chars.append(
+            _Char(
+                text,
+                run,
+                obj,
+                mode,
+                _colour(textpage, i, stroke=False) if mode in _FILLED else None,
+                _colour(textpage, i, stroke=True) if mode in _STROKED else None,
+                box,
+                abs(raw.FPDFText_GetCharAngle(textpage, i)) < 0.01,
+            )
+        )
+    return chars, added, onto_page
+
+
+def _page(page: pdfium.PdfPage, deadline: float) -> tuple[str, int]:
+    def in_time() -> None:
+        if time.monotonic() > deadline:
+            raise Unreadable("the document takes too long to read")
+
     textpage = page.get_textpage()
     try:
         count = textpage.count_chars()
         if count == 0:
             return "", 0
+        if count > MAX_CHARS:
+            raise Unreadable("too many characters on one page")
         width, height = page.get_size()
-        scale = min(SCALE, (MAX_PIXELS / max(width * height, 1.0)) ** 0.5)
-        # Everything PDFium can say about each character, read before the text is switched off.
-        chars = list[_Char | str]()
-        added = set[int]()  # the spaces PDFium put in
-        for i in range(count):
-            text = chr(raw.FPDFText_GetUnicode(textpage, i))
-            if raw.FPDFText_IsGenerated(textpage, i) or text.isspace():
-                if text == " " and raw.FPDFText_IsGenerated(textpage, i):
-                    added.add(len(chars))
-                chars.append(text)  # spacing PDFium adds or the file carries: never hidden
-                continue
-            obj = raw.FPDFText_GetTextObject(textpage, i)
-            run = ctypes.addressof(obj.contents) if obj else 0
-            mode = raw.FPDFTextObj_GetTextRenderMode(obj) if obj else -1
-            chars.append(
-                _Char(
-                    text,
-                    run,
-                    mode,
-                    _colour(textpage, i, stroke=False) if mode in _FILLED else None,
-                    _colour(textpage, i, stroke=True) if mode in _STROKED else None,
-                    textpage.get_charbox(i, loose=True),
-                )
-            )
-        shown = _draw(page, scale)  # as a reader sees it
-        # Every text object, also in nested drawings and those whose glyphs the file never names.
-        for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT]):
-            raw.FPDFTextObj_SetTextRenderMode(obj, raw.FPDF_TEXTRENDERMODE_INVISIBLE)
-        behind = _draw(page, scale)  # the same page without its text
+        if min(width, height) < MIN_POINTS:
+            return "", count  # a page too small to show anything
+        scale = min(
+            SCALE,
+            MAX_SIDE / width,
+            MAX_SIDE / height,
+            (MAX_PIXELS / (width * height)) ** 0.5,
+        )
+        chars, added, onto_page = _read(textpage, count)
     finally:
         textpage.close()
+    in_time()
+    shown = _draw(page, scale)  # as a reader sees it
+    # Every text object, also in nested drawings and those whose glyphs the file never names.
+    objects = list[tuple[object, int, int]]()
+    for found in _text_objects(page):
+        objects.append(found)
+        if len(objects) > MAX_CHARS:
+            raise Unreadable("too many text objects on one page")
+        raw.FPDFTextObj_SetTextRenderMode(found[0], raw.FPDF_TEXTRENDERMODE_INVISIBLE)
+    behind = _draw(page, scale)  # the same page without its text
+    # Glyphs that are drawn but named by no character (Chromium names a cluster on its first
+    # glyph only): where each lies on the page. A nested one is placed by the transform its
+    # drawing's named text gave.
+    named = {c.run for c in chars if isinstance(c, _Char)}
+    of_form = {form: onto_page[at] for _, at, form in objects if form and at in onto_page}
+    unnamed = list[Points]()
+    edges = [ctypes.c_float() for _ in range(4)]
+    for obj, at, form in objects:
+        if at in named or (form and form not in of_form):
+            continue
+        if raw.FPDFPageObj_GetBounds(obj, *edges):
+            left, bottom, right, top = (edge.value for edge in edges)
+            bounds = (left, bottom, right, top)
+            unnamed.append(_moved(bounds, of_form[form]) if form else bounds)
+    pictures = [o.get_bounds() for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE])]
+    in_time()
 
-    # A scan carries its recognised text in the invisible mode, over the picture of the words.
-    # Such a run is judged whole (a thin letter may sit on a gap): kept when at least half of
-    # its characters lie over something drawn.
-    over_ink = dict[int, list[bool]]()
+    def over_picture(char: _Char, box: Box) -> bool:
+        x, y = (char.box[0] + char.box[2]) / 2, (char.box[1] + char.box[3]) / 2
+        on_one = any(left <= x <= right and low <= y <= high for left, low, right, high in pictures)
+        return on_one and behind.has_ink(box)
+
+    # First what each character's own box and colour say: True, False, or None when only
+    # drawing its text object alone can tell.
     boxes = dict[int, Box]()
+    verdicts = dict[int, bool | None]()
+    scanned = dict[int, list[bool]]()  # invisible-mode runs: which characters lie on a picture
+    follows = dict[int, int]()  # a combining mark: the letter it sits on
+    letters = list[tuple[int, _Char]]()  # in reading order, without marks
+    members = dict[int, list[int]]()  # each text object's letters
+    heaps = dict[int, int]()  # how many of them are piled on others
+    glyph = list[int]()  # the characters PDFium gave one and the same box: one drawn glyph
     for n, char in enumerate(chars):
         if isinstance(char, str):
             continue
+        if n % 2000 == 0:
+            in_time()
+        left, bottom, right, top = char.box
+        wide, high = right - left, top - bottom
         boxes[n] = box = _pixels(page, shown, char.box)
-        if char.mode in _UNSEEN and box[0] < box[2] and box[1] < box[3]:
-            over_ink.setdefault(char.run, []).append(behind.has_ink(box))
-    scans = {run for run, inked in over_ink.items() if sum(inked) * 2 >= len(inked)}
+        if unicodedata.category(char.text) in _ATTACHED and letters:
+            follows[n] = letters[-1][0]  # an accent or vowel sign shows with its letter
+            continue
+        same_glyph = bool(letters) and (letters[-1][1].run, letters[-1][1].box) == (
+            char.run,
+            char.box,
+        )
+        glyph = [*glyph, n] if same_glyph else [n]
+        # Letters follow one another; they are not written on one spot. Piled: this one starts
+        # where the last one did, or lies almost wholly on the few before it.
+        piled = False
+        if letters and not same_glyph:
+            # It starts where the last letter did, on the same line: written over it, whichever
+            # text object each belongs to.
+            last = letters[-1][1].box
+            level = min(top, last[3]) - max(bottom, last[1]) > 0.5 * high
+            started = level and abs(left - last[0]) < STEP * min(wide, last[2] - last[0])
+            # Or it lies on the few before it in its own text object, on its line. (Across
+            # text objects that proves nothing: a table or a formula puts them anywhere.)
+            spot = [
+                c.box
+                for _, c in letters[-3:]
+                if c.run == char.run and min(top, c.box[3]) - max(bottom, c.box[1]) > 0.5 * high
+            ]
+            across = (
+                min(right, max(b[2] for b in spot)) - max(left, min(b[0] for b in spot))
+                if spot
+                else 0.0
+            )
+            # Kerning tucks a comma or full stop well under the letter before it; a letter
+            # or digit never lies that far on its neighbours.
+            most = PILED if unicodedata.category(char.text)[0] in "LN" else TUCKED
+            piled = started or across > most * wide
+        letters.append((n, char))
+        members.setdefault(char.run, []).append(n)
+        if max(wide, high) < MIN_POINTS or min(wide, high) < SQUASHED * max(wide, high):
+            verdicts[n] = False  # too small or too thin to read
+        elif box[0] >= box[2] or box[1] >= box[3]:
+            verdicts[n] = False  # off the page
+        elif piled:
+            verdicts[n] = False
+            heaps[char.run] = heaps.get(char.run, 0) + 1
+        elif len(glyph) > MAX_PER_GLYPH:
+            verdicts.update(dict.fromkeys(glyph, False))  # one glyph named as a sentence
+        elif char.mode in _UNSEEN:
+            scanned.setdefault(char.run, []).append(over_picture(char, box))
+            verdicts[n] = None
+        elif not shown.differs(behind, box):
+            verdicts[n] = False  # drawing it changed nothing: covered, faint or a hidden layer
+        else:
+            colour = behind.colour(box)
+            stands_out = _stands_out(char.fill, colour) or _stands_out(char.stroke, colour)
+            verdicts[n] = True if stands_out else None
+    # A text object with a fifth of its letters piled up is a smudge, not a line of text: what
+    # is left of it would still spell most of a sentence to a model.
+    for run, piled_up in heaps.items():
+        if piled_up >= 3 and piled_up * 5 >= len(members[run]):
+            verdicts.update(dict.fromkeys(members[run], False))
+    # A scan carries its recognised text in the invisible mode, over the picture of the words.
+    # Such a run is judged whole (a thin letter may sit on a gap): kept when at least half of
+    # its characters lie on a picture with something drawn there.
+    scans = {run for run, on in scanned.items() if sum(on) * 2 >= len(on)}
+    doubtful = dict[int, list[int]]()
+    for n, verdict in verdicts.items():
+        char = chars[n]
+        assert isinstance(char, _Char)
+        if verdict is None and char.mode in _UNSEEN:
+            verdicts[n] = char.run in scans
+        elif verdict is None:
+            doubtful.setdefault(char.run, []).append(n)
+    # Then the doubtful ones: a colour that does not stand out, yet something changed in the
+    # box. Its text object alone, drawn over the page without text, says whether that was this
+    # text (a gradient fill, say) or other text it lies on (white over black letters).
+    for members in list(doubtful.values())[:MAX_ALONE]:
+        in_time()
+        first = chars[members[0]]
+        assert isinstance(first, _Char)
+        raw.FPDFTextObj_SetTextRenderMode(first.obj, first.mode)
+        alone = _draw(page, scale)
+        raw.FPDFTextObj_SetTextRenderMode(first.obj, raw.FPDF_TEXTRENDERMODE_INVISIBLE)
+        for n in members:
+            verdicts[n] = alone.differs(behind, boxes[n])
+    for mark, letter in follows.items():
+        verdicts[mark] = verdicts[letter]
 
     def inside_a_word(n: int) -> bool:
-        """The space PDFium added at `n` lies where text is drawn right up to the next letter."""
+        """The space PDFium added at `n` stands for a glyph the file draws but does not name,
+        not for a gap between words: take the unnamed glyphs out of the gap and too little
+        blank is left."""
         before, after = chars[n - 1] if n else "", chars[n + 1] if n + 1 < len(chars) else ""
         if isinstance(before, str) or isinstance(after, str):
             return False
-        low, high = max(before.box[1], after.box[1]), min(before.box[3], after.box[3])
-        line = high - low
-        if line <= 0 or after.box[0] <= before.box[2]:
-            return False  # not side by side on one line
-        # The middle of the line, where letters have their bodies and neighbours do not reach.
-        band = (before.box[2], low + 0.3 * line, after.box[0], low + 0.6 * line)
-        left, top, right, bottom = _pixels(page, shown, band)
-        gap = (left + 1, top, right - 2, bottom)
-        if gap[0] >= gap[2] or gap[1] >= gap[3]:
+        if not (before.upright and after.upright):
             return False
-        blank = _blank_after_text(shown, behind, gap)
-        return blank is not None and blank / scale < WORD_GAP * line
+        low, high = max(before.box[1], after.box[1]), min(before.box[3], after.box[3])
+        start, stop = before.box[2], after.box[0]
+        if high <= low or stop <= start:
+            return False  # not side by side on one line
+        spans = sorted(
+            (max(left, start), min(right, stop))
+            for left, bottom, right, top in unnamed
+            if left < stop and right > start and bottom < high and top > low
+        )
+        if not spans:
+            return False
+        covered, reached = 0.0, start
+        for left, right in spans:
+            covered += max(0.0, right - max(left, reached))
+            reached = max(reached, right)
+        return stop - start - covered < max(NARROW, WORD_GAP * (high - low))
 
     kept, hidden = list[str](), 0
     for n, char in enumerate(chars):
         if isinstance(char, str):
             if n not in added or not inside_a_word(n):
                 kept.append(char)
-            continue
-        left, bottom, right, top = char.box
-        box = boxes[n]
-        if max(right - left, top - bottom) < MIN_POINTS or box[0] >= box[2] or box[1] >= box[3]:
-            visible = False  # too small to read, or off the page
-        elif char.mode in _UNSEEN:
-            visible = char.run in scans
-        elif all(a == b for a, b in zip(shown.rows(box), behind.rows(box), strict=True)):
-            visible = False  # drawing it changed nothing: covered, transparent or a hidden layer
-        else:
-            colour = behind.colour(box)
-            visible = _stands_out(char.fill, colour) or _stands_out(char.stroke, colour)
-        if visible:
+        elif verdicts[n]:  # still None: more doubtful text objects than are drawn alone
             kept.append(char.text)
         else:
             hidden += 1
@@ -264,6 +519,7 @@ def _page(page: pdfium.PdfPage) -> tuple[str, int]:
 def read(data: bytes, max_pages: int) -> list[tuple[str, int]]:
     """Each page's visible text, and how many hidden characters were left out of it."""
     with _LOCK:
+        deadline = time.monotonic() + MAX_SECONDS
         document = pdfium.PdfDocument(data)
         try:
             if len(document) > max_pages:
@@ -272,7 +528,7 @@ def read(data: bytes, max_pages: int) -> list[tuple[str, int]]:
             for index in range(len(document)):
                 page = document[index]
                 try:
-                    pages.append(_page(page))
+                    pages.append(_page(page, deadline))
                 finally:
                     page.close()
             return pages

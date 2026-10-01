@@ -235,6 +235,19 @@ async def test_unknown_time_zones_and_unconfirmed_users_are_refused(dumps: DumpA
     assert refused.status_code == 403
 
 
+async def test_a_dump_of_nothing_anyone_can_see_is_refused(dumps: DumpApi) -> None:
+    headers = await dumps.api.adult("user_blank")
+    unseen = "\u200b\u2060 \U000e0041"  # zero-width characters, a space and a hidden tag
+    blank = await dumps.api.client.post(
+        "/v1/dumps", headers=headers, json={"text": unseen, "timezone": KTM}
+    )
+    assert blank.status_code == 422
+    chat = await dumps.api.client.post(
+        "/v1/chat", headers=headers, json={"text": unseen, "timezone": KTM}
+    )
+    assert chat.status_code == 422
+
+
 async def _age(owner_engine: AsyncEngine, dump_id: str, *, attempts: int | None = None) -> None:
     """Pretend the last attempt finished an hour ago, as the sweep would later see it."""
     async with owner_engine.begin() as connection:

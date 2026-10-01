@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
+from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.session import user_session
 
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/v1/events", tags=["events"])
 
 
 class EventIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+    text: Said = Field(min_length=1, max_length=20_000)
     source: str = Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_-]+$")
 
 

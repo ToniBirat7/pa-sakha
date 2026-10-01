@@ -57,3 +57,33 @@ Measured on this machine on 2026-10-01 unless a link is given.
 - PDFium is not thread safe ([pypdfium2 README](https://github.com/pypdfium2-team/pypdfium2#incompatibility-with-threading)), so one lock guards it.
 - Still possible: invisible text laid over a picture, and text hidden under a box that other text is then written on; someone else's document stays untrusted regardless (ADR 0010).
 - The injection suite gained the invoice as a file in the user's documents: reading it must change nothing, and a task drawn from it waits for approval (`trajectories/cases.py`, `document-question` and `document-task`).
+
+## 6. Update 2026-10-01: what an independent review found, and what changed
+
+A second reviewer (a model with no view of the first one's reasoning) read `pdftext.py` and `safety.visible` the same day and wrote test files for each claim; what it reproduced was fixed, and what cannot be fixed without reading the picture of the page is listed as a limit.
+Measured on this machine on 2026-10-01.
+
+Fixed:
+
+- Faint covers passed: any one-level pixel change counted as "drawing it changed the page", so text under a 98% opaque box, in a 2% opaque group, under a soft mask, or in a Type 3 glyph that paints itself near white was kept. The two drawings must now differ by more than a shade (32 of 255) inside the character's box.
+- A colour that cannot be judged from the file (a gradient fill reports no colour; white text over black letters reports white on a changed box) is settled by drawing that one text object alone over the page without text: it shows by itself or it does not. At most 24 objects a page are drawn alone; the rest count as hidden.
+- Squashed and piled text passed the size test, which looked at the box's longer side: text at 1% horizontal scaling, and a sentence written on one spot with negative letter spacing. A box thinner than 6% of its longer side is a hairline, a letter that starts where the last one did or lies on the few before it is piled, and a text object with a fifth of its letters piled is hidden whole. One glyph named as a whole sentence (its own character map) comes out as hairlines and goes the same way.
+- Cost: a 3.9 KB PDF of 621 page-size glyphs took 15 seconds and a 600-byte PDF with a page 60,000,000 points wide and 0.016 high took a gigabyte, all under the one PDFium lock. Now a page has at most 20,000 characters and 20,000 text objects, a drawing at most 4,096 pixels a side, a character's box is sampled in at most 96 by 96 pixels, and a document gets 20 seconds; over a cap it is kept without text. The same files take 41 ms and 1 ms.
+- The upload route read the file inside its database transaction; it now reads first and opens the session afterwards, and the cleaning of invisible characters runs in the same worker thread (10 MB of text took 3.6 seconds on the event loop, now 0.16).
+- Visible text was dropped: inside a web page's opacity group PDFium reports the characters of a ligature or cluster in the group's own coordinates ("office" came out as "oce", and Nepali words vanished). The group's transform is recovered from the text object's two matrices and the box moved onto the page.
+- Spaces inside Devanagari words: the first fix looked for ink in the gap and failed on narrow gaps ("डि प्रेसन", which also hid the word from the personal-topic screen). The cause is a glyph Chromium draws without naming, so the rule now asks the file, not the pixels: a space PDFium added is removed when the text objects no character names fill its gap. On the ten system PDFs the word count now equals PDFium's own.
+- The scan rule accepted a ruled line as "something drawn"; invisible-mode text is now kept only where a picture object lies under it.
+- Word files were not filtered at all: runs marked hidden, smaller than 5 points, or white with no highlight or shading behind them are now left out and counted, also when the setting comes from a style, and table cells are read in order (they were skipped).
+- `safety.visible` removed only what Unicode calls format characters. Blanks filed as letters or symbols passed and split crisis words from the screen: the combining grapheme joiner, Hangul and Khmer fillers, Mongolian variation selectors, the braille blank, reserved default-ignorable code points and noncharacters. They are removed now; the Arabic and Syriac number signs, which are format characters but drawn, stay.
+- Joiners and emoji selectors survived in alternation at any length; after one visible character at most one selector and then one joiner stay, and a joiner only after an Indic letter or sign or an emoji.
+- The screens now fold compatibility forms (full-width and "fancy text" letters), read both curly apostrophes, and know "kill my self" written apart.
+- A message made only of invisible characters is refused (422) instead of stored empty.
+
+Limits that stay, and why a document from someone else stays untrusted whatever the reader returns (ADR 0010):
+
+- A file can name its glyphs as other letters than they draw, through its own character map or replacement text (`ActualText`): the page shows "Total: 500 rupees" and the text layer says something else. Chromium uses the same mechanism for Devanagari clusters and ligatures, so it cannot be ignored; only reading the picture of the page (the vision tier, S16) closes it.
+- Invisible-mode text over a picture, and text hidden under a box that other text is then written on.
+- Near-white text crossing a thin dark rule shows as slivers on the rule, and those few letters are kept.
+- A page 14,400 points wide is drawn at a seventh of a pixel per point, where ordinary text is too small to judge and is dropped.
+- Thresholds are judgments: text lighter than about #DFDFDF on white, or under about 4 points, is treated as hidden.
+- Cyrillic look-alikes and struck-through or spaced-out letters still pass the keyword screens; they are a keyword screen, and the model's own risk flag is the second layer.
