@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import Guard, settle
+from pa_sakha_core.agent.guard import Guard, pending_actions, settle
 from pa_sakha_core.agent.policy import Session
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
@@ -246,6 +246,10 @@ async def test_a_step_sakha_suggests_waits_for_the_person(
     assert draft.reason == "Sakha's own suggestion: it is added when you approve"
     async with user_session(sessions, user) as db:
         assert {i.id for i in await subtree(db, goal)} == {goal, project}  # nothing added yet
+        (card,) = await pending_actions(db, keyring, user)
+    # The card says the goal in words; the id stays what will run.
+    assert card.args["parent_id"] == str(goal)
+    assert card.names == {"parent_id": "goal: Finish the thesis"}
 
     def refused(why: str) -> tuple[str, str]:
         return "denied", why

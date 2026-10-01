@@ -6,8 +6,8 @@ runs. Every call, whatever its outcome, leaves an audit row.
 """
 
 import dataclasses
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid7
@@ -19,8 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.policy import Call, Decision, Session, Tool, decide
 from pa_sakha_core.agent.quarantine import Quarantine
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, AuditOutcome
+from pa_sakha_core.db.models import Approval, AuditEntry, AuditOutcome, Fact, Item
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer
 
 APPROVAL_TTL = timedelta(hours=24)
@@ -231,6 +233,25 @@ class PendingAction:
     reason: str
     tainted: bool
     expires_at: datetime
+    # What an id among the arguments stands for ("goal: Finish the thesis"), for the card to
+    # say in words; the arguments themselves stay exactly what will run.
+    names: dict[str, str] = field(default_factory=dict[str, str])
+
+
+async def _names(db: AsyncSession, sealer: Sealer, args: Mapping[str, Any]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for key, value in args.items():
+        try:
+            row_id = UUID(str(value))
+        except ValueError:
+            continue
+        if (item := await db.get(Item, row_id)) is not None:
+            title = (await sealer.open(ItemContent, "items", item.id, item.content)).title
+            names[key] = f"{item.kind}: {title}"
+        elif (fact := await db.get(Fact, row_id)) is not None:
+            known = await sealer.open(FactContent, "facts", fact.id, fact.content)
+            names[key] = f"{known.subject}: {known.predicate} {known.value}"
+    return names
 
 
 async def pending_actions(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list[PendingAction]:
@@ -245,7 +266,8 @@ async def pending_actions(db: AsyncSession, keyring: Keyring, user_id: UUID) -> 
     for row in rows:
         c = await sealer.open(CallContent, "approvals", row.id, row.content)
         cards.append(PendingAction(row.id, row.tool, c.args, c.provenance, row.reason,
-                                   row.tainted, row.expires_at))  # fmt: skip
+                                   row.tainted, row.expires_at,
+                                   await _names(db, sealer, c.args)))  # fmt: skip
     return cards
 
 

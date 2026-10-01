@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import Guard, settle
+from pa_sakha_core.agent.guard import Guard, pending_actions, settle
 from pa_sakha_core.agent.policy import Call, Session, Tool, decide
 from pa_sakha_core.agent.quarantine import FieldTooLongError, Quarantine, read_untrusted
 from pa_sakha_core.agent.tools import user_tools
@@ -253,6 +253,8 @@ async def test_deleting_waits_for_approval_of_the_exact_call(
     assert pending.status == "pending" and pending.approval_id
     async with user_session(sessions, user) as db:
         assert await db.get(Fact, kept.fact_id) is not None  # nothing happened yet
+        (card,) = await pending_actions(db, keyring, user)
+    assert card.names == {"fact_id": "me: lives in Pokhara"}  # the card says which fact
     done = await settle(tools, sessions, keyring, user, pending.approval_id, approve=True)
     assert (done.status, done.result) == ("executed", "Forgotten.")
     again = await settle(tools, sessions, keyring, user, pending.approval_id, approve=True)

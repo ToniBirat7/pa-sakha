@@ -33,6 +33,7 @@ async def test_an_approval_card_shows_the_exact_call_and_runs_only_on_approval(
     (card,) = (await api.client.get("/v1/approvals", headers=headers)).json()
     assert card["tool"] == "add_item" and card["args"]["title"] == "Pay the plumber"
     assert card["provenance"] == {"title": "untrusted", "kind": "user"} and card["tainted"]
+    assert card["names"] == {}  # no argument is an id
     assert (await api.client.get("/v1/items", headers=headers)).json() == []
 
     stranger = await api.adult("user_not_approver")

@@ -1,7 +1,8 @@
 """Approval cards and the audit trail (ADR 0010, #35).
 
-A pending action shows the exact tool and arguments, and which arguments came from content the
-user did not write. Approving runs exactly those arguments; nothing else can be approved.
+A pending action shows the exact tool and arguments, which arguments came from content the
+user did not write, and what an id among them stands for. Approving runs exactly those
+arguments; nothing else can be approved.
 """
 
 from dataclasses import asdict
@@ -29,6 +30,7 @@ class ActionCard(BaseModel):
     reason: str
     tainted: bool
     expires_at: datetime
+    names: dict[str, str] = {}  # per argument holding an id: the goal, item or fact it is
 
 
 class DecisionIn(BaseModel):

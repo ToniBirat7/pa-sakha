@@ -34,7 +34,7 @@ from pa_sakha_core.life import (
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
-from pa_sakha_core.safety import normalize
+from pa_sakha_core.memory.text import normalize
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
 
