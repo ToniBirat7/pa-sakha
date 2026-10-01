@@ -42,6 +42,7 @@ from pa_sakha_core.safety import (
     is_crisis,
     is_minor_signal,
     is_personal,
+    is_sensitive,
     visible,
 )
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
@@ -358,6 +359,21 @@ _ROMANISED = frozenset(
     "hunchha sakdina garchu garchhu jane jadai linu tirna tirne padhnu rakhnu".split()
 )
 Language = Literal["Devanagari", "English", "romanised"]
+# Words of a request to write something another person will read, in English and in Nepali or
+# Hindi in both scripts. Broad on purpose: a false match only keeps highly sensitive facts out
+# of one turn.
+_FOR_OTHERS = re.compile(
+    r"\b(draft|write|compose|reply|message|msg|email|mail|letter|note|text|sms|whatsapp|"
+    r"invite|invitation|caption|post|lekh\w*|likh\w*|pathau\w*|pathai\w*|bhej\w*|sandesh)\b"
+    r"|लेख|लिख|पठाउ|पठाइ|भेज|सन्देश|संदेश|मेसेज|म्यासेज|इमेल|चिठी|चिट्ठी",
+    re.IGNORECASE,
+)
+
+
+def writes_for_others(text: str) -> bool:
+    """Whether the message asks for something another person will read: a draft, a message,
+    an invitation."""
+    return _FOR_OTHERS.search(text) is not None
 
 
 def language_of(text: str) -> Language:
@@ -456,6 +472,10 @@ async def take_turn(
     async with user_session(sessions, user_id) as db:
         in_crisis = await _recent_crisis(db, user_id, now)
     intimate = is_personal(text) or (forwarded is not None and is_personal(forwarded))
+    # A draft to someone else gets no highly sensitive fact unless the user named a health or
+    # money topic in asking for it: retrieval's own-words test let a salary of "85k a month"
+    # into a note to the landlord about "this month's rent", and one model used it (S12).
+    guarded = writes_for_others(text) and not is_sensitive(text)
     quarantine = Quarantine()
     try:
         handles: list[str] = []
@@ -467,8 +487,9 @@ async def take_turn(
         async with user_session(sessions, user_id) as db:
             core = await core_page(db, keyring, user_id)
             hits = await retrieve(
-                db, keyring, user_id, text, now=now, limit=8, include_pending=True
-            )
+                db, keyring, user_id, text, now=now, limit=8, include_pending=True,
+                hide_sensitive=guarded,
+            )  # fmt: skip
             from pa_sakha_core.rituals import asked_to_confirm  # rituals imports this module
 
             asked = await asked_to_confirm(db, keyring, user_id, now)
@@ -482,7 +503,7 @@ async def take_turn(
             + (f" (due {_local(i, local_now)})" if i.due_at else "")
             for i, c in chat_items(open_items)
         ]
-        tools = user_tools(sessions, keyring, user_id, timezone, now=now)
+        tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
         guard = Guard(
             tools,
             sessions,

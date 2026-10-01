@@ -8,7 +8,8 @@ Score = lexical match (IDF-weighted, Devanagari and Latin) + entity match (names
 the query) + a little confidence and recency. Only facts inside their validity window are
 candidates. High-sensitivity facts surface only when the query matches their own words, so a
 work-planning question never pulls up a health note (cross-domain leakage, report 03 section
-8.6).
+8.6). Sharing a word is a loose test ("this month's rent" shares "month" with a salary), so
+a turn that writes for someone else asks for none of them at all (`hide_sensitive`).
 
 Decrypting and tokenizing every fact per question took over a second at 20,000 facts, so
 each process keeps a user's decrypted, tokenized facts in memory (ADR 0026, step one) and
@@ -168,6 +169,7 @@ async def retrieve(
     now: datetime | None = None,
     limit: int = 10,
     include_sensitive: bool = False,
+    hide_sensitive: bool = False,
     include_pending: bool = False,
     mark_used: bool = True,
     cache: MemoryCache = CACHE,
@@ -196,7 +198,7 @@ async def retrieve(
         lexical = sum(memory.idf[t] for t in query_tokens & f.doc)
         entity = ENTITY_BONUS if f.entities & mentioned else 0.0
         if f.content.sensitivity == "high" and not include_sensitive:
-            if not query_tokens & f.own:
+            if hide_sensitive or not query_tokens & f.own:
                 continue  # asked about the person or topic, not about this sensitive detail
         age_days = max((now - f.recorded_at).total_seconds() / 86_400, 0.0)
         recency = math.exp(-age_days / RECENCY_DAYS)

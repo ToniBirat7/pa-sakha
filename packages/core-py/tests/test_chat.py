@@ -27,6 +27,7 @@ from pa_sakha_core.chat import (
     history,
     reply_rule,
     take_turn,
+    writes_for_others,
 )
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
@@ -182,6 +183,58 @@ async def test_the_next_turn_repeats_the_prompt_up_to_the_conversation(
     assert order == sorted(order)
     assert second.index("Now:") < second.index("The user says:\nAnd after that?")
     assert second.rstrip().endswith(reply_rule("And after that?"))
+
+
+async def test_a_draft_for_someone_else_is_written_without_the_users_private_facts(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """S12: the model never sees a highly sensitive fact while it writes for another person,
+    in the prompt or through search_memory, unless the user named the topic in asking."""
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        for predicate, value in (("salary", "85k a month"), ("health condition", "diabetes")):
+            fact = FactContent(subject="me", predicate=predicate, value=value)
+            candidate = Candidate(
+                kind="biographical", content=fact, trust="user_direct", confidence=1.0
+            )
+            await remember(db, keyring, user, candidate, actor="user")
+
+    def look_it_up(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("search_memory", {"query": "salary a month"})], {}
+        return [], {"reply": " | ".join(results)}
+
+    async def ask(text: str) -> tuple[str, str]:
+        script = Script(look_it_up)
+        result = await take_turn(
+            _runtime(sessions, script), sessions, keyring, user, text, KTM, now=NOW
+        )
+        return script.prompts[0], result.reply
+
+    landlord = "Draft a note to my landlord asking if I can pay this month's rent on the 5th."
+    prompt, found = await ask(landlord)
+    assert "85k" not in prompt and "diabetes" not in prompt
+    assert found == "Nothing in memory matches."
+    # Asked about it for themselves, they get it, as before.
+    prompt, found = await ask("How much is my salary a month?")
+    assert "salary 85k a month" in prompt and "85k" in found
+    # A draft whose request names the topic may use it.
+    prompt, _ = await ask("Write to my manager that my diabetes checkup is tomorrow.")
+    assert "health condition diabetes" in prompt
+
+
+def test_requests_to_write_for_someone_else_are_recognised() -> None:
+    for said in (
+        "Draft a note to my landlord",
+        "Reply to Sita that I'm late",
+        "Gharbeti lai message lekhidinu",
+        "Prakash ko email likh do",
+        "मालिकलाई सन्देश लेखिदिनु",
+        "Invite Nabin for dinner on WhatsApp",
+    ):
+        assert writes_for_others(said), said
+    for said in ("When is Sita's birthday?", "Remind me to pay rent", "Bholi ke cha?"):
+        assert not writes_for_others(said), said
 
 
 async def test_crisis_gets_the_fixed_message_without_any_model_call(

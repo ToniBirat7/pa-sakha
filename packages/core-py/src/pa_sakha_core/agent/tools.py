@@ -125,13 +125,19 @@ def user_tools(
     timezone: str,
     *,
     now: datetime | None = None,
+    hide_sensitive: bool = False,
 ) -> list[Tool[Any]]:
-    """`now` is the turn's clock, for what is checked against today; the wall clock if None."""
+    """`now` is the turn's clock, for what is checked against today; the wall clock if None.
+    `hide_sensitive` keeps highly sensitive facts out of what search_memory returns, for a
+    turn that writes for someone else."""
     zone = ZoneInfo(timezone)
 
     async def search_memory(args: SearchMemory) -> str:
         async with user_session(sessions, user_id) as db:
-            hits = await retrieve(db, keyring, user_id, args.query, limit=8, include_pending=True)
+            hits = await retrieve(
+                db, keyring, user_id, args.query, limit=8, include_pending=True,
+                hide_sensitive=hide_sensitive,
+            )  # fmt: skip
         if not hits:
             return "Nothing in memory matches."
         return "\n".join(
