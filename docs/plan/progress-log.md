@@ -223,6 +223,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     - Candor is unsteady, not solved: over the seven runs since the rule went into the prompt, about 66 of 70 answered cases were right. Twice the model said what memory holds and still acted on the person's version (a visit in the old city; a reminder "just in case" for the wrong day). Nothing in code can tell that an argument repeats a stale claim, so this stays a model behaviour to measure, with S9 as its bar.
     - A fallback model added the same "remember the birthday" task twice instead of storing the fact; one case, on watch.
     - A fourth pasted summary named the starved run as the baseline; the baseline is the retried run, 20261001T135251Z.
+111. Four measurement steps of the third replan, none needing a model:
+    - G2: after five requests in a row that no model answered, a suite stops asking and the rest count as unanswered, to be filled by `--retry`. Report 21 proposed stopping at 5% starved cases; today's runs lost cases here and there with most still answered, so the rule is failures in a row.
+    - G3: a key whose project spent its day rests until midnight Pacific instead of asking again every hour.
+    - G5: runs record a hash per case, and a run compares with a baseline on the cases that are the same in both. The baseline got its 68 hashes written in (its dataset hash equals the tree's, checked by the script that wrote them).
+    - G6: every rate the gate prints carries its Wilson interval and count: 64 of 68 is "between 0.86 and 0.98".
 
 ### End of the night session
 
@@ -233,7 +238,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Founder: Q-39 to Q-42, Q-44 (pool single trials across days), Q-45 (the nine areas); the earlier list is unchanged.
 - Resume here, in order:
     1. Watch the candor case that failed once (told a stale city as a leading question, the model went along).
-    2. G2, G3, G5 and G6 of the measurement work, then a dumps trial after the 12:45 reset and its baseline.
+    2. A dumps trial after the 12:45 reset and its baseline.
     3. The label step for captured facts with its hand-labelled eval (C3); the coverage summary in the chat prompt, measured by requests per turn.
     4. C2: the turn as a workflow.
     5. The earlier list: Maya's run, a real page through `links.fetch` only with the founder's permission, gpt-oss on dumps, screenshots through the vision tier.

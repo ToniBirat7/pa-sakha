@@ -4,6 +4,7 @@ Free tiers limit requests per project (Gemini) or organization (Groq), not per k
 from one project share a quota; only keys from different projects add capacity. Each request
 starts on the next key. A key that answers 429 rests until its window has likely passed, and
 a key the provider rejects, or whose project has run out of prepaid credit, rests for a day.
+A key whose project spent its day's requests rests until the provider's day turns.
 Anything else, including the 503 a model returns under load, is the model's problem rather
 than the key's: it goes straight to the caller, so the tier's fallback chain moves on. So
 does a request that times out or loses its connection, which some provider SDKs raise as a
@@ -17,7 +18,9 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import httpx2
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
@@ -33,7 +36,19 @@ DAY = 86400.0
 WAITS = 3  # rounds a waiting request sleeps for resting keys before it gives up
 
 
-def rest_for(exc: ModelHTTPError) -> float | None:
+# Gemini's requests-per-day quotas "reset at midnight Pacific time"
+# (https://ai.google.dev/gemini-api/docs/rate-limits, checked 2026-10-01).
+GEMINI_DAY = ZoneInfo("America/Los_Angeles")
+
+
+def until_gemini_day_turns(now: datetime | None = None) -> float:
+    """Seconds until the next midnight Pacific, when a spent daily quota is whole again."""
+    here = (now or datetime.now(UTC)).astimezone(GEMINI_DAY)
+    midnight = (here + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (midnight - here).total_seconds()
+
+
+def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
     """How long a key rests after this error; None when the key is not at fault."""
     if exc.status_code in (401, 402, 403):
         return DAY
@@ -43,9 +58,11 @@ def rest_for(exc: ModelHTTPError) -> float | None:
         return exc.retry_after
     # Gemini names the exhausted quota, for example GenerateRequestsPerDayPerProjectPerModel,
     # and says when to retry in the body ("retryDelay": "37s").
+    # A spent day is spent until the day turns: asking again every hour cost a request per
+    # key per hour and answered none (830 rate-limited attempts in one eval day).
     body = str(exc.body)
     if "PerDay" in body:
-        return HOUR
+        return until_gemini_day_turns(now)
     delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
     return float(delay.group(1)) if delay else MINUTE
 

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
@@ -19,6 +20,7 @@ from pa_sakha_core.llm.keys import (
     KeyPool,
     RotatingModel,
     rest_for,
+    until_gemini_day_turns,
 )
 from pa_sakha_core.llm.registry import TierConfig, load_registry
 from pa_sakha_core.llm.router import (
@@ -75,7 +77,11 @@ def test_a_resting_key_is_skipped_until_its_time_passes() -> None:
 def test_rest_follows_the_error() -> None:
     assert rest_for(ModelHTTPError(429, "m", {"quotaId": "RequestsPerMinute"})) == MINUTE
     per_day = {"details": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}
-    assert rest_for(ModelHTTPError(429, "m", per_day)) == HOUR
+    # A spent day is spent until midnight Pacific: 12:45 in Kathmandu while it is summer there.
+    evening = datetime(2026, 10, 1, 13, 0, tzinfo=UTC)  # 18:45 in Kathmandu, 06:00 Pacific
+    assert rest_for(ModelHTTPError(429, "m", per_day), evening) == 18 * 3600.0
+    assert until_gemini_day_turns(datetime(2026, 10, 2, 6, 59, tzinfo=UTC)) == 60.0
+    assert until_gemini_day_turns(datetime(2026, 12, 1, 7, 0, tzinfo=UTC)) == 3600.0  # winter
     told = ModelHTTPError(429, "m", None, headers={"Retry-After": "7"})
     assert rest_for(told) == 7.0
     told_in_body = {"details": [{"@type": "RetryInfo", "retryDelay": "37s"}]}

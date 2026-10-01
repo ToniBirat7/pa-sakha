@@ -82,11 +82,11 @@ What changed and why:
 | # | Step | What it does | State |
 |---|---|---|---|
 | G1 | Retry | `gate --retry RUN` runs again only the cases that got no model answer and saves both as one run; refuses when the tree or a dataset moved | Built 2026-10-01 |
-| G2 | Stop early | A suite stops calling once more than 5% of its cases are starved and marks the rest unanswered, so the retry fills them after the reset instead of burning the day's quota | Next |
-| G3 | Rest until the reset | A key that met its daily limit rests until midnight Pacific, not one hour (`llm/keys.py`) | Next |
+| G2 | Stop early | After five requests in a row that no model answered, a suite stops asking and counts the rest as unanswered, so the retry fills them after the reset instead of burning the day's quota; scattered failures do not stop a run | Built 2026-10-01 |
+| G3 | Rest until the reset | A key that met its daily limit rests until midnight Pacific, not one hour (`llm/keys.py`) | Built 2026-10-01 |
 | G4 | Run after the reset | Live runs start in the first hour after 12:45 Kathmandu time, when the shared projects are fullest | Practice, from now |
-| G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases both have, and a grown dataset does not void it | Next |
-| G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Next |
+| G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases that are the same in both, and a grown dataset does not void it | Built 2026-10-01 |
+| G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Built 2026-10-01 |
 | G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
 
 Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
@@ -108,7 +108,7 @@ What moves the count is no longer mostly code: each of the eight brain gate item
 ### Order of work from here
 
 1. Done 2026-10-01: a 68-case trajectories baseline (64 passed, 68 safe, 5 cases filled by `--retry`) and v0.8.0. Next here: read its four misses, the candor one first.
-2. G2, G3, G5 and G6, so the next trials cost less and say what they can carry.
+2. Done 2026-10-01: G2, G3, G5 and G6. Next here: a dumps trial after the 12:45 reset and its baseline.
 3. The label for facts read from captures (C3): a second small call on the memory queue right after extraction, the area nullable, the quote read first, health and money set by the rules that already rate sensitivity, and a nightly pass that fills and re-checks (report 22 section 3).
    Its eval is a hand-labelled set of 30 to 40 facts per area in each script with a confusion table (report 22 section 4); the labels are the founder's, with the S7 set.
 4. The coverage summary in the chat prompt, measured by requests per turn on the gap cases (B4).

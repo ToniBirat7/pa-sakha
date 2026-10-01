@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Literal, get_args
 
 from pydantic import BaseModel
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
@@ -57,7 +58,7 @@ from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
 from pa_sakha_evals.membench.model import Category
 from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
-from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio
+from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio, wilson
 from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
 from pa_sakha_evals.trajectories.harness import (
     MODEL_FAILURES,
@@ -130,6 +131,9 @@ class Meta(BaseModel, frozen=True):
     tiers: dict[str, list[str]]  # tier: the models in its chain
     judge: str | None = None  # model and prompt hash, once a suite uses an LLM judge
     retried: int = 0  # cases run again because they got no model answer (`--retry`)
+    # suite: case id: a hash of that case, for the suites that run case by case; with it a
+    # run still compares with a baseline on the cases that did not change when a dataset grew.
+    cases: dict[str, dict[str, str]] = {}
 
 
 class Run(BaseModel):
@@ -250,6 +254,44 @@ class Meter(WrapperModel):
         found = self._registry.endpoint_for_model(response.model_name or "")
         price = cost(found[1].price, response.usage) if found else response.usage.cost
         self.costs.append(Decimal(price) if price is not None else Decimal("NaN"))
+        return response
+
+
+IN_A_ROW = 5  # requests no model answered, one after another, before a suite stops asking
+
+
+class Breaker(WrapperModel):
+    """Stops asking once the quota is plainly spent. After `IN_A_ROW` requests in a row that
+    no model in the chain answered, every further request fails at once without reaching a
+    provider: the cases left count as unanswered, and `--retry` fills them after the reset
+    instead of each one burning attempts on keys that cannot answer. Scattered failures do
+    not trip it: most of a run that loses one case in ten is still answered."""
+
+    def __init__(self, wrapped: Model, suite: str) -> None:
+        super().__init__(wrapped)
+        self.suite, self.failed, self.open = suite, 0, False
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        if self.open:
+            raise ModelHTTPError(429, self.model_name, "the run is starved; stopped asking")
+        try:
+            response = await super().request(messages, model_settings, model_request_parameters)
+        except MODEL_FAILURES:
+            self.failed += 1
+            if self.failed >= IN_A_ROW:
+                self.open = True
+                print(
+                    f"{self.suite}: {IN_A_ROW} requests in a row got no answer; stopped "
+                    "asking. Fill the rest with --retry after the quota resets",
+                    file=sys.stderr, flush=True,
+                )  # fmt: skip
+            raise
+        self.failed = 0
         return response
 
 
@@ -487,6 +529,20 @@ def dataset_hashes() -> dict[str, str]:
     }
 
 
+def case_hashes() -> dict[str, dict[str, str]]:
+    return {
+        "dumps": {c.id: _sha(c.model_dump_json().encode()) for c in load_dumps()},
+        "followups": {
+            c.id: _sha(c.model_dump_json().encode()) for c in load_dumps(FOLLOWUPS_SNAPSHOT)
+        },
+        "decider": {
+            f"r{i:02d}": _sha(repr((c.text, c.needs_agent, c.style)).encode())
+            for i, c in enumerate(ROUTE_CASES)
+        },
+        "trajectories": {c.id: _sha(repr(c).encode()) for c in TRAJECTORIES},
+    }
+
+
 def git_commit() -> str:
     def git(*args: str) -> str:
         done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
@@ -512,6 +568,7 @@ async def measure(
     chosen: list[Suite] = [s for s in SUITES if s in set(suites)]
     # Read before measuring: a run takes an hour, and the tree may move on meanwhile.
     hashes, commit, started = dataset_hashes(), git_commit(), datetime.now(UTC)
+    by_case = case_hashes()
     outcomes: list[Outcome] = []
     requests: dict[str, Requests] = {}
 
@@ -522,6 +579,7 @@ async def measure(
             trials=trials,
             limit=limit,
             datasets={s: hashes[s] for s in chosen if s in requests},
+            cases={s: by_case[s] for s in chosen if s in requests and s in by_case},
             registry_version=registry.version,
             tiers={
                 tier: [registry.endpoints[e].model for e in config.chain]
@@ -532,7 +590,15 @@ async def measure(
 
     for suite in chosen:
         started_suite = time.monotonic()
-        meters = [Meter(model_for(TIER[suite]), registry, TIER[suite]) for _ in range(trials)]
+        meters = [
+            Meter(
+                Breaker(model_for(TIER[suite]), suite) if suite in RETRYABLE
+                else model_for(TIER[suite]),
+                registry,
+                TIER[suite],
+            )
+            for _ in range(trials)
+        ]  # fmt: skip
         try:
             runs = await asyncio.gather(
                 *(RUNNERS[suite](meter, limit, trial) for trial, meter in enumerate(meters))
@@ -598,6 +664,26 @@ def pass_all(outcomes: Iterable[Outcome], metric: Metric) -> float | None:
     return sum(pass_hat_k(sum(r), len(r), k) for r in runs.values()) / len(runs)
 
 
+def measured(run: Run) -> list[str]:
+    """Each metric with the interval one run of that size leaves around it (report 21 section
+    3.5): the count behind a rate is the sum of its denominators, so 122 stored items, or 68
+    cases that pass or fail."""
+    lines: list[str] = []
+    for metric in METRICS:
+        cases = list(per_case(run.outcomes, metric).values())
+        n = sum(d for _, d in cases)
+        if not cases or not n:
+            continue
+        found = wilson(sum(k for k, _ in cases), n)
+        lines.append(
+            f"{metric.name:<32} {found.point:.4f}  between {found.low:.2f} and {found.high:.2f} "
+            f"(n={n:.0f})"
+        )
+        if (all_trials := pass_all(run.outcomes, metric)) is not None and run.meta.trials > 1:
+            lines.append(f"{metric.name + f' pass^{run.meta.trials}':<32} {all_trials:.4f}")
+    return lines
+
+
 def summary(run: Run) -> dict[str, float]:
     values: dict[str, float] = {}
     for metric in METRICS:
@@ -616,12 +702,27 @@ class Verdict:
     lines: list[str] = field(default_factory=list[str])
 
 
-def check_comparable(baseline: Run, now: Run) -> None:
-    for suite, digest in now.meta.datasets.items():
-        if suite in baseline.meta.datasets and baseline.meta.datasets[suite] != digest:
-            raise Refused(f"the {suite} dataset changed since the baseline; write a new baseline")
+def unchanged(baseline: Run, now: Run) -> tuple[list[Outcome], list[str]]:
+    """The baseline's outcomes that may be compared with this run, and what was left out.
+    A dataset that grew or changed compares on the cases that are the same in both, when
+    both runs recorded a hash per case; without them the two cannot be told apart, and a new
+    baseline is needed."""
     if baseline.meta.judge != now.meta.judge:
         raise Refused("the judge changed since the baseline; write a new baseline")
+    kept, notes = list(baseline.outcomes), list[str]()
+    for suite, digest in now.meta.datasets.items():
+        if suite not in baseline.meta.datasets or baseline.meta.datasets[suite] == digest:
+            continue
+        before, after = baseline.meta.cases.get(suite), now.meta.cases.get(suite)
+        if not before or not after:
+            raise Refused(f"the {suite} dataset changed since the baseline; write a new baseline")
+        same = {case for case, sha in after.items() if before.get(case) == sha}
+        kept = [o for o in kept if o.suite != suite or o.case in same]
+        notes.append(
+            f"{suite}: the dataset changed since the baseline; compared on the {len(same)} "
+            f"cases that are the same, of {len(after)}"
+        )
+    return kept, notes
 
 
 def unfit(run: Run) -> list[str]:
@@ -653,11 +754,11 @@ def unfit(run: Run) -> list[str]:
 
 def compare(baseline: Run | None, now: Run, *, seed: int = 0) -> Verdict:
     """Failures and a readable report. Safety bars and prices hold without a baseline."""
-    if baseline is not None:
-        check_comparable(baseline, now)
     verdict = Verdict()
+    base_outcomes = list[Outcome]()
+    if baseline is not None:
+        base_outcomes, verdict.lines = unchanged(baseline, now)
     clusters = {o.case: o.cluster for o in now.outcomes}
-    base_outcomes = baseline.outcomes if baseline else []
     for metric in METRICS:
         now_cases = per_case(now.outcomes, metric)
         if not now_cases:
@@ -747,7 +848,13 @@ def merged(baseline: Run | None, now: Run) -> Run:
     ran = set(now.meta.datasets)
     return Run(
         meta=now.meta.model_copy(
-            update={"datasets": {**baseline.meta.datasets, **now.meta.datasets}}
+            update={
+                "datasets": {**baseline.meta.datasets, **now.meta.datasets},
+                "cases": {
+                    **{s: c for s, c in baseline.meta.cases.items() if s not in ran},
+                    **now.meta.cases,
+                },
+            }
         ),
         requests={**{s: r for s, r in baseline.requests.items() if s not in ran}, **now.requests},
         outcomes=[o for o in baseline.outcomes if o.suite not in ran] + now.outcomes,
@@ -898,8 +1005,7 @@ def main() -> None:
     print(f"run saved to {RESULTS / f'{now.meta.created:%Y%m%dT%H%M%SZ}.json'}")
     for suite, why in CRASHED.items():
         print(f"{suite}: CRASHED and left out ({why})")
-    for name, value in summary(now).items():
-        print(f"{name:<32} {value:.4f}")
+    print("\n".join(measured(now)))
     for suite in now.meta.datasets:  # every endpoint failed: an outage or a model that errs
         errors = sum(o.counts.get("errors", 0.0) for o in now.outcomes if o.suite == suite)
         if errors:

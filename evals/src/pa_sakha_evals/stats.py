@@ -28,6 +28,18 @@ def ratio(counts: list[Counts]) -> float:
     return numerator / denominator if denominator else 0.0
 
 
+def wilson(successes: float, n: float, z: float = 1.96) -> Interval:
+    """The Wilson score interval for a rate of `successes` in `n`, 95% by default: what one
+    run can say about the rate it measured. With every case right it still leaves room below
+    (68 of 68 is 0.95 to 1.00), which a plain plus-or-minus would not."""
+    if n <= 0:
+        return Interval(0.0, 0.0, 1.0)
+    p = successes / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return Interval(p, max(0.0, centre - half), min(1.0, centre + half))
+
+
 def pass_hat_k(passes: int, trials: int, k: int) -> float:
     """tau-bench's unbiased estimate that k fresh trials of a case all pass, from `passes` of
     `trials`: C(passes, k) / C(trials, k)."""

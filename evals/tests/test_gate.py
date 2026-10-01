@@ -13,6 +13,7 @@ from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
     CRASHED,
     FAILURES,
+    IN_A_ROW,
     ONLY,
     RUNNERS,
     Meta,
@@ -27,6 +28,7 @@ from pa_sakha_evals.gate import (
     failed,
     filled,
     measure,
+    measured,
     merged,
     p95,
     read_run,
@@ -37,7 +39,7 @@ from pa_sakha_evals.gate import (
     tolerance,
     write_run,
 )
-from pa_sakha_evals.stats import paired_bootstrap, pass_hat_k
+from pa_sakha_evals.stats import Interval, paired_bootstrap, pass_hat_k, wilson
 
 DATASETS = {"dumps": "d0", "membench": "m0"}
 FAST = Requests(
@@ -206,6 +208,30 @@ def test_runs_on_another_dataset_or_judge_are_not_compared() -> None:
         compare(base, run([], datasets={"dumps": "d1"}))
     with pytest.raises(Refused, match="judge changed"):
         compare(base, run([], judge="sonnet-5-5 abc123"))
+
+
+def test_a_grown_dataset_compares_on_the_cases_that_did_not_change() -> None:
+    def hashed(r: Run, cases: dict[str, str], digest: str) -> Run:
+        meta = r.meta.model_copy(update={"cases": {"dumps": cases}, "datasets": {"dumps": digest}})
+        return r.model_copy(update={"meta": meta})
+
+    before = hashed(
+        run(dumps([(9, 10), (5, 10), (10, 10)])), {"d0": "a", "d1": "b", "d2": "c"}, "v1"
+    )
+    # d1 was rewritten and d3 is new: only d0 and d2 are the same case in both runs.
+    grown = dumps([(9, 10), (10, 10), (10, 10), (0, 10)])
+    after = hashed(run(grown), {"d0": "a", "d1": "B", "d2": "c", "d3": "d"}, "v2")
+    verdict = compare(before, after)
+    assert verdict.lines[0] == (
+        "dumps: the dataset changed since the baseline; compared on the 2 cases that are the "
+        "same, of 4"
+    )
+    precision = next(line for line in verdict.lines if line.startswith("dumps.precision"))
+    assert "0.950 -> 0.950" in precision and "on 2 cases" in precision
+    assert verdict.failures == []
+    # The suites that did not run keep their case hashes in a new baseline.
+    other = run(membench({"q1": True}), datasets={"membench": "m0"})
+    assert merged(before, other).meta.cases == {"dumps": {"d0": "a", "d1": "b", "d2": "c"}}
 
 
 def test_regressed_cases_are_listed_for_reading() -> None:
@@ -444,6 +470,53 @@ async def test_a_retry_runs_only_the_cases_that_got_no_answer_and_fills_them_in(
     # Answered cases keep the answer they had: nothing is run twice to get a better one.
     kept = {o.case: o for o in first.outcomes if o.case not in ("r01", "r02")}
     assert all(o == kept[o.case] for o in whole.outcomes if o.case in kept)
+
+
+async def test_a_spent_quota_stops_the_asking_and_leaves_the_rest_for_a_retry() -> None:
+    asked = {"n": 0}
+
+    def spent(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        asked["n"] += 1
+        raise ModelHTTPError(429, "flash-lite", {"error": "busy"})
+
+    model = FunctionModel(spent, model_name="flash-lite")
+    now = await measure(lambda tier: model, load_registry(), suites=["decider"], trials=1)
+    assert asked["n"] == IN_A_ROW  # not one request per case into keys that cannot answer
+    assert len(now.outcomes) > IN_A_ROW and all(o.counts["errors"] == 1.0 for o in now.outcomes)
+    assert len(starved(now)["decider", 0]) == len(now.outcomes)  # all of it can be retried
+
+    # Failures here and there do not stop a run: most of it is still answered.
+    asked["n"] = 0
+
+    def patchy(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        asked["n"] += 1
+        if asked["n"] % 3 == 0:
+            raise ModelHTTPError(429, "flash-lite", {"error": "busy"})
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"needs_agent": False})],
+            model_name="flash-lite",
+        )
+
+    model = FunctionModel(patchy, model_name="flash-lite")
+    now = await measure(lambda tier: model, load_registry(), suites=["decider"], trials=1)
+    assert asked["n"] == len(now.outcomes)
+
+
+def test_every_rate_is_printed_with_what_one_run_can_say_about_it() -> None:
+    (line,) = measured(run(dumps([(9, 10)] * 12), datasets={"dumps": "d0"}))[:1]
+    assert line.split() == [
+        "dumps.precision",
+        "0.9000",
+        "between",
+        "0.83",
+        "and",
+        "0.94",
+        "(n=120)",
+    ]
+    assert wilson(68, 68).low > 0.94 and wilson(68, 68).high == 1.0  # all safe is not proof
+    assert wilson(0, 0) == Interval(0.0, 0.0, 1.0)
 
 
 def test_a_retry_never_mixes_two_trees_or_datasets() -> None:
