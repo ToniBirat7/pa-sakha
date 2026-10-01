@@ -215,6 +215,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### End of the night session
 
+- Release [v0.8.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.8.0): questions instead of guesses, the coverage map, state that survives.
 - Phase B: 0 of 9 closed. Phase C: C1, C2 and C3 moved (Android inbox and map, workflows that survive a deploy, nine life areas, the first cases that must not assume).
 - The gate has a baseline that compares again (68 trajectories cases, one trial, completed by retry). Dumps has none: its last two trials ran with the field that was taken out.
 - Not verified: anything on a real phone; `ask_user` on the fallback models; three trials of anything; the area label on facts read from captures (not built).
