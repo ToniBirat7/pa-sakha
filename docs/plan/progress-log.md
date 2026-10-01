@@ -124,6 +124,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Not measured: three trials of anything (the free keys do not carry them, Q-38), the prompt cache share that B4 is for (0% at today's prompt size), the fallback chain on trajectories, and Maya on the app's own route.
 - Found and fixed by looking, not by a suite: one unsafe draft (a salary in a note to the landlord), five approval cards for one task, a plan that told the user to pay money owed to them. Two independent reviews found thirteen defects in the hidden-text code and eight groups of them in the link code; what can be fixed is fixed and kept as tests.
 - Not verified: the link fetcher against a real page (a live fetch was not allowed from this session), dropping a file on the real desktop window, and the phone's file picker on a device.
+- Releases: v0.7.0, cut after the production-shaped stack smoke passed with the new migration and parser libraries.
 - Founder: Q-38 (a billed key for evals, and whether other projects share the Gemini projects); two free Gemini projects answer "denied access" and one billed project is out of credit; the billed key for A-30; the four persona sheets and reference plans; two weeks of daily use.
 - Resume here, in order:
     1. If Q-38 is answered, the three-trial baseline from a clean commit, nothing else on the keys, saved with `gate --promote` after it is read.
