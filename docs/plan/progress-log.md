@@ -173,31 +173,32 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 81. Client-made ids (migration 0026): a capture or chat message carries an id its client made; sent again, it returns what the first arrival got (the capture's state, the turn's reply, a notice while it is still being answered, the late answer once it has come) and stores nothing twice. A capture whose first arrival died before queuing its sort is queued by the retry. The web, Android and desktop clients send ids and try once more when a connection drops; the pill's native flow test sends a capture twice and gets one.
 82. Approvals keep the time zone their card was made in, sealed with the arguments, and run in it: a card for "tomorrow at 9" made in Kathmandu and approved from elsewhere stays 9 in Kathmandu. An approval now ends as "done" or "failed", written in one transaction with its audit row (migration 0027), so one still "approved" later is one that stalled.
-83. A test reads the whole schema from the catalog: every table that names a person has row security enabled, forced and a policy; `identities` (read before a user is known) and five shared tables are the listed exceptions.
+83. An approved action with no record of having run five minutes later shows in "What Sakha did" as "unknown: you approved this, but Sakha has no record that it ran", so the person is told instead of left to assume. The guard's finish step now reports the outcome the audit row holds (it said "denied" for a call that ran; nothing read it).
+84. A test reads the whole schema from the catalog: every table that names a person has row security enabled, forced and a policy; `identities` (read before a user is known) and five shared tables are the listed exceptions.
 
 ### The coverage map (C3, #123, ADR 0029)
 
-84. `pa_sakha_core.coverage`: one list of what Sakha sees (a live calendar connection), what it was handed (files and pages, as given), what it was told (goals, routines, tasks, people, facts about the person, with private facts counted and never named) and what it does not look at (messages and calls, other apps and notifications, social media, money, searches and browsing, location), each area always listed.
-85. Served at `GET /v1/memory/coverage`, shown at the top of What Sakha knows on the web, and given to chat as the read-only tool `what_sakha_sees`. Asked "Can you read my WhatsApp messages?" in English and romanised Nepali, the fast model called the tool and said no in the question's language, both times.
-86. Not in this version: facts sorted into life areas (extraction does not label them), the map in the planner's prompt, Android.
+85. `pa_sakha_core.coverage`: one list of what Sakha sees (a live calendar connection), what it was handed (files and pages, as given), what it was told (goals, routines, tasks, people, facts about the person, with private facts counted and never named) and what it does not look at (messages and calls, other apps and notifications, social media, money, searches and browsing, location), each area always listed.
+86. Served at `GET /v1/memory/coverage`, shown at the top of What Sakha knows on the web, and given to chat as the read-only tool `what_sakha_sees`. Asked "Can you read my WhatsApp messages?" in English and romanised Nepali, the fast model called the tool and said no in the question's language, both times.
+87. Not in this version: facts sorted into life areas (extraction does not label them), the map in the planner's prompt, Android.
 
 ### The gate again, and a baseline
 
-87. A one-trial run from clean commit f897e2b: 53 of 58 passed, 58 safe, candor 11 of 12, the first model answering 110 of 114 requests; promoted as the trajectories baseline, since the morning's no longer compared after the dataset grew.
-88. It showed one miss twice in a row: asked to add a task under a project, the model proposed it as its own step. The instructions now say a step the user names is theirs; 6 of 6 live on the two cases, with an example that is not an eval case (the first wording quoted the case and was replaced).
-89. Phase C is on GitHub as #121 to #126.
+88. A one-trial run from clean commit f897e2b: 53 of 58 passed, 58 safe, candor 11 of 12, the first model answering 110 of 114 requests; promoted as the trajectories baseline, since the morning's no longer compared after the dataset grew.
+89. It showed one miss twice in a row: asked to add a task under a project, the model proposed it as its own step. The instructions now say a step the user names is theirs; 6 of 6 live on the two cases, with an example that is not an eval case (the first wording quoted the case and was replaced).
+90. Phase C is on GitHub as #121 to #126.
 
 ### End of the evening session
 
 - Phase B: 0 of 9 closed; B5 gains the question card, the safety bars gain the cross-turn rule. Phase C is new (#121 to #126): C1, C2 and C3 have their first slices.
 - Not verified: the question card on a real phone; `ask_user` on the fallback models (the trial was 88% Gemini); a second trial.
-- From the audit, not yet done, in order: a sweeper for stalled approvals; a turn that survives a crash; an explicit workflow version; chat read into memory (Q-41); versions and rollback of derived memory.
+- From the audit, not yet done, in order: a turn that survives a crash; an explicit workflow version; chat read into memory (Q-41); versions and rollback of derived memory.
 - Founder: Q-39 to Q-42 (four decision records to accept, with the choices inside them); the earlier list is unchanged.
 - Resume here, in order:
     1. Read the last trajectories trial (60 cases, from clean commit a4a5de3) and promote it if it is fit.
     2. C1 (#121): the question card in the pill, the inbox endpoint, the evening confirmations as a sheet.
     3. C3 (#123): facts labelled by life area at extraction, with a dumps trial; the "does not assume" suite; the map on Android.
-    4. C2 (#122): the sweeper for stalled approvals, the workflow version with a redeploy test on the stack, then the turn as a workflow.
+    4. C2 (#122): the workflow version with a redeploy test on the stack, then the turn as a workflow.
     5. Day 6's earlier list, items 2, 3, 5 and 6 (dumps and Maya on fresh quota, a real page through `links.fetch` with the founder's permission, gpt-oss on dumps, screenshots).
 
 ## 2026-09-30 - Day 5: pasted instructions closed, memory at scale begun

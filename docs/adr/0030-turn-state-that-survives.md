@@ -59,7 +59,9 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
 - Approvals: the card's time zone is sealed with its arguments and the action runs in it; migration 0027 adds "done" and "failed", written with the audit row.
 - A catalog-wide row security test.
 
-Not built: the sweeper for stalled approvals, the turn as a workflow, the workflow version, chat into memory, versions and rollback.
+- An approval with no record of having run after five minutes is listed in the person's trail as "unknown".
+
+Not built: the turn as a workflow, the workflow version, chat into memory, versions and rollback.
 
 ## Consequences
 

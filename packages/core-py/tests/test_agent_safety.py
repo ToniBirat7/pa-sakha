@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -7,11 +7,11 @@ from pydantic import BaseModel
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import Guard, pending_actions, settle
+from pa_sakha_core.agent.guard import Guard, audit_trail, pending_actions, settle
 from pa_sakha_core.agent.policy import Call, Session, Tool, decide
 from pa_sakha_core.agent.quarantine import FieldTooLongError, Quarantine, read_untrusted
 from pa_sakha_core.agent.tools import user_tools
@@ -19,6 +19,7 @@ from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -424,3 +425,34 @@ async def test_an_approved_action_runs_in_the_time_zone_its_card_was_made_in(
     async with user_session(sessions, user) as db:
         (item,) = await db.scalars(select(Item))
     assert item.due_at == datetime(2026, 10, 2, 3, 15, tzinfo=UTC)  # 09:00 in Kathmandu
+
+
+async def test_an_approved_action_with_no_record_of_running_is_reported(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The process died after the person approved and before the run was recorded: the
+    trail says the outcome is unknown instead of showing nothing (ADR 0030)."""
+    user = await create_account(sessions, keyring)
+    tools = user_tools(sessions, keyring, user, KTM)
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    async with user_session(sessions, user) as db:
+        goal = await add_life_item(
+            db, keyring, user, "goal", "Finish the thesis", now=datetime.now(UTC)
+        )
+    waiting = await guard.call("suggest_step", {"parent_id": str(goal), "title": "Outline"})
+    assert waiting.approval_id
+    now = datetime.now(UTC)
+    decided = now - timedelta(minutes=6)
+    async with user_session(sessions, user) as db:
+        await db.execute(
+            update(Approval)
+            .where(Approval.id == waiting.approval_id)
+            .values(status="approved", decided_at=decided)
+        )
+    async with user_session(sessions, user) as db:
+        soon = await audit_trail(db, keyring, user, now=decided + timedelta(minutes=1))
+        later = await audit_trail(db, keyring, user, now=now)
+    assert "unknown" not in [v.outcome for v in soon]  # it may still be running
+    (lost,) = [v for v in later if v.outcome == "unknown"]
+    assert (lost.tool, lost.approver, lost.args["title"]) == ("suggest_step", "user", "Outline")
+    assert lost.reason == "you approved this, but Sakha has no record that it ran"

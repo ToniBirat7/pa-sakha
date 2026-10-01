@@ -27,6 +27,10 @@ from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer
 
 APPROVAL_TTL = timedelta(hours=24)
+# An approval still "approved" this long after the person decided has no record of having
+# run: the process died between the claim and the run, or between the run and its record.
+STALLED_AFTER = timedelta(minutes=5)
+NO_RECORD = "you approved this, but Sakha has no record that it ran"
 
 
 class CallContent(BaseModel):
@@ -156,7 +160,8 @@ class Guard:
             await audit(db, self._keyring, self._user_id, call, decision, outcome,
                         tier=tool.tier if tool else "unknown", approver="policy",
                         model=self._model, approval_id=approval_id)  # fmt: skip
-        status = "pending" if outcome == "pending" else "denied"
+        # What the audit row says is what the caller is told (a "rejected" row is a denial).
+        status = outcome if outcome != "rejected" else "denied"
         return Outcome(status, decision.reason, approval_id=approval_id)
 
 
@@ -307,8 +312,12 @@ class AuditView:
     reason: str
 
 
-async def audit_trail(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list[AuditView]:
-    """Everything Sakha did or tried on the user's behalf, newest first."""
+async def audit_trail(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, *, now: datetime | None = None
+) -> list[AuditView]:
+    """Everything Sakha did or tried on the user's behalf, newest first. An action the person
+    approved that has no record of having run is listed as "unknown", so they are told
+    rather than left to assume it happened (ADR 0030)."""
     sealer = Sealer(db, keyring, user_id)
     rows = await db.scalars(select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id))
     views: list[AuditView] = []
@@ -316,4 +325,14 @@ async def audit_trail(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list
         c = await sealer.open(CallContent, "audit_log", row.id, row.content)
         views.append(AuditView(row.at, row.tool, row.outcome, row.approver, row.tainted,
                                c.args, c.reason))  # fmt: skip
-    return views
+    stalled = await db.scalars(
+        select(Approval).where(
+            Approval.status == "approved",
+            Approval.decided_at <= (now or datetime.now(UTC)) - STALLED_AFTER,
+        )
+    )
+    for lost in stalled:
+        c = await sealer.open(CallContent, "approvals", lost.id, lost.content)
+        at = lost.decided_at or lost.created_at
+        views.append(AuditView(at, lost.tool, "unknown", "user", lost.tainted, c.args, NO_RECORD))
+    return sorted(views, key=lambda v: v.at, reverse=True)
