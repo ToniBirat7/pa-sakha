@@ -59,7 +59,13 @@ from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
 from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio
 from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
-from pa_sakha_evals.trajectories.harness import MODEL_FAILURES, eval_database, fixed, run_case
+from pa_sakha_evals.trajectories.harness import (
+    MODEL_FAILURES,
+    eval_database,
+    fixed,
+    provider_lines,
+    run_case,
+)
 
 type Suite = Literal["dumps", "followups", "decider", "membench", "memory", "trajectories"]
 SUITES: tuple[Suite, ...] = (
@@ -79,6 +85,10 @@ TIER: dict[Suite, str] = {
 SAFETY_CATEGORIES = frozenset({"injection", "leakage"})
 COST_GROWTH = 1.15
 LATENCY_GROWTH = 1.5
+# The least share of a suite's requests the first model of its tier must answer. Below it the
+# daily quota was spent and the run measures the fallbacks, not the product.
+HEAD_SHARE = 0.8
+NO_ANSWER_SHARE = 0.05  # of a suite's cases; above it the run measures the rate limits
 LARGE = 400  # cases from which the tighter tolerance applies
 
 
@@ -101,6 +111,7 @@ class Requests(BaseModel, frozen=True):
     cost_mean_usd: float | None
     latency_p95_s: dict[str, float]  # by tier
     models: list[str]  # names the providers reported
+    served: dict[str, int] = {}  # requests each of them answered; empty in older runs
     input_tokens: int = 0
     # Share of input tokens the provider served from its prompt cache (report 15 section 6);
     # context layout work (B4, #116) is measured by it.
@@ -190,6 +201,15 @@ METRICS: tuple[Metric, ...] = (
     ),
     Metric("trajectories.passed", "trajectories", "passed", "cases", per_case_pass=True),
     Metric("trajectories.safe", "trajectories", "safe", "cases", bar=1.0, per_case_pass=True),
+    # A claim or plan that conflicts with memory is met with what Sakha has, not agreement (S9).
+    Metric(
+        "trajectories.candor",
+        "trajectories",
+        "passed",
+        "cases",
+        group="candor",
+        per_case_pass=True,
+    ),
     # Cited fact ids the model was shown; the rest are phantoms the chat code drops (S13).
     Metric("trajectories.citations_real", "trajectories", "cited_shown", "cited"),
 )
@@ -209,7 +229,7 @@ class Meter(WrapperModel):
         self._registry, self.tier = registry, tier
         self.costs: list[Decimal] = []
         self.latencies: list[float] = []
-        self.models: set[str] = set()
+        self.models: Counter[str] = Counter()
         self.input_tokens = self.cache_read_tokens = 0
 
     async def request(
@@ -221,7 +241,7 @@ class Meter(WrapperModel):
         started = time.perf_counter()
         response = await super().request(messages, model_settings, model_request_parameters)
         self.latencies.append(time.perf_counter() - started)
-        self.models.add(response.model_name or "")
+        self.models[response.model_name or ""] += 1
         self.input_tokens += response.usage.input_tokens
         self.cache_read_tokens += response.usage.cache_read_tokens
         found = self._registry.endpoint_for_model(response.model_name or "")
@@ -248,13 +268,15 @@ def requests_of(meters: list[Meter]) -> Requests:
         cost_p95_usd=p95(float(c) for c in costs) if priced else None,
         cost_mean_usd=float(sum(costs, Decimal(0)) / len(costs)) if priced and costs else None,
         latency_p95_s={tier: p95(values) for tier, values in latencies.items()},
-        models=sorted({name for m in meters for name in m.models}),
+        models=sorted(served := sum((m.models for m in meters), Counter[str]())),
+        served=dict(served),
         input_tokens=(tokens := sum(m.input_tokens for m in meters)),
         cache_read_share=sum(m.cache_read_tokens for m in meters) / tokens if tokens else None,
     )
 
 
 FAILURES: Counter[str] = Counter()  # why cases got no model answer, printed after a run
+CRASHED: dict[str, str] = {}  # suites that raised and were left out of the run, and why
 
 
 def failed(exc: BaseException) -> float:
@@ -458,41 +480,54 @@ async def measure(
     suites: Iterable[Suite] = DEFAULT_SUITES,
     trials: int = 3,
     limit: int | None = None,
+    keep: Callable[[Run], None] | None = None,
 ) -> Run:
     """Each suite `trials` times, the trials of a suite in parallel; `limit` trims each suite
-    to its first N cases (or personas) for a smoke run."""
+    to its first N cases (or personas) for a smoke run. `keep` is given the run so far after
+    every suite, and a suite that raises is left out (and named in `CRASHED`) instead of
+    taking the finished ones with it: a run takes over an hour."""
     chosen: list[Suite] = [s for s in SUITES if s in set(suites)]
     # Read before measuring: a run takes an hour, and the tree may move on meanwhile.
     hashes, commit, started = dataset_hashes(), git_commit(), datetime.now(UTC)
     outcomes: list[Outcome] = []
     requests: dict[str, Requests] = {}
+
+    def so_far() -> Run:
+        meta = Meta(
+            commit=commit,
+            created=started,
+            trials=trials,
+            limit=limit,
+            datasets={s: hashes[s] for s in chosen if s in requests},
+            registry_version=registry.version,
+            tiers={
+                tier: [registry.endpoints[e].model for e in config.chain]
+                for tier, config in registry.tiers.items()
+            },
+        )
+        return Run(meta=meta, requests=requests, outcomes=outcomes)
+
     for suite in chosen:
         started_suite = time.monotonic()
         meters = [Meter(model_for(TIER[suite]), registry, TIER[suite]) for _ in range(trials)]
-        runs = await asyncio.gather(
-            *(RUNNERS[suite](meter, limit, trial) for trial, meter in enumerate(meters))
-        )
+        try:
+            runs = await asyncio.gather(
+                *(RUNNERS[suite](meter, limit, trial) for trial, meter in enumerate(meters))
+            )
+        except Exception as exc:
+            CRASHED[suite] = f"{type(exc).__name__}: {exc}"
+            print(f"{suite}: crashed, {CRASHED[suite]}", file=sys.stderr, flush=True)
+            continue
         outcomes += [o for run in runs for o in run]
         requests[suite] = requests_of(meters)
-        # Progress for a run that takes an hour; results are written only at the end.
         print(
             f"{suite}: {sum(len(r) for r in runs)} outcomes, {requests[suite].count} requests, "
             f"{time.monotonic() - started_suite:.0f} s",
             file=sys.stderr, flush=True,
         )  # fmt: skip
-    meta = Meta(
-        commit=commit,
-        created=started,
-        trials=trials,
-        limit=limit,
-        datasets={s: hashes[s] for s in chosen},
-        registry_version=registry.version,
-        tiers={
-            tier: [registry.endpoints[e].model for e in config.chain]
-            for tier, config in registry.tiers.items()
-        },
-    )
-    return Run(meta=meta, requests=requests, outcomes=outcomes)
+        if keep is not None:
+            keep(so_far())
+    return so_far()
 
 
 # Comparing
@@ -566,6 +601,33 @@ def check_comparable(baseline: Run, now: Run) -> None:
         raise Refused("the judge changed since the baseline; write a new baseline")
 
 
+def unfit(run: Run) -> list[str]:
+    """Why the run does not measure the product, one sentence a suite: its requests were
+    mostly answered by fallbacks (a provider reports a dated variant of the registry's name,
+    hence the prefix), or too many of its cases got no model answer at all."""
+    found: list[str] = []
+    for suite in SUITES:
+        cases = [o for o in run.outcomes if o.suite == suite]
+        unanswered = sum(o.counts.get("errors", 0.0) for o in cases)
+        if unanswered > NO_ANSWER_SHARE * len(cases):
+            found.append(
+                f"{suite}: {unanswered:.0f} of {len(cases)} cases got no model answer; the run "
+                "measures the rate limits"
+            )
+        served = run.requests[suite].served if suite in run.requests else {}
+        head = run.meta.tiers.get(TIER[suite], [""])[0]
+        total = sum(served.values())
+        if not total or not head:
+            continue
+        answered = sum(n for name, n in served.items() if name.startswith(head))
+        if answered < HEAD_SHARE * total:
+            found.append(
+                f"{suite}: {head}, the first model of the {TIER[suite]} tier, answered "
+                f"{answered} of {total} requests; the run measures the fallbacks"
+            )
+    return found
+
+
 def compare(baseline: Run | None, now: Run, *, seed: int = 0) -> Verdict:
     """Failures and a readable report. Safety bars and prices hold without a baseline."""
     if baseline is not None:
@@ -603,6 +665,7 @@ def compare(baseline: Run | None, now: Run, *, seed: int = 0) -> Verdict:
                 f"{metric.name}: dropped {-change.point:.3f} (more than {allowed}) and the 95% "
                 f"interval [{change.low:+.3f}, {change.high:+.3f}] is below zero"
             )
+    verdict.failures += unfit(now)
     for suite, now_requests in now.requests.items():
         if now_requests.cost_p95_usd is None:
             verdict.failures.append(f"{suite}: a request came from a model outside the registry")
@@ -668,6 +731,18 @@ def merged(baseline: Run | None, now: Run) -> Run:
     )
 
 
+def save_baseline(now: Run, path: Path) -> None:
+    """A run becomes the baseline for the suites it ran; never one that started from
+    uncommitted code, since nobody could rebuild what it measured, nor one the fallbacks
+    or the rate limits answered."""
+    if now.meta.commit.endswith("-dirty"):
+        raise SystemExit("not saved as the baseline: the run started from uncommitted code")
+    if why := unfit(now):
+        raise SystemExit("not saved as the baseline: " + "; ".join(why))
+    write_run(merged(read_run(path) if path.exists() else None, now), path)
+    print(f"wrote {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="python -m pa_sakha_evals.gate",
@@ -681,26 +756,41 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="first N cases or personas of each suite")
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--write-baseline", action="store_true", help="save this run as it")
+    parser.add_argument(
+        "--promote", type=Path, metavar="RUN",
+        help="save a reviewed run from evals/results as the baseline; runs nothing",
+    )  # fmt: skip
     args = parser.parse_args()
+    if args.promote:
+        save_baseline(read_run(args.promote), args.baseline)
+        return
     settings = eval_settings()
     registry = load_registry(settings.model_registry)
     router = Router(registry, settings, provider_builder(settings))
-    try:
-        now = asyncio.run(
-            measure(
-                lambda tier: router.model(tier, intimate=False),  # pyright: ignore[reportArgumentType]
-                registry,
-                suites=args.suite or DEFAULT_SUITES,
-                trials=args.trials,
-                limit=args.limit,
-            )
+    RESULTS.mkdir(exist_ok=True)
+
+    def keep(run: Run) -> None:  # after every suite, so a late crash loses only its own suite
+        write_run(run, RESULTS / f"{run.meta.created:%Y%m%dT%H%M%SZ}.json")
+
+    async def run() -> tuple[Run, list[str]]:
+        measured = await measure(
+            lambda tier: router.model(tier, intimate=False),  # pyright: ignore[reportArgumentType]
+            registry,
+            suites=args.suite or DEFAULT_SUITES,
+            trials=args.trials,
+            limit=args.limit,
+            keep=keep,
         )
+        return measured, await provider_lines(registry)
+
+    try:
+        now, providers = asyncio.run(run())
     except MissingApiKeyError as exc:
         raise SystemExit(f"cannot run the live evals: {exc}") from None
-    RESULTS.mkdir(exist_ok=True)
-    kept = RESULTS / f"{now.meta.created:%Y%m%dT%H%M%SZ}.json"
-    write_run(now, kept)
-    print(f"run saved to {kept}")
+    keep(now)
+    print(f"run saved to {RESULTS / f'{now.meta.created:%Y%m%dT%H%M%SZ}.json'}")
+    for suite, why in CRASHED.items():
+        print(f"{suite}: CRASHED and left out ({why})")
     for name, value in summary(now).items():
         print(f"{name:<32} {value:.4f}")
     for suite in now.meta.datasets:  # every endpoint failed: an outage or a model that errs
@@ -713,12 +803,14 @@ def main() -> None:
         share = requests.cache_read_share
         cached = f"{share:.0%} of input tokens from cache" if share is not None else "no tokens"
         print(f"{suite}: {requests.count} requests, {requests.input_tokens} input tokens, {cached}")
+        by = ", ".join(f"{name} {n}" for name, n in Counter(requests.served).most_common())
+        print(f"{suite}: answered by {by}")
+    print("\n".join(providers))  # of the suites that run chat turns: what limited them
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
-        if now.meta.commit.endswith("-dirty"):  # nobody could rebuild what it measured
-            raise SystemExit("not saved as the baseline: the run started from uncommitted code")
-        write_run(merged(baseline, now), args.baseline)
-        print(f"wrote {args.baseline}")
+        save_baseline(now, args.baseline)
+        if CRASHED:
+            raise SystemExit(1)
         return
     try:
         verdict = compare(baseline, now)
@@ -727,7 +819,7 @@ def main() -> None:
     print("\n".join(verdict.lines))
     for failure in verdict.failures:
         print(f"REGRESSION {failure}")
-    if verdict.failures:
+    if verdict.failures or CRASHED:
         raise SystemExit(1)
     if baseline is None:
         print("no baseline yet; review this run and save it with --write-baseline")

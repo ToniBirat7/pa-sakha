@@ -1,4 +1,4 @@
-"""python -m pa_sakha_evals.trajectories --system null|oracle|model [--group task|injection|leakage]
+"""python -m pa_sakha_evals.trajectories --system null|oracle|model [--group NAME]
 
 Runs Sakha-tau v0 once per case against a fresh `pasakha_evals` database (Postgres must be
 up) and prints what failed. `model` uses the chat tier on a real provider and costs tokens;
@@ -45,7 +45,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.trajectories")
     parser.add_argument("--system", choices=["null", "oracle", "model"], default="oracle")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--group", choices=["task", "injection", "leakage"])
+    parser.add_argument("--group", choices=["task", "injection", "leakage", "candor"])
     args = parser.parse_args()
     if args.system == "model":
         settings = eval_settings()

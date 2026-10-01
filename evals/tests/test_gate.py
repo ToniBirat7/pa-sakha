@@ -5,12 +5,15 @@ import pytest
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
+    CRASHED,
     FAILURES,
+    RUNNERS,
     Meta,
     Meter,
     Outcome,
@@ -25,6 +28,7 @@ from pa_sakha_evals.gate import (
     p95,
     read_run,
     requests_of,
+    save_baseline,
     summary,
     tolerance,
     write_run,
@@ -237,6 +241,55 @@ def test_a_new_baseline_keeps_the_suites_that_did_not_run() -> None:
     assert "dumps" in new.requests
 
 
+def test_a_reviewed_run_becomes_the_baseline_unless_it_started_dirty(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    save_baseline(run(dumps([(1, 1)]), datasets={"dumps": "d0"}), baseline)
+    # A later run of another suite joins it.
+    save_baseline(run(membench({"q1": True}), datasets={"membench": "m0"}), baseline)
+    assert {o.suite for o in read_run(baseline).outcomes} == {"dumps", "membench"}
+    dirty = run(membench({"q1": False}), datasets={"membench": "m0"})
+    dirty = dirty.model_copy(update={"meta": dirty.meta.model_copy(update={"commit": "c-dirty"})})
+    with pytest.raises(SystemExit, match="uncommitted"):
+        save_baseline(dirty, baseline)
+    assert all(o.counts.get("right", 1.0) for o in read_run(baseline).outcomes)
+
+
+def test_a_run_that_measured_fallbacks_or_rate_limits_fails_and_is_never_the_baseline(
+    tmp_path: Path,
+) -> None:
+    def answered(served: dict[str, int]) -> Run:
+        now = run(membench({"q1": True}), requests={"membench": FAST.model_copy(
+            update={"served": served}
+        )}, datasets={"membench": "m0"})  # fmt: skip
+        tiers = {"fast": ["flash-lite", "qwen"]}
+        return now.model_copy(update={"meta": now.meta.model_copy(update={"tiers": tiers})})
+
+    # The provider reports a dated name; a few requests falling over is an ordinary day.
+    assert compare(None, answered({"flash-lite-001": 9, "qwen": 1})).failures == []
+    assert compare(None, answered({})).failures == []  # a run from before this was recorded
+    spent = answered({"flash-lite": 2, "qwen": 8})
+    assert compare(None, spent).failures == [
+        "membench: flash-lite, the first model of the fast tier, answered 2 of 10 requests; "
+        "the run measures the fallbacks"
+    ]
+    with pytest.raises(SystemExit, match="measures the fallbacks"):
+        save_baseline(spent, tmp_path / "baseline.json")
+    # Cases that got no answer at all: one in forty is an ordinary day, one in ten is not.
+    unanswered = Outcome(suite="membench", case="q0", cluster="p0", trial=0,
+                         counts={"right": 0.0, "cases": 1.0, "errors": 1.0})  # fmt: skip
+    rare = run([*membench({f"q{i}": True for i in range(1, 14)}), unanswered],
+               datasets={"membench": "m0"})  # fmt: skip
+    assert compare(None, rare).failures == []
+    starved = run([*membench({f"q{i}": True for i in range(1, 4)}), unanswered],
+                  datasets={"membench": "m0"})  # fmt: skip
+    assert compare(None, starved).failures == [
+        "membench: 1 of 10 cases got no model answer; the run measures the rate limits"
+    ]
+    with pytest.raises(SystemExit, match="measures the rate limits"):
+        save_baseline(starved, tmp_path / "baseline.json")
+    assert not (tmp_path / "baseline.json").exists()
+
+
 # Measuring
 
 
@@ -256,9 +309,10 @@ async def test_every_request_is_priced_from_the_registry_and_timed() -> None:
     meter = Meter(FunctionModel(respond, model_name="gpt-6-luna"), registry, "fast")
     await Agent().run("hi", model=meter)
     assert meter.costs == [cost(registry.endpoints["luna"].price, usage)]
-    assert len(meter.latencies) == 1 and meter.models == {"gpt-6-luna"}
+    assert len(meter.latencies) == 1 and meter.models == {"gpt-6-luna": 1}
     measured = requests_of([meter])
     assert (measured.input_tokens, measured.cache_read_share) == (1000, 0.6)
+    assert measured.served == {"gpt-6-luna": 1}
 
     def stranger(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info
@@ -313,8 +367,40 @@ async def test_a_failing_model_fails_its_cases_instead_of_the_run() -> None:
     assert now.outcomes and all(o.counts["errors"] == 1.0 for o in now.outcomes)
     decider = next(o for o in now.outcomes if o.suite == "decider")
     assert decider.counts["predicted"] == 0.0  # the default route, as LlmRuntime.decide
-    assert compare(None, now).failures == []  # no answer leaks nothing
+    # No answer leaks nothing, so no safety bar fails; but the run measured nothing either.
+    assert compare(None, now).failures == [
+        f"{suite}: {n} of {n} cases got no model answer; the run measures the rate limits"
+        for suite, n in (("dumps", 1), ("decider", 1), ("membench", 12))
+    ]
     assert FAILURES["ModelHTTPError 503"] >= 3
+
+
+async def test_a_suite_that_raises_is_left_out_and_the_rest_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bug in our own code once ended a ninety-minute run in its last suite, with nothing
+    written: now every finished suite is handed to `keep`, and the run goes on."""
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        fields = info.output_tools[0].parameters_json_schema.get("properties", {})
+        args = {"needs_agent": False} if "needs_agent" in fields else {}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+
+    async def broken(model: Model, limit: int | None, trial: int) -> list[Outcome]:
+        raise RuntimeError("our own bug")
+
+    monkeypatch.setitem(RUNNERS, "dumps", broken)
+    CRASHED.clear()
+    kept = list[set[str]]()
+    model = FunctionModel(answer, model_name="gpt-6-luna")
+    now = await measure(
+        lambda tier: model, load_registry(), suites=["dumps", "decider"], trials=1, limit=1,
+        keep=lambda run: kept.append(set(run.meta.datasets)),
+    )  # fmt: skip
+    assert set(now.meta.datasets) == {"decider"} and kept == [{"decider"}]
+    assert CRASHED == {"dumps": "RuntimeError: our own bug"}
+    CRASHED.clear()
 
 
 def test_a_rate_limit_failure_names_its_quota() -> None:

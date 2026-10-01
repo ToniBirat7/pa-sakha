@@ -45,9 +45,18 @@ from pa_sakha_evals.membench.systems import (
 )
 
 
-def _model(tier: str) -> Model:
+def _model(tier: str, endpoint: str | None = None) -> Model:
+    """The tier's chain, or one named endpoint of the registry on its own (to measure a model
+    before it leads a chain)."""
     settings = eval_settings()
-    router = Router(load_registry(settings.model_registry), settings, provider_builder(settings))
+    registry = load_registry(settings.model_registry)
+    if endpoint is not None:
+        if endpoint not in registry.endpoints:
+            raise SystemExit(
+                f"no endpoint {endpoint}; the registry has {sorted(registry.endpoints)}"
+            )
+        return provider_builder(settings)(registry.endpoints[endpoint])
+    router = Router(registry, settings, provider_builder(settings))
     # Synthetic data only, so a non-ZDR route is fine here (A-15).
     return router.model(tier, intimate=False)  # pyright: ignore[reportArgumentType]
 
@@ -74,14 +83,14 @@ def build(name: str, tier: str, weekly: bool = False) -> MemorySystem:
             raise SystemExit(f"unknown system {name}")
 
 
-def build_dumps(name: str, tier: str) -> DumpSystem:
+def build_dumps(name: str, tier: str, endpoint: str | None = None) -> DumpSystem:
     match name:
         case "null":
             return NullDumps()
         case "oracle":
             return OracleDumps()
         case "model":
-            return ModelDumps(_model(tier))
+            return ModelDumps(_model(tier, endpoint))
         case _:
             raise SystemExit(f"unknown system {name}")
 
@@ -172,6 +181,7 @@ def main() -> None:
     dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
+    dumps.add_argument("--endpoint", help="one registry endpoint alone, instead of the tier")
     dumps.add_argument("--limit", type=int, help="first N dumps only")
     dumps.add_argument(
         "--followups", action="store_true", help="dumps said while earlier items are open"
@@ -185,7 +195,7 @@ def main() -> None:
         FOLLOWUPS_SNAPSHOT.write_text(dump_cases(generate_followups()))
         print(f"wrote {SNAPSHOT}, {SNAPSHOT_V1}, {DUMPS_SNAPSHOT} and {FOLLOWUPS_SNAPSHOT}")
     elif args.command == "dumps":
-        system = build_dumps(args.system, args.tier)
+        system = build_dumps(args.system, args.tier, args.endpoint)
         asyncio.run(run_dumps(system, args.limit, args.followups, args.misses))
     else:
         system = build(args.system, args.tier, args.weekly)

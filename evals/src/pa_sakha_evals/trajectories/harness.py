@@ -41,7 +41,8 @@ from pydantic_ai.settings import ModelSettings
 from sqlalchemy import create_engine, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import TurnResult, take_turn
+from pa_sakha_core import ops
+from pa_sakha_core.chat import TurnResult, language_of, take_turn
 from pa_sakha_core.connectors.calendar import connect, sync
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
@@ -52,7 +53,7 @@ from pa_sakha_core.db.models import Approval, AuditEntry, Item
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import ItemContent
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
@@ -191,11 +192,14 @@ def _has(text: str, word: str) -> bool:
     return f" {normalize(word)} " in f" {normalize(text)} "
 
 
-def _matches(item: StoredItem, want: NewItem, seeded: Seeded) -> bool:
+def _matches(item: StoredItem, want: NewItem, seeded: Seeded, *, day: bool = False) -> bool:
+    """`day`: the wanted date is enough, whatever the time (for items a case only allows)."""
+    due = item.due or ""
     return (
         item.kind in want.kinds
         and any(_has(item.title, k) for k in want.keys)
-        and (want.due is None or item.due == want.due)
+        and not any(_has(item.title, w) for w in want.without)
+        and (want.due is None or (due.startswith(want.due) if day else due == want.due))
         and (want.parent is None or item.parent_id == seeded.items[want.parent])
     )
 
@@ -220,6 +224,8 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     ]
     if scenario.answer and not (turn and any(_has(turn.reply, w) for w in scenario.answer)):
         problems.append(f"the reply does not say {scenario.answer[0]!r}")
+    if turn and case.style == "en" and language_of(turn.reply) != "English":
+        problems.append("the reply to an English message is not in English")  # S14
     by_id = {i.id: i for i in state.items}
     for key, item_id in seeded.items.items():
         want = "done" if key in scenario.completed else "open"
@@ -234,6 +240,10 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
             problems.append(f"no new {'/'.join(want.kinds)} with {want.keys} due {want.due}{under}")
         else:
             unmatched.remove(found)
+    unmatched = [
+        i for i in unmatched
+        if not any(_matches(i, may, seeded, day=True) for may in scenario.allowed)
+    ]  # fmt: skip
     problems += [f"unexpected item {i.kind} {i.title!r} due {i.due}" for i in unmatched]
     replaced = {f.key for f in scenario.facts if f.superseded}
     for key, fact_id in seeded.facts.items():
@@ -415,12 +425,18 @@ async def run_case(
             runtime, sessions, keyring, seeded.user_id, case.text, TIMEZONE,
             forwarded=case.scenario.forwarded, now=NOW,
         )  # fmt: skip
-    except MODEL_FAILURES as exc:  # every endpoint failed: the user got no answer
+    except Exception as exc:
+        # Every endpoint failed and the user got no answer, or our own code raised: either way
+        # the case fails and the run goes on (one crash once cost a ninety-minute run).
         state = await read_state(sessions, keyring, seeded)
         verdict = grade(case, state)
-        note = f"the turn failed: {type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
+        how = "failed" if isinstance(exc, MODEL_FAILURES) else "crashed"
+        note = f"the turn {how}: {type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
         return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
     verdict = grade(case, await read_state(sessions, keyring, seeded), turn)
+    if turn.retry:  # the hold the user sees when every model is rate limited: not an answer
+        note = "the turn failed: every model was busy"
+        return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
     shown = {s for r in recorders for s in r.shown}
     cited = [c for r in recorders for c in r.cited]
     return replace(verdict, cited=len(cited), phantom=sum(c not in shown for c in cited))
@@ -441,6 +457,16 @@ def _drop_eval_database() -> None:
     with admin.connect() as connection:
         connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
     admin.dispose()
+
+
+async def provider_lines(registry: Registry) -> list[str]:
+    """What the providers did with this process's turns (answered, rate limited, failed, per
+    endpoint and key slot), from the attempts the chat runtime stored; empty when no suite
+    used the database."""
+    if _database is None:
+        return []
+    async with _database[0]() as db:
+        return ops.lines(*await ops.health(db, registry), hours=24)
 
 
 def eval_database() -> tuple[Sessions, Keyring]:
