@@ -42,10 +42,10 @@ ALL = frozenset(
 )
 PINNED = {
     "search_memory": "4d3dbacf0c60e7af", "list_items": "8209e3002b69d6f2",
-    "add_item": "8cee709b9a9731fc", "complete_item": "296f16803fb30da8",
-    "list_goals": "7c89b4b6f166abe1", "add_goal": "178657bbd3d737d6",
+    "add_item": "17fb6890d273665d", "complete_item": "296f16803fb30da8",
+    "list_goals": "7c89b4b6f166abe1", "add_goal": "d039143d5efcda4f",
     "remember_fact": "9113711dd0d94a78", "forget_fact": "55bd0753205facdf",
-    "confirm_fact": "92c545c2ee31a84f", "suggest_step": "81d64efefd5eb715",
+    "confirm_fact": "92c545c2ee31a84f", "suggest_step": "872d3c239826ecbf",
     "calendar_for": "f6757fb2759430df", "documents": "48c7f352b1ef5862",
     "what_sakha_sees": "1b489c7ddaea8244",
 }  # fmt: skip
@@ -236,6 +236,12 @@ async def test_own_writes_run_and_are_audited(sessions: Sessions, keyring: Keyri
     finished = await guard.call("list_items", {"done": True})
     assert finished.result and "Buy milk" in finished.result and ", done " in finished.result
     assert (await guard.call("list_items", {})).result == "No open items."
+    # An item with no title is refused, not stored as a blank row; spaces around one go.
+    for nothing in ("", "   "):
+        blank = await guard.call("add_item", {"title": nothing})
+        assert (blank.status, blank.reason) == ("denied", "invalid arguments")
+    assert (await guard.call("add_item", {"title": "  Buy rice "})).status == "executed"
+    assert ((await guard.call("list_items", {})).result or "").endswith(" task: Buy rice")
 
 
 async def test_deleting_waits_for_approval_of_the_exact_call(

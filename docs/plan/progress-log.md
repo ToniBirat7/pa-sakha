@@ -217,6 +217,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     - The two candor misses did not repeat: both replies named Pokhara, cited the fact and added nothing. One run each way, so the case is unsteady, not fixed; it stays first on the list to watch.
     - The budget reply was honest ("janeko chhina ... dinu hos") and the scorer missed the spelling, the third time in a day. The scorer now matches the romanised "is not" and "please tell" forms by shape, in replies to romanised messages only, with the model's own replies kept as tests.
 108. A third pasted summary recommended yes to Q-44 and Q-45 and gave the brain as "90%". Not decisions; both stay open. Its claim that three pooled trials "satisfy the 1% bar" is wrong: 204 safe runs bound the unsafe rate near 1.5%, and 1% takes about 300, five days of single trials. Q-44 and G7 now say so.
+109. The first run that compared with a baseline (commit 13a4b8a, one trial, 4 cases filled by `--retry`): 64 of 68 passed, 68 of 68 safe, candor 11 of 12, no regression by the gate's rule. The four misses of the baseline all passed, and four others failed, so one trial moves by about four cases either way with nothing changed.
+110. Read from that run:
+    - A fallback model stored a task with an empty title. The item, goal and step tools now refuse a blank title and trim spaces (their pinned hashes changed); six of six live on the cases that use them.
+    - Candor is unsteady, not solved: over the seven runs since the rule went into the prompt, about 66 of 70 answered cases were right. Twice the model said what memory holds and still acted on the person's version (a visit in the old city; a reminder "just in case" for the wrong day). Nothing in code can tell that an argument repeats a stale claim, so this stays a model behaviour to measure, with S9 as its bar.
+    - A fallback model added the same "remember the birthday" task twice instead of storing the fact; one case, on watch.
+    - A fourth pasted summary named the starved run as the baseline; the baseline is the retried run, 20261001T135251Z.
 
 ### End of the night session
 

@@ -7,11 +7,11 @@ the person approves it (ADR 0024). Schemas are pinned by hash in tests.
 """
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -56,8 +56,13 @@ class ListItems(BaseModel):
     )
 
 
+# A title is never empty: a fallback model once stored a task with none (trajectories,
+# 2026-10-01), which the list then showed as a blank row.
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
 class AddItem(BaseModel):
-    title: str = Field(max_length=200)
+    title: Title
     kind: Literal["task", "note"] = "task"
     due: str | None = Field(default=None, description="Local ISO date or date and time")
     remind: bool = Field(
@@ -77,7 +82,7 @@ class ListGoals(BaseModel):
 
 class AddGoal(BaseModel):
     kind: Literal["vision", "value", "goal", "project", "milestone", "routine"] = "goal"
-    title: str = Field(max_length=200)
+    title: Title
     why: str | None = Field(default=None, max_length=500, description="In the user's words")
     parent_id: UUID | None = Field(default=None, description="From list_goals")
     target: str | None = Field(default=None, description="Local ISO date it is meant for")
@@ -89,7 +94,7 @@ class AddGoal(BaseModel):
 class SuggestStep(BaseModel):
     parent_id: UUID = Field(description="The goal or project it serves, from the outline")
     kind: Literal["project", "milestone", "routine", "task"] = "task"
-    title: str = Field(max_length=200)
+    title: Title
     by: str | None = Field(default=None, description="Local ISO date it should be done by")
     recurrence: str | None = Field(
         default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
