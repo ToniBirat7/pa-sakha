@@ -31,6 +31,25 @@ fn random_token(bytes: usize) -> String {
     URL_SAFE_NO_PAD.encode(buffer)
 }
 
+/// An id for one capture, made before it is sent (ADR 0030): sent again after a dropped
+/// connection, the API returns the first arrival and stores nothing twice. A random
+/// (version 4) UUID.
+pub fn client_id() -> String {
+    let mut b = [0u8; 16];
+    rand::rng().fill_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
 /// RFC 7636: a verifier of 86 URL-safe characters and its S256 challenge.
 pub fn pkce() -> Pkce {
     let verifier = random_token(64);
@@ -110,6 +129,19 @@ pub async fn receive_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_ids_are_uuids_and_differ() {
+        let (a, b) = (client_id(), client_id());
+        assert_ne!(a, b);
+        let parts: Vec<&str> = a.split('-').collect();
+        assert_eq!(
+            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(parts[2].starts_with('4') && "89ab".contains(&parts[3][..1]));
+        assert!(a.chars().all(|c| c == '-' || c.is_ascii_hexdigit()));
+    }
 
     #[test]
     fn pkce_is_rfc_7636_s256() {

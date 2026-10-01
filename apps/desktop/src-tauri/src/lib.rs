@@ -211,13 +211,25 @@ async fn capture(text: String, state: State<'_, AppState>) -> Result<Dump, Strin
     let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     let mut session = state.session.lock().await;
     let token = access(&state, &mut session).await.map_err(message)?;
-    match state.api.dump(&token, text, &zone).await {
+    // One id for this capture, whatever is resent below: the API stores it once.
+    let id = auth::client_id();
+    match state.api.dump(&token, text, &zone, &id).await {
         Err(ApiError::Unauthorized) => {
             // The access token expired while the pill was idle: refresh once and resend.
             session.access = None;
             let token = access(&state, &mut session).await.map_err(message)?;
-            state.api.dump(&token, text, &zone).await.map_err(message)
+            state
+                .api
+                .dump(&token, text, &zone, &id)
+                .await
+                .map_err(message)
         }
+        // No answer at all: nobody knows whether it arrived, so send the same id once more.
+        Err(ApiError::Network(_)) => state
+            .api
+            .dump(&token, text, &zone, &id)
+            .await
+            .map_err(message),
         other => other.map_err(message),
     }
 }

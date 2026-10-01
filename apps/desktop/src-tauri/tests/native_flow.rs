@@ -55,11 +55,13 @@ async fn sign_in_confirm_and_capture_against_the_api() {
     assert!(tokens.device_id.is_some());
     api.confirm_adult(&tokens.access_token).await.unwrap();
     assert!(api.adult(&tokens.access_token).await.unwrap());
+    let id = auth::client_id();
     let dump = api
         .dump(
             &tokens.access_token,
             "Call the bank tomorrow.",
             "Asia/Kathmandu",
+            &id,
         )
         .await
         .unwrap();
@@ -67,6 +69,17 @@ async fn sign_in_confirm_and_capture_against_the_api() {
         (dump.status.as_str(), dump.message.as_str()),
         ("queued", "Got it.")
     );
+    // Sent again with its id (a retry after no answer), it is the same capture.
+    let again = api
+        .dump(
+            &tokens.access_token,
+            "Call the bank tomorrow.",
+            "Asia/Kathmandu",
+            &id,
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.id, dump.id);
     let stored = api
         .upload(
             &tokens.access_token,

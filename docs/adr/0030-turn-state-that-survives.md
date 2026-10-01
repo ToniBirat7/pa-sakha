@@ -52,6 +52,15 @@ For the rest: adopt a framework's durable agent (stores model output unsealed), 
 Order: taint first (a safety bar), then idempotent messages, approvals, durable turns, chat into memory, versions and rollback.
 Backups, key rotation and deletion from workflow rows belong to staging ([ADR 0022](0022-staging-on-ecs-fargate-with-opentofu.md)).
 
+## As built (2026-10-01)
+
+- Taint: `MessageContent.tainted` and `clean`, read through `chat.later_text`; the morning plan's clean form drops event titles and model-written reasons.
+- Client ids: migration 0026 (`client_id` on events and messages, unique per person); a second arrival returns the first result; the web, Android and desktop clients send ids and try once more when a connection drops.
+- Approvals: the card's time zone is sealed with its arguments and the action runs in it; migration 0027 adds "done" and "failed", written with the audit row.
+- A catalog-wide row security test.
+
+Not built: the sweeper for stalled approvals, the turn as a workflow, the workflow version, chat into memory, versions and rollback.
+
 ## Consequences
 
 - A follow-up about a forwarded message or a document works only within the turn that read it, until a typed, quarantined summary can stand in for the text.

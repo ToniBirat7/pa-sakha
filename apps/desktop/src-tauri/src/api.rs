@@ -183,8 +183,17 @@ impl Api {
         }
     }
 
-    pub async fn dump(&self, access: &str, text: &str, timezone: &str) -> Result<Dump, ApiError> {
-        let body = serde_json::json!({ "text": text, "timezone": timezone, "source": "desktop" });
+    /// `id` is made by the caller for this capture; the same id sent again is the same capture.
+    pub async fn dump(
+        &self,
+        access: &str,
+        text: &str,
+        timezone: &str,
+        id: &str,
+    ) -> Result<Dump, ApiError> {
+        let body = serde_json::json!({
+            "text": text, "timezone": timezone, "source": "desktop", "id": id
+        });
         let response = self
             .http
             .post(self.url("/v1/dumps"))

@@ -56,6 +56,12 @@ Rules that go with it:
   Before any is added the Guard needs: taint that outlives a turn, the tool description inside the pinned hash, remote reads treated as sending data out, our own tier per tool whatever the server declares, and typed readers for results (report 19 section 4.4).
 - Sakha as an MCP server for the person's other assistants is a separate decision ([open questions](../plan/open-questions.md) Q-40).
 
+## As built (2026-10-01)
+
+The coverage map's first version: `pa_sakha_core.coverage`, `GET /v1/memory/coverage`, a section on the web memory page and the read-only `what_sakha_sees` tool.
+Its areas are the ones the store can tell apart by structure (calendar, files and pages, goals, routines, tasks, people, about you) plus the six it does not look at; facts are not yet sorted into life areas, because extraction does not label them.
+The planner does not get the map in its prompt yet; chat reads it through the tool.
+
 ## Consequences
 
 - The product's promise changes from "knows your whole life" to "knows what you told it and what you handed it, and says which is which".
