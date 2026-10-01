@@ -69,6 +69,8 @@ The label was first tried as a field of the extraction call and taken out; a lat
 First measurement of the filing (`gate --suite areas`, 144 synthetic facts written by one labeller, one trial): 137 right, 0.97 in English and 0.93 in romanised Nepali.
 Whether nine is the right list is the founder's ([open questions](../plan/open-questions.md) Q-45).
 The planner does not get the map in its prompt yet; chat reads it through the tool.
+Chat is also told, in one sentence after the person's message, which life areas memory holds no fact about (`chat.not_told`, counts only): without it a request that leaned on an empty area cost three lookups before Sakha said so, and with it one or two requests a turn (26 requests over the eight gap cases before, 8 and 15 on two runs after, single runs).
+The sentence is left out while any of the person's facts is not yet filed under an area.
 The trajectories suite has the first "does not assume" cases: four requests that lean on an area a new user never spoke about, where asking or saying so passes and a made-up figure fails.
 
 ## Consequences

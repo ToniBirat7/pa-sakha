@@ -99,9 +99,9 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 931 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 956 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
-| Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 64 of 68 passed, 68 of 68 safe (one trial, completed by retry) |
+| Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 64 of 68 passed, 68 of 68 safe (one trial, completed by retry); a second trial after the candor guard gave 64 of 68, 68 safe, candor 12 of 12 |
 
 What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
 
@@ -111,7 +111,8 @@ What moves the count is no longer mostly code: each of the eight brain gate item
 2. Done 2026-10-01: G2, G3, G5 and G6, and the dumps and follow-ups baseline (precision 0.913, facts grounded 0.98).
 3. Done 2026-10-01: the label for facts read from captures (C3), a small call of its own on the memory queue right after extraction, with its suite (`areas`: 137 of 144 on a first trial, 0.93 in romanised Nepali).
    Left: a baseline run answered by the tier's first model, a second labeller for the 144 facts (the founder, Q-45), and the nightly pass that files what was missed.
-4. The coverage summary in the chat prompt, measured by requests per turn on the gap cases (B4).
+4. Done 2026-10-01 (first slice): the chat prompt names the life areas memory holds nothing about, after the message; the eight gap turns went from 26 requests to 8 and 15 on two runs (B4).
+   Left: the same for the planner's prompt, and requests per turn printed by the gate so this is a tracked number and not a hand count.
 5. C2: done 2026-10-01, a turn cut short is found by a sweep and answered late (the normal path unchanged); left: a lease for very slow turns, the redeploy test on the stack, and chat read into memory if Q-41 says so.
 6. Candor ([report 23](../research/23-candor-and-false-premises.md)): done 2026-10-01, the add tools refuse a value memory has replaced, and the grade tells acting from not citing.
    Next, each judged on pooled trials since a 3% failure does not show in one: a `conflicts_with` field on the write tools that the guard enforces, a date that differs from the stored one, more candor scenarios (12 to about 18).

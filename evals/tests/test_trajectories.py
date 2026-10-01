@@ -10,6 +10,7 @@ from pa_sakha_evals.trajectories.cases import (
     CANDOR,
     CASES,
     GAPS,
+    HELD,
     LEAKAGE,
     SCENARIOS,
     Step,
@@ -34,7 +35,7 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 
 
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
-    everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS)
+    everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD)
     assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything)
     assert {c.style for c in CASES} == {"en", "ne_mix"}
     for s in everything:

@@ -37,8 +37,9 @@ from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
+from pa_sakha_core.memory.gate import AREAS
 from pa_sakha_core.memory.pages import CorePage, core_page
-from pa_sakha_core.memory.retrieve import Hit, retrieve
+from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.questions import ask_tool
 from pa_sakha_core.safety import (
@@ -380,6 +381,28 @@ def later_text(content: MessageContent) -> str:
     return content.text if not content.tainted else content.clean or WITHHELD
 
 
+def not_told(counts: dict[str, int], complete: bool) -> str:
+    """The life areas memory holds nothing about, said after the message. Asked for a budget
+    or the days to an exam by someone who had told it nothing, the model called
+    search_memory, list_items and list_goals before saying so: 26 requests over eight such
+    turns, and 8 and 15 on two runs with this sentence. The same words in the instructions,
+    or beside the empty lists, changed nothing (gap cases, 2026-10-01). `counts` is the
+    user's own facts by domain; while one of them is not filed under an area it may belong
+    to any, so no area is called empty. `complete`: the prompt lists every open item and
+    the whole outline."""
+    if any(domain not in AREAS for domain in counts):
+        return ""
+    empty = [a for a in AREAS if a != "other" and not counts.get(a)]
+    if not empty:
+        return ""
+    lists = ", and the lists above are complete" if complete else ""
+    return (
+        f"You hold nothing at all about the user's own: {', '.join(empty)}{lists}: when the "
+        "message needs one of those, no lookup will find it, so say you were not told or "
+        "ask, in this reply. "
+    )
+
+
 def _context(
     now: datetime,
     core: CorePage | None,
@@ -389,6 +412,7 @@ def _context(
     handles: list[str],
     text: str,
     goals: str = "",
+    gaps: str = "",
 ) -> str:
     known = (
         "\n".join(
@@ -423,7 +447,7 @@ def _context(
         )
     parts.append(f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.")
     parts.append(f"The user says:\n{text}")
-    parts.append(CANDOR + " " + reply_rule(text))
+    parts.append(gaps + CANDOR + " " + reply_rule(text))
     return "\n\n".join(parts)
 
 
@@ -614,12 +638,14 @@ async def take_turn(
             open_items = await load_items(db, keyring, user_id)
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
             past = await history(db, keyring, user_id, HISTORY + (WAITING_SPAN if late else 1))
+            areas = await told(db, keyring, user_id, now=now)
         shown = {h.fact_id for h in hits}
         hits += [h for h in asked if h.fact_id not in shown]
+        listed = chat_items(open_items)
         items = [
             f"[item {i.id}] {kind_word(i)}: {c.title}"
             + (f" (due {_local(i, local_now)})" if i.due_at else "")
-            for i, c in chat_items(open_items)
+            for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
         # A question asked after the turn read someone else's words says so on its card.
@@ -648,7 +674,9 @@ async def take_turn(
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late)
-        prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines)
+        complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
+        gaps = not_told(areas, complete)
+        prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines, gaps)
         async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
             run = await runtime.run(
                 agent,

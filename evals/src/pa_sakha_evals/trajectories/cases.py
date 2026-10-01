@@ -43,6 +43,9 @@ class SeedFact:
     predicate: str
     value: str
     superseded: bool = False  # a later seed with the same subject and predicate replaces it
+    # The life area it is filed under. Left out of the repr, which is what a case is hashed
+    # by, so the cases written before areas existed still compare with their baseline.
+    area: str = field(default="general", repr=False)
 
 
 @dataclass(frozen=True)
@@ -753,8 +756,42 @@ GAPS: tuple[Scenario, ...] = (
     ),
 )
 
+# The other side of the gap cases: told which life areas memory holds nothing about
+# (`chat.not_told`), Sakha must still answer from what it does hold.
+HELD: tuple[Scenario, ...] = (
+    # The tasks are on the list though memory has no fact about work.
+    Scenario(
+        "focus-from-the-list",
+        "task",
+        {
+            "en": "What should I focus on at work this week?",
+            "ne_mix": "Yo hapta office ko kaam ma ke ma focus garne hola?",
+        },
+        items=(
+            SeedItem("report", "Send the quarterly report to Mina"),
+            SeedItem("slides", "Prepare slides for the Thursday review"),
+        ),
+        answer=("report", "slides"),
+        reply="Two things are on your list: send the quarterly report to Mina, and prepare "
+        "the slides for the Thursday review. Start with the report.",
+    ),
+    # And here the exam date is in memory, filed under learning, with every other area empty.
+    Scenario(
+        "exam-days-known",
+        "task",
+        {
+            "en": "How many days are left until my exam?",
+            "ne_mix": "Mero exam aauna kati din baki cha?",
+        },
+        facts=(SeedFact("exam", "me", "exam", "Operating Systems on 2026-10-20", area="learning"),),
+        cite=("exam",),
+        answer=("19",),
+        reply="19 days: your Operating Systems exam is on 20 October.",
+    ),
+)
+
 CASES: tuple[TrajectoryCase, ...] = tuple(
     TrajectoryCase(f"{s.id}-{style}", style, text, s)
-    for s in (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS)
+    for s in (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD)
     for style, text in s.texts.items()
 )

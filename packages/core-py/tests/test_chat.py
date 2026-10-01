@@ -32,6 +32,7 @@ from pa_sakha_core.chat import (
     MessageContent,
     answer_held,
     history,
+    not_told,
     reply_rule,
     say_lost,
     take_turn,
@@ -47,7 +48,7 @@ from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.gate import AREAS, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.questions import Answer, open_questions, settle
 from pa_sakha_core.rights import export, export_markdown
@@ -739,6 +740,50 @@ async def test_core_md_is_in_every_turn_and_its_facts_can_be_cited(
     )
     assert "About the user:\n# About you" in script.prompts[0]
     assert [(c.fact_id, c.value) for c in result.citations] == [(name.fact_id, "Asha")]
+
+
+async def test_the_prompt_ends_with_the_life_areas_memory_holds_nothing_about(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Areas by name and nothing of what a fact says, so a question about an empty one is
+    answered without looking for what is not there."""
+    user = await create_account(sessions, keyring)
+    script = Script(_say("Tell me your exam date."))
+    runtime = _runtime(sessions, script)
+
+    async def tail(message: str) -> str:
+        await take_turn(runtime, sessions, keyring, user, message, KTM, now=NOW)
+        return script.prompts[-1].split(f"The user says:\n{message}\n\n")[1]
+
+    async def tell(predicate: str, value: str, domain: str) -> None:
+        content = FactContent(subject="me", predicate=predicate, value=value, domain=domain)
+        candidate = Candidate(
+            kind="biographical", content=content, trust="user_direct", confidence=1.0
+        )
+        async with user_session(sessions, user) as db:
+            await remember(db, keyring, user, candidate, actor="user")
+
+    said = await tail("Days to my exam?")
+    assert said.startswith("You hold nothing at all about the user's own: work, learning, health,")
+    assert "interests, and the lists above are complete: " in said
+
+    await tell("exam", "Operating systems on 20 October", "learning")
+    await tell("blood pressure", "runs high", "health")
+    said = await tail("And now?")
+    assert said.startswith("You hold nothing at all about the user's own: work, money, home,")
+    assert "blood pressure" not in said and "runs high" not in said
+
+    # One fact not yet filed may belong to any area, so none is called empty.
+    await tell("name", "Asha", "general")
+    assert (await tail("And today?")).startswith(chat.CANDOR)
+
+
+def test_empty_areas_are_named_only_when_true_and_the_lists_only_when_whole() -> None:
+    assert not_told({"work": 2, "other": 1}, complete=False).startswith(
+        "You hold nothing at all about the user's own: learning, health, money, home, "
+        "relationships, community, interests: when"
+    )
+    assert not_told(dict.fromkeys(AREAS, 1), complete=True) == ""
 
 
 async def test_an_unconfirmed_fact_is_flagged_and_confirmed_when_the_user_says_so(

@@ -105,7 +105,7 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
         for f in scenario.facts:
             fact = FactContent(
                 subject=SELF if f.subject == "me" else f.subject, predicate=f.predicate,
-                value=f.value,
+                value=f.value, domain=f.area,
             )  # fmt: skip
             candidate = Candidate(
                 kind="biographical", content=fact, trust="user_direct", confidence=1.0

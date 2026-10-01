@@ -377,6 +377,32 @@ async def store_index(
     return True
 
 
+async def told(
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    now: datetime | None = None,
+    cache: MemoryCache = CACHE,
+) -> dict[str, int]:
+    """How many confirmed facts about the user themselves each domain holds now. Counts
+    only, from the same snapshot a search reads, so it costs no decryption of its own."""
+    at = (now or datetime.now(UTC)).timestamp()
+    memory = await snapshot(session, keyring, user_id, cache)
+    counts: dict[str, int] = {}
+    if memory is None:
+        return counts
+    facts = memory.columns
+    for i, content in enumerate(facts.contents):
+        until = facts.valid_to[i]
+        if i in memory.dead or facts.pending[i] or (until is not None and until <= at):
+            continue
+        if content[_SUBJECT] == gate.SELF:
+            domain = str(content[_DOMAIN])
+            counts[domain] = counts.get(domain, 0) + 1
+    return counts
+
+
 async def retrieve(
     session: AsyncSession,
     keyring: Keyring,
