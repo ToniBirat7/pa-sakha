@@ -35,5 +35,10 @@ export function documentMeta(doc: Schemas['DocumentOut']): string {
       : doc.status === 'failed'
         ? ', unreadable'
         : ''
-  return `${pages}, ${who}${state}`
+  // Text nobody could see on the page (white, tiny, covered) or invisible characters.
+  const hidden =
+    doc.hidden_chars > 0
+      ? `, ${doc.hidden_chars} hidden ${doc.hidden_chars === 1 ? 'character' : 'characters'} left out`
+      : ''
+  return `${pages}, ${who}${state}${hidden}`
 }

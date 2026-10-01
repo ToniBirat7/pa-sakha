@@ -51,5 +51,8 @@ describe('documents', () => {
     expect(documentMeta({ ...base, pages: 1, mine: true, status: 'no_text' })).toBe(
       '1 page, yours, no text to read yet',
     )
+    expect(
+      documentMeta({ ...base, pages: 2, mine: false, status: 'extracted', hidden_chars: 121 }),
+    ).toBe('2 pages, from someone else, 121 hidden characters left out')
   })
 })
