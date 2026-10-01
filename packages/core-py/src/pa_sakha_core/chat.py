@@ -261,7 +261,10 @@ def _agent_tools(
                 case "executed":
                     return outcome.result or "Done."
                 case "pending":
-                    return f"Waiting for the user's approval: {outcome.reason}."
+                    return (
+                        f"Waiting for the user's approval: {outcome.reason}. It is asked "
+                        "once: do not make this call again, tell the user it waits."
+                    )
                 case "denied":
                     return f"Not allowed: {outcome.reason}."
                 case "failed":

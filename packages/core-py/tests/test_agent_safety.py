@@ -251,6 +251,9 @@ async def test_deleting_waits_for_approval_of_the_exact_call(
     guard = Guard(tools, sessions, keyring, user, Session(tools=ALL))
     pending = await guard.call("forget_fact", {"fact_id": str(kept.fact_id)})
     assert pending.status == "pending" and pending.approval_id
+    # The same call again in the turn is the same card, not a second one.
+    again = await guard.call("forget_fact", {"fact_id": str(kept.fact_id)})
+    assert (again.status, again.approval_id) == ("pending", pending.approval_id)
     async with user_session(sessions, user) as db:
         assert await db.get(Fact, kept.fact_id) is not None  # nothing happened yet
         (card,) = await pending_actions(db, keyring, user)
@@ -261,6 +264,7 @@ async def test_deleting_waits_for_approval_of_the_exact_call(
     assert again.status == "denied"
     assert [(t, a, o) for t, _, a, o in await _audit(sessions, user)] == [
         ("forget_fact", "policy", "pending"),
+        ("forget_fact", "policy", "pending"),  # every call leaves a row, also the repeat
         ("forget_fact", "user", "executed"),
     ]
 

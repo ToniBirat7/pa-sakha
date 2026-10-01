@@ -6,6 +6,7 @@ runs. Every call, whatever its outcome, leaves an audit row.
 """
 
 import dataclasses
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -60,6 +61,7 @@ class Guard:
         self.tools = {t.name: t for t in tools}
         self._sessions, self._keyring, self._user_id = sessions, keyring, user_id
         self.session, self._model = session, model
+        self._waiting: dict[str, UUID] = {}  # this turn's calls already waiting for the person
 
     async def call(
         self, name: str, args: dict[str, Any], quarantine: Quarantine | None = None
@@ -85,7 +87,13 @@ class Guard:
                 self.session, side_effects=self.session.side_effects + 1
             )
         if decision.verdict == "approve":
-            approval_id = await self._request_approval(tool, call, decision)
+            # A model told "waiting for approval" sometimes makes the same call again (five
+            # cards for one task in a trajectories run): the person is asked once.
+            same = json.dumps([name, resolved], sort_keys=True, default=str)
+            approval_id = self._waiting.get(same)
+            if approval_id is None:
+                approval_id = await self._request_approval(tool, call, decision)
+                self._waiting[same] = approval_id
             return await self._finish(call, decision, "pending", approval_id)
         try:
             result = await tool.run(parsed)
