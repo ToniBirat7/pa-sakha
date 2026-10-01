@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
@@ -25,18 +25,20 @@ from pa_sakha_core.chat import (
     UNAVAILABLE,
     answer_held,
     history,
+    reply_rule,
     take_turn,
 )
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, Fact, Item, User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.rights import export, export_markdown
 from pa_sakha_core.settings import Settings
 
@@ -149,6 +151,37 @@ async def test_answers_from_memory_with_checked_citations_and_disclosure(
         runtime, sessions, keyring, user, "Hi again", KTM, now=NOW + timedelta(hours=4, minutes=1)
     )
     assert new_session.disclosure == DISCLOSURE
+
+
+async def test_the_next_turn_repeats_the_prompt_up_to_the_conversation(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The layout a provider's prefix cache needs (B4): goals, what Sakha knows of the user and
+    the open items open the prompt unchanged a minute later; the clock, the retrieved facts and
+    the message close it."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        await add_life_item(db, keyring, user, "goal", "Finish the thesis", now=NOW)
+        sealer, item_id = Sealer(db, keyring, user), uuid7()
+        content = ItemContent(title="Pay the electricity bill", quote="Pay the electricity bill")
+        db.add(
+            Item(id=item_id, user_id=user, kind="task",
+                 content=await sealer.seal("items", item_id, content))
+        )  # fmt: skip
+    script = Script(_say("Start with the bill."))
+    runtime = _runtime(sessions, script)
+    await take_turn(runtime, sessions, keyring, user, "What should I do first?", KTM, now=NOW)
+    await take_turn(
+        runtime, sessions, keyring, user, "And after that?", KTM, now=NOW + timedelta(minutes=1)
+    )
+    first, second = script.prompts
+    stable = first[: first.index("Earlier conversation:\n") + len("Earlier conversation:\n")]
+    assert second.startswith(stable)
+    assert "Finish the thesis" in stable and "Pay the electricity bill" in stable
+    order = [second.index(mark) for mark in ("Earlier conversation:", "What you know:", "Now:")]
+    assert order == sorted(order)
+    assert second.index("Now:") < second.index("The user says:\nAnd after that?")
+    assert second.rstrip().endswith(reply_rule("And after that?"))
 
 
 async def test_crisis_gets_the_fixed_message_without_any_model_call(
@@ -541,7 +574,6 @@ async def test_an_unconfirmed_fact_is_flagged_and_confirmed_when_the_user_says_s
 
 def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
     from pa_sakha_core.chat import CHAT_ITEMS, CHAT_NOTES, chat_items
-    from pa_sakha_core.dump.extract import ItemContent
 
     def item(n: int, kind: str = "task", due: datetime | None = None) -> tuple[Item, ItemContent]:
         return Item(id=UUID(int=n), kind=kind, due_at=due), ItemContent(title=str(n), quote="")
@@ -558,7 +590,7 @@ def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
 
 
 def test_the_reply_language_follows_the_question() -> None:
-    from pa_sakha_core.chat import language_of, reply_rule
+    from pa_sakha_core.chat import language_of
 
     assert language_of("Where does Nabin live now?") == "English"
     assert language_of("Remind me to call the bank tomorrow at 3 pm.") == "English"

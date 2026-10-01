@@ -311,13 +311,15 @@ def _context(
         or "(nothing relevant)"
     )
     earlier = "\n".join(f"{m.role}: {m.content.text}" for m in past) or "(no earlier messages)"
+    # Laid out by how often each block changes (B4, #116): what stays the same for a user from
+    # turn to turn comes first, so a provider can reuse the prefix it has already read; the
+    # clock, what was retrieved for this message and the message itself come last.
     parts = [
-        f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.",
-        f"About the user:\n{core.text if core else '(nothing yet)'}",
         f"Vision, values and goals:\n{goals or '(none yet)'}",
-        f"What you know:\n{known}",
+        f"About the user:\n{core.text if core else '(nothing yet)'}",
         f"Open items:\n{chr(10).join(items) or '(none)'}",
         f"Earlier conversation:\n{earlier}",
+        f"What you know:\n{known}",
     ]
     if handles:
         # Said in full: asked "what is this email about?", the model looked for the email in
@@ -330,6 +332,7 @@ def _context(
             f'is or says, answer with the handles, for example "It is from {q}.sender: '
             f'{q}.summary".\n' + "\n".join(handles)
         )
+    parts.append(f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.")
     parts.append(f"The user says:\n{text}")
     parts.append(CANDOR + " " + reply_rule(text))
     return "\n\n".join(parts)
