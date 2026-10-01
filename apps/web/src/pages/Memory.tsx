@@ -1,5 +1,5 @@
 import { dayLabel, domainTitle, historyLine, sourceLine } from '@pa-sakha/ts-core'
-import { Button, Card, FactRow } from '@pa-sakha/ui'
+import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 
@@ -8,22 +8,34 @@ type Knowledge = Schemas['KnowledgeOut']
 type Why = Schemas['Why']
 type Audit = Schemas['AuditOut']
 type PageOut = Schemas['PageOut']
+type Seen = Schemas['CoverageLine']
+
+// How each state of the coverage map reads, and how loud it is.
+const STATE: Record<Seen['state'], [string, 'success' | 'accent' | 'neutral']> = {
+  live: ['Live', 'success'],
+  snapshot: ['As you gave it', 'accent'],
+  told: ['You told me', 'accent'],
+  not_seen: ['Not seen', 'neutral'],
+}
 
 export function Memory() {
   const [known, setKnown] = useState<Knowledge | null>(null)
   const [audit, setAudit] = useState<Audit[]>([])
   const [pages, setPages] = useState<PageOut[]>([])
+  const [seen, setSeen] = useState<Seen[]>([])
   const [why, setWhy] = useState<Why | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   const load = useCallback(async () => {
     try {
-      const [memory, did, compiled] = await Promise.all([
+      const [memory, did, compiled, map] = await Promise.all([
         must(api.GET('/v1/memory')),
         must(api.GET('/v1/audit')),
         must(api.GET('/v1/memory/pages')),
+        must(api.GET('/v1/memory/coverage')),
       ])
+      setSeen(map)
       setKnown(memory)
       setAudit(did)
       setPages(compiled)
@@ -130,6 +142,29 @@ export function Memory() {
               {historyLine(h)}
             </p>
           ))}
+        </Card>
+      ) : null}
+      {seen.length ? (
+        <Card title="What Sakha can see" label="What Sakha can see">
+          <p className="ps-muted">
+            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
+            instead of guessing.
+          </p>
+          <ul className="ps-list">
+            {seen.map((line) => (
+              <li key={line.area} className="ps-item">
+                <span className="ps-item-text">
+                  <strong>{line.area}</strong>
+                  <Badge tone={STATE[line.state][1]}>{STATE[line.state][0]}</Badge>
+                  <br />
+                  {line.says}
+                  {line.as_of ? (
+                    <span className="ps-muted ps-small"> Latest: {dayLabel(line.as_of)}.</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
         </Card>
       ) : null}
       {known?.to_confirm.length ? (

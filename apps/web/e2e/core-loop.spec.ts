@@ -29,6 +29,11 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
 
   await page.getByRole('link', { name: 'Memory' }).click()
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
+  // The coverage map (ADR 0029): what was told, and what Sakha does not look at.
+  const seen = page.getByRole('region', { name: 'What Sakha can see' })
+  await expect(seen.getByText('Not connected. I know only the dates you tell me.')).toBeVisible()
+  await expect(seen.getByText(/1 goal\./)).toBeVisible()
+  await expect(seen.getByText(/I do not read WhatsApp, Viber, Messenger, SMS/)).toBeVisible()
   await expect(page.getByText('Asha', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Why you, name' }).click()
   await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toContainText(

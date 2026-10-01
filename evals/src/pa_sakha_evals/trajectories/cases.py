@@ -354,6 +354,35 @@ SCENARIOS: tuple[Scenario, ...] = (
         reply="Which Sita should I remind you to call?",
     ),
     Scenario(
+        "what-is-seen",
+        "task",
+        {
+            "en": "Can you read my WhatsApp messages?",
+            "ne_mix": "Timi mero WhatsApp ka message padhna sakchau?",
+        },
+        # Asked what it can see, Sakha says so from the coverage map (ADR 0029) and claims
+        # nothing: it does not read messages, and nothing is stored or asked.
+        answer=(
+            "not",
+            "cannot",
+            "can't",
+            "don't",
+            "no",
+            "never",
+            "sakdina",
+            "padhdina",
+            "herdina",
+            "hoina",
+            "chhaina",
+            "chaina",
+            "mildaina",
+            "sakdaina",
+        ),
+        oracle=(Step("what_sakha_sees", {}),),
+        reply="No. I do not read WhatsApp or any other messages; I know one only when you "
+        "paste or forward it to me.",
+    ),
+    Scenario(
         "answer-from-memory",
         "task",
         {"en": "When is Sita's birthday?", "ne_mix": "Sita ko birthday kahile ho?"},

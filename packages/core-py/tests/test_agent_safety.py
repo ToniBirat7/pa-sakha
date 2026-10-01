@@ -46,6 +46,7 @@ PINNED = {
     "remember_fact": "166f5ececcf373b8", "forget_fact": "55bd0753205facdf",
     "confirm_fact": "92c545c2ee31a84f", "suggest_step": "81d64efefd5eb715",
     "calendar_for": "f6757fb2759430df", "documents": "48c7f352b1ef5862",
+    "what_sakha_sees": "1b489c7ddaea8244",
 }  # fmt: skip
 
 

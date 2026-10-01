@@ -644,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Sakha Sees
+         * @description What Sakha sees, was told and does not see, area by area (ADR 0029).
+         */
+        get: operations["what_sakha_sees_v1_memory_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memory/facts/{fact_id}": {
         parameters: {
             query?: never;
@@ -1096,6 +1116,20 @@ export interface components {
         CorrectionIn: {
             /** Value */
             value: string;
+        };
+        /** CoverageLine */
+        CoverageLine: {
+            /** Area */
+            area: string;
+            /** As Of */
+            as_of: string | null;
+            /** Says */
+            says: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "live" | "snapshot" | "told" | "not_seen";
         };
         /** DecisionIn */
         DecisionIn: {
@@ -3048,6 +3082,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    what_sakha_sees_v1_memory_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageLine"][];
                 };
             };
             /** @description Validation Error */

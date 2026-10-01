@@ -469,6 +469,48 @@
         "title": "CorrectionIn",
         "type": "object"
       },
+      "CoverageLine": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "snapshot",
+              "told",
+              "not_seen"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "area",
+          "state",
+          "says",
+          "as_of"
+        ],
+        "title": "CoverageLine",
+        "type": "object"
+      },
       "DecisionIn": {
         "properties": {
           "approve": {
@@ -4093,6 +4135,60 @@
           }
         },
         "summary": "What Sakha Knows",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/coverage": {
+      "get": {
+        "description": "What Sakha sees, was told and does not see, area by area (ADR 0029).",
+        "operationId": "what_sakha_sees_v1_memory_coverage_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CoverageLine"
+                  },
+                  "title": "Response What Sakha Sees V1 Memory Coverage Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What Sakha Sees",
         "tags": [
           "memory"
         ]

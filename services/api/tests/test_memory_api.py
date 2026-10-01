@@ -172,3 +172,53 @@ async def test_goal_pages_are_served_and_exported(
     assert "## Projects\n- Chapter 3" in pages["goals/finish-the-thesis.md"]["markdown"]
     exported = (await api.client.get("/v1/export", headers=headers)).json()
     assert [p["path"] for p in exported["pages"]] == list(pages)
+
+
+async def test_the_coverage_map_says_what_is_seen_told_and_not_seen(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_covered")
+    empty = (await api.client.get("/v1/memory/coverage", headers=headers)).json()
+    by_area = {line["area"]: line for line in empty}
+    assert {line["state"] for line in empty} == {"not_seen"}  # nothing told, nothing assumed
+    assert by_area["Calendar"]["says"] == "Not connected. I know only the dates you tell me."
+    assert by_area["About you"]["says"] == "You have told me nothing about yourself yet."
+    assert "never read your screen" in by_area["Other apps and notifications"]["says"]
+    for area in ("Messages and calls", "Social media", "Money", "Location"):
+        assert by_area[area]["state"] == "not_seen"
+
+    user = await find_identity(sessions, PROVIDER, "user_covered")
+    assert user is not None
+    async with user_session(sessions, user) as db:
+        told_so_far: tuple[tuple[str, str, str, Sensitivity, float], ...] = (
+            ("me", "works at", "Nepa Wholesale", "low", 1.0),
+            ("me", "takes", "thyroid medicine", "high", 1.0),
+            ("Sita", "is", "my sister", "low", 1.0),
+            ("me", "may prefer", "mornings", "low", 0.5),
+        )
+        for subject, predicate, value, sensitivity, confidence in told_so_far:
+            content = FactContent(
+                subject=subject, predicate=predicate, value=value, sensitivity=sensitivity
+            )
+            direct = confidence == 1.0
+            await remember(
+                db, keyring, user,
+                Candidate(kind="biographical", content=content,
+                          trust="user_direct" if direct else "inferred", confidence=confidence),
+                actor="user" if direct else "system",
+            )  # fmt: skip
+        await add_life_item(db, keyring, user, "goal", "Finish the thesis", now=datetime.now(UTC))
+    told = {
+        line["area"]: line
+        for line in (await api.client.get("/v1/memory/coverage", headers=headers)).json()
+    }
+    assert told["People"]["says"] == "1 person you told me about."
+    assert told["Goals and projects"]["says"] == "1 goal."
+    about = told["About you"]
+    assert about["state"] == "told" and about["as_of"]
+    assert about["says"].startswith("2 things you told me about yourself; 1 fact about health")
+    assert "1 more I read from what you said and have not confirmed" in about["says"]
+    assert "thyroid" not in str(told)  # counted, never named
+    stranger = await api.adult("user_not_covered")
+    theirs = (await api.client.get("/v1/memory/coverage", headers=stranger)).json()
+    assert {line["state"] for line in theirs} == {"not_seen"}

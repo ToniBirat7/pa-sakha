@@ -4,6 +4,7 @@ Deletes are the user's own and take effect at once (ADR 0021): a fact goes with 
 and a captured event goes with the items and the facts built only from it.
 """
 
+from dataclasses import asdict
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -12,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
+from pa_sakha_core.coverage import coverage
 from pa_sakha_core.db.models import Fact
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.pages import read_pages
@@ -38,6 +40,13 @@ class DomainGroup(BaseModel):
 class KnowledgeOut(BaseModel):
     groups: list[DomainGroup]  # active facts, and conflicts the user should settle
     to_confirm: list[FactView]  # inferred facts waiting for the user
+
+
+class CoverageLine(BaseModel):
+    area: str
+    state: Literal["live", "snapshot", "told", "not_seen"]
+    says: str
+    as_of: datetime | None
 
 
 class CorrectionIn(BaseModel):
@@ -67,6 +76,16 @@ async def what_sakha_knows(
         groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
         to_confirm=[f for f in facts if f.status == "pending"],
     )
+
+
+@router.get("/v1/memory/coverage")
+async def what_sakha_sees(
+    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> list[CoverageLine]:
+    """What Sakha sees, was told and does not see, area by area (ADR 0029)."""
+    async with user_session(sessions, principal.user_id) as session:
+        lines = await coverage(session, keyring, principal.user_id)
+    return [CoverageLine(**asdict(line)) for line in lines]
 
 
 class PageOut(BaseModel):

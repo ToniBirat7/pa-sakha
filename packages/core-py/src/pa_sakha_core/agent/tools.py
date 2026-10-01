@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.connectors.calendar import events_on
+from pa_sakha_core.coverage import as_text, coverage
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
@@ -113,6 +114,10 @@ class ConfirmFact(BaseModel):
 
 class CalendarFor(BaseModel):
     day: date = Field(description="The local date to look at, for example 2026-10-02")
+
+
+class WhatSakhaSees(BaseModel):
+    pass
 
 
 class ReadDocuments(BaseModel):
@@ -315,6 +320,11 @@ def user_tools(
             return "No such document."
         return text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
 
+    async def what_sakha_sees(args: WhatSakhaSees) -> str:
+        del args
+        async with user_session(sessions, user_id) as db:
+            return as_text(await coverage(db, keyring, user_id))
+
     async def calendar_for(args: CalendarFor) -> str:
         async with user_session(sessions, user_id) as db:
             events = await events_on(db, keyring, user_id, args.day, zone)
@@ -347,6 +357,11 @@ def user_tools(
              "write_own", frozenset({"user_data"}), ConfirmFact, confirm_fact),
         Tool("forget_fact", "Delete one remembered fact.", "sensitive",
              frozenset({"user_data"}), ForgetFact, forget_fact),
+        Tool("what_sakha_sees", "What Sakha can and cannot see of the user's life: what is "
+             "connected, what they handed over, what they told, and what is never read "
+             "(messages, other apps, social media, money, browsing, location). Use it "
+             "when asked what you know, see, track or have access to.", "read",
+             frozenset({"none"}), WhatSakhaSees, what_sakha_sees),
         Tool("calendar_for", "The user's Google Calendar events on one day (others may have "
              "written the titles).", "read", frozenset({"none"}), CalendarFor, calendar_for,
              untrusted_output=True),
