@@ -5,7 +5,9 @@ export {
   DOCUMENT_TYPES,
   documentMeta,
   documentType,
+  keepLink,
   keptNote,
+  linkName,
   uploadDocument,
 } from './documents'
 export { fetchHealth, type Health } from './health'

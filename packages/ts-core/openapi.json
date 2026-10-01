@@ -939,6 +939,21 @@
         "title": "KnowledgeOut",
         "type": "object"
       },
+      "LinkIn": {
+        "properties": {
+          "url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "LinkIn",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "adult_confirmed": {
@@ -3425,6 +3440,59 @@
         "summary": "Item Snooze",
         "tags": [
           "rituals"
+        ]
+      }
+    },
+    "/v1/links": {
+      "post": {
+        "description": "Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the\nuser's goes with the request, and the page is never sorted into items: it is someone\nelse's words (ADR 0025).",
+        "operationId": "keep_link_v1_links_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Keep Link",
+        "tags": [
+          "documents"
         ]
       }
     },

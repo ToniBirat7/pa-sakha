@@ -233,6 +233,12 @@ html {
   overflow-wrap: anywhere;
 }
 
+.app-link,
+.app-link:visited {
+  color: var(--ps-accent);
+  text-underline-offset: 2px;
+}
+
 .app-upload {
   display: flex;
   flex-wrap: wrap;

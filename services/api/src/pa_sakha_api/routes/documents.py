@@ -1,7 +1,9 @@
-"""Documents (#118, ADR 0025): upload a file, list them, get one back, delete one.
+"""Documents (#118, ADR 0025): upload a file or keep a link, list them, get one back, delete
+one.
 
 A file is sealed and stored at once; the user's own document is also queued for extraction
-like a dump, and anyone else's is kept for the quarantined reader in chat.
+like a dump, and anyone else's is kept for the quarantined reader in chat. A link is fetched
+by the server into a snapshot of the page, which is always someone else's words.
 """
 
 from datetime import UTC, datetime
@@ -10,10 +12,16 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Form, HTTPException, Response, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pa_sakha_api import workflows
-from pa_sakha_api.deps import AdultPrincipalDep, BlobsDep, KeyringDep, SessionsDep
+from pa_sakha_api.deps import (
+    AdultPrincipalDep,
+    BlobsDep,
+    KeyringDep,
+    LinkFetcherDep,
+    SessionsDep,
+)
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import (
     MAX_BYTES,
@@ -24,7 +32,9 @@ from pa_sakha_core.documents import (
     read_document,
     store_document,
 )
+from pa_sakha_core.links import MAX_URL, LinkError
 from pa_sakha_core.rituals import mark_engaged
+from pa_sakha_core.safety import visible
 
 router = APIRouter(tags=["documents"])
 
@@ -85,6 +95,45 @@ async def upload(
         id=stored.attachment_id, pages=stored.pages, status=stored.status,
         hidden_chars=stored.hidden_chars, queued=stored.event_id is not None,
         event_id=stored.event_id,
+    )  # fmt: skip
+
+
+class LinkIn(BaseModel):
+    url: str = Field(min_length=1, max_length=MAX_URL)
+
+
+TITLE_CHARS = 80  # of a page's own title in the name; someone else wrote it
+
+
+@router.post("/v1/links", responses={422: {}})
+async def keep_link(
+    body: LinkIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    blobs: BlobsDep,
+    fetch: LinkFetcherDep,
+) -> StoredOut:
+    """Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the
+    user's goes with the request, and the page is never sorted into items: it is someone
+    else's words (ADR 0025)."""
+    try:
+        page = await fetch(body.url)
+        reading = await read_document(page.mime, page.data)
+    except (LinkError, DocumentError) as exc:
+        reason = f"Sakha could not keep that link: {exc}."
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, reason) from None
+    title = " ".join(visible(page.title)[0].split())[:TITLE_CHARS]
+    name = f"{title} - {page.url}" if title else page.url
+    async with user_session(sessions, principal.user_id) as db:
+        stored = await store_document(
+            db, keyring, blobs, principal.user_id, name=name, mime=page.mime, data=page.data,
+            mine=False, reading=reading,
+        )  # fmt: skip
+        await mark_engaged(db, principal.user_id, datetime.now(UTC))
+    return StoredOut(
+        id=stored.attachment_id, pages=stored.pages, status=stored.status,
+        hidden_chars=stored.hidden_chars, queued=False, event_id=None,
     )  # fmt: skip
 
 

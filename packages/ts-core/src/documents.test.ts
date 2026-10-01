@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { CSRF_HEADER, createApi } from './api'
-import { documentMeta, documentType, keptNote, uploadDocument } from './documents'
+import {
+  documentMeta,
+  documentType,
+  keepLink,
+  keptNote,
+  linkName,
+  uploadDocument,
+} from './documents'
 
 describe('documents', () => {
   it('uploads a file as multipart form data with the CSRF header', async () => {
@@ -83,5 +90,28 @@ describe('documents', () => {
     expect(
       documentMeta({ ...base, pages: 2, mine: false, status: 'extracted', hidden_chars: 121 }),
     ).toBe('2 pages, from someone else, 121 hidden characters left out')
+  })
+
+  it('keeps a link by its address alone and names it by its site', async () => {
+    let sent: unknown = null
+    const api = createApi({
+      baseUrl: 'http://api.test',
+      fetch: async (input: RequestInfo | URL) => {
+        const request = input as Request
+        sent = { path: new URL(request.url).pathname, body: await request.json() }
+        const stored = { id: 'd2', pages: 1, status: 'extracted', hidden_chars: 0, queued: false }
+        return new Response(JSON.stringify(stored), {
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    })
+    const { data } = await keepLink(api, 'https://www.example.com/recipes?id=7')
+    expect(sent).toEqual({
+      path: '/v1/links',
+      body: { url: 'https://www.example.com/recipes?id=7' },
+    })
+    expect(data?.queued).toBe(false)
+    expect(linkName('https://www.example.com/recipes?id=7')).toBe('example.com')
+    expect(linkName('not a link')).toBe('not a link')
   })
 })

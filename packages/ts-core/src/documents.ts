@@ -50,6 +50,24 @@ export async function uploadDocument(
   })
 }
 
+/** Keeps a snapshot of the page behind a link: the server fetches it once, and it is always
+ * someone else's words, read only in chat. */
+export async function keepLink(
+  api: ApiClient,
+  url: string,
+): Promise<{ data?: Schemas['StoredOut']; error?: unknown; response: Response }> {
+  return api.POST('/v1/links', { body: { url } })
+}
+
+/** A link as a short name for a note: its site, or the text itself when it is no address. */
+export function linkName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
 /** What to tell the person once a file is kept. */
 export function keptNote(name: string, stored: Schemas['StoredOut']): string {
   if (stored.status === 'no_text')

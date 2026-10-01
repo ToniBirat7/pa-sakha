@@ -521,6 +521,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Link
+         * @description Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the
+         *     user's goes with the request, and the page is never sorted into items: it is someone
+         *     else's words (ADR 0025).
+         */
+        post: operations["keep_link_v1_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -1219,6 +1241,11 @@ export interface components {
             groups: components["schemas"]["DomainGroup"][];
             /** To Confirm */
             to_confirm: components["schemas"]["FactView"][];
+        };
+        /** LinkIn */
+        LinkIn: {
+            /** Url */
+            url: string;
         };
         /** MeOut */
         MeOut: {
@@ -2607,6 +2634,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    keep_link_v1_links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

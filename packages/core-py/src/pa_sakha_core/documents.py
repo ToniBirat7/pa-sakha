@@ -12,8 +12,9 @@ change depends on who wrote it:
   read in chat only through the quarantined reader, and never becomes an item, fact,
   preference or instruction on its own (ADR 0006, 0010).
 
-v1 reads files with a text layer (PDF, Word, plain text and Markdown); scans and images wait
-for the vision tier the documents suite (S16) will choose.
+v1 reads files with a text layer (PDF, Word, plain text and Markdown) and web pages, which
+arrive as links fetched by `pa_sakha_core.links` and are always someone else's words; scans
+and images wait for the vision tier the documents suite (S16) will choose.
 """
 
 import asyncio
@@ -30,7 +31,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core import pdftext
+from pa_sakha_core import pdftext, webpage
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -45,7 +46,8 @@ MAX_PAGE_CHARS = 100_000  # of one page's text that is kept
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT = ("text/plain", "text/markdown")
-ACCEPTED = (PDF, DOCX, *TEXT)
+HTML = "text/html"
+ACCEPTED = (PDF, DOCX, HTML, *TEXT)
 
 
 class DocumentError(ValueError):
@@ -193,6 +195,9 @@ def extract(mime: str, data: bytes) -> list[Page]:
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
     if mime == DOCX:
         return [_word(data)]
+    if mime == HTML:
+        _, text, hidden = webpage.read(data.decode("utf-8", errors="replace"))
+        return [Page(1, text, hidden)]
     if mime in TEXT:
         return [Page(1, data.decode("utf-8", errors="replace"))]
     raise DocumentError("PDF, Word, plain text or Markdown for now")

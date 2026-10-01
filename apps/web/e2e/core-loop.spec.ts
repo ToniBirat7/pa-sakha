@@ -93,6 +93,32 @@ test('a message held while every model is busy is answered on the page later', a
   await expect(log.getByText(/Sorry for the wait/)).toBeVisible()
 })
 
+test('a link is kept as the page a visitor reads', async ({ page }) => {
+  await newUser(page)
+  const link = page.getByLabel('A link to keep')
+  const keep = page.getByRole('button', { name: 'Keep the page' })
+  await expect(keep).toBeDisabled()
+  await link.fill('https://nowhere.example/')
+  await keep.click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Sakha could not keep that link: that address was not found.',
+  )
+  await link.fill('https://recipes.example/dal-bhat')
+  await link.press('Enter')
+  await expect(page.getByRole('status')).toHaveText(
+    'Kept the page from recipes.example. Ask about it in Chat.',
+  )
+  await expect(link).toHaveValue('')
+  const files = page.getByRole('region', { name: 'Files' })
+  await expect(
+    files.getByRole('link', { name: 'Dal bhat - https://recipes.example/dal-bhat' }),
+  ).toBeVisible()
+  // The planted line was hidden on the page, so it was left out and counted.
+  await expect(
+    files.getByText('1 page, from someone else, 49 hidden characters left out'),
+  ).toBeVisible()
+})
+
 test('a file is kept, listed, and deleted', async ({ page }) => {
   await newUser(page)
   await page.getByLabel('I wrote this').check()

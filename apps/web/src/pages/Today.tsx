@@ -4,8 +4,10 @@ import {
   documentMeta,
   eventSpan,
   itemMeta,
+  keepLink,
   keptNote,
   kindLabel,
+  linkName,
   tomorrowMorning,
   uploadDocument,
 } from '@pa-sakha/ts-core'
@@ -33,6 +35,7 @@ export function Today() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [mine, setMine] = useState(false)
   const [filed, setFiled] = useState('')
+  const [link, setLink] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -153,6 +156,20 @@ export function Today() {
     }
   }
 
+  const keep = async () => {
+    setError('')
+    setFiled('')
+    try {
+      const url = link.trim()
+      const stored = await must(keepLink(api, url))
+      setLink('')
+      setFiled(keptNote(`the page from ${linkName(url)}`, stored))
+      await load()
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
   return (
     <>
       <h1 className="app-title">Today</h1>
@@ -177,6 +194,29 @@ export function Today() {
             wrote this
           </label>
         </div>
+        <form
+          className="app-upload"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void keep()
+          }}
+        >
+          <label className="app-visually-hidden" htmlFor="today-link">
+            A link to keep
+          </label>
+          <input
+            id="today-link"
+            className="ps-input"
+            type="url"
+            inputMode="url"
+            placeholder="Or paste a link to a page"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" disabled={!link.trim()}>
+            Keep the page
+          </Button>
+        </form>
         {filed ? <p role="status">{filed}</p> : null}
       </section>
       {error ? (
@@ -240,10 +280,14 @@ export function Today() {
           <ul className="ps-list">
             {docs.map((d) => (
               <li key={d.id} className="ps-item">
-                <span className="ps-item-text">
-                  <a href={`/v1/documents/${d.id}/file`}>{d.name}</a>
-                  <span className="ps-muted ps-small"> {documentMeta(d)}</span>
-                </span>
+                <div className="ps-item-text">
+                  <div>
+                    <a className="app-link" href={`/v1/documents/${d.id}/file`}>
+                      {d.name}
+                    </a>
+                  </div>
+                  <div className="ps-muted ps-small">{documentMeta(d)}</div>
+                </div>
                 <Button
                   variant="ghost"
                   aria-label={`Delete ${d.name}`}
