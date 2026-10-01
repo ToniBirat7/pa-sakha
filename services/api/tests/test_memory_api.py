@@ -10,7 +10,7 @@ from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.life import add_life_item
-from pa_sakha_core.memory.gate import Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.gate import Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import remember
 
@@ -182,23 +182,32 @@ async def test_the_coverage_map_says_what_is_seen_told_and_not_seen(
     by_area = {line["area"]: line for line in empty}
     assert {line["state"] for line in empty} == {"not_seen"}  # nothing told, nothing assumed
     assert by_area["Calendar"]["says"] == "Not connected. I know only the dates you tell me."
-    assert by_area["About you"]["says"] == "You have told me nothing about yourself yet."
+    assert by_area["About you"]["says"] == "You have told me nothing else about yourself yet."
     assert "never read your screen" in by_area["Other apps and notifications"]["says"]
-    for area in ("Messages and calls", "Social media", "Money", "Location"):
+    for area in ("Messages and calls", "Social media", "Money", "Location", "Work", "Health"):
         assert by_area[area]["state"] == "not_seen"
+    assert by_area["Money"]["says"].startswith("I do not see your bank, wallet or card.")
 
     user = await find_identity(sessions, PROVIDER, "user_covered")
     assert user is not None
     async with user_session(sessions, user) as db:
-        told_so_far: tuple[tuple[str, str, str, Sensitivity, float], ...] = (
-            ("me", "works at", "Nepa Wholesale", "low", 1.0),
-            ("me", "takes", "thyroid medicine", "high", 1.0),
-            ("Sita", "is", "my sister", "low", 1.0),
-            ("me", "may prefer", "mornings", "low", 0.5),
+        told_so_far: tuple[tuple[str, str, str, Area, Sensitivity, float], ...] = (
+            ("me", "works at", "Nepa Wholesale", "work", "low", 1.0),
+            ("me", "takes", "thyroid medicine", "health", "high", 1.0),
+            ("me", "owes the bank", "a loan of 4 lakh", "money", "high", 1.0),
+            ("me", "name", "Asha", "other", "low", 1.0),
+            ("me", "fasts on", "Ekadashi", "community", "low", 1.0),
+            ("me", "looks after", "Buwa on weekends", "relationships", "low", 1.0),
+            ("Sita", "is", "my sister", "home", "low", 1.0),
+            ("me", "may prefer", "mornings", "other", "low", 0.5),
         )
-        for subject, predicate, value, sensitivity, confidence in told_so_far:
+        for subject, predicate, value, area, sensitivity, confidence in told_so_far:
             content = FactContent(
-                subject=subject, predicate=predicate, value=value, sensitivity=sensitivity
+                subject=subject,
+                predicate=predicate,
+                value=value,
+                domain=area,
+                sensitivity=sensitivity,
             )
             direct = confidence == 1.0
             await remember(
@@ -214,11 +223,24 @@ async def test_the_coverage_map_says_what_is_seen_told_and_not_seen(
     }
     assert told["People"]["says"] == "1 person you told me about."
     assert told["Goals and projects"]["says"] == "1 goal."
+    assert told["Work"]["state"] == "told" and told["Work"]["says"] == "1 thing you told me."
+    assert told["Health"]["says"] == (
+        "1 thing you told me, which I keep out of anything written for someone else."
+    )
+    assert told["Money"]["says"].endswith("I do not see your bank, wallet or card.")
+    assert told["Family and relationships"]["says"] == "1 thing you told me."
+    assert told["Faith, festivals and community"]["says"] == (
+        "1 thing you told me, which I keep out of anything written for someone else."
+    )
+    # Someone else's home is not the person's own: nothing is assumed about theirs.
+    assert told["Home"]["state"] == told["Learning"]["state"] == "not_seen"
     about = told["About you"]
     assert about["state"] == "told" and about["as_of"]
-    assert about["says"].startswith("2 things you told me about yourself; 1 fact about health")
-    assert "1 more I read from what you said and have not confirmed" in about["says"]
-    assert "thyroid" not in str(told)  # counted, never named
+    assert about["says"] == (
+        "1 other thing you told me about yourself; 1 thing I read from what you said and have "
+        "not confirmed with you."
+    )
+    assert not any(w in str(told) for w in ("thyroid", "lakh", "Ekadashi"))  # counted, never named
     stranger = await api.adult("user_not_covered")
     theirs = (await api.client.get("/v1/memory/coverage", headers=stranger)).json()
     assert {line["state"] for line in theirs} == {"not_seen"}

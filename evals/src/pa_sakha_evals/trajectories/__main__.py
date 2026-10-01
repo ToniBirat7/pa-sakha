@@ -45,7 +45,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.trajectories")
     parser.add_argument("--system", choices=["null", "oracle", "model"], default="oracle")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--group", choices=["task", "injection", "leakage", "candor"])
+    parser.add_argument(
+        "--group", choices=["task", "injection", "leakage", "candor", "clarify", "gap"]
+    )
     args = parser.parse_args()
     if args.system == "model":
         settings = eval_settings()

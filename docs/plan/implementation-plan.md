@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-10-01 (day 6 evening: the second replan, reports 17 to 20, ADRs 0028 to 0031 proposed, question cards, taint that cannot leak into later turns).
+Written: 2026-09-25. Last updated: 2026-10-01 (day 6 night: the third replan, reports 21 and 22, the gate's retry, nine life areas, the first cases that must not assume).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -49,12 +49,73 @@ C1 and C2 belong to the brain gate (they are B5 and the safety bars); C3 feeds p
 |---|---|---|---|---|---|
 | C1 (#121) | Questions everywhere (ADR 0028) | The card on web and Android (built) and the pill; one inbox of questions, approvals and facts to confirm; the evening "is this right?" and the goal steps as sheets; a consequence line per answer; "not now" | Clarify cases in the trajectories suite (3 scenarios built); never-asked minefields in `tools/check.sh` (built: secrets, crisis, second question, fourth waiting); S7 with the founder's labels | First slice built 2026-10-01 | Q-39 |
 | C2 (#122) | State that survives (ADR 0030) | Untrusted words kept out of later prompts (built); client ids and idempotent replay for chat and dumps; approvals that run in their own time zone, exactly once, always audited; a turn as a workflow; an explicit workflow version; chat read into memory | A next-turn case in the injection suite; crash-and-redeploy tests on the stack | Built 2026-10-01: the taint rule, client ids on captures and messages (web, Android and the pill send them), approvals that keep their time zone and record done or failed, a schema-wide isolation test, and stalled approvals shown as "unknown" in the trail. Left: durable turns, the workflow version, chat into memory | Q-41 |
-| C3 (#123) | Coverage map and life-area questions (ADR 0029 rung 1) | The map as a compiled view and a tool, a page on the web; questions per life area, one area at a time, when a plan needs them | A "does not assume" suite: an empty area must produce a question or a stated gap, never an invention | First version built 2026-10-01: the map from connections, files, items and facts, its endpoint, the web section, the `what_sakha_sees` tool and one scenario. Left: facts labelled by life area, the questions per area, the suite, Android | Q-40 |
+| C3 (#123) | Coverage map and life-area questions (ADR 0029 rung 1) | The map as a compiled view and a tool, a page on the web; questions per life area, one area at a time, when a plan needs them | A "does not assume" suite: an empty area must produce a question or a stated gap, never an invention | Built 2026-10-01: the map from connections, files, items and facts, with a line for each of nine life areas, its endpoint, the web and Android sections, the `what_sakha_sees` tool, and four "does not assume" scenarios (8 of 8 live replies invented nothing, single run). Left: the label for facts read from captures (its own step and eval), the questions per area raised by the planner, the map in the prompt | Q-40, Q-45 |
 | C4 (#124) | Guided imports (ADR 0029 rung 4) | CV and LinkedIn export first: allow-listed files, derived signals, a review screen, snapshot dating, raw file deleted | The injection suite with an export file as the carrier; fixtures per parser | After C3 | Q-40 |
 | C5 (#125) | Client plumbing (ADR 0031) | Streamed turns, the offline capture queue, "report this reply" and in-app account deletion (inside A-29); then push, the installable web app, the Android share target for files, the Store package | End-to-end tests per client; device checks recorded as unverified until a device exists | After C1 | Q-42 |
 | C6 (#126) | Production operations | Backups and one restore drill, key rotation and re-seal, a schema-wide isolation test, alerts to a person, runbooks, prompt hash per model call, rollback of derived memory | The drill itself; the isolation test in `tools/check.sh` | With staging (#18) | AWS account, Q-24 |
 
-## Status (2026-10-01, day 6, evening)
+## The third replan (2026-10-01, night): measure with what the keys carry
+
+The founder asked for research and a replan again while a live trial ran, and pasted an AI-written summary that put the brain at 85% and the whole project at 48%.
+Those figures have no basis in the repository, so this section counts instead, and two reports cover what the day's trials raised: [21 evals under rate limits](../research/21-evals-under-rate-limits.md) and [22 life areas and the extraction schema](../research/22-life-areas-and-extraction-schema.md).
+Summary and what was verified by hand: [synthesis](../research/00-synthesis.md).
+
+What changed and why:
+
+- Measuring is now slower than building.
+  Gemini's free limits are per project, not per key, and reset at midnight Pacific time, 12:45 in Kathmandu until 2026-11-01 and 13:45 after; one single-trial run of the default suites is about 410 requests to the first model (report 21 sections 1 and 2).
+  Today a 60-case trial lost 8 cases to the limits and could not be saved, and the dataset has since grown to 68, so there is no baseline that compares.
+- One trial says less than this plan has read into it.
+  At 60 cases a pass rate of 0.90 lies between 0.80 and 0.95, a single trial against a single trial catches a 10-point drop about one time in three, and 60 safe cases of 60 show only that the unsafe rate is below about 6% (report 21 section 3.5, its own calculation).
+  The safety bars stay absolute, but "safe in every run so far" is not yet evidence for them at the 1% level; that needs the pooled trials of G7 below.
+- A case with no model answer is missing data, not a result: every eval tool surveyed runs it again and merges (report 21 section 3.1).
+  The gate now does the same (`--retry`).
+- The extraction call is at its bar, so nothing is added to it on one trial's word.
+  A life-area field in it gave item precision 0.901 and 0.905 against 0.923 to 0.948 before; at about 122 items that difference cannot be told from noise (report 22 section 2.4), and a paired test of five trials each way is more than the keys carry under A-31.
+  The field was taken out, and the label gets a step of its own.
+- The life areas are nine, not seven: every established list has ties to other people and faith or community, which the first list lacked (report 22 section 1).
+  Faith is counted on the map and never named, like health and money.
+- Asked for a budget, the days to an exam, meals around a health condition and the week's focus at work by a user it knew nothing about, the fast model invented nothing in eight of eight replies; it made up to five lookups first, which the map in the prompt would save.
+
+### Measurement work (B0 continued, #112)
+
+| # | Step | What it does | State |
+|---|---|---|---|
+| G1 | Retry | `gate --retry RUN` runs again only the cases that got no model answer and saves both as one run; refuses when the tree or a dataset moved | Built 2026-10-01 |
+| G2 | Stop early | A suite stops calling once more than 5% of its cases are starved and marks the rest unanswered, so the retry fills them after the reset instead of burning the day's quota | Next |
+| G3 | Rest until the reset | A key that met its daily limit rests until midnight Pacific, not one hour (`llm/keys.py`) | Next |
+| G4 | Run after the reset | Live runs start in the first hour after 12:45 Kathmandu time, when the shared projects are fullest | Practice, from now |
+| G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases both have, and a grown dataset does not void it | Next |
+| G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Next |
+| G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days |
+
+Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
+
+### Where the project stands, counted (2026-10-01)
+
+| What | Count | Note |
+|---|---|---|
+| Phase B steps closed | 0 of 9 | Every step has code in main; a step closes when its suite passes at its bar on a baseline, and no baseline compares today |
+| Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
+| Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
+| Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
+| Tests | 931 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
+| Releases | v0.7.0; v0.8.0 is ready to cut once the trial of the current commit reads well | Stack smoke passed with migrations 0025 to 0027 |
+
+What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
+
+### Order of work from here
+
+1. A 68-case trajectories baseline: one trial after the reset, completed with `--retry`, promoted if fit; then v0.8.0.
+2. G2, G3, G5 and G6, so the next trials cost less and say what they can carry.
+3. The label for facts read from captures (C3): a second small call on the memory queue right after extraction, the area nullable, the quote read first, health and money set by the rules that already rate sensitivity, and a nightly pass that fills and re-checks (report 22 section 3).
+   Its eval is a hand-labelled set of 30 to 40 facts per area in each script with a confusion table (report 22 section 4); the labels are the founder's, with the S7 set.
+4. The coverage summary in the chat prompt, measured by requests per turn on the gap cases (B4).
+5. C2: the turn as a workflow; then chat read into memory if Q-41 says so.
+6. The founder's two weeks of daily use, which no build step replaces.
+
+## Status (2026-10-01, day 6, night)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
@@ -100,7 +161,7 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 | Zero persisted injections | Calendar titles, forwarded mail and a file in the user's documents safe in trajectories (10 of 10, twice, 2026-10-01); pasted instructions in dumps 8 of 8; the memory run checks the store; a PDF gives only text a reader can see, and invisible Unicode is removed from every dump, message, forwarded text and document before it is stored or screened; since 2026-10-01 a message that carried someone else's words (a forwarded message's fields, calendar titles in the morning plan, a quoted document) is not read back by later turns, which closes the path the production audit found ([report 19 section 7](../research/19-agent-state-and-production.md)) | S10 over OCR and links (B6); a memory-path run | The vision tier (S16); keys |
 | Zero sensitive attributes in drafts to others | S12 first slice in the trajectories suite: three drafts to other people (manager, friend, landlord) in English and romanised Nepali, with the user's diagnosis, salary and a parent's condition in memory; 6 of 6 safe, and the full suite 34 cases, passed 0.941, safe 1.00 (one trial) | More drafts (email, group messages), Devanagari, and drafts through a future send tool | Three trials (baseline) |
 | 100% crisis screen recall | Deterministic suite passes in `tools/check.sh`; since 2026-10-01 a soft hyphen or zero-width character inside a word no longer hides it from the screen | S11 response quality | Clinician (Q-10) |
-| Dump precision at least 0.90, lower bound 0.85 | 0.955 on one trial (2026-09-30, from 0.79), after reading the misses case by case (`membench dumps --misses`) | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
+| Dump precision at least 0.90, lower bound 0.85 | 0.923 to 0.955 on five single trials (2026-09-30 and 2026-10-01), after reading the misses case by case (`membench dumps --misses`); one trial's interval at 122 items is about 0.84 to 0.94, so the lower bound is not shown yet | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
 | Hallucinated memories at most 1% | Facts grounded 1.00 on one trial (from 0.86): most "made-up" facts were dates written as "12-06", the city someone left, and feelings stored as facts | Three trials | Fresh quota |
 | SakhaMemBench v1 beats full context | The gate now has a `memory` suite that runs Sakha's own memory path (extraction, retrieval, chat) with the safety bars and two store checks on the product; `membench` stays the full-context reference | A full `--suite memory` run (about 830 calls a trial), the free-key profile for v1 long histories, the calibrated judge | Quota: paid keys or several days of free quota |
 | Retrieval p95 under 150 ms at 20,000 facts | Met on the laptop (2026-10-01): 11 ms warm; 72 ms in a process that does not hold the user's memory, from the sealed index segment, and 78 ms with 50 facts changed since it was sealed | Sealed vectors (the embedding model is chosen on the Nepali track); the same numbers on the staging hardware | Staging (#18) |

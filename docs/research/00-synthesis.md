@@ -61,6 +61,32 @@ Checked by hand against the primary page before it went into the plan (2026-10-0
 Not verified by anyone: OpenAI's own pages (they answered 403), so the ChatGPT rows rest on press; whether Nepal is among the markets with free individual Store registration; delivery of push on real phones.
 Each report lists its own unverified claims.
 
+## The third replan (2026-10-01, night)
+
+Inputs: two reports written while the day's trials ran, [21 evals under rate limits](21-evals-under-rate-limits.md) and [22 life areas and the extraction schema](22-life-areas-and-extraction-schema.md), and the trials themselves ([plan](../plan/implementation-plan.md)).
+
+1. Gemini's free limits are per project, not per key, the numbers are no longer published, and the day resets at midnight Pacific time; Groq's are per organization: 30 requests a minute and 1,000 a day for each of our three models ([21 section 1](21-evals-under-rate-limits.md)).
+2. A case with no model answer is missing data: Inspect and promptfoo run it again and merge it, and the gate now does too ([21 section 3.1](21-evals-under-rate-limits.md)).
+3. One trial of 60 cases places a 0.90 pass rate between 0.80 and 0.95, and 60 safe of 60 bounds the unsafe rate only near 6%, so single trials cannot carry the absolute bars alone ([21 section 3.5](21-evals-under-rate-limits.md), the report's calculation).
+4. Established life-area lists agree on health, work, money and learning, and nearly all add ties to other people and faith or community; the list is now nine values ([22 section 1](22-life-areas-and-extraction-schema.md)).
+5. No source shows one enum field harming an extraction call, and our own 0.90 against 0.92 to 0.95 is inside one trial's interval; the label still leaves the call until a paired test can be afforded ([22 section 2](22-life-areas-and-extraction-schema.md)).
+6. Three schema details have evidence behind them: evidence before the label, definitions in the prompt and not only in the field description, and no default that hides a skipped field ([22 section 2.2](22-life-areas-and-extraction-schema.md)).
+7. Romanised Nepali is the worst case measured for classification: the largest drop from native script of six languages, up to 24 points, so the label's eval needs both scripts ([22 section 5](22-life-areas-and-extraction-schema.md)).
+
+Checked by hand against the primary page (2026-10-01):
+
+| Claim | Source | Result |
+|---|---|---|
+| "Rate limits are applied per project, not per API key"; daily quotas "reset at midnight Pacific time"; no free-tier numbers on the page | [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) | Confirmed |
+| Groq limits apply at the organization level; 30 RPM, 1K RPD, 8K TPM, 200K TPD for gpt-oss-120b, gpt-oss-20b and qwen3.8-27b; no reset time given | [Groq rate limits](https://console.groq.com/docs/rate-limits) | Confirmed |
+| A retried eval reuses the completed samples of the earlier log | [Inspect eval logs](https://inspect.aisi.org.uk/eval-logs.html) | Confirmed |
+| A required reasoning field before the label raised schema-only accuracy by 15 to 24 points; schema placement was 11 to 13 points below the system prompt for two GPT models | [arXiv 2608.08254](https://arxiv.org/abs/2608.08254) | Confirmed; no Gemini model in the study |
+| When "none of the above" is the right answer, accuracy drops 30 to 50% across models | [arXiv 2503.01550](https://arxiv.org/abs/2503.01550) | Confirmed |
+| Nepali shows the largest native to romanised drop, often over 15 points and up to 24 | [arXiv 2512.10780](https://arxiv.org/html/2512.10780) | Confirmed |
+| Mem0 has 15 default categories and assigns them after the memory is written | [Mem0 custom categories](https://docs.mem0.ai/platform/features/custom-categories) | Confirmed |
+
+Not verified by anyone: the free-tier numbers for Flash-Lite (a third party's reading of error bodies), every Gemma limit, when Groq's day resets, and whether the free tier has batch.
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -85,6 +111,8 @@ Each report lists its own unverified claims.
 | 18 | [Asking and honesty](18-asking-and-honesty.md) | Questions as stored cards with choices and a budget held by code; no recommended answer without a fact; certainty from stored status, not tone |
 | 19 | [Agent state and production](19-agent-state-and-production.md) | An audit of 24 properties against this repository; taint across turns, idempotency, exactly-once approvals, durable turns; third-party tools stay out |
 | 20 | [Client software 2026](20-client-software-2026.md) | Typed cards of our own, one inbox, push without content, an installable web app, Windows through the Store; what each platform lets a client gather |
+| 21 | [Evals under rate limits](21-evals-under-rate-limits.md) | Free limits are per project and reset at midnight Pacific; what one trial can and cannot show; rerun and merge unanswered cases; an ordered list of gate changes |
+| 22 | [Life areas and the extraction schema](22-life-areas-and-extraction-schema.md) | Nine life areas; no evidence that one enum field harms extraction, and ours is inside the noise; where else the label can be made; how to measure it in two scripts |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

@@ -13,6 +13,7 @@ from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
     CRASHED,
     FAILURES,
+    ONLY,
     RUNNERS,
     Meta,
     Meter,
@@ -21,14 +22,17 @@ from pa_sakha_evals.gate import (
     Requests,
     Run,
     Suite,
+    check_retryable,
     compare,
     failed,
+    filled,
     measure,
     merged,
     p95,
     read_run,
     requests_of,
     save_baseline,
+    starved,
     summary,
     tolerance,
     write_run,
@@ -401,6 +405,60 @@ async def test_a_suite_that_raises_is_left_out_and_the_rest_is_kept(
     assert set(now.meta.datasets) == {"decider"} and kept == [{"decider"}]
     assert CRASHED == {"dumps": "RuntimeError: our own bug"}
     CRASHED.clear()
+
+
+async def test_a_retry_runs_only_the_cases_that_got_no_answer_and_fills_them_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    usage = RequestUsage(input_tokens=500, output_tokens=50)
+    busy = {"on": True}
+    asked = {"n": 0}
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        asked["n"] += 1
+        if busy["on"] and asked["n"] in (2, 3):  # two of the cases meet a rate limit
+            raise ModelHTTPError(429, "flash-lite", {"error": "busy"})
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, {"needs_agent": False})],
+            usage=usage,
+            model_name="flash-lite",
+        )
+
+    model = FunctionModel(respond, model_name="flash-lite")
+    first = await measure(lambda tier: model, load_registry(), suites=["decider"], trials=1)
+    gaps = starved(first)
+    assert gaps == {("decider", 0): frozenset({"r01", "r02"})}
+
+    busy["on"], asked["n"] = False, 0
+    monkeypatch.setattr("pa_sakha_evals.gate.ONLY", gaps)
+    again = await measure(lambda tier: model, load_registry(), suites=["decider"], trials=1)
+    assert [o.case for o in again.outcomes] == ["r01", "r02"] and asked["n"] == 2
+    whole = filled(first, again)
+    assert [o.case for o in whole.outcomes] == [o.case for o in first.outcomes]
+    assert not starved(whole) and whole.meta.retried == 2
+    assert whole.meta.commit == first.meta.commit  # the same measurement, completed
+    was, more = first.requests["decider"], again.requests["decider"]
+    assert whole.requests["decider"].count == was.count + more.count
+    assert whole.requests["decider"].served == {"flash-lite": was.count + more.count}
+    # Answered cases keep the answer they had: nothing is run twice to get a better one.
+    kept = {o.case: o for o in first.outcomes if o.case not in ("r01", "r02")}
+    assert all(o == kept[o.case] for o in whole.outcomes if o.case in kept)
+
+
+def test_a_retry_never_mixes_two_trees_or_datasets() -> None:
+    gap = Outcome(suite="dumps", case="d0", cluster="d0", trial=0,
+                  counts={"correct": 0.0, "stored": 0.0, "errors": 1.0})  # fmt: skip
+    earlier = run([gap], datasets={"dumps": "d0"}, trials=1)
+    check_retryable(earlier, "c", {"dumps": "d0"})
+    with pytest.raises(Refused, match="the tree is now at"):
+        check_retryable(earlier, "c2", {"dumps": "d0"})
+    with pytest.raises(Refused, match="dataset changed"):
+        check_retryable(earlier, "c", {"dumps": "d1"})
+    persona = gap.model_copy(update={"suite": "membench"})
+    with pytest.raises(Refused, match="cannot be retried case by case"):
+        check_retryable(run([persona], trials=1), "c", DATASETS)
+    assert ONLY == {}  # an ordinary run filters nothing
 
 
 def test_a_rate_limit_failure_names_its_quota() -> None:

@@ -38,3 +38,10 @@ Option 3, as specified in [report 14 section 11](../research/14-evals-and-testin
 - About USD 400 to 700 a month in model calls during active development, and about 30 to 35 hours of founder labelling, persona writing and recording over six weeks.
 - The founder's labels define "good"; they must be revisited monthly for judge drift.
 - Simulated users rank variants but overstate engagement; absolute simulated scores are never read as retention.
+
+## Since acceptance (2026-10-01)
+
+- The free keys are shared (A-31), so the gate runs single trials; a run is a baseline only when the first model answered at least 80% of its requests and at most 5% of its cases got no answer.
+- `--retry` completes a run by running again only the cases that got no model answer, on the same tree and datasets; an answered case is never run twice ([report 21 section 3.1](../research/21-evals-under-rate-limits.md)).
+- One trial cannot carry the absolute bars at the 1% level: 60 safe of 60 bounds the unsafe rate near 6% (report 21 section 3.5).
+  The three-trial baseline stays the requirement; pooling single trials across days is the proposed road to it ([open questions](../plan/open-questions.md) Q-44).

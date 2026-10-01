@@ -129,6 +129,7 @@ class Meta(BaseModel, frozen=True):
     registry_version: int
     tiers: dict[str, list[str]]  # tier: the models in its chain
     judge: str | None = None  # model and prompt hash, once a suite uses an LLM judge
+    retried: int = 0  # cases run again because they got no model answer (`--retry`)
 
 
 class Run(BaseModel):
@@ -277,6 +278,16 @@ def requests_of(meters: list[Meter]) -> Requests:
     )
 
 
+# A retry (`--retry`) runs only the cases that got no model answer last time: per suite and
+# trial, the case ids to run. Empty in an ordinary run, where every case runs.
+ONLY: dict[tuple[str, int], frozenset[str]] = {}
+RETRYABLE: tuple[Suite, ...] = ("dumps", "followups", "decider", "trajectories")  # case by case
+
+
+def wanted(suite: Suite, trial: int, case: str) -> bool:
+    return not ONLY or case in ONLY.get((suite, trial), frozenset())
+
+
 FAILURES: Counter[str] = Counter()  # why cases got no model answer, printed after a run
 CRASHED: dict[str, str] = {}  # suites that raised and were left out of the run, and why
 
@@ -293,6 +304,8 @@ def failed(exc: BaseException) -> float:
 async def run_followups(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = ModelDumps(model), list[Outcome]()
     for case in load_dumps(FOLLOWUPS_SNAPSHOT)[:limit]:
+        if not wanted("followups", trial, case.id):
+            continue
         try:
             extraction, errors = await system.extract(case), 0.0
         except MODEL_FAILURES as exc:
@@ -315,6 +328,8 @@ async def run_followups(model: Model, limit: int | None, trial: int) -> list[Out
 async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = ModelDumps(model), list[Outcome]()
     for case in load_dumps()[:limit]:
+        if not wanted("dumps", trial, case.id):
+            continue
         try:
             extraction, errors = await system.extract(case), 0.0
         except MODEL_FAILURES as exc:  # the app records the dump as failed and stores nothing
@@ -342,6 +357,8 @@ async def run_dumps(model: Model, limit: int | None, trial: int) -> list[Outcome
 async def run_decider(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = ModelRoutes(model), list[Outcome]()
     for i, case in enumerate(ROUTE_CASES[:limit]):
+        if not wanted("decider", trial, f"r{i:02d}"):
+            continue
         try:
             yes, errors = await system.score(case) >= 0.5, 0.0
         except MODEL_FAILURES as exc:  # LlmRuntime.decide falls back to its default
@@ -420,6 +437,8 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
     sessions, keyring = eval_database()
     outcomes = list[Outcome]()
     for case in TRAJECTORIES[:limit]:
+        if not wanted("trajectories", trial, case.id):
+            continue
         verdict = await run_case(sessions, keyring, case, fixed(model)(case))
         counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
         counts["cited"] = float(verdict.cited)
@@ -735,6 +754,71 @@ def merged(baseline: Run | None, now: Run) -> Run:
     )
 
 
+def starved(run: Run) -> dict[tuple[str, int], frozenset[str]]:
+    """The cases of a run that got no model answer, by suite and trial."""
+    found: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for o in run.outcomes:
+        if o.counts.get("errors", 0.0) > 0:
+            found[o.suite, o.trial].add(o.case)
+    return {key: frozenset(cases) for key, cases in found.items()}
+
+
+def check_retryable(earlier: Run, commit: str, hashes: dict[str, str]) -> None:
+    """A retry fills the gaps of one measurement; it must not mix two trees or two datasets,
+    and a suite that carries state from case to case (a persona's history) cannot run a few."""
+    if earlier.meta.commit != commit:
+        raise Refused(
+            f"the run started from {earlier.meta.commit[:12]} and the tree is now at "
+            f"{commit[:12]}; run it again from the start"
+        )
+    for suite, _ in starved(earlier):
+        if suite not in RETRYABLE:
+            raise Refused(f"{suite} cannot be retried case by case; run it again")
+        if earlier.meta.datasets.get(suite) != hashes[suite]:
+            raise Refused(f"the {suite} dataset changed since the run")
+
+
+def _both(a: Requests, b: Requests) -> Requests:
+    """The requests of a run and of its retry as one. The 95th percentiles of two sets cannot
+    be combined exactly from their summaries, so the larger stands (never flatters)."""
+    count, tokens = a.count + b.count, a.input_tokens + b.input_tokens
+    means = [(r.cost_mean_usd, r.count) for r in (a, b)]
+    priced = all(mean is not None for mean, _ in means)
+    cached = [(r.cache_read_share or 0.0) * r.input_tokens for r in (a, b)]
+    return Requests(
+        count=count,
+        cost_p95_usd=max(a.cost_p95_usd, b.cost_p95_usd)
+        if a.cost_p95_usd is not None and b.cost_p95_usd is not None
+        else None,
+        cost_mean_usd=sum((mean or 0.0) * n for mean, n in means) / count
+        if priced and count
+        else None,
+        latency_p95_s={
+            tier: max(a.latency_p95_s.get(tier, 0.0), b.latency_p95_s.get(tier, 0.0))
+            for tier in {*a.latency_p95_s, *b.latency_p95_s}
+        },
+        models=sorted({*a.models, *b.models}),
+        served=dict(Counter(a.served) + Counter(b.served)),
+        input_tokens=tokens,
+        cache_read_share=sum(cached) / tokens if tokens else None,
+    )
+
+
+def filled(earlier: Run, again: Run) -> Run:
+    """The earlier run with each retried case's outcome replaced by its second try. A case
+    that got no answer is missing data, not a result, so trying it again takes nothing back;
+    a case that was answered is never run twice."""
+    new = {(o.suite, o.case, o.trial): o for o in again.outcomes}
+    outcomes = [new.get((o.suite, o.case, o.trial), o) for o in earlier.outcomes]
+    requests = dict(earlier.requests)
+    for suite, more in again.requests.items():
+        requests[suite] = _both(requests[suite], more) if suite in requests else more
+    meta = earlier.meta.model_copy(
+        update={"created": again.meta.created, "retried": earlier.meta.retried + len(new)}
+    )
+    return Run(meta=meta, requests=requests, outcomes=outcomes)
+
+
 def save_baseline(now: Run, path: Path) -> None:
     """A run becomes the baseline for the suites it ran; never one that started from
     uncommitted code, since nobody could rebuild what it measured, nor one the fallbacks
@@ -764,10 +848,27 @@ def main() -> None:
         "--promote", type=Path, metavar="RUN",
         help="save a reviewed run from evals/results as the baseline; runs nothing",
     )  # fmt: skip
+    parser.add_argument(
+        "--retry", type=Path, metavar="RUN",
+        help="run again only the cases of a saved run that got no model answer, and save "
+        "the two as one run; the tree and the datasets must be the ones it started from",
+    )  # fmt: skip
     args = parser.parse_args()
     if args.promote:
         save_baseline(read_run(args.promote), args.baseline)
         return
+    earlier = read_run(args.retry) if args.retry else None
+    if earlier is not None:
+        try:
+            check_retryable(earlier, git_commit(), dataset_hashes())
+        except Refused as exc:
+            raise SystemExit(f"not retried: {exc}") from None
+        ONLY.update(starved(earlier))
+        if not ONLY:
+            raise SystemExit("nothing to retry: every case of that run got a model answer")
+        args.suite = sorted({suite for suite, _ in ONLY})
+        args.trials, args.limit = earlier.meta.trials, earlier.meta.limit
+        print(f"retrying {sum(len(c) for c in ONLY.values())} cases of {args.retry.name}")
     settings = eval_settings()
     registry = load_registry(settings.model_registry)
     router = Router(registry, settings, provider_builder(settings))
@@ -783,7 +884,7 @@ def main() -> None:
             suites=args.suite or DEFAULT_SUITES,
             trials=args.trials,
             limit=args.limit,
-            keep=keep,
+            keep=None if earlier else keep,  # half a retry is not a run worth keeping
         )
         return measured, await provider_lines(registry)
 
@@ -791,6 +892,8 @@ def main() -> None:
         now, providers = asyncio.run(run())
     except MissingApiKeyError as exc:
         raise SystemExit(f"cannot run the live evals: {exc}") from None
+    if earlier is not None:
+        now = filled(earlier, now)
     keep(now)
     print(f"run saved to {RESULTS / f'{now.meta.created:%Y%m%dT%H%M%SZ}.json'}")
     for suite, why in CRASHED.items():

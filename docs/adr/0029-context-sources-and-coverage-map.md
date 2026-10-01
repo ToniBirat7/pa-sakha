@@ -59,8 +59,14 @@ Rules that go with it:
 ## As built (2026-10-01)
 
 The coverage map's first version: `pa_sakha_core.coverage`, `GET /v1/memory/coverage`, a section on the web and Android memory screens and the read-only `what_sakha_sees` tool.
-Its areas are the ones the store can tell apart by structure (calendar, files and pages, goals, routines, tasks, people, about you) plus the six it does not look at; facts are not yet sorted into life areas, because extraction does not label them.
+Its areas come from structure (calendar, files and pages, goals, routines, tasks, people) and from the life area a fact about the person carries: work, learning, health, money, home, relationships, community, interests, or other ([report 22 section 1](../research/22-life-areas-and-extraction-schema.md)).
+Home is the place and the household; relationships is the person's own ties and duties; community is faith, festivals and groups.
+The chat's remember tool labels a fact with one of the nine; a fact without a label, or one that fits none, counts under "About you".
+Health, money and faith lines give a count and nothing else.
+Facts read from captures are not labelled yet: the label was tried as a field of the extraction call and taken out, since two trials could not show it was free and a paired test is more than the keys carry; it will be made in a step of its own on the memory queue ([report 22 section 3](../research/22-life-areas-and-extraction-schema.md)).
+Whether nine is the right list is the founder's ([open questions](../plan/open-questions.md) Q-45).
 The planner does not get the map in its prompt yet; chat reads it through the tool.
+The trajectories suite has the first "does not assume" cases: four requests that lean on an area a new user never spoke about, where asking or saying so passes and a made-up figure fails.
 
 ## Consequences
 

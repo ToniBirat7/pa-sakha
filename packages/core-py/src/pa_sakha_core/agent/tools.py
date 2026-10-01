@@ -38,7 +38,7 @@ from pa_sakha_core.life import (
     outline,
     parent_kind,
 )
-from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
 from pa_sakha_core.memory.text import normalize
@@ -100,7 +100,12 @@ class RememberFact(BaseModel):
     subject: str = Field(max_length=100, description='"me" for the user, or a name')
     predicate: str = Field(max_length=100)
     value: str = Field(max_length=500)
-    domain: str = Field(default="general", max_length=40)
+    domain: Area = Field(
+        default="other",
+        description="The part of the user's life it is about. home: the place and the "
+        "household; relationships: their own ties and duties to people; community: faith, "
+        "festivals, groups; other: none fits",
+    )
     sensitivity: Sensitivity = "low"
 
 

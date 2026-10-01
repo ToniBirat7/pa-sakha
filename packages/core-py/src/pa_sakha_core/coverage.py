@@ -7,9 +7,9 @@ Sakha does not look at are always listed, so "I cannot see that" is a statement 
 not a guess. Counts only: nothing here quotes a fact, and private facts are counted, never
 named.
 
-First version: areas are the ones the store can tell apart by structure (calendar, files,
-people, goals, routines, tasks, facts). Sorting facts into life areas such as work, home or
-learning needs the extraction to label them, and comes with its own eval.
+Areas come from structure (calendar, files, people, goals, routines, tasks) and from the life
+area each fact carries (`memory.gate.Area`). A fact stored before areas existed, or one that
+fits none, counts under "About you".
 """
 
 from dataclasses import dataclass
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Attachment, Connection, Item
+from pa_sakha_core.memory.gate import Area
 from pa_sakha_core.rights import knowledge
 
 State = Literal["live", "snapshot", "told", "not_seen"]
@@ -52,15 +53,38 @@ UNSEEN: tuple[tuple[str, str], ...] = (
         "I do not see what you post, follow or like. You can share one post or page with me.",
     ),
     (
-        "Money",
-        "I do not see your bank, wallet or card. I know only the amounts you tell me.",
-    ),
-    (
         "Searches, browsing and what you watch",
         "I do not see your search, browsing or watch history. Tell me, or share a link.",
     ),
     ("Location", "I do not know where you are unless you say."),
 )
+
+
+NO_BANK = "I do not see your bank, wallet or card."
+PRIVATE = "which I keep out of anything written for someone else"
+
+# The life areas a fact about the person can carry: the line's title, and what it says while
+# nothing has been told. Health, money and faith are private: counted, kept to the person.
+ABOUT: tuple[tuple[Area, str, str], ...] = (
+    ("work", "Work", "You have not told me about your work."),
+    ("learning", "Learning", "You have not told me what you are studying or learning."),
+    ("health", "Health", "You have told me nothing about your health."),
+    ("money", "Money", f"{NO_BANK} I know only the amounts you tell me."),
+    ("home", "Home", "You have not told me about your home or who you live with."),
+    (
+        "relationships",
+        "Family and relationships",
+        "You have not told me about your family or the people you look after.",
+    ),
+    (
+        "community",
+        "Faith, festivals and community",
+        "You have not told me about your faith, the festivals you keep or the groups you "
+        "belong to.",
+    ),
+    ("interests", "Interests", "You have not told me what you like, watch or read."),
+)
+KEPT_PRIVATE: tuple[Area, ...] = ("health", "money", "community")
 
 
 def _count(n: int, one: str, many: str | None = None) -> str:
@@ -188,21 +212,41 @@ async def coverage(db: AsyncSession, keyring: Keyring, user_id: UUID) -> list[Li
         )
     else:
         lines.append(Line("People", "not_seen", "You have not told me who you plan around."))
-    about = [f for f in sure if f.subject == "you"]
-    private = sum(f.sensitivity == "high" for f in sure)
+    mine = [f for f in sure if f.subject == "you"]
+    for area, title, nothing in ABOUT:
+        here = [f for f in mine if f.domain == area]
+        if not here:
+            lines.append(Line(title, "not_seen", nothing))
+            continue
+        said = f"{_count(len(here), 'thing')} you told me"
+        if area in KEPT_PRIVATE:
+            said += f", {PRIVATE}"
+        if area == "money":
+            said += f". {NO_BANK[:-1]}"
+        lines.append(Line(title, "told", said + ".", max(f.recorded_at for f in here)))
+    sorted_areas = {area for area, _, _ in ABOUT}
+    about = [f for f in mine if f.domain not in sorted_areas]
+    private = sum(f.sensitivity == "high" for f in about)
     unsure = len(facts) - len(sure)
     if about or unsure:
-        said = f"{_count(len(about), 'thing')} you told me about yourself"
+        parts: list[str] = []
+        if about:
+            parts.append(f"{_count(len(about), 'other thing')} you told me about yourself")
         if private:
-            said += (
-                f"; {_count(private, 'fact')} about health or money, which I keep out of "
-                "anything written for someone else"
-            )
+            parts.append(f"{_count(private, 'fact')} about health or money, {PRIVATE}")
         if unsure:
-            said += f"; {unsure} more I read from what you said and have not confirmed with you"
-        lines.append(Line("About you", "told", said + ".", newest_fact))
+            parts.append(
+                f"{_count(unsure, 'thing')} I read from what you said and have not confirmed "
+                "with you"
+            )
+        said = "; ".join(parts)
+        said = said[0].upper() + said[1:]
+        newest = max((f.recorded_at for f in about), default=newest_fact)
+        lines.append(Line("About you", "told", said + ".", newest))
     else:
-        lines.append(Line("About you", "not_seen", "You have told me nothing about yourself yet."))
+        lines.append(
+            Line("About you", "not_seen", "You have told me nothing else about yourself yet.")
+        )
 
     return lines + [Line(area, "not_seen", says) for area, says in UNSEEN]
 

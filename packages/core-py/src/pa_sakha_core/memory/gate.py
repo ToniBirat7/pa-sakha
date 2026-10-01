@@ -9,7 +9,7 @@ wait for confirmation unless they are confident and not sensitive.
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, model_validator
@@ -18,6 +18,16 @@ from pa_sakha_core.db.models import EntityType, FactKind, FactStatus, Scope, Tru
 from pa_sakha_core.safety import is_sensitive
 
 Sensitivity = Literal["low", "medium", "high"]
+# The parts of a life a fact about the person can belong to (ADR 0029, report 22). The
+# coverage map sorts by them, so an area nobody has spoken about shows as not seen instead of
+# being guessed at. Home is the place and the household; relationships is the person's own
+# ties and duties; community is faith, festivals and groups. Health or money wins when a body
+# or an amount is the point of the sentence.
+Area = Literal[
+    "work", "learning", "health", "money", "home", "relationships", "community", "interests",
+    "other",
+]  # fmt: skip
+AREAS: tuple[str, ...] = get_args(Area)
 USER_TRUST: frozenset[str] = frozenset({"user_direct", "user_confirmed"})
 UNTRUSTED: frozenset[str] = frozenset({"connector", "external"})
 TRUST_RANK: dict[str, int] = {
