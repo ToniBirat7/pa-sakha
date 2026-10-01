@@ -67,6 +67,21 @@ async fn sign_in_confirm_and_capture_against_the_api() {
         (dump.status.as_str(), dump.message.as_str()),
         ("queued", "Got it.")
     );
+    let stored = api
+        .upload(
+            &tokens.access_token,
+            "plan.txt",
+            b"Idea: a podcast about local food.".to_vec(),
+            "text/plain",
+            true,
+            "Asia/Kathmandu",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (stored.pages, stored.status.as_str(), stored.queued),
+        (1, "extracted", true)
+    );
     let renewed = api.refresh(&tokens.refresh_token).await.unwrap();
     assert_ne!(renewed.refresh_token, tokens.refresh_token);
 }

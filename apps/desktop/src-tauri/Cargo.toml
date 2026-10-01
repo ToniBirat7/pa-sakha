@@ -18,10 +18,10 @@ tauri = { version = "=2.12.0", features = ["tray-icon"] }
 tauri-plugin-autostart = "=2.6.0"
 tauri-plugin-global-shortcut = "=2.4.0"
 tauri-plugin-opener = "=2.6.0"
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt"] }
+tokio = { version = "1", features = ["fs", "net", "io-util", "time", "sync", "macros", "rt"] }
 sha2 = "0.11"
 base64 = "0.23"
 rand = "0.10"
@@ -34,3 +34,7 @@ thiserror = "2"
 codegen-units = 1
 lto = true
 strip = true
+
+# Dependencies build without debug info: the debug target directory is about half the size.
+[profile.dev.package."*"]
+debug = false

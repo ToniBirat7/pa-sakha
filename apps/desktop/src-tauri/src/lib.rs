@@ -22,12 +22,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
-use api::{Api, ApiError, Dump};
+use api::{Api, ApiError, Dump, Stored, document_type};
 use settings::{DEFAULT_HOTKEY, Settings, parse_hotkey};
 
 const VAULT: &str = "app.pasakha.desktop";
 const PILL: &str = "pill";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024; // the API's limit (ADR 0025)
 
 fn api_url() -> &'static str {
     option_env!("PA_SAKHA_API_URL").unwrap_or("http://127.0.0.1:8000")
@@ -221,6 +222,45 @@ async fn capture(text: String, state: State<'_, AppState>) -> Result<Dump, Strin
     }
 }
 
+/// A file dropped on the pill: read here, sent with the token the webview never sees.
+#[tauri::command]
+async fn upload(path: String, mine: bool, state: State<'_, AppState>) -> Result<Stored, String> {
+    let path = PathBuf::from(path);
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("That file has no name Sakha can read.")?
+        .to_string();
+    let mime = document_type(&name).ok_or("PDF, Word, text or Markdown files for now.")?;
+    let size = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| e.to_string())?
+        .len();
+    if size > MAX_FILE_BYTES {
+        return Err("Files up to 10 MB for now.".into());
+    }
+    let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
+    let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    let mut session = state.session.lock().await;
+    let token = access(&state, &mut session).await.map_err(message)?;
+    match state
+        .api
+        .upload(&token, &name, bytes.clone(), mime, mine, &zone)
+        .await
+    {
+        Err(ApiError::Unauthorized) => {
+            session.access = None;
+            let token = access(&state, &mut session).await.map_err(message)?;
+            state
+                .api
+                .upload(&token, &name, bytes, mime, mine, &zone)
+                .await
+                .map_err(message)
+        }
+        other => other.map_err(message),
+    }
+}
+
 #[tauri::command]
 async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     {
@@ -361,6 +401,7 @@ pub fn run() {
             sign_in,
             confirm_adult,
             capture,
+            upload,
             sign_out,
             hide
         ])

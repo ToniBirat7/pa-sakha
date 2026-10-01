@@ -44,6 +44,27 @@ pub struct Dump {
     pub message: String,
 }
 
+/// A file kept by Sakha (ADR 0025): the user's own is sorted like a dump.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Stored {
+    pub id: String,
+    pub pages: u32,
+    pub status: String,
+    pub queued: bool,
+}
+
+/// The file types v1 reads, by extension: PDF with a text layer, Word, plain text, Markdown.
+pub fn document_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" => Some("application/pdf"),
+        "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "txt" => Some("text/plain"),
+        "md" => Some("text/markdown"),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct Authorized {
     url: String,
@@ -174,6 +195,32 @@ impl Api {
         Self::json(response).await
     }
 
+    pub async fn upload(
+        &self,
+        access: &str,
+        name: &str,
+        bytes: Vec<u8>,
+        mime: &str,
+        mine: bool,
+        timezone: &str,
+    ) -> Result<Stored, ApiError> {
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(name.to_string())
+            .mime_str(mime)?;
+        let form = reqwest::multipart::Form::new()
+            .part("file", part)
+            .text("mine", mine.to_string())
+            .text("timezone", timezone.to_string());
+        let response = self
+            .http
+            .post(self.url("/v1/documents"))
+            .bearer_auth(access)
+            .multipart(form)
+            .send()
+            .await?;
+        Self::json(response).await
+    }
+
     pub async fn sign_out(&self, access: &str) {
         let _ = self
             .http
@@ -181,5 +228,19 @@ impl Api {
             .bearer_auth(access)
             .send()
             .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::document_type;
+
+    #[test]
+    fn only_the_types_v1_reads_are_sent() {
+        assert_eq!(document_type("Plan.PDF"), Some("application/pdf"));
+        assert_eq!(document_type("notes.md"), Some("text/markdown"));
+        assert!(document_type("letter.docx").is_some_and(|t| t.contains("wordprocessingml")));
+        assert_eq!(document_type("photo.heic"), None);
+        assert_eq!(document_type("no-extension"), None);
     }
 }

@@ -1,7 +1,8 @@
 import { Button, CapturePill } from '@pa-sakha/ui'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { acceleratorFrom, native, type Status, viewFor } from './native'
+import { acceleratorFrom, fileName, keptNote, native, type Status, viewFor } from './native'
 
 const SHOWN_FOR_MS = 1200
 
@@ -11,7 +12,11 @@ export function Pill() {
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [dropped, setDropped] = useState<string | null>(null) // the path of a file to keep
+  const [mine, setMine] = useState(false)
+  const [over, setOver] = useState(false)
   const recorder = useRef<HTMLDivElement>(null)
+  const keeper = useRef<HTMLDivElement>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -26,6 +31,7 @@ export function Pill() {
     const shown = listen('pill-shown', () => {
       setNote('')
       setRecording(false)
+      setDropped(null)
       void refresh()
     })
     const hotkey = listen('pill-hotkey', () => {
@@ -33,15 +39,27 @@ export function Pill() {
       setRecording(true)
       void refresh()
     })
+    const drop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      setOver(payload.type === 'enter' || payload.type === 'over')
+      if (payload.type !== 'drop' || payload.paths.length === 0) return
+      setDropped(payload.paths[0] ?? null)
+      setMine(false)
+      setNote(payload.paths.length > 1 ? 'One file at a time: this is the first.' : '')
+    })
     return () => {
       void shown.then((stop) => stop())
       void hotkey.then((stop) => stop())
+      void drop.then((stop) => stop())
     }
   }, [refresh])
 
   useEffect(() => {
     if (recording) recorder.current?.focus()
   }, [recording])
+
+  useEffect(() => {
+    if (dropped) keeper.current?.focus() // so Enter keeps the file and Esc lets it go
+  }, [dropped])
 
   const record = async (event: KeyboardEvent<HTMLDivElement>) => {
     event.preventDefault()
@@ -93,15 +111,38 @@ export function Pill() {
     }
   }
 
+  const keep = async () => {
+    if (!dropped || busy) return
+    setBusy(true)
+    setNote('')
+    try {
+      setNote(keptNote(await native.upload(dropped, mine)))
+      setDropped(null)
+      setTimeout(() => {
+        setNote('')
+        void native.hide()
+      }, SHOWN_FOR_MS)
+    } catch (e) {
+      setNote(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (recording) void record(event)
-    else if (event.key === 'Escape') void native.hide()
+    else if (dropped && event.key === 'Enter' && !(event.target instanceof HTMLButtonElement))
+      void keep()
+    else if (event.key !== 'Escape') return
+    else if (dropped) setDropped(null)
+    else void native.hide()
   }
 
   const view = viewFor(status)
+  const capturing = !recording && view === 'capture'
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape anywhere in the pill tucks it away
-    <div className="pill" onKeyDown={onKey}>
+    <div className={over && capturing ? 'pill pill-over' : 'pill'} onKeyDown={onKey}>
       {recording ? (
         <div className="pill-row pill-recorder" ref={recorder} tabIndex={-1}>
           <span>Press the new shortcut for Sakha. Esc keeps {status?.hotkey}.</span>
@@ -127,11 +168,23 @@ export function Pill() {
           </Button>
         </div>
       ) : null}
-      {!recording && view === 'capture' ? (
+      {capturing && dropped ? (
+        <div className="pill-row pill-recorder" ref={keeper} tabIndex={-1}>
+          <span className="pill-file">{fileName(dropped)}</span>
+          <label className="pill-check">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+            <span>I wrote this</span>
+          </label>
+          <Button disabled={busy} onClick={() => void keep()}>
+            {busy ? 'Keeping' : 'Keep'}
+          </Button>
+        </div>
+      ) : null}
+      {capturing && !dropped ? (
         <CapturePill
           onSubmit={send}
           busy={busy}
-          placeholder="What's on your mind? Enter sends, Esc hides."
+          placeholder="What's on your mind? Enter sends, Esc hides. Drop a file to keep it."
         />
       ) : null}
       {note ? (

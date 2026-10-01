@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceleratorFrom, viewFor } from './native'
+import { acceleratorFrom, fileName, keptNote, viewFor } from './native'
 
 const status = (signed_in: boolean, adult: boolean) => ({
   signed_in,
@@ -41,5 +41,20 @@ describe('a key press becomes the shortcut Rust parses', () => {
     expect(acceleratorFrom(press('ControlLeft', { ctrl: true }))).toBeNull()
     expect(acceleratorFrom(press('ShiftRight', { shift: true }))).toBeNull()
     expect(acceleratorFrom(press('MetaLeft', { meta: true }))).toBeNull()
+  })
+})
+
+describe('a dropped file', () => {
+  it('is named by the last part of its path on any system', () => {
+    expect(fileName('/home/me/Plan 2026.pdf')).toBe('Plan 2026.pdf')
+    expect(fileName('C:\\Users\\me\\notes.md')).toBe('notes.md')
+    expect(fileName('letter.docx')).toBe('letter.docx')
+  })
+  it('is reported by what Sakha could do with it', () => {
+    const stored = { id: '1', pages: 1, status: 'extracted', queued: true }
+    expect(keptNote(stored)).toBe('Kept. Sakha is sorting it.')
+    expect(keptNote({ ...stored, queued: false })).toBe('Kept. Ask about it in chat.')
+    expect(keptNote({ ...stored, status: 'no_text', queued: false })).toMatch(/scans/)
+    expect(keptNote({ ...stored, status: 'failed', queued: false })).toMatch(/could not read/)
   })
 })
