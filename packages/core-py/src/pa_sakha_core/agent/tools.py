@@ -2,7 +2,8 @@
 
 Deleting is `sensitive` (per-action approval) even for the user's own data; adding and
 completing items and remembering a fact are reversible writes; searching and listing are
-read-only. Schemas are pinned by hash in tests.
+read-only. A step Sakha thinks of toward a goal is a `suggest` write: it is added only when
+the person approves it (ADR 0024). Schemas are pinned by hash in tests.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -11,9 +12,10 @@ from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.db.keyring import Keyring
@@ -21,10 +23,18 @@ from pa_sakha_core.db.models import Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import document_text, list_documents
 from pa_sakha_core.dump.extract import ItemContent, load_done, load_items, local_due
-from pa_sakha_core.life import LifeRuleError, add_life_item, check_parent, outline, parent_kind
+from pa_sakha_core.life import (
+    LifeRuleError,
+    add_life_item,
+    check_parent,
+    check_recurrence,
+    outline,
+    parent_kind,
+)
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
+from pa_sakha_core.safety import normalize
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
 
@@ -65,6 +75,16 @@ class AddGoal(BaseModel):
     )
 
 
+class SuggestStep(BaseModel):
+    parent_id: UUID = Field(description="The goal or project it serves, from the outline")
+    kind: Literal["project", "milestone", "routine", "task"] = "task"
+    title: str = Field(max_length=200)
+    by: str | None = Field(default=None, description="Local ISO date it should be done by")
+    recurrence: str | None = Field(
+        default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
+    )
+
+
 class CompleteItem(BaseModel):
     item_id: UUID
 
@@ -99,8 +119,14 @@ DOCUMENT_CHARS = 8_000  # of one document's text, into one turn
 
 
 def user_tools(
-    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, timezone: str
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    timezone: str,
+    *,
+    now: datetime | None = None,
 ) -> list[Tool[Any]]:
+    """`now` is the turn's clock, for what is checked against today; the wall clock if None."""
     zone = ZoneInfo(timezone)
 
     async def search_memory(args: SearchMemory) -> str:
@@ -170,6 +196,59 @@ def user_tools(
                      content=await sealer.seal("items", item_id, content))
             )  # fmt: skip
         return f"Added [item {item_id}]."
+
+    async def step_fits(args: SuggestStep) -> str | None:
+        """Why a suggested step cannot be added as it stands; None when it can."""
+        by, _ = local_due(args.by, zone)
+        if args.by and by is None:
+            return "not a date"
+        today = (now or datetime.now(UTC)).astimezone(zone)
+        async with user_session(sessions, user_id) as db:
+            parent = await db.get(Item, args.parent_id)
+            if parent is None or parent.status != "open":
+                return "no such open goal or project"
+            try:
+                check_parent(args.kind, parent.kind)
+                if args.recurrence is not None:
+                    if args.kind != "routine":
+                        raise LifeRuleError("only a routine repeats")
+                    check_recurrence(args.recurrence, today)
+            except LifeRuleError as exc:
+                return str(exc)
+            if by is not None and by.astimezone(zone).date() < today.date():
+                return "that date has passed"
+            if by is not None and parent.target_at is not None and by > parent.target_at:
+                return (
+                    "later than what it serves, which is meant for "
+                    f"{parent.target_at.astimezone(zone):%Y-%m-%d}"
+                )
+            sealer = Sealer(db, keyring, user_id)
+            under = await db.scalars(
+                select(Item).where(Item.parent_id == parent.id, Item.status == "open")
+            )
+            there = [
+                (await sealer.open(ItemContent, "items", i.id, i.content)).title for i in under
+            ]
+            waiting = [
+                str(card.args.get("title", ""))
+                for card in await pending_actions(db, keyring, user_id)
+                if card.tool == "suggest_step"
+                and str(card.args.get("parent_id", "")).lower() == str(args.parent_id)
+            ]
+        title = normalize(args.title)
+        if any(normalize(t) == title for t in there):
+            return "already under it"
+        if any(normalize(t) == title for t in waiting):
+            return "already suggested and waiting for the user"
+        return None
+
+    async def suggest_step(args: SuggestStep) -> str:
+        if args.kind == "task":
+            return await add_item(AddItem(title=args.title, due=args.by, parent_id=args.parent_id))
+        return await add_goal(
+            AddGoal(kind=args.kind, title=args.title, parent_id=args.parent_id, target=args.by,
+                    recurrence=args.recurrence)
+        )  # fmt: skip
 
     async def complete_item(args: CompleteItem) -> str:
         async with user_session(sessions, user_id) as db:
@@ -244,6 +323,10 @@ def user_tools(
         Tool("add_goal", "Add a vision, value, goal, project, milestone or routine the user "
              "stated, under what it serves.", "write_own", frozenset({"user_data"}), AddGoal,
              add_goal),
+        Tool("suggest_step", "Suggest one step toward a goal or project the user has: a "
+             "project, milestone, routine or task under it. For your own ideas, which wait for "
+             "the user's approval; what the user stated goes in with add_goal or add_item.",
+             "suggest", frozenset({"user_data"}), SuggestStep, suggest_step, check=step_fits),
         Tool("complete_item", "Mark one of the user's items done.", "write_own",
              frozenset({"user_data"}), CompleteItem, complete_item),
         Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",

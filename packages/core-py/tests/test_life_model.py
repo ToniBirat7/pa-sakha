@@ -11,6 +11,8 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.guard import Guard, settle
+from pa_sakha_core.agent.policy import Session
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
@@ -209,6 +211,80 @@ async def test_goals_through_the_chat_tools(sessions: Sessions, keyring: Keyring
     )
     async with user_session(sessions, user) as session:
         assert {i.id for i in await subtree(session, goal)} >= {goal, project}
+
+
+async def test_a_step_sakha_suggests_waits_for_the_person(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Sakha's own idea of a step never enters the hierarchy by itself (ADR 0024): it becomes
+    a card, a step that could not be added is refused before a card is made, and the step is
+    added when the person approves it."""
+    user = await create_account(sessions, keyring)
+    now = datetime(2026, 10, 1, 3, 15, tzinfo=UTC)
+    tools = user_tools(sessions, keyring, user, "Asia/Kathmandu", now=now)
+    by_name = {t.name: t for t in tools}
+
+    async def add(**args: object) -> UUID:
+        tool = by_name["add_goal"]
+        reply = await tool.run(tool.args.model_validate(args))
+        return UUID(reply.removeprefix("Added [item ").removesuffix("]."))
+
+    goal = await add(kind="goal", title="Finish the thesis", target="2026-12-15")
+    project = await add(kind="project", title="Chapter 3", parent_id=goal)
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(by_name)))
+
+    async def suggest(parent: UUID = goal, **args: object) -> tuple[str, str]:
+        outcome = await guard.call("suggest_step", {"parent_id": str(parent), **args})
+        return outcome.status, outcome.reason
+
+    draft = await guard.call(
+        "suggest_step",
+        {"parent_id": str(goal), "kind": "milestone", "title": "Full draft to the supervisor",
+         "by": "2026-11-15"},
+    )  # fmt: skip
+    assert draft.status == "pending" and draft.approval_id is not None
+    assert draft.reason == "Sakha's own suggestion: it is added when you approve"
+    async with user_session(sessions, user) as db:
+        assert {i.id for i in await subtree(db, goal)} == {goal, project}  # nothing added yet
+
+    def refused(why: str) -> tuple[str, str]:
+        return "denied", why
+
+    assert await suggest(kind="project", title="chapter 3.") == refused("already under it")
+    assert await suggest(kind="milestone", title="Full draft to the supervisor!") == refused(
+        "already suggested and waiting for the user"
+    )
+    assert await suggest(title="Submit", by="2027-01-10") == refused(
+        "later than what it serves, which is meant for 2026-12-15"
+    )
+    assert await suggest(title="Pick a topic", by="2026-09-01") == refused("that date has passed")
+    assert await suggest(title="Read papers", by="soon") == refused("not a date")
+    assert await suggest(project, kind="project", title="Section 3.1") == refused(
+        "a project cannot sit under a project"
+    )
+    assert await suggest(title="Write daily", recurrence="FREQ=DAILY") == refused(
+        "only a routine repeats"
+    )
+    assert await suggest(uuid7(), title="Anything") == refused("no such open goal or project")
+    step = {"parent_id": str(project), "title": "Outline section 3.1", "by": "2026-10-10"}
+    task = await guard.call("suggest_step", step)
+    assert task.status == "pending" and task.approval_id is not None
+
+    done = await settle(tools, sessions, keyring, user, draft.approval_id, approve=True)
+    assert done.status == "executed"
+    await settle(tools, sessions, keyring, user, task.approval_id, approve=True)
+    async with user_session(sessions, user) as db:
+        under = {i.kind: i for i in await subtree(db, goal) if i.id not in (goal, project)}
+    assert set(under) == {"milestone", "task"}
+    assert under["milestone"].parent_id == goal
+    assert under["milestone"].target_at == datetime(2026, 11, 14, 18, 15, tzinfo=UTC)
+    assert under["task"].parent_id == project
+    assert under["task"].due_at == datetime(2026, 10, 9, 18, 15, tzinfo=UTC)
+
+    # After a crisis turn nothing is suggested either.
+    paused = Guard(tools, sessions, keyring, user, Session(tools=frozenset(by_name), crisis=True))
+    held = await paused.call("suggest_step", {"parent_id": str(goal), "title": "Rest"})
+    assert (held.status, held.reason) == ("denied", "crisis mode: actions are paused")
 
 
 async def test_vision_and_goal_pages_follow_the_hierarchy(

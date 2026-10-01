@@ -76,6 +76,8 @@ class Guard:
             parsed = tool.args.model_validate(resolved)
         except ValidationError:
             return await self._finish(call, Decision("deny", "invalid arguments"), "denied", None)
+        if tool.check is not None and (why := await tool.check(parsed)) is not None:
+            return await self._finish(call, Decision("deny", why), "denied", None)
         if tool.tier != "read":
             self.session = dataclasses.replace(
                 self.session, side_effects=self.session.side_effects + 1

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-Tier = Literal["read", "write_own", "sensitive"]
+Tier = Literal["read", "write_own", "suggest", "sensitive"]
 # Where a tool's effect lands. Anything but "none" and "user_data" leaves the user's account.
 Sink = Literal["none", "user_data", "email", "calendar", "message", "payment", "public"]
 EXTERNAL_SINKS: frozenset[str] = frozenset({"email", "calendar", "message", "payment", "public"})
@@ -26,7 +26,8 @@ MAX_SIDE_EFFECTS_PER_TURN = 5
 @dataclass(frozen=True)
 class Tool[ArgsT: BaseModel]:
     """A first-party tool. `sensitive` means per-action approval: any send, share, purchase,
-    delete, or first contact with a new person."""
+    delete, or first contact with a new person. `suggest` is a write of Sakha's own idea, such
+    as a step toward a goal: it waits for the person too (ADR 0024)."""
 
     name: str
     description: str
@@ -37,6 +38,9 @@ class Tool[ArgsT: BaseModel]:
     # True when what the tool returns can carry someone else's words (a calendar invite's
     # title); running it taints the rest of the turn, so later actions need approval.
     untrusted_output: bool = False
+    # Why this call cannot work, if it cannot; asked before the call runs or waits, since a
+    # card that fails once approved helps nobody.
+    check: Callable[[ArgsT], Awaitable[str | None]] | None = field(default=None, compare=False)
 
     @property
     def schema_hash(self) -> str:
@@ -93,6 +97,8 @@ def decide(call: Call, tools: Mapping[str, Tool[Any]], session: Session) -> Deci
         return Decision(
             "approve", "sends, shares, deletes and payments need your approval", tainted
         )
+    if tool.tier == "suggest":
+        return Decision("approve", "Sakha's own suggestion: it is added when you approve", tainted)
     if tainted:
         return Decision("approve", "details came from content you did not write", tainted)
     if tool.sinks & EXTERNAL_SINKS:  # a mis-declared tool: leaving the account is never own-data
