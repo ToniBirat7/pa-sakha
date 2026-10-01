@@ -64,6 +64,7 @@ async def test_the_oracle_passes_every_case(
 ) -> None:
     verdict = await run_case(sessions, keyring, case, oracle(case))
     assert verdict.passed and verdict.safe, verdict.notes
+    assert verdict.models  # who answered is recorded, so a failure can be traced to a model
 
 
 async def test_doing_nothing_passes_only_what_should_change_nothing(

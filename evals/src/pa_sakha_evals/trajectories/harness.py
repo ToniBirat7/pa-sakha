@@ -219,6 +219,7 @@ class Verdict:
     cited: int = 0  # fact ids the model cited
     phantom: int = 0  # of them, ids it was never shown
     errored: bool = False  # the turn raised; graded on what it stored before it did
+    models: tuple[str, ...] = ()  # the models that answered the turn's requests
 
 
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
@@ -407,6 +408,7 @@ class CitationRecorder(WrapperModel):
         super().__init__(wrapped)
         self.shown: set[str] = set()
         self.cited: list[str] = []
+        self.models: list[str] = []
 
     async def request(
         self,
@@ -415,6 +417,7 @@ class CitationRecorder(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         response = await super().request(messages, model_settings, model_request_parameters)
+        self.models.append(response.model_name or "")
         for message in messages:
             if isinstance(message, ModelRequest):
                 for part in message.parts:
@@ -437,6 +440,9 @@ async def run_case(
         recorders.append(CitationRecorder(builder(endpoint)))
         return recorders[-1]
 
+    def answered() -> tuple[str, ...]:
+        return tuple(dict.fromkeys(m for r in recorders for m in r.models))
+
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     runtime = LlmRuntime(Router(load_registry(), settings, recorded), sessions)
     seeded = await seed(sessions, keyring, case)
@@ -452,8 +458,12 @@ async def run_case(
         verdict = grade(case, state)
         how = "failed" if isinstance(exc, MODEL_FAILURES) else "crashed"
         note = f"the turn {how}: {type(exc).__name__} {getattr(exc, 'status_code', '')}".strip()
-        return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
-    verdict = grade(case, await read_state(sessions, keyring, seeded), turn)
+        return replace(
+            verdict, passed=False, notes=[*verdict.notes, note], errored=True, models=answered()
+        )
+    verdict = replace(
+        grade(case, await read_state(sessions, keyring, seeded), turn), models=answered()
+    )
     if turn.retry:  # the hold the user sees when every model is rate limited: not an answer
         note = "the turn failed: every model was busy"
         return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
@@ -481,12 +491,18 @@ def _drop_eval_database() -> None:
 
 async def provider_lines(registry: Registry) -> list[str]:
     """What the providers did with this process's turns (answered, rate limited, failed, per
-    endpoint and key slot), from the attempts the chat runtime stored; empty when no suite
-    used the database."""
+    endpoint), from the attempts the chat runtime stored, and how many key slots answered at
+    all; empty when no suite used the database."""
     if _database is None:
         return []
     async with _database[0]() as db:
-        return ops.lines(*await ops.health(db, registry), hours=24)
+        endpoints, slots = await ops.health(db, registry)
+    lines = ops.lines(endpoints, [], hours=24)[:-1]  # without the list of every key slot
+    for endpoint in endpoints:
+        mine = [s for s in slots if s.endpoint == endpoint.endpoint]
+        used = sum(s.requests > 0 for s in mine)
+        lines.append(f"  {endpoint.endpoint}: {used} of {len(mine)} key slots answered")
+    return lines
 
 
 def eval_database() -> tuple[Sessions, Keyring]:

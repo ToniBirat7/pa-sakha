@@ -103,6 +103,8 @@ class Outcome(BaseModel, frozen=True):
     group: str = ""  # a SakhaMemBench category
     trial: int
     counts: dict[str, float]
+    notes: list[str] = []  # why a case failed, where the suite says (synthetic cases only)
+    models: list[str] = []  # who answered its requests, where the suite records it
 
 
 class Requests(BaseModel, frozen=True):
@@ -433,6 +435,8 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
                 group=case.scenario.group,
                 trial=trial,
                 counts=counts,
+                notes=verdict.notes,
+                models=list(verdict.models),
             )
         )
     return outcomes
@@ -806,6 +810,10 @@ def main() -> None:
         by = ", ".join(f"{name} {n}" for name, n in Counter(requests.served).most_common())
         print(f"{suite}: answered by {by}")
     print("\n".join(providers))  # of the suites that run chat turns: what limited them
+    for o in now.outcomes:  # each failed case with its reason and who answered, to be read
+        if o.notes:
+            by = f" [{', '.join(o.models)}]" if o.models else ""
+            print(f"{o.suite} {o.case} trial {o.trial}: {'; '.join(o.notes)}{by}")
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
         save_baseline(now, args.baseline)
