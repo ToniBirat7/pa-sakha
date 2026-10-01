@@ -18,6 +18,14 @@
             "title": "Id",
             "type": "string"
           },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Names",
+            "type": "object"
+          },
           "provenance": {
             "additionalProperties": {
               "type": "string"

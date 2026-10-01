@@ -137,11 +137,13 @@ export function RitualCard({
 }
 
 /** ADR 0010: the exact tool and arguments, with the ones from content the user did not write
- * marked, and one tap to approve or reject. */
+ * marked, and one tap to approve or reject. An id is shown as what the API says it stands for
+ * (`names`: a goal, an item, a fact). */
 export function ApprovalCard({
   tool,
   args,
   provenance,
+  names,
   reason,
   tainted,
   onApprove,
@@ -150,6 +152,7 @@ export function ApprovalCard({
   tool: string
   args: Record<string, unknown>
   provenance: Record<string, string>
+  names?: Record<string, string> | undefined
   reason: string
   tainted: boolean
   onApprove: () => void
@@ -179,7 +182,7 @@ export function ApprovalCard({
                 <Badge tone="warning">from content you did not write</Badge>
               ) : null}
             </dt>
-            <dd>{String(value)}</dd>
+            <dd>{names?.[key] ?? String(value)}</dd>
           </div>
         ))}
       </dl>

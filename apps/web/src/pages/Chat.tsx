@@ -103,6 +103,7 @@ export function Chat() {
           tool={card.tool}
           args={card.args}
           provenance={card.provenance}
+          names={card.names}
           reason={card.reason}
           tainted={card.tainted}
           onApprove={() => void decide(card, true)}

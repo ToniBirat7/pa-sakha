@@ -284,7 +284,8 @@ export function FactRow({
 }
 
 /** An action Sakha wants to take, waiting for the person (ADR 0010): the web kit's
- * ApprovalCard, with arguments from content the person did not write marked. */
+ * ApprovalCard, with arguments from content the person did not write marked; an id is shown
+ * as the goal, item or fact the API says it stands for. */
 export function ApprovalCard({
   card,
   onApprove,
@@ -315,7 +316,7 @@ export function ApprovalCard({
       <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{card.reason}</Text>
       {Object.entries(card.args).map(([key, value]) => (
         <Text key={key} style={{ color: color.text, fontSize: font.size.md }}>
-          {key}: {String(value)}
+          {key}: {card.names?.[key] ?? String(value)}
           {card.provenance[key] === 'untrusted' ? ' (from content you did not write)' : ''}
         </Text>
       ))}

@@ -829,6 +829,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Names
+             * @default {}
+             */
+            names?: {
+                [key: string]: string;
+            };
             /** Provenance */
             provenance: {
                 [key: string]: string;

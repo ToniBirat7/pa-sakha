@@ -203,6 +203,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
           tool: 'forget_fact',
           args: { fact_id: 'f1' },
           provenance: { fact_id: 'user' },
+          names: { fact_id: 'Sita: birthday 12 October' },
           reason: 'Deleting needs your approval.',
           tainted: false,
           expires_at: '2026-10-01T00:00:00Z',
@@ -468,6 +469,8 @@ describe('Chat', () => {
     session.askApproval()
     await openChat(session)
     expect(screen.getByText('Approve: forget fact')).toBeOnTheScreen()
+    // The card says which fact, not its id.
+    expect(screen.getByText('fact_id: Sita: birthday 12 October')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
     await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
     await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())
