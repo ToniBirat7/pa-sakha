@@ -607,6 +607,7 @@ async def take_turn(
                 tainted=tainted or bool(handles),
                 crisis=in_crisis,
             ),
+            timezone=timezone,
         )
         approvals: list[UUID] = []
         agent = Agent(

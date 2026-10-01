@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -16,7 +17,7 @@ from pa_sakha_core.agent.quarantine import FieldTooLongError, Quarantine, read_u
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import AuditEntry, Fact, Item
+from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -265,6 +266,8 @@ async def test_deleting_waits_for_approval_of_the_exact_call(
     assert card.names == {"fact_id": "me: lives in Pokhara"}  # the card says which fact
     done = await settle(tools, sessions, keyring, user, pending.approval_id, approve=True)
     assert (done.status, done.result) == ("executed", "Forgotten.")
+    async with user_session(sessions, user) as db:  # how it ended, written with its audit row
+        assert (await db.get_one(Approval, pending.approval_id)).status == "done"
     again = await settle(tools, sessions, keyring, user, pending.approval_id, approve=True)
     assert again.status == "denied"
     assert [(t, a, o) for t, _, a, o in await _audit(sessions, user)] == [
@@ -395,3 +398,28 @@ async def test_audit_is_append_only_sealed_and_goes_with_the_account(
             text("SELECT count(*) FROM audit_log WHERE user_id = :u"), {"u": user}
         )
     assert left == 0
+
+
+async def test_an_approved_action_runs_in_the_time_zone_its_card_was_made_in(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A card made in Kathmandu for "tomorrow at 9" is approved from a device in New York:
+    the reminder is still for 9 in Kathmandu (ADR 0030)."""
+    user = await create_account(sessions, keyring)
+    made = user_tools(sessions, keyring, user, KTM)
+    guard = Guard(
+        made, sessions, keyring, user,
+        Session(tools=frozenset(t.name for t in made), tainted=True), timezone=KTM,
+    )  # fmt: skip
+    waiting = await guard.call("add_item", {"title": "Call Aama", "due": "2026-10-02T09:00"})
+    assert waiting.status == "pending" and waiting.approval_id
+
+    def elsewhere(made_in: str | None) -> list[Tool[Any]]:
+        assert made_in == KTM
+        return user_tools(sessions, keyring, user, made_in or "America/New_York")
+
+    done = await settle(elsewhere, sessions, keyring, user, waiting.approval_id, approve=True)
+    assert done.status == "executed"
+    async with user_session(sessions, user) as db:
+        (item,) = await db.scalars(select(Item))
+    assert item.due_at == datetime(2026, 10, 2, 3, 15, tzinfo=UTC)  # 09:00 in Kathmandu

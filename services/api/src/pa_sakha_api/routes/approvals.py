@@ -80,9 +80,15 @@ async def decide_pending(
     sessions: SessionsDep,
     keyring: KeyringDep,
 ) -> DecisionOut:
-    tools = user_tools(sessions, keyring, principal.user_id, body.timezone)
+    # The action runs in the time zone its card was made in, so "tomorrow at 9" on the card
+    # is still that; the approving device's zone only stands in for cards that recorded none.
     outcome = await settle(
-        tools, sessions, keyring, principal.user_id, approval_id, approve=body.approve
+        lambda made_in: user_tools(sessions, keyring, principal.user_id, made_in or body.timezone),
+        sessions,
+        keyring,
+        principal.user_id,
+        approval_id,
+        approve=body.approve,
     )
     if outcome.approval_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no pending approval")

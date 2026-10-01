@@ -146,3 +146,46 @@ async def test_delete_account_removes_user_keys_and_events(
                 text(f"SELECT count(*) FROM {table} WHERE {column} = :id"), {"id": alice}
             )
             assert count == 0, table
+
+
+# Tables that hold no per-person rows (counts and provider health) or are Alembic's own.
+SHARED_TABLES = {
+    "alembic_version",
+    "crisis_activations_daily",
+    "pilot_crisis_daily",
+    "provider_attempts",
+    "usage_daily_global",
+}
+# `identities` is read before any user is known, through the SECURITY DEFINER lookup
+# `identity_user_id()` that runs as the table's owner, so its row security is not forced
+# (migration 0002); the app role is still held to the policy.
+UNFORCED = {"identities"}
+
+
+async def test_every_table_with_a_person_in_it_is_isolated(owner_engine: AsyncEngine) -> None:
+    """The whole schema, read from the catalog, so a table added without row security fails
+    here and not in production (ADR 0017): every table that names a user has row security
+    enabled and forced and a policy, and every other table is on the short list above."""
+    async with owner_engine.connect() as connection:
+        rows = await connection.execute(
+            text(
+                """
+                SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                       (SELECT count(*) FROM pg_policies p
+                         WHERE p.schemaname = 'public' AND p.tablename = c.relname),
+                       EXISTS (SELECT 1 FROM information_schema.columns k
+                                WHERE k.table_schema = 'public' AND k.table_name = c.relname
+                                  AND k.column_name IN ('user_id', 'participant_id'))
+                  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+                """
+            )
+        )
+        tables = {
+            name: (on, forced, policies, personal) for name, on, forced, policies, personal in rows
+        }
+    assert len(tables) > 30
+    open_tables = {name for name, (on, _, policies, _) in tables.items() if not on or not policies}
+    assert open_tables == SHARED_TABLES
+    assert not any(tables[name][3] for name in SHARED_TABLES), "a shared table names a user"
+    assert {name for name, (on, forced, _, _) in tables.items() if on and not forced} == UNFORCED

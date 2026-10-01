@@ -7,7 +7,7 @@ runs. Every call, whatever its outcome, leaves an audit row.
 
 import dataclasses
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -35,6 +35,9 @@ class CallContent(BaseModel):
     args: dict[str, Any]
     provenance: dict[str, str]
     reason: str
+    # Where the card was made: its dates ("tomorrow at 9", stored as local text) mean that
+    # zone's, whichever device approves it. None on audit rows and on older approvals.
+    timezone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -57,10 +60,11 @@ class Guard:
         session: Session,
         *,
         model: str | None = None,
+        timezone: str | None = None,
     ) -> None:
         self.tools = {t.name: t for t in tools}
         self._sessions, self._keyring, self._user_id = sessions, keyring, user_id
-        self.session, self._model = session, model
+        self.session, self._model, self._timezone = session, model, timezone
         self._waiting: dict[str, UUID] = {}  # this turn's calls already waiting for the person
 
     async def call(
@@ -124,7 +128,10 @@ class Guard:
         approval_id = uuid7()
         async with user_session(self._sessions, self._user_id) as db:
             content = CallContent(
-                args=dict(call.args), provenance=dict(call.provenance), reason=decision.reason
+                args=dict(call.args),
+                provenance=dict(call.provenance),
+                reason=decision.reason,
+                timezone=self._timezone,
             )
             sealer = Sealer(db, self._keyring, self._user_id)
             db.add(
@@ -180,8 +187,11 @@ async def audit(
     await db.flush()
 
 
+Tools = Iterable[Tool[Any]]
+
+
 async def settle(
-    tools: Iterable[Tool[Any]],
+    tools: Tools | Callable[[str | None], Tools],
     sessions: async_sessionmaker[AsyncSession],
     keyring: Keyring,
     user_id: UUID,
@@ -190,8 +200,9 @@ async def settle(
     approve: bool,
 ) -> Outcome:
     """The user approves or rejects one pending action. An approved action runs with exactly
-    the stored arguments; an expired one, or one whose tool changed since, does not run."""
-    by_name = {t.name: t for t in tools}
+    the stored arguments; an expired one, or one whose tool changed since, does not run.
+    `tools` may be a function of the time zone the card was made in (None when it recorded
+    none), so the action's local dates mean what the card showed."""
     now = datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         claimed = await db.scalar(
@@ -206,7 +217,8 @@ async def settle(
             CallContent, "approvals", claimed.id, claimed.content
         )
         call = Call(claimed.tool, content.args, content.provenance)  # pyright: ignore[reportArgumentType]
-        tool = by_name.get(claimed.tool)
+        made = tools(content.timezone) if callable(tools) else tools
+        tool = {t.name: t for t in made}.get(claimed.tool)
         stale = claimed.expires_at <= now or tool is None or tool.schema_hash != claimed.schema_hash
         if stale:
             claimed.status = "expired"
@@ -224,7 +236,12 @@ async def settle(
         outcome: AuditOutcome = "executed"
     except Exception as exc:
         result, outcome = type(exc).__name__, "failed"
-    async with user_session(sessions, user_id) as db:
+    async with user_session(sessions, user_id) as db:  # the outcome and its audit row, together
+        await db.execute(
+            update(Approval)
+            .where(Approval.id == approval_id)
+            .values(status="done" if outcome == "executed" else "failed")
+        )
         await audit(db, keyring, user_id, call, decision, outcome, tier=tool.tier,
                     approver="user", model=None, approval_id=approval_id)  # fmt: skip
     if outcome == "failed":

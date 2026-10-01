@@ -446,7 +446,9 @@ class Extraction(Base):
 
 # Agent safety (ADR 0010, #35). Arguments are sealed: the exact recipient and content are the
 # user's data, shown on the approval card and in the audit log, and gone with their key.
-ApprovalStatus = Literal["pending", "approved", "rejected", "expired"]
+# "approved" is claimed and not yet known to have run; "done" and "failed" are written with
+# the audit row of the run, so an approval still "approved" minutes later has stalled.
+ApprovalStatus = Literal["pending", "approved", "rejected", "expired", "done", "failed"]
 APPROVAL_STATUSES: tuple[str, ...] = get_args(ApprovalStatus)
 AuditOutcome = Literal["executed", "failed", "denied", "pending", "rejected"]
 AUDIT_OUTCOMES: tuple[str, ...] = get_args(AuditOutcome)

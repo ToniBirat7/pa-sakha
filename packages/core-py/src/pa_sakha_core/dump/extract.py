@@ -610,7 +610,9 @@ async def propose_goals(
     from pa_sakha_core.agent.tools import user_tools
 
     tools = user_tools(sessions, keyring, user_id, timezone)
-    guard = Guard(tools, sessions, keyring, user_id, Session(tools=frozenset({"add_goal"})))
+    guard = Guard(
+        tools, sessions, keyring, user_id, Session(tools=frozenset({"add_goal"})), timezone=timezone
+    )
     for goal in goals:
         args = {"kind": "goal", "title": goal.title, "why": goal.why, "target": goal.target}
         await guard.propose(
