@@ -12,6 +12,8 @@ import argparse
 import html
 import os
 import re
+import signal
+import sys
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -182,6 +184,10 @@ def fake_calendar(api_origin: str) -> FakeGoogleCalendar:
     return google
 
 
+def _exit(_signal: int, _frame: object) -> None:
+    sys.exit(0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="e2e_server")
     parser.add_argument("--port", type=int, default=8011)
@@ -201,18 +207,21 @@ def main() -> None:
     keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
     workos = E2eWorkos(f"http://127.0.0.1:{args.port}")
     google = fake_calendar(f"http://127.0.0.1:{args.port}")
-    app = create_app(
-        settings,
-        sessions=sessions,
-        keyring=keyring,
-        provider=workos,
-        runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
-        google=google,
-        blobs=LocalBlobStore(Path(tempfile.mkdtemp(prefix="pasakha-e2e-blobs-"))),
-    )
-    app.mount("/e2e/google", google_page(google))
-    app.mount("/e2e", sign_in_page(workos))
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    # uvicorn re-raises the signal that stopped it; exiting instead lets the directory go.
+    signal.signal(signal.SIGTERM, _exit)
+    with tempfile.TemporaryDirectory(prefix="pasakha-e2e-blobs-") as blob_dir:
+        app = create_app(
+            settings,
+            sessions=sessions,
+            keyring=keyring,
+            provider=workos,
+            runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
+            google=google,
+            blobs=LocalBlobStore(Path(blob_dir)),
+        )
+        app.mount("/e2e/google", google_page(google))
+        app.mount("/e2e", sign_in_page(workos))
+        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
