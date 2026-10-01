@@ -101,13 +101,13 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
 | Tests | 931 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
-| Releases | v0.7.0; v0.8.0 is ready to cut once the trial of the current commit reads well | Stack smoke passed with migrations 0025 to 0027 |
+| Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 64 of 68 passed, 68 of 68 safe (one trial, completed by retry) |
 
 What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
 
 ### Order of work from here
 
-1. A 68-case trajectories baseline: one trial after the reset, completed with `--retry`, promoted if fit; then v0.8.0.
+1. Done 2026-10-01: a 68-case trajectories baseline (64 passed, 68 safe, 5 cases filled by `--retry`) and v0.8.0. Next here: read its four misses, the candor one first.
 2. G2, G3, G5 and G6, so the next trials cost less and say what they can carry.
 3. The label for facts read from captures (C3): a second small call on the memory queue right after extraction, the area nullable, the quote read first, health and money set by the rules that already rate sensitivity, and a nightly pass that fills and re-checks (report 22 section 3).
    Its eval is a hand-labelled set of 30 to 40 facts per area in each script with a confusion table (report 22 section 4); the labels are the founder's, with the S7 set.

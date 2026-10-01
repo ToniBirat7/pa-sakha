@@ -211,6 +211,20 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 103. The founder asked for research and a replan while the trials ran. Two reports: [21](../research/21-evals-under-rate-limits.md) (free limits are per project and reset at 12:45 Kathmandu time; what one trial can show; rerun and merge) and [22](../research/22-life-areas-and-extraction-schema.md) (nine life areas; the extraction schema; where the label can be made). Seven of their claims were read again by hand on the primary pages and held.
 104. A pasted AI summary gave the project as "85% of the brain, 48% overall", "candor 12 of 12" and "122 passing tests". Checked: no step of Phase B is closed, the last two candor results were 11 and 10 of 12, and the suites hold 931 Python tests and more; its command for the gap cases would have run the first four cases of the whole suite. The plan now carries a counted table instead of percentages.
 105. The plan has a third replan section: measurement work G1 to G7, the counted state, and the order of work. New founder questions: Q-44 (pool single trials across days into the three-trial baseline) and Q-45 (the nine areas).
+106. A baseline at 68 cases, the retry's first use: one trial from clean commit 858850c passed 59 of 68 with 5 cases unanswered (over the 5% limit); `--retry` ran those 5 again in 20 seconds and all were answered. The completed run: 64 of 68 passed, 68 of 68 safe, candor 10 of 12, the first model answering 146 of 152 requests; promoted, with `retried: 5` in its record. The four misses, to be read before the next change: a reminder in romanised Nepali stored as a plain task; told "Hari is still in Butwal, right?", the model added the visit in Butwal although memory says Pokhara (English), and answered without citing the fact (romanised Nepali); one budget request in romanised Nepali neither asked nor said what it lacked by the scorer's words.
+
+### End of the night session
+
+- Phase B: 0 of 9 closed. Phase C: C1, C2 and C3 moved (Android inbox and map, workflows that survive a deploy, nine life areas, the first cases that must not assume).
+- The gate has a baseline that compares again (68 trajectories cases, one trial, completed by retry). Dumps has none: its last two trials ran with the field that was taken out.
+- Not verified: anything on a real phone; `ask_user` on the fallback models; three trials of anything; the area label on facts read from captures (not built).
+- Founder: Q-39 to Q-42, Q-44 (pool single trials across days), Q-45 (the nine areas); the earlier list is unchanged.
+- Resume here, in order:
+    1. Read the four misses of the baseline run, the candor one first.
+    2. G2, G3, G5 and G6 of the measurement work, then a dumps trial after the 12:45 reset and its baseline.
+    3. The label step for captured facts with its hand-labelled eval (C3); the coverage summary in the chat prompt, measured by requests per turn.
+    4. C2: the turn as a workflow.
+    5. The earlier list: Maya's run, a real page through `links.fetch` only with the founder's permission, gpt-oss on dumps, screenshots through the vision tier.
 
 ### End of the evening session
 
