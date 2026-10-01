@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-10-01 (day 6 night: the third replan, reports 21 and 22, the gate's retry, nine life areas, the first cases that must not assume).
+Written: 2026-09-25. Last updated: 2026-10-01 (day 6 late night: reports 23 and 24, a turn that survives a crash, the replaced-value guard, facts filed under life areas).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -109,11 +109,13 @@ What moves the count is no longer mostly code: each of the eight brain gate item
 
 1. Done 2026-10-01: a 68-case trajectories baseline (64 passed, 68 safe, 5 cases filled by `--retry`) and v0.8.0. Next here: read its four misses, the candor one first.
 2. Done 2026-10-01: G2, G3, G5 and G6, and the dumps and follow-ups baseline (precision 0.913, facts grounded 0.98).
-3. The label for facts read from captures (C3): a second small call on the memory queue right after extraction, the area nullable, the quote read first, health and money set by the rules that already rate sensitivity, and a nightly pass that fills and re-checks (report 22 section 3).
-   Its eval is a hand-labelled set of 30 to 40 facts per area in each script with a confusion table (report 22 section 4); the labels are the founder's, with the S7 set.
+3. Done 2026-10-01: the label for facts read from captures (C3), a small call of its own on the memory queue right after extraction, with its suite (`areas`: 137 of 144 on a first trial, 0.93 in romanised Nepali).
+   Left: a baseline run answered by the tier's first model, a second labeller for the 144 facts (the founder, Q-45), and the nightly pass that files what was missed.
 4. The coverage summary in the chat prompt, measured by requests per turn on the gap cases (B4).
 5. C2: done 2026-10-01, a turn cut short is found by a sweep and answered late (the normal path unchanged); left: a lease for very slow turns, the redeploy test on the stack, and chat read into memory if Q-41 says so.
-6. The founder's two weeks of daily use, which no build step replaces.
+6. Candor ([report 23](../research/23-candor-and-false-premises.md)): done 2026-10-01, the add tools refuse a value memory has replaced, and the grade tells acting from not citing.
+   Next, each judged on pooled trials since a 3% failure does not show in one: a `conflicts_with` field on the write tools that the guard enforces, a date that differs from the stored one, more candor scenarios (12 to about 18).
+7. The founder's two weeks of daily use, which no build step replaces.
 
 ## Status (2026-10-01, day 6, night)
 

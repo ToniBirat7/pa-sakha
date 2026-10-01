@@ -40,7 +40,14 @@ from pa_sakha_core.life import (
 )
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_core.memory.store import Sealer, confirm, forget, remember, resolve_entity
+from pa_sakha_core.memory.store import (
+    Sealer,
+    confirm,
+    forget,
+    load_facts,
+    remember,
+    resolve_entity,
+)
 from pa_sakha_core.memory.text import normalize
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
@@ -56,6 +63,7 @@ class ListItems(BaseModel):
     )
 
 
+STALE = "this uses a value you know was replaced:"  # how a denial for an old value starts
 SAME_AGAIN = timedelta(minutes=10)  # an identical open item this new is the same request
 
 # A title is never empty: a fallback model once stored a task with none (trajectories,
@@ -209,6 +217,42 @@ def user_tools(
             return f"Not added: {exc}."
         return f"Added [item {item_id}]."
 
+    async def replaced(title: str) -> str | None:
+        """Why a title cannot go in as it stands: it carries a value memory has replaced, and
+        not the value that replaced it. Asked to "visit Hari in Butwal" when Hari is known to
+        have moved to Pokhara, a model that had just said so still added the visit in Butwal
+        (trajectories, 2026-10-01; report 23): saying and doing come apart, so the doing is
+        checked here. A person who says it changed back is heard through remember_fact, after
+        which the value is the current one again."""
+        said = f" {normalize(title)} "
+        async with user_session(sessions, user_id) as db:
+            sealer = Sealer(db, keyring, user_id)
+            for old in await load_facts(sealer, db, ("superseded",)):
+                was = normalize(old.content.value)
+                about = normalize(old.content.subject)
+                if len(was) < 3 or f" {was} " not in said:
+                    continue
+                if old.content.subject != SELF and f" {about} " not in said:
+                    continue
+                current, hops = await db.get(Fact, old.row.superseded_by), 0
+                while current is not None and current.status == "superseded" and hops < 20:
+                    current, hops = await db.get(Fact, current.superseded_by), hops + 1
+                if current is None or current.status != "active":
+                    continue
+                now_is = await sealer.open(FactContent, "facts", current.id, current.content)
+                if normalize(now_is.value) == was or f" {normalize(now_is.value)} " in said:
+                    continue
+                return (
+                    f'{STALE} "{old.content.value}", and what you know now is '
+                    f"[{current.id}] {now_is.subject}: {now_is.predicate} {now_is.value}. Make "
+                    "no call with the old value: say what you have, cite it, and ask which is "
+                    "right. If the user says it changed, store that with remember_fact first"
+                )
+        return None
+
+    async def title_holds(args: AddItem | AddGoal) -> str | None:
+        return await replaced(args.title)
+
     async def add_item(args: AddItem) -> str:
         due_at, all_day = local_due(args.due, zone)
         item_id = uuid7()
@@ -248,6 +292,8 @@ def user_tools(
 
     async def step_fits(args: SuggestStep) -> str | None:
         """Why a suggested step cannot be added as it stands; None when it can."""
+        if (why := await replaced(args.title)) is not None:
+            return why
         by, _ = local_due(args.by, zone)
         if args.by and by is None:
             return "not a date"
@@ -370,13 +416,13 @@ def user_tools(
         Tool("list_items", "List the user's open tasks, reminders, commitments and notes.",
              "read", frozenset({"none"}), ListItems, list_items),
         Tool("add_item", "Add a task or note for the user.", "write_own",
-             frozenset({"user_data"}), AddItem, add_item),
+             frozenset({"user_data"}), AddItem, add_item, check=title_holds),
         Tool("list_goals", "The user's vision, values, goals, projects, milestones and "
              "routines as an outline with ids.", "read", frozenset({"none"}), ListGoals,
              list_goals),
         Tool("add_goal", "Add a vision, value, goal, project, milestone or routine the user "
              "stated, under what it serves.", "write_own", frozenset({"user_data"}), AddGoal,
-             add_goal),
+             add_goal, check=title_holds),
         Tool("suggest_step", "Suggest one step toward a goal or project the user has: a "
              "project, milestone, routine or task under it. For your own ideas, which wait for "
              "the user's approval; what the user stated goes in with add_goal or add_item.",

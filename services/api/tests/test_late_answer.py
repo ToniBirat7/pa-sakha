@@ -20,7 +20,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_core.chat import UNANSWERED_AFTER, MessageContent
+from pa_sakha_core.chat import LOST, UNANSWERED_AFTER, MessageContent
 from pa_sakha_core.chat import _store as store_message  # pyright: ignore[reportPrivateUsage]
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -134,3 +134,26 @@ async def test_a_message_left_unanswered_by_a_crash_is_found_and_answered_once(
     await workflows.unanswered_sweep(datetime.now(UTC), None)
     await asyncio.sleep(1.0)
     assert len((await api.client.get("/v1/chat", headers=headers)).json()) == 3
+
+
+async def test_a_lost_message_that_still_cannot_be_answered_is_said_to_be_lost(
+    later: tuple[Api, Busy], sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workflow for a message runs once, so it must end with something said."""
+    api, busy = later
+    busy.free = False  # every model stays busy through every try
+    monkeypatch.setattr(workflows, "LATE_TRIES", 1)
+    headers = await api.adult("user_never_answered")
+    user = await find_identity(sessions, PROVIDER, "user_never_answered")
+    assert user is not None and api.app is not None
+    keyring: Keyring = api.app.state.keyring
+    said = datetime.now(UTC) - UNANSWERED_AFTER - timedelta(seconds=30)
+    async with user_session(sessions, user) as db:
+        await store_message(db, keyring, user, "user", MessageContent(text="Plan my day"), at=said)
+    await workflows.unanswered_sweep(datetime.now(UTC), None)
+    deadline = time.monotonic() + 20
+    messages: list[dict[str, str]] = []
+    while time.monotonic() < deadline and len(messages) < 2:
+        messages = (await api.client.get("/v1/chat", headers=headers)).json()
+        await asyncio.sleep(0.2)
+    assert [m["text"] for m in messages] == ["Plan my day", LOST]

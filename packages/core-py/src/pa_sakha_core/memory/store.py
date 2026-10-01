@@ -323,6 +323,25 @@ async def correct(
     return await remember(session, keyring, user_id, fixed, actor="user")
 
 
+async def relabel(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, area: str
+) -> bool:
+    """File a fact under a life area (ADR 0029): what it says is unchanged, so its status,
+    trust and standing stay; the change is kept in its history like any other."""
+    sealer = Sealer(session, keyring, user_id)
+    fact = await session.get(Fact, fact_id)
+    if fact is None or fact.status not in LIVE:
+        return False
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    if content.domain == area:
+        return False
+    content = content.model_copy(update={"domain": area})
+    fact.content = await sealer.seal("facts", fact.id, content)
+    fact.version += 1
+    await _version(sealer, session, fact, content, "system", "label", area)
+    return True
+
+
 async def forget(session: AsyncSession, user_id: UUID, fact_id: UUID) -> bool:
     """The user deletes a fact: the row and every version go (ADR 0021)."""
     fact = await session.get(Fact, fact_id)

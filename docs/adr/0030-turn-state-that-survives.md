@@ -68,8 +68,9 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
   A workflow per turn would also run the whole model step again on recovery, since the engine may not keep model output, so the outcome is the same for less change; the decision above stands until the founder accepts this reading (Q-41).
 - The add-item tool refuses the same open item (title, date, parent) added again within ten minutes, so a turn run again, or a model that calls twice, adds one.
   Other tools are not guarded this way: a fact stored twice is merged by the memory gate, and approval cards and questions already refuse repeats.
+- After a review of that first build ([report 24 section 6](../research/24-interrupted-turns-and-repeated-effects.md)): a live turn has a deadline of three minutes, shorter than the sweep's five, so the sweep never answers a turn that is still running, and no lease is needed; the workflow for a message always ends with something said, the answer or "I did not get to answer this message"; a reminder or a plan that lands after a lost message no longer hides it (migration 0029); the turn run again reads the conversation before the lost message in full; a lost message in crisis words gets the crisis lines.
 
-Not built: the redeploy test on the stack compose, a lease for a turn slower than five minutes (it would be answered twice), chat into memory, versions and rollback.
+Not built: the redeploy test on the stack compose, the message id carried on what a turn writes (so a turn run again could see what its first attempt did), chat into memory, versions and rollback.
 
 ## Consequences
 

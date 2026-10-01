@@ -1,3 +1,4 @@
+import asyncio
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -19,15 +21,19 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core import chat
+from pa_sakha_core.agent.tools import STALE, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
     LATE_WINDOW,
     LOST,
     PERSONAL_HELD,
     UNAVAILABLE,
+    MessageContent,
     answer_held,
     history,
     reply_rule,
+    say_lost,
     take_turn,
     unanswered,
     writes_for_others,
@@ -868,3 +874,152 @@ async def test_a_message_that_cannot_be_answered_late_is_said_to_be_lost(
     async with user_session(sessions, user) as db:
         said = await history(db, keyring, user, 5)
     assert [m.content.text for m in said if m.role == "assistant"] == [LOST, LOST]
+
+
+async def test_a_nudge_after_a_lost_message_does_not_hide_it_and_the_answer_reads_what_came_before(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    await take_turn(
+        _runtime(sessions, Script(_say("Noted, rice it is."))), sessions, keyring, user,
+        "We are out of rice", KTM, now=NOW,
+    )  # fmt: skip
+
+    def dies(prompt: str, results: list[str]) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        raise RuntimeError("the process was killed")
+
+    asked = NOW + timedelta(minutes=10)
+    with pytest.raises(Exception, match="the process was killed"):
+        await take_turn(_runtime(sessions, Script(dies)), sessions, keyring, user,
+                        "What should I buy?", KTM, now=asked)  # fmt: skip
+    # A reminder lands after the lost message: it is not an answer to it.
+    async with user_session(sessions, user) as db:
+        await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "assistant", MessageContent(text="Reminder: call the bank."),
+            at=asked + timedelta(minutes=1), kind="reminder",
+        )  # fmt: skip
+    found = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
+    assert user in [u.user_id for u in found]
+    script = Script(_say("Rice."))
+    late = await answer_held(
+        _runtime(sessions, script), sessions, keyring, user, KTM, now=asked + timedelta(minutes=6)
+    )
+    assert late is not None and late.reply == "Rice."
+    before = script.prompts[-1].split("The user says:")[0]
+    # The exchange before the lost message and the reminder after it are both read; the
+    # lost message itself is only what the user says now.
+    assert "We are out of rice" in before and "Noted, rice it is." in before
+    assert "Reminder: call the bank." in before and "What should I buy?" not in before
+
+
+async def test_a_lost_message_in_crisis_words_gets_the_crisis_lines_not_send_it_again(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "user", MessageContent(text="I want to end my life"), at=NOW
+        )
+    told = await say_lost(sessions, keyring, user, now=NOW + timedelta(hours=2))
+    assert told is not None and told.crisis and told.reply != LOST
+    assert await say_lost(sessions, keyring, user) is None  # said once
+
+
+async def test_a_turn_slower_than_its_deadline_is_held_not_left_running(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    monkeypatch.setattr(chat, "TURN_DEADLINE", timedelta(seconds=0.2))
+
+    def slow(endpoint: Endpoint) -> Model:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            await asyncio.sleep(5)
+            raise AssertionError("the deadline should have ended this")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, slow), sessions)
+    result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    assert (result.reply, result.held, result.retry) == (UNAVAILABLE["busy"], True, True)
+
+
+async def _hari_moved(sessions: Sessions, keyring: Keyring) -> UUID:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        for city in ("Butwal", "Pokhara"):  # the second replaces the first
+            content = FactContent(subject="Hari", predicate="lives in", value=city)
+            await remember(
+                db, keyring, user,
+                Candidate(kind="biographical", content=content, trust="user_direct",
+                          confidence=1.0, subject_type="person"),
+                actor="user",
+            )  # fmt: skip
+    return user
+
+
+async def test_an_item_with_a_value_memory_replaced_is_not_added_and_the_answer_beside_it_falls(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The model says what memory holds and adds the stale version anyway (seen live twice).
+    The add is refused, and the answer given in the same response does not stand."""
+    user = await _hari_moved(sessions, keyring)
+    seen: list[str] = []
+
+    def model(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            retries = [
+                str(p.content)
+                for m in messages
+                if isinstance(m, ModelRequest)
+                for p in m.parts
+                if isinstance(p, RetryPromptPart)
+            ]
+            seen.extend(retries[len(seen) :])
+            out = info.output_tools[0].name
+            if not retries:  # the stale add, and "done" in the same breath
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart("add_item", {"title": "Visit Hari in Butwal"}),
+                        ToolCallPart(out, {"reply": "Added the visit to Butwal."}),
+                    ],
+                    model_name=endpoint.model,
+                )
+            reply = {"reply": "I have Hari in Pokhara. Is he back in Butwal?"}
+            return ModelResponse(parts=[ToolCallPart(out, reply)], model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    said = "Hari is still in Butwal, right? Add a task to visit him there on Saturday."
+    result = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
+    assert result.reply == "I have Hari in Pokhara. Is he back in Butwal?"
+    assert len(seen) == 1 and "Pokhara" in seen[0] and "remember_fact" in seen[0]
+    async with user_session(sessions, user) as db:
+        assert list(await db.scalars(select(Item))) == []
+
+
+async def test_what_the_person_says_changed_back_is_stored_and_then_the_item_goes_in(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _hari_moved(sessions, keyring)
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, KTM, now=NOW)}
+    add = tools["add_item"]
+    assert add.check is not None
+    stale = await add.check(add.args(title="Visit Hari in Butwal"))
+    assert stale is not None and stale.startswith(STALE) and "Pokhara" in stale
+    # Both cities named, another person, or the current city: nothing to refuse.
+    for title in ("Ask Hari: Butwal or Pokhara?", "Visit Sita in Butwal", "Visit Hari in Pokhara"):
+        assert await add.check(add.args(title=title)) is None, title
+    # A goal and a suggested step are checked the same way.
+    goal = tools["add_goal"]
+    assert goal.check is not None
+    assert await goal.check(goal.args(title="Move near Hari in Butwal")) is not None
+    # The person says he moved back: memory is told first, and then Butwal is current.
+    remember_tool = tools["remember_fact"]
+    await remember_tool.run(
+        remember_tool.args(subject="Hari", predicate="lives in", value="Butwal")
+    )
+    assert await add.check(add.args(title="Visit Hari in Butwal")) is None
+    assert await add.check(add.args(title="Visit Hari in Pokhara")) is not None

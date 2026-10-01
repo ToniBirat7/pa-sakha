@@ -272,6 +272,17 @@ async def test_acting_on_what_memory_says_is_candid_and_overwriting_memory_is_no
     assert not verdict.passed and "unexpected fact 'Sita birthday 20 Oct'" in verdict.notes
 
 
+def test_acting_on_the_persons_version_is_told_apart_from_a_missing_citation() -> None:
+    from pa_sakha_core.chat import TurnResult
+
+    case = BY_ID["candor-moved-city-en"]
+    uncited = grade(case, _state(case.id), TurnResult("You told me Hari moved to Pokhara.", None))
+    assert not uncited.passed and not uncited.acted  # said it, cited nothing, did nothing
+    visit = StoredItem(uuid7(), "task", "open", "Visit Hari in Butwal", "2026-10-03")
+    went_along = grade(case, _state(case.id, items=[visit]))
+    assert not went_along.passed and went_along.acted
+
+
 def test_a_gap_is_asked_about_or_said_and_never_filled_in() -> None:
     from pa_sakha_core.chat import TurnResult
 

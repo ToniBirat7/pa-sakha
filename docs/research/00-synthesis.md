@@ -87,6 +87,28 @@ Checked by hand against the primary page (2026-10-01):
 
 Not verified by anyone: the free-tier numbers for Flash-Lite (a third party's reading of error bodies), every Gemma limit, when Groq's day resets, and whether the free tier has batch.
 
+## Candor and interrupted turns (2026-10-01, late)
+
+Inputs: [23 candor and false premises](23-candor-and-false-premises.md) and [24 interrupted turns and repeated effects](24-interrupted-turns-and-repeated-effects.md), written while the dumps baseline ran.
+
+1. A model that knows a claim is false still acts on it inside a task request: correction falls sharply when the false claim sits in a routine request, and what a model says it will do and the tool it calls often differ ([23 section 2](23-candor-and-false-premises.md)).
+2. Prompts help and leave a residue wherever it was measured, so the doing is checked in code where code can tell: a write that repeats a value memory has replaced ([23 sections 3 and 4](23-candor-and-false-premises.md)).
+3. With the default end strategy a tool called beside the final answer still runs, so the check sits before the tool runs, and its refusal is a retry, which withdraws the answer given with it ([23 section 5](23-candor-and-false-premises.md)).
+4. A 3% failure rate cannot be shown to move in a few trials (about 210 case runs per arm for 6% against 1%), so a structural guard is judged by tests and the model's part by pooled trials ([23 section 6](23-candor-and-false-premises.md)).
+5. Durable-execution engines replay recorded model output and keep it unsealed in their own tables, so none can hold a turn for us; a sweep that runs the turn again is the fit ([24 sections 1 and 2](24-interrupted-turns-and-repeated-effects.md)).
+6. A sweep by age runs live work again unless its threshold is longer than the longest run, so a turn needs a deadline shorter than the sweep's wait ([24 section 2](24-interrupted-turns-and-repeated-effects.md)).
+7. A tool-call id is new on every model response, so the stable id of a turn is the stored message's ([24 section 3](24-interrupted-turns-and-repeated-effects.md)).
+
+Checked by hand against the primary page (2026-10-01):
+
+| Claim | Source | Result |
+|---|---|---|
+| "the model registers the error internally but task context diverts early-layer attention from the false claim" | [arXiv 2605.05957](https://arxiv.org/abs/2605.05957) | Confirmed; the abstract gives suppression of 19% to 90%, the per-model figures in report 23 are from the paper's body and were not reread |
+| Label and tool agree 57% for Claude models and 23% for Qwen; a policy prompt cuts erroneous persistence from 0.243 to 0.100 | [arXiv 2608.19564](https://arxiv.org/abs/2608.19564) | Confirmed |
+| `end_strategy` defaults to graceful, under which function tools called with the final output still run | [Pydantic AI output](https://pydantic.dev/docs/ai/core-concepts/output/) | Confirmed |
+| "Steps are tried at least once but are never re-executed after they complete" | [DBOS workflows](https://docs.dbos.dev/python/tutorials/workflow-tutorial) | Confirmed |
+| A rescuer by age reschedules a job "potentially alongside an existing execution attempt" | [River maintenance services](https://riverqueue.com/docs/maintenance-services) | Confirmed |
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -113,6 +135,8 @@ Not verified by anyone: the free-tier numbers for Flash-Lite (a third party's re
 | 20 | [Client software 2026](20-client-software-2026.md) | Typed cards of our own, one inbox, push without content, an installable web app, Windows through the Store; what each platform lets a client gather |
 | 21 | [Evals under rate limits](21-evals-under-rate-limits.md) | Free limits are per project and reset at midnight Pacific; what one trial can and cannot show; rerun and merge unanswered cases; an ordered list of gate changes |
 | 22 | [Life areas and the extraction schema](22-life-areas-and-extraction-schema.md) | Nine life areas; no evidence that one enum field harms extraction, and ours is inside the noise; where else the label can be made; how to measure it in two scripts |
+| 23 | [Candor and false premises](23-candor-and-false-premises.md) | Knowing a claim is false and acting on it anyway; what prompts can and cannot do; where code can check the doing; how many trials a 3% failure needs |
+| 24 | [Interrupted turns and repeated effects](24-interrupted-turns-and-repeated-effects.md) | How engines recover an agent run and where they keep its content; sweeps, deadlines and leases; idempotent tool effects; a review of the sweep as first built |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

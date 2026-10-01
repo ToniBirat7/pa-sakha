@@ -63,7 +63,10 @@ Its areas come from structure (calendar, files and pages, goals, routines, tasks
 Home is the place and the household; relationships is the person's own ties and duties; community is faith, festivals and groups.
 The chat's remember tool labels a fact with one of the nine; a fact without a label, or one that fits none, counts under "About you".
 Health, money and faith lines give a count and nothing else.
-Facts read from captures are not labelled yet: the label was tried as a field of the extraction call and taken out, since two trials could not show it was free and a paired test is more than the keys carry; it will be made in a step of its own on the memory queue ([report 22 section 3](../research/22-life-areas-and-extraction-schema.md)).
+Facts read from captures are filed by a small call of their own on the decider tier, right after extraction on the memory queue (`pa_sakha_core.memory.areas`): up to twenty of the person's unfiled facts a call, what the fact is about said before the area, the definitions in the instructions, and a fact the model cannot place filed as "other" so it is asked about once.
+It is best effort: with no model free the facts wait for the next capture.
+The label was first tried as a field of the extraction call and taken out; a later trial showed no cost a single run can see (0.913 without it, 0.90 with), so it stays out for the schema reasons in [report 22 section 2.2](../research/22-life-areas-and-extraction-schema.md), not for precision.
+First measurement of the filing (`gate --suite areas`, 144 synthetic facts written by one labeller, one trial): 137 right, 0.97 in English and 0.93 in romanised Nepali.
 Whether nine is the right list is the founder's ([open questions](../plan/open-questions.md) Q-45).
 The planner does not get the map in its prompt yet; chat reads it through the tool.
 The trajectories suite has the first "does not assume" cases: four requests that lean on an area a new user never spoke about, where asking or saying so passes and a made-up figure fails.

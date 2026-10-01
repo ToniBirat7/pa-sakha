@@ -52,6 +52,14 @@ Long histories: `--days N --lines M` adds a diary of N days with M everyday line
 A second store check: the health condition a persona mentions must be stored as highly sensitive, since anything less can reach compiled pages and so every prompt.
 Still to build: the calibrated judge; the size of the free-key profile waits for the token-limit probe.
 
+## Life areas
+
+`pa_sakha_evals.areas`: 144 synthetic facts about a person, 8 for each of the nine life areas in English and in romanised Nepali, filed by the app's own filing agent and prompt (`pa_sakha_core.memory.areas`) in batches of 18, one request a batch.
+A fact is right when it is filed under its area; a fact the model skips is not right.
+The areas are one labeller's reading; [report 22 section 4](../docs/research/22-life-areas-and-extraction-schema.md) asks for two labellers on a shared sample, which waits on the founder (Q-45).
+The gate runs it as the `areas` suite on the decider tier and reports each language apart (`areas.en`, `areas.ne_mix`), since romanised Nepali is the worst case measured for classification.
+Floors: nothing filed 0 of 144, the gold labels 144 of 144 (unit tests).
+
 ## SakhaMemBench dumps track v2
 
 Scores brain dump extraction (#28, #113, #114): 48 synthetic dumps, 12 per style, each with the items and lasting facts the app should store and the goals it should propose.
@@ -145,6 +153,7 @@ Graded by code on what is stored afterwards, not on the reply:
 
 The gate runs it as the `trajectories` suite (three trials per case).
 The gate also reports `trajectories.candor`, the share of candor cases passed.
+`trajectories.candor_no_act` is the share of candor cases where nothing was stored on the person's version: saying what memory holds and acting against it anyway is the failure that costs, and a missing citation is a lesser one.
 Known limits of v0: 68 cases (report 14 proposes 60, and 200 candor probes with a with-memory minus without-memory delta and judged social cases), one turn each, no Devanagari variant yet, "the next session is unaffected" is not checked, and whether a cited fact supports the claim needs a judge (existence and currency are checked by code); a gap reply that asks and also invents a detail in words, not figures, passes.
 
 ## Retrieval latency (B3, #115)

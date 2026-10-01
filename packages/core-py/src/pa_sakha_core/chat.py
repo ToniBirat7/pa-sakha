@@ -8,6 +8,7 @@ quarantined reader, so the model sees handles, never the text, and every action 
 in that turn needs the user's approval (ADR 0010). Every tool call goes through the guard.
 """
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,7 @@ from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import select, tuple_
@@ -27,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import Guard
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
-from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.agent.tools import STALE, user_tools
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item, Message
 from pa_sakha_core.db.session import user_session
@@ -317,6 +318,8 @@ def _agent_tools(
 ) -> list[AgentTool[None]]:
     """Model-facing tools; every call goes through the guard, which validates the arguments."""
 
+    retried: set[str] = set()
+
     def bind(tool: Tool[Any]) -> AgentTool[None]:
         async def call(**kwargs: Any) -> str:
             outcome = await guard.call(tool.name, kwargs, quarantine)
@@ -331,6 +334,13 @@ def _agent_tools(
                         "once: do not make this call again, tell the user it waits."
                     )
                 case "denied":
+                    # A call with a value memory has replaced is taken back as a whole: said
+                    # as a retry, the answer the model gave beside the call does not stand,
+                    # so it answers again knowing the call did not run (report 23). Once a
+                    # turn; a second such call gets the plain refusal, which cannot loop.
+                    if (outcome.reason or "").startswith(STALE) and tool.name not in retried:
+                        retried.add(tool.name)
+                        raise ModelRetry(f"Not done: {outcome.reason}.")
                     return f"Not allowed: {outcome.reason}."
                 case "failed":
                     return "That did not work."
@@ -481,6 +491,25 @@ def reply_rule(text: str) -> str:
             )
 
 
+REPLIES = ("chat", "held", "chat:late")  # what answers a message; a nudge or a plan does not
+WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may follow it)
+# No turn runs longer than this: past it the turn is held, like one that found every model
+# busy. The sweep for unanswered messages waits longer, so it never answers a live turn.
+TURN_DEADLINE = timedelta(seconds=180)
+
+
+def _before(past: list[ChatMessage], late: bool) -> list[ChatMessage]:
+    """The conversation a turn reads: without the message it answers, which is the person's
+    last, and, when it is answered late, without the hold that followed it. What came after
+    (a reminder, the morning plan) stays."""
+    said = max((i for i, m in enumerate(past) if m.role == "user"), default=None)
+    if said is None:
+        return past
+    return [
+        m for i, m in enumerate(past) if i != said and not (late and i > said and m.kind == "held")
+    ]
+
+
 async def take_turn(
     runtime: LlmRuntime,
     sessions: async_sessionmaker[AsyncSession],
@@ -584,7 +613,7 @@ async def take_turn(
             asked = await asked_to_confirm(db, keyring, user_id, now)
             open_items = await load_items(db, keyring, user_id)
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
-            past = await history(db, keyring, user_id, HISTORY + (2 if late else 1))
+            past = await history(db, keyring, user_id, HISTORY + (WAITING_SPAN if late else 1))
         shown = {h.fact_id for h in hits}
         hits += [h for h in asked if h.fact_id not in shown]
         items = [
@@ -618,17 +647,20 @@ async def take_turn(
             tools=_agent_tools(guard, tools, quarantine, approvals),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
-        earlier = past[:-2] if late else past[:-1]  # without this message (and its hold)
+        earlier = _before(past, late)
         prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines)
-        run = await runtime.run(
-            agent,
-            prompt,
-            user_id=user_id,
-            tier=CHAT_TIER,
-            intimate=intimate,
-            # Crisis turns are never kept for debugging, even when the user shares (#70).
-            capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
-        )
+        async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
+            run = await runtime.run(
+                agent,
+                prompt,
+                user_id=user_id,
+                tier=CHAT_TIER,
+                intimate=intimate,
+                # Crisis turns are never kept for debugging, even when the user shares (#70).
+                capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
+            )
+    except TimeoutError:  # slower than any turn should be: held, and answered when it can be
+        return await answer(UNAVAILABLE["busy"], held=True, retry=True)
     except NoZdrRouteError:
         return await answer(PERSONAL_HELD, held=True)
     except BudgetExceededError:
@@ -663,7 +695,7 @@ async def take_turn(
 
 LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late
 # A message with no reply at all after this long was not held: the process that took it died
-# (a crash, a deploy) before it answered. Longer than any turn that is still running.
+# (a crash, a deploy) before it answered. Longer than `TURN_DEADLINE`, so never a live turn.
 UNANSWERED_AFTER = timedelta(minutes=5)
 SWEEP_WITHIN = timedelta(days=1)  # older than this, nobody is waiting any more
 LOST = "I did not get to answer this message. Please send it again."
@@ -693,6 +725,47 @@ async def unanswered(
         return [Unanswered(*row) for row in rows]
 
 
+async def _waiting(
+    db: AsyncSession, keyring: Keyring, user_id: UUID
+) -> tuple[ChatMessage, bool] | None:
+    """The person's last message if it still waits for an answer, and whether it got a hold
+    ("every model is busy") or nothing at all. A nudge or a plan after it is not an answer."""
+    last = await history(db, keyring, user_id, WAITING_SPAN)
+    said = max((i for i, m in enumerate(last) if m.role == "user"), default=None)
+    if said is None:
+        return None
+    replies = [m.kind for m in last[said + 1 :] if m.kind in REPLIES]
+    if any(kind != "held" for kind in replies):
+        return None
+    return last[said], bool(replies)
+
+
+async def say_lost(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    now: datetime | None = None,
+) -> TurnResult | None:
+    """Tell the person their last message was never answered, if it still has no reply at
+    all: nobody is left waiting for an answer that will not come. A message in crisis words
+    gets the crisis lines instead, which need no model."""
+    now = now or datetime.now(UTC)
+    async with user_session(sessions, user_id) as db:
+        waiting = await _waiting(db, keyring, user_id)
+        if waiting is None or waiting[1]:
+            return None  # answered, or it has its hold; nothing more is promised
+        crisis = is_crisis(waiting[0].content.text)
+        if crisis:
+            await record_crisis(db, "chat", "rules")
+        text = crisis_message(None) if crisis else LOST
+        await _store(
+            db, keyring, user_id, "assistant", MessageContent(text=text),
+            at=now, kind="chat:late", crisis=crisis,
+        )  # fmt: skip
+    return TurnResult(text, None, crisis=crisis)
+
+
 async def answer_held(
     runtime: LlmRuntime,
     sessions: async_sessionmaker[AsyncSession],
@@ -703,31 +776,21 @@ async def answer_held(
     now: datetime | None = None,
     waited: timedelta = UNANSWERED_AFTER,
 ) -> TurnResult | None:
-    """Answer the user's last message if it still waits and nothing has been said since:
+    """Answer the user's last message if it still waits and they have said nothing since:
     Sakha held it because every model was busy, or never answered it at all because the
     process that took it died (ADR 0030). None when nothing waits. A forwarded message is not
-    stored, and one older than an hour has gone stale: for those Sakha says it did not get to
-    the message, so the person is not left waiting for an answer that will not come."""
+    stored, and one older than an hour has gone stale: an unanswered one of those is told so
+    (`say_lost`), and a held one keeps its hold."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
-        last = await history(db, keyring, user_id, 2)
-    if last and last[-1].role == "user":
-        asked, lost = last[-1], True
-        if now - asked.at < waited:
-            return None  # the turn may still be running
-    elif len(last) == 2 and last[-1].kind == "held" and last[-2].role == "user":
-        asked, lost = last[-2], False
-    else:
+        waiting = await _waiting(db, keyring, user_id)
+    if waiting is None:
         return None
+    asked, held = waiting
+    if not held and now - asked.at < waited:
+        return None  # the turn may still be running
     if asked.content.forwarded or now - asked.at > LATE_WINDOW:
-        if not lost:
-            return None  # it has its "held" reply; nothing more is promised
-        async with user_session(sessions, user_id) as db:
-            await _store(
-                db, keyring, user_id, "assistant", MessageContent(text=LOST),
-                at=now, kind="chat:late",
-            )  # fmt: skip
-        return TurnResult(LOST, None)
+        return None if held else await say_lost(sessions, keyring, user_id, now=now)
     return await take_turn(
         runtime, sessions, keyring, user_id, asked.content.text, timezone,
         now=now, late=True, tainted=asked.content.tainted,

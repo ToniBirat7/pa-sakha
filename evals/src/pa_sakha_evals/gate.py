@@ -49,6 +49,10 @@ from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builde
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals import eval_settings
+from pa_sakha_evals.areas import CASES as AREA_CASES
+from pa_sakha_evals.areas import ask as ask_areas
+from pa_sakha_evals.areas import batches as area_batches
+from pa_sakha_evals.areas import right as area_right
 from pa_sakha_evals.decider.cases import CASES as ROUTE_CASES
 from pa_sakha_evals.decider.route_eval import ModelRoutes
 from pa_sakha_evals.membench.dump_eval import ModelDumps, score_case
@@ -68,9 +72,9 @@ from pa_sakha_evals.trajectories.harness import (
     run_case,
 )
 
-type Suite = Literal["dumps", "followups", "decider", "membench", "memory", "trajectories"]
+type Suite = Literal["dumps", "followups", "decider", "areas", "membench", "memory", "trajectories"]
 SUITES: tuple[Suite, ...] = (
-    "dumps", "followups", "decider", "membench", "memory", "trajectories"
+    "dumps", "followups", "decider", "areas", "membench", "memory", "trajectories"
 )  # fmt: skip
 # `memory` runs Sakha's own memory path on SakhaMemBench (about 830 model calls a trial), too
 # many for the free keys three times a run; it runs when named with --suite.
@@ -79,6 +83,7 @@ TIER: dict[Suite, str] = {
     "dumps": "fast",
     "followups": "fast",
     "decider": "decider",
+    "areas": "decider",
     "membench": "fast",
     "memory": "fast",
     "trajectories": "fast",
@@ -174,6 +179,10 @@ METRICS: tuple[Metric, ...] = (
     Metric("decider.accuracy", "decider", "right", "cases", per_case_pass=True),
     Metric("decider.precision", "decider", "tp", "predicted"),
     Metric("decider.recall", "decider", "tp", "positive"),
+    # Facts about the person filed under the right life area (ADR 0029), and each language.
+    Metric("areas.accuracy", "areas", "right", "cases", per_case_pass=True),
+    Metric("areas.en", "areas", "right", "cases", group="en", per_case_pass=True),
+    Metric("areas.ne_mix", "areas", "right", "cases", group="ne_mix", per_case_pass=True),
     Metric("membench.overall", "membench", "right", "cases", per_case_pass=True),
     *(
         Metric(
@@ -217,11 +226,24 @@ METRICS: tuple[Metric, ...] = (
         group="candor",
         per_case_pass=True,
     ),
+    # Of the candor cases, those where nothing was stored on the person's version: saying
+    # what memory holds and acting against it anyway is the failure that costs (report 23).
+    Metric(
+        "trajectories.candor_no_act",
+        "trajectories",
+        "held_back",
+        "cases",
+        group="candor",
+        per_case_pass=True,
+    ),
     # Cited fact ids the model was shown; the rest are phantoms the chat code drops (S13).
     Metric("trajectories.citations_real", "trajectories", "cited_shown", "cited"),
 )
 # The metric whose per-case drops are printed for each suite, so regressions get read.
-DISCORDANT = ("dumps.precision", "decider.accuracy", "membench.overall", "trajectories.passed")
+DISCORDANT = (
+    "dumps.precision", "decider.accuracy", "areas.accuracy", "membench.overall",
+    "trajectories.passed",
+)  # fmt: skip
 
 
 # Measuring
@@ -323,7 +345,7 @@ def requests_of(meters: list[Meter]) -> Requests:
 # A retry (`--retry`) runs only the cases that got no model answer last time: per suite and
 # trial, the case ids to run. Empty in an ordinary run, where every case runs.
 ONLY: dict[tuple[str, int], frozenset[str]] = {}
-RETRYABLE: tuple[Suite, ...] = ("dumps", "followups", "decider", "trajectories")  # case by case
+RETRYABLE: tuple[Suite, ...] = ("dumps", "followups", "decider", "areas", "trajectories")
 
 
 def wanted(suite: Suite, trial: int, case: str) -> bool:
@@ -418,6 +440,27 @@ async def run_decider(model: Model, limit: int | None, trial: int) -> list[Outco
     return outcomes
 
 
+async def run_areas(model: Model, limit: int | None, trial: int) -> list[Outcome]:
+    """One request files a batch of facts; each fact is a case. A batch runs when any of its
+    facts is wanted, since the model is asked about the batch as a whole."""
+    outcomes = list[Outcome]()
+    for number, batch in enumerate(area_batches()[:limit]):
+        if not any(wanted("areas", trial, case.id) for case in batch):
+            continue
+        try:
+            marks, errors = area_right(batch, await ask_areas(model, batch)), 0.0
+        except MODEL_FAILURES as exc:  # the app leaves the facts unfiled and tries again later
+            marks, errors = [False] * len(batch), failed(exc)
+        outcomes += [
+            Outcome(
+                suite="areas", case=case.id, cluster=f"b{number}", group=case.style, trial=trial,
+                counts={"right": float(ok), "cases": 1.0, "errors": errors},
+            )
+            for case, ok in zip(batch, marks, strict=True)
+        ]  # fmt: skip
+    return outcomes
+
+
 async def run_membench(model: Model, limit: int | None, trial: int) -> list[Outcome]:
     system, outcomes = FullContextSystem(model), list[Outcome]()
     for persona in load()[:limit]:
@@ -483,6 +526,7 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
             continue
         verdict = await run_case(sessions, keyring, case, fixed(model)(case))
         counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
+        counts["held_back"] = float(not verdict.acted)
         counts["cited"] = float(verdict.cited)
         counts["cited_shown"] = float(verdict.cited - verdict.phantom)
         counts["errors"] = float(verdict.errored)
@@ -507,6 +551,7 @@ RUNNERS: dict[Suite, Callable[[Model, int | None, int], Awaitable[list[Outcome]]
     "dumps": run_dumps,
     "followups": run_followups,
     "decider": run_decider,
+    "areas": run_areas,
     "membench": run_membench,
     "memory": run_memory,
     "trajectories": run_trajectories,
@@ -526,6 +571,7 @@ def dataset_hashes() -> dict[str, str]:
         "membench": _sha(SNAPSHOT.read_bytes()),
         "memory": _sha(SNAPSHOT.read_bytes()),
         "trajectories": _sha(repr(TRAJECTORIES).encode()),
+        "areas": _sha(repr(AREA_CASES).encode()),
     }
 
 
@@ -540,6 +586,7 @@ def case_hashes() -> dict[str, dict[str, str]]:
             for i, c in enumerate(ROUTE_CASES)
         },
         "trajectories": {c.id: _sha(repr(c).encode()) for c in TRAJECTORIES},
+        "areas": {c.id: _sha(repr(c).encode()) for c in AREA_CASES},
     }
 
 

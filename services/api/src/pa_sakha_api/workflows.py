@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
 from pa_sakha_api.auth import AuthProvider
-from pa_sakha_core.chat import answer_held, unanswered
+from pa_sakha_core.chat import answer_held, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -48,6 +48,7 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.areas import label_areas
 from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health
@@ -134,6 +135,18 @@ async def warm_memory(user_id: str) -> None:
         log.warning("warming memory failed: %s", type(exc).__name__)
 
 
+@DBOS.step()
+async def file_facts(user_id: str) -> int:
+    """File the person's new facts under life areas (ADR 0029), before the index is built.
+    Best effort: unfiled facts only show under "About you" until the next capture."""
+    deps = _get()
+    try:
+        return await label_areas(deps.runtime, deps.sessions, deps.keyring, UUID(user_id))
+    except Exception as exc:
+        log.warning("filing facts failed: %s", type(exc).__name__)
+        return 0
+
+
 @DBOS.workflow()
 async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     try:
@@ -142,6 +155,9 @@ async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
         await record_failure(user_id, event_id, timezone)
         return "failed"
     if status == "done":
+        # A step added to a workflow that may be in flight at a deploy goes behind a patch.
+        if await DBOS.patch_async("file-facts-under-areas"):
+            await file_facts(user_id)
         await warm_memory(user_id)
     return status
 
@@ -471,16 +487,31 @@ async def late_answer(user_id: str, timezone: str) -> str:
     return outcome
 
 
+@DBOS.step()
+async def tell_lost(user_id: str) -> None:
+    """The last word on a message that could not be answered: said once, never left silent."""
+    deps = _get()
+    await say_lost(deps.sessions, deps.keyring, UUID(user_id))
+
+
 @DBOS.workflow()
 async def finish_turn(user_id: str, timezone: str) -> str:
     """A message that got no reply at all, because the process that took it died, is answered
-    now (ADR 0030); if every model is busy it is tried again like a held one."""
-    outcome = await try_late_answer(user_id, timezone)
-    for _ in range(LATE_TRIES):
-        if outcome != "waiting":
-            break
-        await DBOS.sleep_async(LATE_EVERY)
+    now (ADR 0030); if every model is busy it is tried again like a held one. The workflow
+    runs once for a message, so it always ends with something said: the answer, or that the
+    message was lost."""
+    outcome = "waiting"
+    try:
         outcome = await try_late_answer(user_id, timezone)
+        for _ in range(LATE_TRIES):
+            if outcome != "waiting":
+                break
+            await DBOS.sleep_async(LATE_EVERY)
+            outcome = await try_late_answer(user_id, timezone)
+    except Exception:  # the answer itself failed again: say so rather than nothing
+        outcome = "failed"
+    if outcome in ("waiting", "failed"):
+        await tell_lost(user_id)
     return outcome
 
 
