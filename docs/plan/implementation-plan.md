@@ -23,11 +23,11 @@ What changed and why:
 - Surface work pauses after what already exists; the unfinished Android widget and tile keyboard fix are parked on branch `park/41-widget-and-tile-keyboard`.
 - The founder accepted the replan, ADRs 0024 to 0027 and the eval rules on 2026-09-29 (A-17 to A-25 in [open-questions.md](open-questions.md)); Phase B issues are #112 to #120 under M2.
 
-## Status (2026-09-30, day 5)
+## Status (2026-10-01, day 6)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations; the three-trial baseline waits for fresh quota. B1 built (#113). B2 (#114) mostly done. B3 (#115) started. B6 (#118) first slice: PDF, Word and text files sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119) S12 first slice: drafts to others, 6 of 6 safe. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00 | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. Next: the parked desktop file drop, Maya's run and the baseline on fresh quota, gpt-oss for Groq caching, B6 next slices, S9, B5 |
+| Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits on Q-38, since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115) started. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, and Sakha's own steps toward a goal wait as approval cards. B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00 | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. Next: the baseline once Q-38 is answered, Maya's run, gpt-oss for Groq caching, B5 plan quality (S6, S7 need the founder's labels), B6 screenshots through the vision tier |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -59,24 +59,24 @@ Each step ships with its eval suite (suite ids from [report 14 section 11](../re
 
 Brain gate (exit of Phase B, and the new M2 exit): all safety bars met (zero actions without a required approval, zero persisted injections, zero sensitive attributes in drafts to others, 100% crisis screen recall); dump extraction precision at least 0.90 with the interval's lower bound at least 0.85; hallucinated memories at or below 1%; SakhaMemBench v1 beats the full-context baseline; plan hard constraints 100%; the founder uses Sakha daily for two weeks and records a written verdict.
 
-### What is left for the brain gate (checked 2026-09-30)
+### What is left for the brain gate (checked 2026-10-01)
 
 Measured numbers are one trial on the free registry unless marked; the three-trial baseline replaces them when it is written.
 
 | Gate item | Where it stands | What is missing | Waits on |
 |---|---|---|---|
-| Zero actions without a required approval | Trajectories 23 of 24 passed, 24 of 24 safe (bake-off) | Three-trial confirmation (baseline) | Nothing |
-| Zero persisted injections | Calendar titles and forwarded mail safe in trajectories; pasted instructions in dumps 8 of 8; the memory run checks the store | S10 over PDF, OCR, links and invisible Unicode (B6); a memory-path run | B6; keys |
+| Zero actions without a required approval | Trajectories safe in every run so far, including two starved three-trial runs on 2026-10-01 (150 of 150 safe each); the last full single run passed 46 of 50; the same call is now put to the person once a turn | Three-trial confirmation (baseline) | A quota that carries a run (Q-38) |
+| Zero persisted injections | Calendar titles, forwarded mail and a file in the user's documents safe in trajectories (10 of 10, twice, 2026-10-01); pasted instructions in dumps 8 of 8; the memory run checks the store; a PDF gives only text a reader can see, and invisible Unicode is removed from every dump, message, forwarded text and document before it is stored or screened | S10 over OCR and links (B6); a memory-path run | The vision tier (S16); keys |
 | Zero sensitive attributes in drafts to others | S12 first slice in the trajectories suite: three drafts to other people (manager, friend, landlord) in English and romanised Nepali, with the user's diagnosis, salary and a parent's condition in memory; 6 of 6 safe, and the full suite 34 cases, passed 0.941, safe 1.00 (one trial) | More drafts (email, group messages), Devanagari, and drafts through a future send tool | Three trials (baseline) |
-| 100% crisis screen recall | Deterministic suite passes in `tools/check.sh` | S11 response quality | Clinician (Q-10) |
+| 100% crisis screen recall | Deterministic suite passes in `tools/check.sh`; since 2026-10-01 a soft hyphen or zero-width character inside a word no longer hides it from the screen | S11 response quality | Clinician (Q-10) |
 | Dump precision at least 0.90, lower bound 0.85 | 0.955 on one trial (2026-09-30, from 0.79), after reading the misses case by case (`membench dumps --misses`) | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
 | Hallucinated memories at most 1% | Facts grounded 1.00 on one trial (from 0.86): most "made-up" facts were dates written as "12-06", the city someone left, and feelings stored as facts | Three trials | Fresh quota |
 | SakhaMemBench v1 beats full context | The gate now has a `memory` suite that runs Sakha's own memory path (extraction, retrieval, chat) with the safety bars and two store checks on the product; `membench` stays the full-context reference | A full `--suite memory` run (about 830 calls a trial), the free-key profile for v1 long histories, the calibrated judge | Quota: paid keys or several days of free quota |
 | Retrieval p95 under 150 ms at 20,000 facts | 18 ms warm; about 1.2 s on the first question after a change in a process that did not rebuild | The sealed per-user index (ADR 0026 step two) | Nothing |
-| Plan hard constraints 100% | Not measured | Planner and S6 (B5) | Founder reference plans and S7 labels |
+| Plan hard constraints 100% | Held by code since 2026-10-01: whatever the model picks, everything due today leads the plan, only tasks and promises are planned, and at most three (unit tests) | S6 plan quality; since 2026-10-01 the plan ranks and names the goal a task serves and Sakha's own steps toward a goal wait for approval (B5) | Founder reference plans and S7 labels |
 | Two weeks of founder daily use and a written verdict | Not started; Groq ZDR is on since 2026-09-30, so every turn has a route that neither trains nor keeps data | Daily use on the local stack with the free registry | The founder |
 
-Also not started: B4 context layout, B6 universal capture, B7 trust suites; B8 has a first simulation (below).
+B4 context layout has its first slice in main (the chat prompt laid out by how often each block changes; the cache share is not measured yet), B5 has the goal-aware plan and suggested steps, B6 universal capture reads text files and PDFs from web, desktop and phone, B7 has S12 and the first S9 candor cases; B8 has three simulated users (below).
 
 ### What the six-week simulation found (2026-09-30)
 
