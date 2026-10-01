@@ -170,12 +170,19 @@ def due_rituals(row: RosterRow, now: datetime) -> list[tuple[RitualKind, date]]:
 
 
 FRESH = timedelta(days=7)  # the fallback plan's window around today
+DUE_TODAY = "due today"
 
 
-def fallback_plan(items: list[tuple[Item, ItemContent]], today_end: datetime) -> list[Priority]:
-    """Without a model: what is due today, then last week's overdue (latest first), then the
-    coming week, then undated tasks. Older overdue items come last: a month-old slip should
-    not crowd out today (the six-week sim's plans froze on day 1's items)."""
+PLAN_ITEMS = 40  # what the plan prompt lists
+
+
+def plannable(
+    items: list[tuple[Item, ItemContent]], today_end: datetime
+) -> list[tuple[str, Item, ItemContent]]:
+    """Tasks and promises in the order a plan considers them, each with why it ranks there:
+    what is due today, then last week's overdue (latest first), then the coming week, then
+    undated tasks. Older overdue items come last: a month-old slip should not crowd out today
+    (the six-week sim's plans froze on day 1's items). A note is never planned."""
     today = today_end - timedelta(days=1)
 
     def rank(pair: tuple[Item, ItemContent]) -> tuple[int, float, str]:
@@ -183,7 +190,7 @@ def fallback_plan(items: list[tuple[Item, ItemContent]], today_end: datetime) ->
         if due is None:
             return 3, 0.0, ""
         if today <= due < today_end:
-            return 0, due.timestamp(), "due today"
+            return 0, due.timestamp(), DUE_TODAY
         if today - FRESH <= due < today:
             return 1, -due.timestamp(), "overdue"
         if today_end <= due < today_end + FRESH:
@@ -192,7 +199,30 @@ def fallback_plan(items: list[tuple[Item, ItemContent]], today_end: datetime) ->
 
     actionable = [(i, c) for i, c in items if i.kind in ("task", "commitment")]
     ranked = sorted(((rank(p), n, p) for n, p in enumerate(actionable)), key=lambda r: r[:2])
-    return [Priority(item_id=i.id, title=c.title, why=r[2]) for r, _, (i, c) in ranked[:3]]
+    return [(r[2], i, c) for r, _, (i, c) in ranked]
+
+
+def fallback_plan(items: list[tuple[Item, ItemContent]], today_end: datetime) -> list[Priority]:
+    """Without a model: the first three of `plannable`."""
+    return [
+        Priority(item_id=i.id, title=c.title, why=why)
+        for why, i, c in plannable(items, today_end)[:3]
+    ]
+
+
+def keep_today(
+    chosen: list[Priority], ranked: list[tuple[str, Item, ItemContent]]
+) -> list[Priority]:
+    """The plan's hard constraint, whatever the model chose: everything due today is in the
+    plan, first, up to its three places; the model's other choices fill what is left."""
+    reasons = {p.item_id: p.why for p in chosen}
+    today = [
+        Priority(item_id=i.id, title=c.title, why=reasons.get(i.id) or why)
+        for why, i, c in ranked
+        if why == DUE_TODAY
+    ][:3]
+    held = {p.item_id for p in today}
+    return today + [p for p in chosen if p.item_id not in held][: 3 - len(today)]
 
 
 def _item_line(item: Item, content: ItemContent, zone: ZoneInfo) -> str:
@@ -209,14 +239,17 @@ async def _morning(
     calendar: list[DayEvent],
 ) -> list[Priority]:
     today_end = datetime.combine(local_now.date() + timedelta(days=1), time(), zone)
-    fallback = fallback_plan(db_items, today_end)
-    if not db_items:
+    ranked = plannable(db_items, today_end)
+    fallback = [Priority(item_id=i.id, title=c.title, why=why) for why, i, c in ranked[:3]]
+    if not ranked:
         return fallback
-    listed = "\n".join(_item_line(i, c, zone) for i, c in db_items[:40])
+    # In plan order, so a long list never hides what is due behind what is old.
+    shown = ranked[:PLAN_ITEMS]
+    listed = "\n".join(_item_line(i, c, zone) for _, i, c in shown)
     busy = "\n".join(e.line() for e in calendar) or "(nothing)"
     prompt = f"Today: {local_now:%Y-%m-%d (%A)}.\n\nOpen items:\n{listed}\n\nCalendar:\n{busy}"
     agent: Agent[None, PlanOut] = Agent(output_type=PlanOut, instructions=PLAN_INSTRUCTIONS)
-    intimate = any(is_personal(c.title) for _, c in db_items)
+    intimate = any(is_personal(c.title) for _, _, c in shown)
     try:
         run = await runtime.run(agent, prompt, user_id=user_id, tier=PLAN_TIER, intimate=intimate)
     except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
@@ -224,13 +257,13 @@ async def _morning(
     except Exception as exc:  # a ritual is never missed because a model misbehaved
         log.warning("morning plan fell back: %s", type(exc).__name__)
         return fallback
-    titles = {i.id: c.title for i, c in db_items}
+    titles = {i.id: c.title for _, i, c in shown}
     chosen = [
         Priority(item_id=p.item_id, title=titles[p.item_id], why=p.why[:120])
         for p in run.output.priorities
         if p.item_id is not None and p.item_id in titles
     ]
-    return chosen[:3] or fallback
+    return keep_today(chosen, ranked) or fallback
 
 
 def _render(kind: RitualKind, priorities: list[Priority], extra: str = "") -> str:

@@ -4,7 +4,13 @@ from typing import Any
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select, update
@@ -20,13 +26,17 @@ from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.rituals import (
+    PLAN_ITEMS,
+    Priority,
     RitualContent,
     RosterRow,
     deliver_reminder,
     due_reminders,
     due_rituals,
     fallback_plan,
+    keep_today,
     may_nudge,
+    plannable,
     roster,
     run_ritual,
 )
@@ -63,11 +73,17 @@ def test_rituals_fall_due_in_local_time_with_a_catch_up_window() -> None:
 
 class Planner:
     def __init__(self, choose: list[dict[str, Any]] | None = None) -> None:
-        self.choose, self.calls = choose or [], 0
+        self.choose, self.calls, self.prompts = choose or [], 0, list[str]()
 
     def model(self, endpoint: Endpoint) -> Model:
         def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-            del messages
+            self.prompts += [
+                p.content
+                for m in messages
+                if isinstance(m, ModelRequest)
+                for p in m.parts
+                if isinstance(p, UserPromptPart) and isinstance(p.content, str)
+            ]
             self.calls += 1
             out = {"priorities": self.choose}
             return ModelResponse(
@@ -149,6 +165,52 @@ async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyrin
     assert await _messages(sessions, user) == ["ritual:morning"]
 
 
+async def test_whatever_the_model_picks_what_is_due_today_leads_the_plan(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    rice = await _item(sessions, keyring, user, "Buy rice")
+    sita = await _item(sessions, keyring, user, "Call Sita")
+    idea = await _item(sessions, keyring, user, "An idea for the talk", kind="note")
+    await _item(sessions, keyring, user, "Pay rent", due_at=_at("18:00"))
+    taxes = await _item(sessions, keyring, user, "File taxes", due_at=_at("09:00"))
+    planner = Planner(
+        [
+            {"item_id": str(idea), "title": "x", "why": "interesting"},  # a note is no plan
+            {"item_id": str(rice), "title": "x", "why": "an easy win"},
+            {"item_id": str(taxes), "title": "x", "why": "the office closes at noon"},
+            {"item_id": str(sita), "title": "x", "why": "overdue"},
+        ][:3]
+    )
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert [(p.title, p.why) for p in plan.priorities] == [
+        ("File taxes", "the office closes at noon"),  # the model's reason is kept
+        ("Pay rent", "due today"),  # the model left it out
+        ("Buy rice", "an easy win"),
+    ]
+    assert "An idea for the talk" not in planner.prompts[0]
+
+
+async def test_a_long_list_never_hides_what_is_due_behind_what_is_old(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    for n in range(PLAN_ITEMS + 5):
+        await _item(sessions, keyring, user, f"Old chore {n}")
+    await _item(sessions, keyring, user, "Submit the visa form", due_at=_at("16:00"))
+    planner = Planner()
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    listed = planner.prompts[0].split("Open items:\n")[1].split("\n\nCalendar")[0].splitlines()
+    assert len(listed) == PLAN_ITEMS and "Submit the visa form" in listed[0]
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert plan.priorities[0].title == "Submit the visa form"
+
+
 async def test_concurrent_sweeps_make_one_ritual(sessions: Sessions, keyring: Keyring) -> None:
     user = await _user(sessions, keyring)
     await _item(sessions, keyring, user, "Pay rent")
@@ -212,6 +274,11 @@ def test_the_fallback_plan_puts_today_before_old_slips() -> None:
         "Buy rice",
         "Office, a month ago",
     ]
+    # More due today than the plan has places: the earliest three, whatever was chosen.
+    crowded = [item(f"Due at {h}", _at(f"{h:02d}:00")) for h in (15, 9, 12, 18)] + items[1:2]
+    chosen = [Priority(item_id=crowded[4][0].id, title="Buy rice", why="quick")]
+    kept = keep_today(chosen, plannable(crowded, today_end))
+    assert [p.title for p in kept] == ["Due at 9", "Due at 12", "Due at 15"]
 
 
 async def test_evening_follows_up_on_the_morning_and_weekly_counts(
