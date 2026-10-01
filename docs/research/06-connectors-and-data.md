@@ -6,6 +6,9 @@ Method: web research on 2025-2026 sources, official docs fetched where possible.
 Anything marked "(unverified)" comes from memory or a single secondary source and must be checked before building on it.
 The web search budget ran out mid-research, so some secondary items (Takeout export formats, WhatsApp export limits, Safari/Firefox details) rely on prior knowledge and are flagged.
 
+Corrections (2026-10-01, sources in [report 17 section 2](17-context-sources-2026.md)): self-hosted Nango's free edition no longer covers tools or syncs and is under the Elastic License 2.0; Composio's paid plan is "Pro" at USD 29 with a USD 29 usage credit (the free 100,000 calls and USD 0.0003 a call are unchanged); the Data Portability API covers the EU, Switzerland and the UK, not the whole EEA; Google Workspace APIs have new quotas for projects created from 2026-05-01 with charges above daily thresholds planned; the Calendar API now lists narrower scopes.
+The conclusions below stand.
+
 ## TL;DR
 
 1. The founder's "gradual discovery" list (Instagram follows, YouTube history, Chrome history, places visited) is mostly NOT reachable through official APIs for a Nepal-based user.

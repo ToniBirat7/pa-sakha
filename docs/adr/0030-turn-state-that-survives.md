@@ -1,0 +1,60 @@
+# 0030. State that survives: taint, exactly-once messages and actions, durable turns
+
+- Status: Proposed
+- Date: 2026-10-01
+- Deciders: founder
+- Refines: [0005](0005-backend-stack.md), [0010](0010-agent-safety.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)
+
+## Context
+
+The founder asked that state, long-term memory, context and tools be "production grade, engineered well" (2026-10-01).
+An audit of the code against that bar found 24 properties, of which the store, the policy engine, approvals, the audit log and tracing already hold, and these do not ([report 19 section 6](../research/19-agent-state-and-production.md), read from the code, not from failing tests):
+
+1. Taint ends with the turn, while the conversation the next turn reads can carry someone else's words: a forwarded message's fields written into a reply, calendar titles in the morning plan, a quoted document.
+   The next turn then writes without approval, and `remember_fact` stores at the trust of the person's own words.
+2. Nothing said in chat becomes memory unless the model calls a tool; the prompt keeps the last 12 messages.
+3. A retried `POST /v1/chat` or `/v1/dumps` is a second message: no client id.
+4. A turn is one HTTP request; a crash mid-turn leaves a message with no answer.
+5. An approved action is claimed, run and audited in three transactions; a crash between them leaves "approved" with no effect and no audit row.
+6. Workflows carry no explicit version, so a deploy can strand one that was in flight; account deletion at the sign-in provider is the one that matters.
+7. Approved actions run in the time zone of the device that approved, not the one the card was made in.
+8. No backups or restore drill, no key rotation, and workflow ids that still name a deleted person.
+
+The frameworks agree on the pattern for a turn that waits on a person: persist the pause, resume from stored state, make every effect idempotent by a key ([report 19 section 1.2](../research/19-agent-state-and-production.md)).
+Our constraint is that the workflow engine stores inputs and outputs unsealed, so workflows carry ids only and anything paused is sealed in our own tables.
+Memory poisoning works 85 to 100% of the time undefended, and keeping recalled or replayed untrusted text away from the planner is the defence that holds (report 19 section 2).
+
+## Options considered
+
+For taint across turns:
+
+1. Carry taint forward: a turn is tainted while any message in its window is.
+   Safe, but with a calendar connected the morning plan would taint every turn after it, and each small change would need an approval card.
+2. Keep untrusted words out of later prompts: a message that carried them is marked, and later turns see a placeholder instead of its text.
+   Safe with no extra cards; the cost is that a follow-up about that content needs the content given again.
+3. Leave it to the model and the evals: not acceptable against an absolute bar (A-20).
+
+For the rest: adopt a framework's durable agent (stores model output unsealed), or extend what exists (ids-only workflows, sealed rows, idempotency keys).
+
+## Decision
+
+- Taint: option 2.
+  A stored message records whether its text carries words the person did not write; the conversation block of a later prompt replaces such a message with a line saying so.
+  A turn is tainted only by what it reads itself, as today, or by the answer to a question asked in a tainted turn ([ADR 0028](0028-questions-instead-of-guesses.md)).
+- Messages and captures carry a client-made id; sending the same id twice returns the first result.
+- An approval records the time zone it was made in and runs in it; its states gain "executing" and "done", the tool gets the approval id as its idempotency key, and a sweeper reports any that stall.
+- A turn runs as a workflow keyed by its message id, carrying ids only; the request waits for it and the client falls back to reading the conversation.
+- Workflows carry an explicit application version, and "start, redeploy, it finishes" is tested on the stack.
+- What the person says in chat is read into memory by the same extraction as dumps, debounced, on the per-user memory queue (ADR 0026).
+- Every fact version records the registry version and prompt hash that wrote it, so a bad prompt or model can be reverted for one person or all.
+- Extend, do not adopt: no framework holds paused agent state for us.
+
+Order: taint first (a safety bar), then idempotent messages, approvals, durable turns, chat into memory, versions and rollback.
+Backups, key rotation and deletion from workflow rows belong to staging ([ADR 0022](0022-staging-on-ecs-fargate-with-opentofu.md)).
+
+## Consequences
+
+- A follow-up about a forwarded message or a document works only within the turn that read it, until a typed, quarantined summary can stand in for the text.
+- Clients must mint ids and retry with them; this is also what an offline capture queue needs ([report 20 section 5.1](../research/20-client-software-2026.md)).
+- Chat becoming memory raises what is stored about a person; whether that is wanted is the founder's call ([open questions](../plan/open-questions.md) Q-41).
+- Third-party tools ([ADR 0029](0029-context-sources-and-coverage-map.md)) wait on the taint and approval changes here.

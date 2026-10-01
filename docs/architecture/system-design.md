@@ -2,7 +2,8 @@
 
 Status: target architecture for v1 (first 6-9 months), derived from [../research/00-synthesis.md](../research/00-synthesis.md).
 Built so far (2026-09-29): the raw layer with row-level security and envelope encryption ([ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md)); sign-in ([ADR 0019](../adr/0019-native-auth-broker-and-mobile-redirect.md)); the model registry, router, metering and decider; metadata-only tracing ([ADR 0020](../adr/0020-metadata-only-tracing.md)); the sealed memory store with write gate, in-app retrieval, consolidation and compiled pages ([ADR 0021](../adr/0021-sealed-memory-store-and-in-app-retrieval.md)); items, rituals, nudges, approvals, audit log, conversation, Google Calendar read; the web app, the Android app and the desktop pill as text-capture shells.
-Proposed on 2026-09-29 (the replan): the life loop in section 4.5 and ADRs 0024 to 0027; nothing in it is built yet.
+Proposed on 2026-09-29 (the replan): the life loop in section 4.5 and ADRs 0024 to 0027, accepted that day; built since: the goal hierarchy, the sealed retrieval index, document and link capture, the eval gate ([progress log](../plan/progress-log.md)).
+Proposed on 2026-10-01 (the second replan): section 4.6 and ADRs 0028 to 0031; built so far: question cards and the rule that keeps untrusted words out of later prompts.
 Every component choice links to an ADR; an ADR in Proposed state can still change this page.
 Model and vendor names here are examples; code picks them from the model registry, never by hard-coded id.
 
@@ -176,6 +177,16 @@ flowchart LR
 - Approvals render the sealed canonical arguments (recipient, full body), never a model's summary of them.
 - Prompt layout, in order: a global block shared by all users (tools, persona, safety policy), a per-user stable block (`core.md`, `style.md`, `vision.md`, `recent.md`, `index.md`), a session block (date, agenda, open commitments, active goal subtree), the conversation, and last the retrieved facts with ids and the exact time; each stable prefix must clear the provider's cache minimum (4,096 tokens on Gemini 3.x Flash and Haiku 4.5) ([13 section 4](../research/13-memory-architecture-2026.md)).
 - Every step has an eval suite and a pass bar before it ships ([ADR 0027](../adr/0027-eval-program-as-release-gate.md), [report 14 section 11](../research/14-evals-and-testing.md)).
+
+### 4.6 Asking, sources and state (proposed 2026-10-01)
+
+The third founder brief ([brief-2026-10-01.md](../product/brief-2026-10-01.md)) adds three rules to the loop: ask instead of assuming, say what is seen and what is not, and keep state correct across turns, devices and deploys.
+
+- Asking ([ADR 0028](../adr/0028-questions-instead-of-guesses.md)): the "ask one question" box above is a stored, sealed `questions` row asked through the `ask_user` tool (tier `ask`: no approval, never in crisis mode), with two to four answers and always the person's own words; one a turn and three waiting at most, held by the Guard; the answer is claimed once and becomes the person's next message.
+- Sources ([ADR 0029](../adr/0029-context-sources-and-coverage-map.md)): conversation, guided questions per life area, single shared items, the calendar, guided imports of the person's own exports (signals kept, rows not), then open MCP servers and device signals after the brain gate; no aggregator; third-party tools stay out through Phase B.
+  A coverage map compiled from facts, items and connections says per life area: live, snapshot, told, or not seen.
+- State ([ADR 0030](../adr/0030-turn-state-that-survives.md)): taint ends with its turn, so a message that carried someone else's words is stored marked and later prompts read a clean form or a placeholder; messages and captures carry client-made ids; approvals run exactly once in the time zone they were made in; a turn runs as an ids-only workflow.
+- Clients ([ADR 0031](../adr/0031-client-software-one-inbox.md)): one inbox of questions, approvals and facts to confirm, drawn from typed cards generated from the API schema; the pill captures and answers one question, the phone runs rituals and notifications, the web reviews; push carries an id and no content.
 
 ## 5. Data model (summary)
 

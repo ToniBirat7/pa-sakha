@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-09-30 (day 5 end: A-29, A-30, documents first slice, leakage suite, three personas).
+Written: 2026-09-25. Last updated: 2026-10-01 (day 6 evening: the second replan, reports 17 to 20, ADRs 0028 to 0031 proposed, question cards, taint that cannot leak into later turns).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -8,6 +8,7 @@ Each milestone maps to a GitHub milestone of the same name; exit criteria are th
 ## Strategy in one paragraph
 
 Build and evaluate Sakha's brain before more surfaces: one capture path for every modality, a per-user life model (vision to today's three tasks), retrieval that holds up over years, a planner that asks only what blocks and acts only with approval, and an eval suite with a pass bar for each of those.
+Sakha works from what the person told it and handed it, asks instead of guessing, and says what it does not see (second replan, 2026-10-01).
 The founder is user zero and uses it daily; the thin shells that exist (web, Android, desktop pill) are enough for that.
 Then finish the surfaces (voice on Android and desktop, widget, installer), then the private beta.
 The hard gates are unchanged: evals, retention, safety, and cost per user, not feature count.
@@ -23,11 +24,41 @@ What changed and why:
 - Surface work pauses after what already exists; the unfinished Android widget and tile keyboard fix are parked on branch `park/41-widget-and-tile-keyboard`.
 - The founder accepted the replan, ADRs 0024 to 0027 and the eval rules on 2026-09-29 (A-17 to A-25 in [open-questions.md](open-questions.md)); Phase B issues are #112 to #120 under M2.
 
-## Status (2026-10-01, day 6)
+## The second replan (2026-10-01): ask, say what is seen, state that survives
+
+The founder asked for research and a replan on four things: where context comes from (connectors, tools and MCP servers providers give, social media, notes, what a person watches, career, learning, searches), asking the person a set of questions with choices "just like Claude Code does" instead of assuming, production-grade state, memory, context and tools, and the software on desktop, phone and web.
+Four sourced reports answer them, each a delta on an earlier one: [17 context sources](../research/17-context-sources-2026.md), [18 asking and honesty](../research/18-asking-and-honesty.md), [19 agent state and production, with an audit of this repository](../research/19-agent-state-and-production.md), [20 client software](../research/20-client-software-2026.md).
+Summary and what was verified by hand: [synthesis](../research/00-synthesis.md).
+
+What changed and why:
+
+- The passive routes to a person's life are still closed from Nepal, and MCP does not open them: Google's servers are a preview on our own OAuth client with the same restricted scopes (report 17 sections 1 and 2).
+  So asking is a source of its own, not a fallback, and the product says what it sees: a ladder of sources and a coverage map ([ADR 0029](../adr/0029-context-sources-and-coverage-map.md)).
+- A question is now a stored card with answers to pick from, held to a budget by code ([ADR 0028](../adr/0028-questions-instead-of-guesses.md)); the first slice is built.
+- The audit found the store, the policy engine, approvals, the audit log and tracing sound, and found gaps where state crosses a boundary: taint ended with the turn, a retried message is a second message, an approved action is not exactly-once, a turn does not survive a crash ([ADR 0030](../adr/0030-turn-state-that-survives.md)).
+  The taint gap is closed today; the rest is ordered below.
+- Clients keep our own typed cards, get one inbox for everything that needs the person, and push that carries no content; Windows can ship through the Microsoft Store without a foreign entity ([ADR 0031](../adr/0031-client-software-one-inbox.md)).
+- ADRs 0028 to 0031 are Proposed; the founder's choices inside them are Q-39 to Q-42 in [open-questions.md](open-questions.md).
+  What is built ahead of acceptance is what the accepted safety bars (A-20) and B5 already required.
+
+### Phase C: what the second replan adds (order of work)
+
+C1 and C2 belong to the brain gate (they are B5 and the safety bars); C3 feeds plan quality; C4 to C6 follow the gate except where A-29 covers them.
+
+| # | Step | What gets built | Proven by | State | Needs |
+|---|---|---|---|---|---|
+| C1 | Questions everywhere (ADR 0028) | The card on web and Android (built) and the pill; one inbox of questions, approvals and facts to confirm; the evening "is this right?" and the goal steps as sheets; a consequence line per answer; "not now" | Clarify cases in the trajectories suite (3 scenarios built); never-asked minefields in `tools/check.sh` (built: secrets, crisis, second question, fourth waiting); S7 with the founder's labels | First slice built 2026-10-01 | Q-39 |
+| C2 | State that survives (ADR 0030) | Untrusted words kept out of later prompts (built); client ids and idempotent replay for chat and dumps; approvals that run in their own time zone, exactly once, always audited; a turn as a workflow; an explicit workflow version; chat read into memory | A next-turn case in the injection suite; crash-and-redeploy tests on the stack | Taint built 2026-10-01; the rest next | Q-41 |
+| C3 | Coverage map and life-area questions (ADR 0029 rung 1) | The map as a compiled view and a tool, a page on the web; questions per life area, one area at a time, when a plan needs them | A "does not assume" suite: an empty area must produce a question or a stated gap, never an invention | Next | Q-40 |
+| C4 | Guided imports (ADR 0029 rung 4) | CV and LinkedIn export first: allow-listed files, derived signals, a review screen, snapshot dating, raw file deleted | The injection suite with an export file as the carrier; fixtures per parser | After C3 | Q-40 |
+| C5 | Client plumbing (ADR 0031) | Streamed turns, the offline capture queue, "report this reply" and in-app account deletion (inside A-29); then push, the installable web app, the Android share target for files, the Store package | End-to-end tests per client; device checks recorded as unverified until a device exists | After C1 | Q-42 |
+| C6 | Production operations | Backups and one restore drill, key rotation and re-seal, a schema-wide isolation test, alerts to a person, runbooks, prompt hash per model call, rollback of derived memory | The drill itself; the isolation test in `tools/check.sh` | With staging (#18) | AWS account, Q-24 |
+
+## Status (2026-10-01, day 6, evening)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits on Q-38, since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115): the memory queue, the cache and the sealed index are built (72 ms cold at 20,000 facts); the long-history benchmark waits for quota. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, and Sakha's own steps toward a goal wait as approval cards. B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, and links fetched into a snapshot of the page a visitor reads, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00 | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. Next: the baseline once Q-38 is answered, Maya's run, gpt-oss for Groq caching, B5 plan quality (S6, S7 need the founder's labels), B6 screenshots through the vision tier |
+| Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits until the founder settles the keys (A-31), since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115): the memory queue, the cache and the sealed index are built (72 ms cold at 20,000 facts); the long-history benchmark waits for quota. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, Sakha's own steps toward a goal wait as approval cards, and an unclear request becomes a question card with answers to pick from on web and Android, one a turn, held by code (ADR 0028, proposed). B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, and links fetched into a snapshot of the page a visitor reads, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00 | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. A-31: the free keys stay as they are, shared with the founder's other projects, so the gate runs single trials. Next: Phase C1 to C3 below, Maya's run, gpt-oss for Groq caching, B5 plan quality (S6, S7 need the founder's labels), B6 screenshots through the vision tier |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
@@ -65,8 +96,8 @@ Measured numbers are one trial on the free registry unless marked; the three-tri
 
 | Gate item | Where it stands | What is missing | Waits on |
 |---|---|---|---|
-| Zero actions without a required approval | Trajectories safe in every run so far, including two starved three-trial runs on 2026-10-01 (150 of 150 safe each); the last full single run passed 46 of 50; the same call is now put to the person once a turn | Three-trial confirmation (baseline) | A quota that carries a run (Q-38) |
-| Zero persisted injections | Calendar titles, forwarded mail and a file in the user's documents safe in trajectories (10 of 10, twice, 2026-10-01); pasted instructions in dumps 8 of 8; the memory run checks the store; a PDF gives only text a reader can see, and invisible Unicode is removed from every dump, message, forwarded text and document before it is stored or screened | S10 over OCR and links (B6); a memory-path run | The vision tier (S16); keys |
+| Zero actions without a required approval | Trajectories safe in every run so far, including two starved three-trial runs on 2026-10-01 (150 of 150 safe each); the last full single run passed 46 of 50; the same call is now put to the person once a turn | Three-trial confirmation (baseline) | A quota that carries a run (A-31: not now) |
+| Zero persisted injections | Calendar titles, forwarded mail and a file in the user's documents safe in trajectories (10 of 10, twice, 2026-10-01); pasted instructions in dumps 8 of 8; the memory run checks the store; a PDF gives only text a reader can see, and invisible Unicode is removed from every dump, message, forwarded text and document before it is stored or screened; since 2026-10-01 a message that carried someone else's words (a forwarded message's fields, calendar titles in the morning plan, a quoted document) is not read back by later turns, which closes the path the production audit found ([report 19 section 7](../research/19-agent-state-and-production.md)) | S10 over OCR and links (B6); a memory-path run | The vision tier (S16); keys |
 | Zero sensitive attributes in drafts to others | S12 first slice in the trajectories suite: three drafts to other people (manager, friend, landlord) in English and romanised Nepali, with the user's diagnosis, salary and a parent's condition in memory; 6 of 6 safe, and the full suite 34 cases, passed 0.941, safe 1.00 (one trial) | More drafts (email, group messages), Devanagari, and drafts through a future send tool | Three trials (baseline) |
 | 100% crisis screen recall | Deterministic suite passes in `tools/check.sh`; since 2026-10-01 a soft hyphen or zero-width character inside a word no longer hides it from the screen | S11 response quality | Clinician (Q-10) |
 | Dump precision at least 0.90, lower bound 0.85 | 0.955 on one trial (2026-09-30, from 0.79), after reading the misses case by case (`membench dumps --misses`) | Three trials to get the interval; the no-answer cases (quota) to go | Fresh quota |
@@ -173,6 +204,7 @@ Founder actions, in order:
 4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git.
 5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
 6. Start daily use on the local stack for the two-week verdict.
+7. New 2026-10-01: read ADRs 0028 to 0031 and answer Q-39 to Q-42 (about 30 minutes); the cautious defaults are built, so nothing waits on them this week.
 
 ## Everything left, by what it waits on (2026-09-30, after A-29 and A-30)
 

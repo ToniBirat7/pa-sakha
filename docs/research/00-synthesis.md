@@ -1,6 +1,6 @@
 # 00 - Research synthesis
 
-Date: 2026-09-25; replan section added 2026-09-29.
+Date: 2026-09-25; replan section added 2026-09-29; second replan section added 2026-10-01.
 Inputs: eight research reports in this folder (3,800+ lines, sources inline), the founder brief ([../product/brief-original.md](../product/brief-original.md)), and the Antigravity draft ([inputs/antigravity-plan-digest.md](inputs/antigravity-plan-digest.md)).
 This page is the short version; each claim links to the report that carries the sources.
 Model names, prices and platform rules go stale monthly; re-verify before any contract or launch price.
@@ -33,6 +33,34 @@ Inputs: the founder's second brief ([../product/brief-2026-09-29.md](../product/
 9. The eval program becomes the release gate: 18 product suites, code graders first, calibrated judges second, three trials per case, paired statistics, absolute safety bars; about USD 400-700 a month and 30-35 founder hours over six weeks ([ADR 0027](../adr/0027-eval-program-as-release-gate.md), [14 section 11](14-evals-and-testing.md)).
 10. Plan consequence: build and evaluate the brain before more surface work; the founder dogfoods it daily as user zero ([implementation plan](../plan/implementation-plan.md)).
 
+## The second replan (2026-10-01)
+
+Inputs: the founder's third brief ([../product/brief-2026-10-01.md](../product/brief-2026-10-01.md)) and four new reports ([17](17-context-sources-2026.md), [18](18-asking-and-honesty.md), [19](19-agent-state-and-production.md), [20](20-client-software-2026.md)), each a delta on an earlier one.
+
+1. Passive context is still closed from Nepal: no official route to watch or search history, personal social accounts, messages or bank activity; the Data Portability API covers the EU, Switzerland and the UK only ([17 section 2](17-context-sources-2026.md)).
+2. MCP is a transport, not a way round verification: Google's Workspace servers are a preview on our own OAuth client with the same restricted scopes; servers open to any client exist for Notion, Todoist, Linear, Atlassian, Stripe and Dropbox ([17 section 1](17-context-sources-2026.md)).
+3. Products that claim to know a whole life read mail, calendar, files and contacts plus chat memory, and none shows what it does not see; a coverage map is the opening ([17 sections 5 and 8](17-context-sources-2026.md)).
+4. So asking is a source, not a fallback: a ladder from conversation, guided questions and single shared items, through the calendar and guided imports of the person's own exports, to open MCP servers and device signals after the gate ([ADR 0029](../adr/0029-context-sources-and-coverage-map.md)).
+5. Shipped agents ask in one shape: a few questions, two to four answers each, several answers where allowed, free text always; models do not hold a question budget by themselves, so code must ([18 sections 2 and 3](18-asking-and-honesty.md), [ADR 0028](../adr/0028-questions-instead-of-guesses.md)).
+6. A first or "recommended" answer acts as a default, and a picked answer is the model's wording, possibly steered by content the person did not write; answers are offered without preference and a steered question taints the turn its answer starts ([18 sections 3.3 and 7.5](18-asking-and-honesty.md)).
+7. The repository's store, policy engine, approvals, audit log and tracing meet a production bar; the gaps are where state crosses a boundary: taint ended with the turn, retried messages duplicate, approved actions are not exactly-once, turns do not survive a crash ([19 section 6](19-agent-state-and-production.md), [ADR 0030](../adr/0030-turn-state-that-survives.md)).
+8. The 0% prompt cache share is expected: Gemini 3.x Flash caches from 4,096 tokens and on Groq only the gpt-oss models cache ([19 section 3.1](19-agent-state-and-production.md)).
+9. Third-party tools stay out through Phase B; the attacks of 2025 and 2026 landed through tool descriptions, changed definitions and results, and the Guard needs five changes first ([19 section 4](19-agent-state-and-production.md)).
+10. Clients keep typed cards of our own, one inbox for what needs the person, and push without content; Windows can ship through the Microsoft Store with free signing; the Android app lacks two Play requirements ([20](20-client-software-2026.md), [ADR 0031](../adr/0031-client-software-one-inbox.md)).
+
+Checked by hand against the primary page before it went into the plan (2026-10-01):
+
+| Claim | Source | Result |
+|---|---|---|
+| The MCP specification's current revision is 2026-07-28: stateless, dynamic client registration and sampling deprecated, tasks an extension, elicitation inside a retried request | [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog) | Confirmed; report 18 read the elicitation page of 2025-11-25, and its note there is corrected |
+| Gemini 3.5 to 3.8 Flash cache from 4,096 input tokens, Gemini 2.5 from 2,048 | [Gemini caching](https://ai.google.dev/gemini-api/docs/caching) | Confirmed; Flash-Lite is not listed separately |
+| On Groq only the gpt-oss models cache, and cached tokens do not count toward rate limits | [Groq prompt caching](https://console.groq.com/docs/prompt-caching) | Confirmed |
+| The Microsoft Store re-signs MSIX packages free with no SmartScreen warning; Azure Artifact Signing is closed to individuals outside the USA and Canada; an extended-validation certificate no longer skips SmartScreen | [Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | Confirmed |
+| Claude Code's question tool takes 1 to 4 questions, a header of at most 12 characters, 2 to 4 options with a label and a description, several answers, and adds free text | The tool definition in the session that wrote this, and [its docs](https://code.claude.com/docs/en/agent-sdk/user-input) | Confirmed |
+
+Not verified by anyone: OpenAI's own pages (they answered 403), so the ChatGPT rows rest on press; whether Nepal is among the markets with free individual Store registration; delivery of push on real phones.
+Each report lists its own unverified claims.
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -52,6 +80,11 @@ Inputs: the founder's second brief ([../product/brief-2026-09-29.md](../product/
 | 13 | [Memory architecture 2026](13-memory-architecture-2026.md) | Keep layered sealed memory; add a goal hierarchy, an observation log, a sealed per-user index, document ingestion; batch is not ZDR |
 | 14 | [Evals and testing](14-evals-and-testing.md) | Fix the gate's statistics; 18 in-house suites; calibrated judges; a test pyramid per surface; founder hours |
 | 15 | [Free-tier models](15-free-tier-models.md) | Free keys serve synthetic evals only; limits are per project, not per key; Flash is often busy; the bake-off picks the tiers |
+| 16 | [Documents and vision](16-documents-and-vision.md) | A PDF or page gives only what a reader can see; the vision tier is chosen by the documents suite |
+| 17 | [Context sources 2026](17-context-sources-2026.md) | Passive routes stay closed and MCP does not open them; a ladder of sources with asking as a rung, guided imports that keep signals not rows, and a coverage map |
+| 18 | [Asking and honesty](18-asking-and-honesty.md) | Questions as stored cards with choices and a budget held by code; no recommended answer without a fact; certainty from stored status, not tone |
+| 19 | [Agent state and production](19-agent-state-and-production.md) | An audit of 24 properties against this repository; taint across turns, idempotency, exactly-once approvals, durable turns; third-party tools stay out |
+| 20 | [Client software 2026](20-client-software-2026.md) | Typed cards of our own, one inbox, push without content, an installable web app, Windows through the Store; what each platform lets a client gather |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

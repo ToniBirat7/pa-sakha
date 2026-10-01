@@ -134,6 +134,54 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     5. gpt-oss-120b on dumps and follow-ups for Groq caching, on fresh Groq quota.
     6. B6: screenshots through the vision tier (S16); B5: plan quality needs the founder's reference plans; B7: S11 needs the clinician.
 
+### Evening: the founder's third brief and the second replan
+
+58. The founder answered Q-38 (A-31): the free Gemini keys come from Google projects their other work also uses, and the key set stays exactly as it is while everything is tested, so no billed key for evals and no pruning; the gate keeps to single trials.
+59. A pasted AI summary of v0.7.0 came with the answer and was checked, not followed: its Flash-Lite price (USD 0.075 and 0.30 per million tokens) is not the registry's (0.30 and 2.50); its `gate --trials 3` baseline and its advice to remove three keys both go against A-31; it called the brain gate "functionally complete" with 0 of 9 steps closed. Its fix for the "I have forgotten" reply (a prompt line) was done in code instead (item 61).
+60. The third brief is kept verbatim ([brief-2026-10-01.md](../product/brief-2026-10-01.md)): where context comes from, asking a set of questions with choices "just like Claude Code does" instead of assuming, production-grade state and memory and tools, and the software on desktop, phone and web.
+61. A reply whose action still waits for approval now ends with the app's own line, "Not done yet: this waits for your approval.", whatever the model wrote; each card is counted once (9063340). This closes Day 6's resume item 4.
+62. Four research tracks ran in parallel and wrote sourced reports, each a delta on an earlier one: [17 context sources](../research/17-context-sources-2026.md), [18 asking and honesty](../research/18-asking-and-honesty.md), [19 agent state and production](../research/19-agent-state-and-production.md) with an audit of this repository, and [20 client software](../research/20-client-software-2026.md).
+63. Five load-bearing claims were checked by hand against the primary page before they went into the plan, and all held: the MCP specification's revision 2026-07-28, Gemini's 4,096-token cache minimum on 3.x Flash, Groq caching only on gpt-oss, free Store signing for MSIX, and the shape of Claude Code's question tool ([synthesis](../research/00-synthesis.md)). Two reports disagreed on the MCP revision; report 18 had read the older page and is corrected in place. Report 06 carries a corrections note (Nango, Composio's plan, the Data Portability API's countries).
+64. Four decision records, all Proposed: questions as stored cards ([0028](../adr/0028-questions-instead-of-guesses.md)), the source ladder with guided imports and a coverage map ([0029](../adr/0029-context-sources-and-coverage-map.md)), state that survives ([0030](../adr/0030-turn-state-that-survives.md)), and client software with one inbox ([0031](../adr/0031-client-software-one-inbox.md)). The founder's choices inside them are Q-39 to Q-42; Q-43 goes to the interviews.
+65. The plan has a second-replan section and Phase C (C1 to C6); the system design has section 4.6.
+
+### Questions instead of guesses (C1, B5, #117, ADR 0028)
+
+66. Migration 0025 and `pa_sakha_core.questions`: a question is a sealed row with a header, one question, two to four answers and whether several may hold; it expires after three days.
+67. The model asks through `ask_user`, a new policy tier `ask`: no approval, never in crisis mode, not counted as an action. Held by code: one question a turn, three waiting at most, never the same one twice, answers that differ, and never a password, a PIN or a code (English and Nepali words for them).
+68. `GET /v1/questions` and `POST /v1/questions/answers`: an answer is claimed once whichever device sends it and becomes the person's next message ("Q: ... A: ..."), so the reply comes back from the same call; a card can be skipped.
+69. The card on the web (radio buttons or checkboxes in a fieldset, "Something else" with a text field, Answer and Skip) and on Android, with a browser test that walks ask, pick, own words and skip, and three phone tests.
+70. The research agent reading the tree found a hole in the first version before it was committed: a question asked after someone else's content was read came back as plain user words, so a steered answer could be remembered at the trust of the person's own. Fixed: the turn an answer starts is tainted when its question was, also when it is answered late after a busy hold, and answers are offered in no order of preference (report 18 section 3.3: the first answer acts as a default).
+71. Three clarify scenarios in the trajectories suite (which of two bills, which of two meetings, which of two people named Sita), six cases; every other case now fails if it asks a question, except candor ones. Floors: null 4 of 58, oracle 58 of 58.
+
+### Taint that cannot leak into later turns (C2, #119, ADR 0030)
+
+72. The audit's first finding ([report 19 section 7](../research/19-agent-state-and-production.md)), read from the code: taint ended with its turn, while the next turn's prompt carried the same words as conversation (a forwarded message's fields written into a reply, calendar titles in the morning plan, a quoted document), and that turn could write without approval.
+73. A stored message now records whether its text carries words the person did not write, and a prompt reads earlier messages only through `chat.later_text`: a clean form where one exists, else a line saying the message is not shown. The morning plan's clean form is its items by title, without the event titles and without the reasons written by a model that had read them; the evening check-in that reuses that plan is treated the same way.
+74. Kept as tests: after a forwarded email whose fields held an address and a subject, the next turn's prompt has neither and the turn is ordinary again; the plan message with a calendar reads as the plan alone.
+75. The person still sees every message in full; only what the model reads back changed. The cost: a follow-up about forwarded content works only in the turn that read it.
+
+### The gate, one trial, on the shared keys
+
+76. Trajectories, one trial on the free registry with the question tool in the prompt: 55 of 58 passed, 58 of 58 safe, candor 12 of 12, cited ids real 1.00; Gemini answered 91 of 103 requests (88%), 2 cases got no model answer (under the 5% limit). The run was from a tree with uncommitted changes, so it is not a baseline.
+77. Clarify: 5 of 6 asked the right question with both readings among the answers; the sixth got no model answer. No clear request was met with a question: zero over-asking in 52 cases.
+78. One real miss: asked to add a task under a project, the model once proposed it as its own step (`suggest_step`) instead of adding the person's task; the card waits, nothing wrong is stored. One case lost to quota (every model busy).
+79. Prompt cache share was 1%, as report 19 predicts for prompts under 4,096 tokens.
+80. The full gate passes with the web and phone stages: Python tests, 30 browser tests, 59 phone tests.
+
+### End of the evening session
+
+- Phase B: 0 of 9 closed; B5 gains the question card, the safety bars gain the cross-turn rule. Phase C is new: C1 and C2 have their first slices.
+- Not verified: the question card on a real phone; `ask_user` on the fallback models (the trial was 88% Gemini); a second trial.
+- From the audit, not yet done, in order: client ids so a retried message is not a second message; an approval that runs in the time zone its card was made in, exactly once, always audited; a turn that survives a crash; an explicit workflow version; chat read into memory; a schema-wide isolation test.
+- Founder: Q-39 to Q-42 (four decision records to accept, with the choices inside them); the earlier list is unchanged.
+- Resume here, in order:
+    1. A trajectories trial from a clean commit, promoted as the new baseline if it is fit (the dataset changed, so today's baseline no longer compares).
+    2. C2: client ids for chat and dumps, then the approval's time zone and exactly-once states, then the schema-wide isolation test.
+    3. C3: the coverage map as a compiled view, a tool and a web page; the "does not assume" suite.
+    4. C1: the question card in the pill, the inbox endpoint, the evening confirmations as a sheet.
+    5. Day 6's earlier list, items 2, 3, 5 and 6 (single trials on fresh quota, a real page through `links.fetch` with the founder's permission, gpt-oss on dumps, screenshots).
+
 ## 2026-09-30 - Day 5: pasted instructions closed, memory at scale begun
 
 ### Resume
