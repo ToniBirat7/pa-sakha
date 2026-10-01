@@ -944,6 +944,38 @@
         "title": "Health",
         "type": "object"
       },
+      "InboxOut": {
+        "properties": {
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ActionCard"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCard"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "to_confirm": {
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "title": "To Confirm",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions",
+          "approvals",
+          "to_confirm"
+        ],
+        "title": "InboxOut",
+        "type": "object"
+      },
       "InterviewOut": {
         "properties": {
           "done": {
@@ -3419,6 +3451,55 @@
         "summary": "Export Everything",
         "tags": [
           "memory"
+        ]
+      }
+    },
+    "/v1/inbox": {
+      "get": {
+        "operationId": "needs_you_v1_inbox_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Needs You",
+        "tags": [
+          "inbox"
         ]
       }
     },

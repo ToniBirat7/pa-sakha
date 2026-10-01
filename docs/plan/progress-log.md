@@ -187,16 +187,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 88. A one-trial run from clean commit f897e2b: 53 of 58 passed, 58 safe, candor 11 of 12, the first model answering 110 of 114 requests; promoted as the trajectories baseline, since the morning's no longer compared after the dataset grew.
 89. It showed one miss twice in a row: asked to add a task under a project, the model proposed it as its own step. The instructions now say a step the user names is theirs; 6 of 6 live on the two cases, with an example that is not an eval case (the first wording quoted the case and was replaced).
 90. Phase C is on GitHub as #121 to #126.
+91. One inbox (C1, ADR 0031): `GET /v1/inbox` returns the questions asked, the actions waiting for approval and the facts read but not confirmed; Today on the web shows them as "Needs you" with a link to where each is answered, and the strip goes when nothing waits (browser test).
 
 ### End of the evening session
 
 - Phase B: 0 of 9 closed; B5 gains the question card, the safety bars gain the cross-turn rule. Phase C is new (#121 to #126): C1, C2 and C3 have their first slices.
-- Not verified: the question card on a real phone; `ask_user` on the fallback models (the trial was 88% Gemini); a second trial.
+- Not verified: the question card on a real phone; `ask_user` on the fallback models (the trials were 88% and 96% Gemini); three trials of anything.
+- No release: the production-shaped stack smoke was not run with migrations 0025 to 0027, because the home partition had 3.8 GB free and the image builds need more. v0.8.0 waits for that smoke.
 - From the audit, not yet done, in order: a turn that survives a crash; an explicit workflow version; chat read into memory (Q-41); versions and rollback of derived memory.
 - Founder: Q-39 to Q-42 (four decision records to accept, with the choices inside them); the earlier list is unchanged.
 - Resume here, in order:
     1. Read the last trajectories trial (60 cases, from clean commit a4a5de3) and promote it if it is fit.
-    2. C1 (#121): the question card in the pill, the inbox endpoint, the evening confirmations as a sheet.
+    2. C1 (#121): the question card in the pill, the inbox on Android, the evening confirmations as a sheet.
     3. C3 (#123): facts labelled by life area at extraction, with a dumps trial; the "does not assume" suite; the map on Android.
     4. C2 (#122): the workflow version with a redeploy test on the stack, then the turn as a workflow.
     5. Day 6's earlier list, items 2, 3, 5 and 6 (dumps and Maya on fresh quota, a real page through `links.fetch` with the founder's permission, gpt-oss on dumps, screenshots).

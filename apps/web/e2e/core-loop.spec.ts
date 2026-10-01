@@ -106,6 +106,22 @@ test('an unclear request is asked as a card, and the answer picked is acted on',
   await expect(log.getByText('Done: The review with Prakash.')).toBeVisible()
   await expect(card).toHaveCount(0)
 
+  // Today says what waits for the person, and leads to it.
+  await page.getByLabel('Message').fill('Move my meeting, please')
+  await page.getByLabel('Message').press('Enter')
+  await expect(card).toBeVisible()
+  await page.getByRole('link', { name: 'Today' }).click()
+  const needs = page.getByRole('region', { name: 'Needs you' })
+  await expect(needs.getByText(/1 question\./)).toBeVisible()
+  await needs.getByRole('link', { name: 'Answer in Chat' }).click()
+  await card.getByLabel('The dentist on Tuesday').check()
+  await card.getByRole('button', { name: 'Answer' }).click()
+  await expect(log.getByText('Done: The dentist on Tuesday.')).toBeVisible()
+  await page.getByRole('link', { name: 'Today' }).click()
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
+  await expect(needs).toHaveCount(0)
+  await page.getByRole('link', { name: 'Chat' }).click()
+
   // In their own words, and a card can be skipped.
   await page.getByLabel('Message').fill('Move my meeting again')
   await page.getByLabel('Message').press('Enter')
@@ -117,7 +133,7 @@ test('an unclear request is asked as a card, and the answer picked is acted on',
   await page.getByLabel('Message').press('Enter')
   await card.getByRole('button', { name: 'Skip' }).click()
   await expect(card).toHaveCount(0)
-  await expect(log.getByText(/^Done: /)).toHaveCount(2)
+  await expect(log.getByText(/^Done: /)).toHaveCount(3)
 })
 
 test('a message held while every model is busy is answered on the page later', async ({ page }) => {

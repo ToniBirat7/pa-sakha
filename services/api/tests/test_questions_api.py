@@ -7,8 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.agent.guard import Guard
 from pa_sakha_core.agent.policy import Session
+from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.store import remember
 from pa_sakha_core.questions import ask_tool
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -76,3 +80,30 @@ async def test_answers_are_validated(api: Api) -> None:
         json={"answers": [{"id": str(UUID(int=1)), "skip": True}], "timezone": "Nowhere/Land"},
     )
     assert (none.status_code, zone.status_code) == (422, 422)
+
+
+async def test_the_inbox_lists_everything_that_waits_for_the_person(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_inbox")
+    empty = (await api.client.get("/v1/inbox", headers=headers)).json()
+    assert empty == {"questions": [], "approvals": [], "to_confirm": []}
+    user = await find_identity(sessions, PROVIDER, "user_inbox")
+    assert user is not None
+    await _ask(sessions, keyring, user, "Which meeting should I move?")
+    tools = user_tools(sessions, keyring, user, KTM)
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    async with user_session(sessions, user) as db:
+        content = FactContent(subject="me", predicate="may prefer", value="mornings")
+        guess = Candidate(kind="revealed_pref", content=content, trust="inferred", confidence=0.5)
+        fact = await remember(db, keyring, user, guess, actor="system")
+    assert (await guard.call("forget_fact", {"fact_id": str(fact.fact_id)})).status == "pending"
+
+    inbox = (await api.client.get("/v1/inbox", headers=headers)).json()
+    assert [q["header"] for q in inbox["questions"]] == ["Which meeting"]
+    assert [a["tool"] for a in inbox["approvals"]] == ["forget_fact"]
+    assert [(f["predicate"], f["status"]) for f in inbox["to_confirm"]] == [
+        ("may prefer", "pending")
+    ]
+    stranger = await api.adult("user_not_inbox")
+    assert (await api.client.get("/v1/inbox", headers=stranger)).json() == empty

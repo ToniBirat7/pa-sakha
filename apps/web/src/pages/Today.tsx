@@ -14,12 +14,16 @@ import {
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { Link } from '../router'
 
 type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']
 type Dump = Schemas['DumpOut']
 type CalendarEvent = Schemas['CalendarEventOut']
 type Doc = Schemas['DocumentOut']
+type Inbox = Schemas['InboxOut']
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -36,15 +40,18 @@ export function Today() {
   const [mine, setMine] = useState(false)
   const [filed, setFiled] = useState('')
   const [link, setLink] = useState('')
+  const [inbox, setInbox] = useState<Inbox | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const [today, open, calendar, files] = await Promise.all([
+      const [today, open, calendar, files, waiting] = await Promise.all([
         must(api.GET('/v1/rituals/today')),
         must(api.GET('/v1/items')),
         must(api.GET('/v1/calendar/today')),
         must(api.GET('/v1/documents')),
+        must(api.GET('/v1/inbox')),
       ])
+      setInbox(waiting)
       setRituals(today)
       setDocs(files)
       setItems(open)
@@ -176,6 +183,29 @@ export function Today() {
   return (
     <>
       <h1 className="app-title">Today</h1>
+      {inbox && inbox.questions.length + inbox.approvals.length + inbox.to_confirm.length > 0 ? (
+        <Card title="Needs you" tone="accent" label="Needs you">
+          {inbox.questions.length + inbox.approvals.length > 0 ? (
+            <p>
+              {[
+                inbox.questions.length ? plural(inbox.questions.length, 'question') : '',
+                inbox.approvals.length
+                  ? `${plural(inbox.approvals.length, 'action')} waiting for your approval`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' and ')}
+              . <Link to="/chat">Answer in Chat</Link>
+            </p>
+          ) : null}
+          {inbox.to_confirm.length ? (
+            <p>
+              {plural(inbox.to_confirm.length, 'thing')} Sakha read from what you said and is not
+              sure of. <Link to="/memory">Check in Memory</Link>
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
       <section className="app-section">
         <CapturePill onSubmit={capture} busy={busy} />
         <div className="app-upload">
