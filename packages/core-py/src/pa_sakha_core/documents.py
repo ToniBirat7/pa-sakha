@@ -102,6 +102,7 @@ class Page:
     number: int  # from 1
     text: str
     hidden: int = 0  # characters left out because they do not show on the page
+    title: str = ""  # a web page's own title
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,10 @@ class Reading:
     pages: list[Page]
     status: str  # extracted, no_text (a scan: waits for the vision tier) or failed
     hidden: int  # characters left out, across the pages
+
+    @property
+    def title(self) -> str:
+        return self.pages[0].title if self.pages else ""
 
 
 MIN_POINTS = 5  # Word text smaller than this cannot be read, as in a PDF (pdftext)
@@ -195,9 +200,9 @@ def extract(mime: str, data: bytes) -> list[Page]:
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
     if mime == DOCX:
         return [_word(data)]
-    if mime == HTML:
-        _, text, hidden = webpage.read(data.decode("utf-8", errors="replace"))
-        return [Page(1, text, hidden)]
+    if mime == HTML:  # in a child process with a CPU limit: a hostile page can cost minutes
+        title, text, hidden = webpage.read_safely(data.decode("utf-8", errors="replace"))
+        return [Page(1, text, hidden, title)]
     if mime in TEXT:
         return [Page(1, data.decode("utf-8", errors="replace"))]
     raise DocumentError("PDF, Word, plain text or Markdown for now")
@@ -219,7 +224,10 @@ def read_file(mime: str, data: bytes) -> Reading:
         return Reading([], "failed", 0)
     cleaned = [(page, *visible(page.text)) for page in pages]
     hidden = sum(page.hidden + removed for page, _, removed in cleaned)
-    pages = [Page(page.number, text[:MAX_PAGE_CHARS], page.hidden) for page, text, _ in cleaned]
+    pages = [
+        Page(page.number, text[:MAX_PAGE_CHARS], page.hidden, page.title)
+        for page, text, _ in cleaned
+    ]
     status = "extracted" if any(page.text.strip() for page in pages) else "no_text"
     return Reading(pages, status, hidden)
 

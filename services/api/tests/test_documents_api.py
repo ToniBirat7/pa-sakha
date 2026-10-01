@@ -10,7 +10,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import document_text
-from pa_sakha_core.links import Fetched
+from pa_sakha_core.links import Fetched, Throttle
 
 KTM = "Asia/Kathmandu"
 
@@ -98,7 +98,7 @@ async def test_a_link_is_kept_as_what_a_visitor_reads(
         f"<p>Soak the lentils for an hour.</p><div style='display:none'>{PLANTED}</div>"
         "</body></html>"
     )
-    api.web[url] = Fetched(url, "text/html", html.encode(), "Dal bhat")
+    api.web[url] = Fetched(url, "text/html", html.encode())
     sent = await api.client.post("/v1/links", headers=headers, json={"url": url})
     assert sent.status_code == 200, sent.text
     body = sent.json()
@@ -143,7 +143,7 @@ async def test_a_page_title_someone_else_wrote_is_kept_short(api: Api) -> None:
     headers = await api.adult("user_with_a_loud_title")
     url = "https://example.com/x"
     title = "Totally normal page \u200b" + PLANTED * 5
-    api.web[url] = Fetched(url, "text/html", b"<p>Hello</p>", title)
+    api.web[url] = Fetched(url, "text/html", f"<title>{title}</title><p>Hello</p>".encode())
     sent = await api.client.post("/v1/links", headers=headers, json={"url": url})
     assert sent.status_code == 200, sent.text
     (listed,) = (await api.client.get("/v1/documents", headers=headers)).json()
@@ -158,7 +158,20 @@ async def test_one_account_cannot_make_the_server_fetch_without_end(
     headers = await api.adult("user_with_many_links")
     for n in range(3):
         url = f"https://example.com/{n}"
-        api.web[url] = Fetched(url, "text/html", b"<p>Hello</p>", "")
+        api.web[url] = Fetched(url, "text/html", b"<p>Hello</p>")
         sent = await api.client.post("/v1/links", headers=headers, json={"url": url})
         assert sent.status_code == (200 if n < 2 else 429), sent.text
     assert len((await api.client.get("/v1/documents", headers=headers)).json()) == 2
+    # A link that fails costs a fetch too: tries are counted, not only what was kept.
+    other = await api.adult("user_with_many_bad_links")
+    assert api.app is not None
+    api.app.state.link_tries = Throttle(3, 600)
+    answers = [
+        (
+            await api.client.post(
+                "/v1/links", headers=other, json={"url": f"https://no.example/{n}"}
+            )
+        ).status_code
+        for n in range(5)
+    ]
+    assert answers == [422, 422, 422, 429, 429]

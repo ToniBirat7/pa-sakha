@@ -34,7 +34,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore, LocalBlobStore
 from pa_sakha_core.keys import create_key_wrapper
-from pa_sakha_core.links import LinkFetcher
+from pa_sakha_core.links import LinkFetcher, Throttle
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -53,6 +53,9 @@ def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | No
         return None
     secret = settings.google_client_secret.get_secret_value()
     return HttpGoogleCalendar(settings.google_client_id, secret, http)
+
+
+LINK_TRIES, LINK_WINDOW_S = 20, 600.0  # links one person may try in ten minutes
 
 
 def create_app(
@@ -81,6 +84,9 @@ def create_app(
         app.state.cookies = CookieSealer(settings)
         app.state.blobs = blobs or LocalBlobStore(settings.blob_dir)
         app.state.fetch_link = fetch_link or links.fetch
+        # Tries, kept or not, per user in this process; the daily cap on what is kept is in
+        # the route.
+        app.state.link_tries = Throttle(LINK_TRIES, LINK_WINDOW_S)
         http = httpx2.AsyncClient(timeout=10)
         app.state.google = google or _google(settings, http)
         if sessions is None:

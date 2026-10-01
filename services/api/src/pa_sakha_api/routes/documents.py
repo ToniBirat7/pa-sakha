@@ -21,6 +21,7 @@ from pa_sakha_api.deps import (
     BlobsDep,
     KeyringDep,
     LinkFetcherDep,
+    LinkTriesDep,
     SessionsDep,
 )
 from pa_sakha_core.db.models import Attachment
@@ -116,6 +117,7 @@ async def keep_link(
     keyring: KeyringDep,
     blobs: BlobsDep,
     fetch: LinkFetcherDep,
+    tries: LinkTriesDep,
 ) -> StoredOut:
     """Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the
     user's goes with the request, and the page is never sorted into items: it is someone
@@ -131,15 +133,15 @@ async def keep_link(
                 Attachment.created_at > datetime.now(UTC) - timedelta(days=1),
             )
         )
-    if (today or 0) >= KEPT_A_DAY:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for one day.")
+    if (today or 0) >= KEPT_A_DAY or not tries.allow(principal.user_id):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for now.")
     try:
         page = await fetch(body.url)
         reading = await read_document(page.mime, page.data)
     except (LinkError, DocumentError) as exc:
         reason = f"Sakha could not keep that link: {exc}."
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, reason) from None
-    title = " ".join(visible(page.title)[0].split())[:TITLE_CHARS]
+    title = " ".join(visible(reading.title)[0].split())[:TITLE_CHARS]
     name = f"{title} - {page.url}" if title else page.url
     async with user_session(sessions, principal.user_id) as db:
         stored = await store_document(

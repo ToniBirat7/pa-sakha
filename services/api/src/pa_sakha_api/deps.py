@@ -20,7 +20,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import BlobStore
-from pa_sakha_core.links import LinkFetcher
+from pa_sakha_core.links import LinkFetcher, Throttle
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
@@ -90,6 +90,10 @@ def get_link_fetcher(request: Request) -> LinkFetcher:
     return request.app.state.fetch_link
 
 
+def get_link_tries(request: Request) -> Throttle:
+    return request.app.state.link_tries
+
+
 def get_cookies(request: Request) -> CookieSealer:
     return request.app.state.cookies
 
@@ -111,6 +115,7 @@ SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 KeyringDep = Annotated[Keyring, Depends(get_keyring)]
 BlobsDep = Annotated[BlobStore, Depends(get_blobs)]
 LinkFetcherDep = Annotated[LinkFetcher, Depends(get_link_fetcher)]
+LinkTriesDep = Annotated[Throttle, Depends(get_link_tries)]
 RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
 CookiesDep = Annotated[CookieSealer, Depends(get_cookies)]
 GoogleDep = Annotated[GoogleCalendar, Depends(get_google)]

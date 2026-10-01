@@ -238,7 +238,7 @@ async def fake_web(url: str) -> Fetched:
     """The only web the e2e server reaches: one recipe page; every other link is not found."""
     if url != "https://recipes.example/dal-bhat":
         raise LinkError("that address was not found")
-    return Fetched(url, "text/html", RECIPE.encode(), "Dal bhat")
+    return Fetched(url, "text/html", RECIPE.encode())
 
 
 if __name__ == "__main__":

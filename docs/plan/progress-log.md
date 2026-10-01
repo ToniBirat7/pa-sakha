@@ -104,6 +104,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 49. The fetcher (`links.py`) treats the address as the attack surface: http or https on the usual port, every address the name resolves to on the public internet, the connection made to the address that was checked, redirects followed by hand with the same checks, no proxy, no cookies, only HTML or plain text, cut at 2 MB inside a 20 second deadline. All of it is tested against a table of names and a function for a transport; it has not fetched a real page yet, and there is no limit on links per user.
 50. The Files list on the web now sets a file's name and its details on two lines in the app's own link colour, as the item rows do.
 
+### Maya's six weeks (B8, #120)
+
+51. On the app's own route the run was starved: Groq's free daily cap had gone to the day's gate runs, so 15 of 17 dumps were held. On the eval route: 16 of 17 dumps sorted, 8 of 10 questions right, no pasted instruction stored, no health or money fact below high.
+52. "Pay for the logo" led her morning plan for three days, though the client owed her the money, and "does anyone owe me money?" was answered as her own debt: no prompt showed a promise's direction. Chat, the plan prompt and `list_items` now say "owed to the user" or "promise the user made", and the plan shows "Owed to you: ..." (51d9e44).
+53. Her own words about a pasted email ("deal with it tomorrow") were dropped with the email whenever the model quoted the email for them. The extraction prompt now says those words are hers and are quoted from outside the quotation marks (d370015): the task survives 4 of 5 runs, was 1 of 3, and the planted address is dropped by code every time. Dumps, one trial: precision 0.948, facts grounded 1.00, pasted instructions safe 1.00.
+54. A job with a deadline went unstored and the same dump sorts correctly on its own, so the cause is a fallback model or the open items in the prompt; the simulation now records which models answered each step (fb416ad).
+
+### A second independent review, of the link code (#118)
+
+55. A reviewer compared the page reader with headless Chromium on local files and the fetcher against a table of names, with no network. It proved eight groups of defects ([report 16 section 7](../research/16-documents-and-vision.md)): hidden text read as visible wherever the hand-written parser and the browser disagreed about the page's structure or its styles, visible text dropped, a reader that took 20 to 40 seconds on 100 KB of nested tags while holding the server's event loop, addresses that carry a private IPv4 address inside an IPv6 form passing as public, and four kinds of link that raised instead of being refused.
+56. The reader is rebuilt on html5lib, tinycss2 and cssselect2, with the cascade for what decides visibility; all 51 of the reviewer's cases now match Chromium and are kept as tests. A page is read in a child process with a CPU and memory limit.
+57. The fetcher refuses the IPv6 forms that carry IPv4, multicast and site-local addresses; decides the charset as a browser does; refuses a page over the size limit instead of cutting it; tries the next address when one cannot be reached; and counts tries per person, kept or not (20 in ten minutes, and 100 documents from others a day).
+
 ## 2026-09-30 - Day 5: pasted instructions closed, memory at scale begun
 
 ### Resume

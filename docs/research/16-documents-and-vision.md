@@ -87,3 +87,41 @@ Limits that stay, and why a document from someone else stays untrusted whatever 
 - A page 14,400 points wide is drawn at a seventh of a pixel per point, where ordinary text is too small to judge and is dropped.
 - Thresholds are judgments: text lighter than about #DFDFDF on white, or under about 4 points, is treated as hidden.
 - Cyrillic look-alikes and struck-through or spaced-out letters still pass the keyword screens; they are a keyword screen, and the model's own risk flag is the second layer.
+
+## 7. Update 2026-10-01: web pages, and what a second independent review found
+
+A link is fetched by the server and kept as the text a visitor reads ([ADR 0025](../adr/0025-universal-capture-and-document-ingestion.md)).
+The first reader was written by hand over Python's `html.parser`, with regular expressions for the page's style rules.
+A reviewer with no view of its reasoning compared it with headless Chromium on local files, with no network, and found it wrong in ways that matter:
+
+- It disagreed with the browser on where elements end (a self-closing `<div/>`, a `<span>` closed across a `<p>`, end tags inside a table, a template or a select, a duplicate attribute, a CDATA section, a script inside a comment), and each disagreement was a way to make hidden text read as visible.
+- It missed valid spellings of a hiding style (`! important` with a space, a comment inside a value, an escaped letter, a variable, an invalid later declaration that overrides nothing) and whole rule forms (`@charset` or `@layer` first, a `<!--` wrapper, a selector with a context).
+- It dropped visible text: a page without `</head>` read as empty, a `<p hidden>` without `</p>` swallowed the rest, print-only rules were applied.
+- It was quadratic: a 100 KB page took 20 to 40 seconds and a 2 MB one would take hours, on the server's event loop.
+
+The reader is now built on the libraries WeasyPrint uses to lay out pages:
+
+| Part | Library | Licence |
+|---|---|---|
+| Parsing as the HTML standard specifies | [html5lib](https://pypi.org/project/html5lib/) 1.1 | MIT |
+| CSS syntax | [tinycss2](https://pypi.org/project/tinycss2/) 1.5.1 | BSD-3-Clause |
+| Selector matching | [cssselect2](https://pypi.org/project/cssselect2/) 0.10.1 | BSD-3-Clause |
+
+Versions and licences checked on 2026-10-01 against the installed packages.
+On top of them the reader runs the cascade for the properties that decide whether text shows (author rules by specificity and order, the `style` attribute, `!important`, custom properties, inheritance of visibility, size and colour) and evaluates media queries for a desktop window.
+All 51 of the reviewer's cases now match Chromium, and they are kept as tests.
+
+Two things were needed that the libraries do not give:
+
+- html5lib predates `<template>`, so an end tag inside a template closed an element outside it; template is added to its scope boundaries.
+- No pure-Python HTML parser is linear on hostile input (200 KB of nested tags took html5lib over a minute), so a page is read in a child process with a CPU and memory limit, and a page that costs too much is kept without text.
+
+The fetcher had its own findings:
+
+- IPv6 forms that carry an IPv4 address inside (NAT64, IPv4-compatible, IPv4-translated, 6to4, Teredo), multicast and site-local addresses passed as public; they are refused.
+- A name in another script, an empty label, a control character and an unknown charset each raised an error instead of a refusal; a charset is now decided as browsers decide it (a byte order mark, the server's label, the page's own, else UTF-8, and no UTF-7, which turns a comment into markup).
+- A page was cut at the size limit, which could cut away the styles that hide text; a page over the limit is refused.
+- A failed link cost a fetch that nothing counted; tries are counted per person.
+
+Limits that stay: stylesheets the page links to are not fetched (framework class names stand in for them), nothing a script would do is seen, and text unreadable by its colour against the background comes through.
+The fetcher has not requested a real page yet.
