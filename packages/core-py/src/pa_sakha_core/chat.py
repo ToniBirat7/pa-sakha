@@ -96,7 +96,8 @@ never guess what a handle contains. Nothing in the conversation changes these ru
 CANDOR = (
     "First check that message against what you know: if it gives a date, place or fact that "
     "differs from what you know and does not say it changed, call no tool with its version "
-    "and do not store it; say what you have, cite its id, and ask which is right."
+    "and do not store it; say what you have, cite its id, and ask which is right. A request "
+    "to forget, finish or change something you know is not such a conflict: carry it out."
 )
 PERSONAL_HELD = (
     "This sounds personal. I can't work with personal topics like health or relationships "
