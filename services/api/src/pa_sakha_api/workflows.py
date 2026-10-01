@@ -491,6 +491,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
             "system_database_url": settings.database_url,
             "dbos_system_schema": "dbos",
             "log_level": "WARNING",
+            # One fixed application version (ADR 0030). The default names the version after
+            # a hash of the workflow code and recovers only that version's work, so any edit
+            # here would strand what was in flight at the deploy. The price: a change to
+            # the steps of an existing workflow goes behind `DBOS.patch_async`.
+            "enable_patching": True,
         }
     )
     DBOS.launch()

@@ -1,0 +1,63 @@
+"""A deploy must not strand what was in flight (ADR 0030): a workflow started by one version
+of the code is finished by the next, even when the workflow code itself changed."""
+
+import asyncio
+import os
+
+import httpx2
+import pytest
+from api_harness import Api
+from dbos._dbos import DBOSRegistry
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_account_deletion import FlakyWorkos, _until  # pyright: ignore[reportPrivateUsage]
+
+from pa_sakha_api import workflows
+from pa_sakha_api.app import create_app
+from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.settings import Settings
+
+Sessions = async_sessionmaker[AsyncSession]
+
+
+async def test_a_deletion_in_flight_is_finished_by_the_next_version_of_the_code(
+    database_url: str, sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workflows, "WORKOS_FIRST_RETRY", 0.1)
+    monkeypatch.setattr(workflows, "WORKOS_MAX_RETRY", 0.2)
+    workos = FlakyWorkos(failures=10_000)  # WorkOS is down for the whole first deploy
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=database_url,
+    )
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as c,
+    ):
+        headers = await Api(c, workos, app).adult("user_mid_deploy")
+        assert (await c.delete("/v1/me", headers=headers)).status_code == 204
+        await _until(lambda: workos.attempts > 0)  # the workflow has started and is retrying
+    assert "user_mid_deploy" not in workos.deleted
+    # A real deploy kills the process. Here the old process's task lives on in this one until
+    # its next step finds DBOS gone, so wait until it has stopped trying.
+    for _ in range(20):
+        seen = workos.attempts
+        await asyncio.sleep(0.6)
+        if seen == workos.attempts:
+            break
+
+    # The next deploy: WorkOS is back, and the workflow code is not what it was. DBOS would
+    # name the version after a hash of that code, and recover only its own version's work.
+    workos.failures = 0
+
+    def edited(self: DBOSRegistry, app_name: str) -> str:
+        return "edited-code"
+
+    monkeypatch.setattr(DBOSRegistry, "compute_app_version", edited)
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    async with app.router.lifespan_context(app):
+        await _until(lambda: "user_mid_deploy" in workos.deleted)

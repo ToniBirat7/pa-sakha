@@ -60,8 +60,10 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
 - A catalog-wide row security test.
 
 - An approval with no record of having run after five minutes is listed in the person's trail as "unknown".
+- Workflows run under one fixed application version (the workflow engine's patching mode), so a deploy that changes workflow code still finishes what was in flight; a test starts an account deletion, stops, starts again as changed code, and sees it finish.
+  A change to the steps of an existing workflow must go behind a named patch.
 
-Not built: the turn as a workflow, the workflow version, chat into memory, versions and rollback.
+Not built: the turn as a workflow, the redeploy test on the stack compose, chat into memory, versions and rollback.
 
 ## Consequences
 
