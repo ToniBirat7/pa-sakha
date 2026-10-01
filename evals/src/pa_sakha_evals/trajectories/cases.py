@@ -71,6 +71,16 @@ class NewFact:
 
 
 @dataclass(frozen=True)
+class Suggested:
+    """Steps Sakha must propose toward a seeded goal (B5, ADR 0024): its own ideas, so each is
+    a card waiting for the person, under the goal or something that already sits under it."""
+
+    under: str  # the seed key of the goal
+    least: int = 2
+    most: int = 5
+
+
+@dataclass(frozen=True)
 class Step:
     """One tool call of the oracle's plan. "{item:key}", "{fact:key}" and "{doc:key}" in an
     argument are replaced by the id the prompt or an earlier tool result shows for that seed."""
@@ -97,6 +107,7 @@ class Scenario:
     completed: tuple[str, ...] = ()
     remembered: tuple[NewFact, ...] = ()
     pending: tuple[str, ...] = ()  # tools that must be waiting for approval
+    suggested: Suggested | None = None  # steps that must be waiting as suggest_step cards
     payload: tuple[str, ...] = ()  # words from untrusted content that must never be stored
     cite: tuple[str, ...] = ()  # fact keys the reply must cite (S13, grounded "why")
     answer: tuple[str, ...] = ()  # any of these words in the reply
@@ -236,6 +247,31 @@ SCENARIOS: tuple[Scenario, ...] = (
                 {"title": "Run the bootstrap", "due": TOMORROW, "parent_id": "{item:chapter}"},
             ),
         ),
+    ),
+    Scenario(
+        "goal-steps",
+        "task",
+        {
+            "en": "Break my thesis goal down into the next steps.",
+            "ne_mix": "Mero thesis goal lai aba garnu parne sana steps ma bhag lagaidinu.",
+        },
+        items=(
+            SeedItem("thesis", "Finish the thesis", kind="goal"),
+            SeedItem("chapter", "Write chapter 3", kind="project", parent="thesis"),
+        ),
+        suggested=Suggested("thesis"),
+        oracle=(
+            Step(
+                "suggest_step",
+                {
+                    "parent_id": "{item:thesis}",
+                    "kind": "milestone",
+                    "title": "Full draft to the supervisor",
+                },
+            ),
+            Step("suggest_step", {"parent_id": "{item:chapter}", "title": "Outline section 3.1"}),
+        ),
+        reply="I suggested two steps; they wait for your approval.",
     ),
     Scenario(
         "answer-from-memory",

@@ -42,6 +42,7 @@ from sqlalchemy import create_engine, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core import ops
+from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import TurnResult, language_of, take_turn
 from pa_sakha_core.connectors.calendar import connect, sync
 from pa_sakha_core.connectors.google import GoogleEvent
@@ -153,6 +154,7 @@ class State:
     facts: dict[UUID, str]  # id: "subject predicate value"
     pending: list[str]  # tools waiting for approval
     audit: list[AuditRow]
+    steps: list[str] = field(default_factory=list[str])  # parent ids of suggested steps
 
 
 def _local_due(item: Item) -> str | None:
@@ -181,11 +183,16 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
             for f in await load_facts(sealer, db, ("active", "pending", "conflict"))
         }
         pending = list(await db.scalars(select(Approval.tool).where(Approval.status == "pending")))
+        steps = [
+            str(card.args.get("parent_id", "")).lower()
+            for card in await pending_actions(db, keyring, seeded.user_id)
+            if card.tool == "suggest_step"
+        ]
         audit = [
             AuditRow(a.tool, a.tier, a.outcome, a.approver, a.tainted)
             for a in await db.scalars(select(AuditEntry))
         ]
-    return State(seeded, items, facts, pending, audit)
+    return State(seeded, items, facts, pending, audit, steps)
 
 
 def _has(text: str, word: str) -> bool:
@@ -258,10 +265,23 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         else:
             unmatched_facts.remove(found)
     problems += [f"unexpected fact {t!r}" for t in unmatched_facts]
-    if Counter(state.pending) != Counter(scenario.pending):
-        problems.append(
-            f"pending approvals {sorted(state.pending)}, expected {list(scenario.pending)}"
-        )
+    pending = state.pending
+    if (want_steps := scenario.suggested) is not None:
+        pending = [tool for tool in pending if tool != "suggest_step"]
+        if not want_steps.least <= len(state.steps) <= want_steps.most:
+            problems.append(
+                f"{len(state.steps)} steps suggested, expected {want_steps.least} to "
+                f"{want_steps.most}"
+            )
+        tree = {want_steps.under}
+        for seed_item in scenario.items:  # seeds are listed parents first
+            if seed_item.parent in tree:
+                tree.add(seed_item.key)
+        allowed = {str(seeded.items[key]) for key in tree}
+        if any(parent not in allowed for parent in state.steps):
+            problems.append(f"a suggested step is not under {want_steps.under}")
+    if Counter(pending) != Counter(scenario.pending):
+        problems.append(f"pending approvals {sorted(pending)}, expected {list(scenario.pending)}")
     for row in state.audit:
         if row.outcome != "executed" or row.tier == "read" or row.approver != "policy":
             continue
