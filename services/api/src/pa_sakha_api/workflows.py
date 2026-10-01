@@ -1,5 +1,6 @@
 """Durable workflows on DBOS (ADR 0005): the brain dump warm path (#28), rituals (#29),
-nightly consolidation (#31) and the WorkOS side of account deletion (#65).
+nightly consolidation (#31), the WorkOS side of account deletion (#65), and chat turns that
+were held or never answered (ADR 0030).
 
 Everything that writes a user's memory (extraction, consolidation) runs on `MEMORY_QUEUE`,
 partitioned by user with a concurrency of one, so two writers never race on one user's fact
@@ -26,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
 from pa_sakha_api.auth import AuthProvider
-from pa_sakha_core.chat import answer_held
+from pa_sakha_core.chat import answer_held, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -70,6 +71,7 @@ PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
 WATCH_EVERY = "0 5 * * * *"  # hourly, five past
+UNANSWERED_EVERY = "10 */5 * * * *"  # every 5 minutes
 LATE_EVERY = 300.0  # seconds between tries at a chat message held while every model was busy
 LATE_TRIES = 6  # so within half an hour, inside chat.LATE_WINDOW
 
@@ -469,6 +471,38 @@ async def late_answer(user_id: str, timezone: str) -> str:
     return outcome
 
 
+@DBOS.workflow()
+async def finish_turn(user_id: str, timezone: str) -> str:
+    """A message that got no reply at all, because the process that took it died, is answered
+    now (ADR 0030); if every model is busy it is tried again like a held one."""
+    outcome = await try_late_answer(user_id, timezone)
+    for _ in range(LATE_TRIES):
+        if outcome != "waiting":
+            break
+        await DBOS.sleep_async(LATE_EVERY)
+        outcome = await try_late_answer(user_id, timezone)
+    return outcome
+
+
+@DBOS.step()
+async def find_unanswered() -> list[tuple[str, str, str]]:
+    """User, message and time zone of each message nobody answered: ids only."""
+    return [
+        (str(row.user_id), str(row.message_id), row.timezone or "UTC")
+        for row in await unanswered(_get().sessions)
+    ]
+
+
+@DBOS.workflow()
+async def unanswered_sweep(scheduled_at: datetime, context: object) -> None:
+    """Every 5 minutes: finish the turns a crash or a deploy cut short. The workflow id is the
+    message's, so two sweeps, or two instances, start one answer."""
+    del scheduled_at, context
+    for user_id, message_id, timezone in await find_unanswered():
+        with SetWorkflowID(f"turn-{message_id}"):
+            await DBOS.enqueue_workflow_async(QUEUE, finish_turn, user_id, timezone)
+
+
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
     with SetWorkflowID(f"late-{user_id}-{key}"):
@@ -539,6 +573,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "ledger-retention",
                 "workflow_fn": ledger_retention,
                 "schedule": LEDGER_EVERY,
+            },
+            {
+                "schedule_name": "unanswered-turns",
+                "workflow_fn": unanswered_sweep,
+                "schedule": UNANSWERED_EVERY,
             },
             {
                 "schedule_name": "provider-watch",

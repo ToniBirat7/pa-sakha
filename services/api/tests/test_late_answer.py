@@ -5,6 +5,7 @@ import os
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
@@ -18,8 +19,13 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
+from pa_sakha_api.auth import PROVIDER
+from pa_sakha_core.chat import UNANSWERED_AFTER, MessageContent
+from pa_sakha_core.chat import _store as store_message  # pyright: ignore[reportPrivateUsage]
 from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -85,3 +91,46 @@ async def test_a_busy_turn_is_answered_when_a_model_is_free(later: tuple[Api, Bu
         await asyncio.sleep(0.2)
     assert [m["kind"] for m in messages] == ["chat", "held", "chat:late"]
     assert messages[-1]["text"] == "Start with the report."
+
+
+async def test_a_message_left_unanswered_by_a_crash_is_found_and_answered_once(
+    later: tuple[Api, Busy], sessions: Sessions
+) -> None:
+    api, busy = later
+    busy.free = True
+    headers = await api.adult("user_cut_short")
+    user = await find_identity(sessions, PROVIDER, "user_cut_short")
+    assert user is not None and api.app is not None
+    keyring: Keyring = api.app.state.keyring
+    # What a crash leaves behind: the person's message stored, and no reply.
+    said = datetime.now(UTC) - UNANSWERED_AFTER - timedelta(seconds=30)
+    async with user_session(sessions, user) as db:
+        await store_message(db, keyring, user, "user", MessageContent(text="Plan my day"), at=said)
+    # Two sweeps at once, as two instances would run them: one answer.
+    await asyncio.gather(
+        workflows.unanswered_sweep(datetime.now(UTC), None),
+        workflows.unanswered_sweep(datetime.now(UTC), None),
+    )
+    deadline = time.monotonic() + 20
+    messages: list[dict[str, str]] = []
+    while time.monotonic() < deadline:
+        messages = (await api.client.get("/v1/chat", headers=headers)).json()
+        if any(m["kind"] == "chat:late" for m in messages):
+            break
+        await asyncio.sleep(0.2)
+    await asyncio.sleep(1.0)  # room for a second answer, if one were coming
+    messages = (await api.client.get("/v1/chat", headers=headers)).json()
+    assert [(m["role"], m["kind"]) for m in messages] == [
+        ("user", "chat"),
+        ("assistant", "chat:late"),
+    ]
+    assert messages[-1]["text"] == "Start with the report."
+    # A message the person has only just sent is left to the request that is answering it.
+    async with user_session(sessions, user) as db:
+        await store_message(
+            db, keyring, user, "user", MessageContent(text="And tomorrow?"),
+            at=datetime.now(UTC),
+        )  # fmt: skip
+    await workflows.unanswered_sweep(datetime.now(UTC), None)
+    await asyncio.sleep(1.0)
+    assert len((await api.client.get("/v1/chat", headers=headers)).json()) == 3

@@ -526,6 +526,8 @@ class Message(Base):
     __table_args__ = (
         _check("role", MESSAGE_ROLES),
         Index("ix_messages_user_id_created_at", "user_id", "created_at"),
+        # For the sweep that finishes unanswered turns (migration 0028).
+        Index("ix_messages_said_at", "created_at", postgresql_where=text("role = 'user'")),
         _once_per_client("messages"),
     )
 

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid7
 
+import pytest
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
@@ -21,12 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.chat import (
     DISCLOSURE,
     LATE_WINDOW,
+    LOST,
     PERSONAL_HELD,
     UNAVAILABLE,
     answer_held,
     history,
     reply_rule,
     take_turn,
+    unanswered,
     writes_for_others,
 )
 from pa_sakha_core.db.accounts import create_account
@@ -800,3 +803,68 @@ def test_the_reply_language_follows_the_question() -> None:
     )
     assert "Devanagari script" in reply_rule("नबिन अहिले कहाँ बस्छ?")
     assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")
+
+
+async def test_a_turn_cut_short_by_a_crash_is_answered_later(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The process dies after the person's message is stored and before any reply is: the
+    message is found, answered once as a late reply, and never while the turn may still run."""
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def dies(prompt: str, results: list[str]) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        raise RuntimeError("the process was killed")
+
+    crashing = _runtime(sessions, Script(dies))
+    with pytest.raises(Exception, match="the process was killed"):
+        await take_turn(crashing, sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    async with user_session(sessions, user) as db:
+        assert [(m.role, m.kind) for m in await history(db, keyring, user, 5)] == [("user", "chat")]
+    # The sweep's lookup names the person and the message, and no content.
+    found = [u for u in await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
+             if u.user_id == user]  # fmt: skip
+    assert len(found) == 1 and found[0].timezone is None  # no settings yet: the caller says UTC
+
+    script = Script(_say("Start with the report."))
+    good = _runtime(sessions, script)
+    soon = await answer_held(good, sessions, keyring, user, KTM, now=NOW + timedelta(minutes=1))
+    assert soon is None and script.prompts == []  # the first attempt may still be running
+    late = await answer_held(good, sessions, keyring, user, KTM, now=NOW + timedelta(minutes=6))
+    assert late is not None and late.reply == "Start with the report."
+    assert "The user says:\nPlan my day" in script.prompts[-1]
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 5)
+    assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]
+    assert await answer_held(good, sessions, keyring, user, KTM) is None  # answered once
+    left = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
+    assert user not in [u.user_id for u in left]
+
+
+async def test_a_message_that_cannot_be_answered_late_is_said_to_be_lost(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def dies(prompt: str, results: list[str]) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        raise RuntimeError("the process was killed")
+
+    crashing = _runtime(sessions, Script(dies))
+    script = Script(_say("should not run"))
+    good = _runtime(sessions, script)
+    # Found too late to be worth answering: the person is told, once, and nothing is made up.
+    with pytest.raises(Exception, match="the process was killed"):
+        await take_turn(crashing, sessions, keyring, user, "What is on today?", KTM, now=NOW)
+    stale = NOW + LATE_WINDOW + timedelta(minutes=1)
+    lost = await answer_held(good, sessions, keyring, user, KTM, now=stale)
+    assert lost is not None and lost.reply == LOST
+    assert await answer_held(good, sessions, keyring, user, KTM, now=stale) is None
+    # What was forwarded with a message is never stored, so that turn cannot be run again.
+    later = stale + timedelta(minutes=1)
+    with pytest.raises(Exception, match="the process was killed"):
+        await take_turn(crashing, sessions, keyring, user, "What does this say?", KTM,
+                        forwarded="From: Ram. The meeting moved to 4 pm.", now=later)  # fmt: skip
+    told = await answer_held(good, sessions, keyring, user, KTM, now=later + timedelta(minutes=6))
+    assert told is not None and told.reply == LOST and script.prompts == []
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 5)
+    assert [m.content.text for m in said if m.role == "assistant"] == [LOST, LOST]

@@ -20,6 +20,7 @@ from pydantic_ai import Agent
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import select, tuple_
+from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -661,6 +662,35 @@ async def take_turn(
 
 
 LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late
+# A message with no reply at all after this long was not held: the process that took it died
+# (a crash, a deploy) before it answered. Longer than any turn that is still running.
+UNANSWERED_AFTER = timedelta(minutes=5)
+SWEEP_WITHIN = timedelta(days=1)  # older than this, nobody is waiting any more
+LOST = "I did not get to answer this message. Please send it again."
+
+
+@dataclass(frozen=True)
+class Unanswered:
+    """A message nobody answered, as `unanswered_turns()` returns it: no content."""
+
+    user_id: UUID
+    message_id: UUID
+    timezone: str | None
+
+
+async def unanswered(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    waited: timedelta = UNANSWERED_AFTER,
+    within: timedelta = SWEEP_WITHIN,
+) -> list[Unanswered]:
+    """The messages across users that got no reply (a SECURITY DEFINER lookup), oldest first."""
+    async with sessions() as session:
+        rows = await session.execute(
+            sql("SELECT * FROM unanswered_turns(:waited, :within)"),
+            {"waited": waited, "within": within},
+        )
+        return [Unanswered(*row) for row in rows]
 
 
 async def answer_held(
@@ -671,18 +701,33 @@ async def answer_held(
     timezone: str,
     *,
     now: datetime | None = None,
+    waited: timedelta = UNANSWERED_AFTER,
 ) -> TurnResult | None:
-    """Answer the user's last message if Sakha held it because every model was busy and
-    nothing has been said since; None when nothing waits. A forwarded message is not stored,
-    so it is never answered late."""
+    """Answer the user's last message if it still waits and nothing has been said since:
+    Sakha held it because every model was busy, or never answered it at all because the
+    process that took it died (ADR 0030). None when nothing waits. A forwarded message is not
+    stored, and one older than an hour has gone stale: for those Sakha says it did not get to
+    the message, so the person is not left waiting for an answer that will not come."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         last = await history(db, keyring, user_id, 2)
-    if len(last) < 2 or last[-1].kind != "held" or last[-2].role != "user":
+    if last and last[-1].role == "user":
+        asked, lost = last[-1], True
+        if now - asked.at < waited:
+            return None  # the turn may still be running
+    elif len(last) == 2 and last[-1].kind == "held" and last[-2].role == "user":
+        asked, lost = last[-2], False
+    else:
         return None
-    asked = last[-2]
     if asked.content.forwarded or now - asked.at > LATE_WINDOW:
-        return None
+        if not lost:
+            return None  # it has its "held" reply; nothing more is promised
+        async with user_session(sessions, user_id) as db:
+            await _store(
+                db, keyring, user_id, "assistant", MessageContent(text=LOST),
+                at=now, kind="chat:late",
+            )  # fmt: skip
+        return TurnResult(LOST, None)
     return await take_turn(
         runtime, sessions, keyring, user_id, asked.content.text, timezone,
         now=now, late=True, tainted=asked.content.tainted,

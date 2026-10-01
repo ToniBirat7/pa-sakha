@@ -242,6 +242,13 @@ async def test_own_writes_run_and_are_audited(sessions: Sessions, keyring: Keyri
         assert (blank.status, blank.reason) == ("denied", "invalid arguments")
     assert (await guard.call("add_item", {"title": "  Buy rice "})).status == "executed"
     assert ((await guard.call("list_items", {})).result or "").endswith(" task: Buy rice")
+    # The same item again within minutes is the same request, said twice: it is not added.
+    twice = await guard.call("add_item", {"title": "buy   RICE"})
+    assert twice.result and twice.result.startswith("Already on the list: [item ")
+    assert ((await guard.call("list_items", {})).result or "").count("Buy rice") == 1
+    assert (await guard.call("add_item", {"title": "Buy rice", "due": "2026-10-03"})).result != (
+        twice.result
+    )  # with another date it is another item
 
 
 async def test_deleting_waits_for_approval_of_the_exact_call(

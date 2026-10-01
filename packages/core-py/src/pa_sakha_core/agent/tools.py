@@ -12,7 +12,7 @@ from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import pending_actions
@@ -55,6 +55,8 @@ class ListItems(BaseModel):
         default=False, description="True lists what was finished in the last 30 days instead"
     )
 
+
+SAME_AGAIN = timedelta(minutes=10)  # an identical open item this new is the same request
 
 # A title is never empty: a fallback model once stored a task with none (trajectories,
 # 2026-10-01), which the list then showed as a blank row.
@@ -219,6 +221,22 @@ def user_tools(
             person_id = (
                 await resolve_entity(sealer, db, args.person, "person") if args.person else None
             )
+            # The same item again within minutes is a repeat, not a second wish: a model
+            # that calls twice, or a turn run again after the process that took it died.
+            recent = await db.scalars(
+                select(Item).where(
+                    Item.user_id == user_id, Item.status == "open", Item.kind == args.kind,
+                    Item.parent_id.is_not_distinct_from(args.parent_id),
+                    Item.due_at.is_not_distinct_from(due_at),
+                    Item.created_at > func.now() - SAME_AGAIN,
+                )
+            )  # fmt: skip
+            for item in recent:
+                was = await sealer.open(ItemContent, "items", item.id, item.content)
+                if " ".join(was.title.casefold().split()) == " ".join(
+                    args.title.casefold().split()
+                ):
+                    return f"Already on the list: [item {item.id}]."
             content = ItemContent(title=args.title, quote=args.title, person=args.person)
             db.add(
                 Item(id=item_id, user_id=user_id, kind=args.kind, parent_id=args.parent_id,

@@ -62,8 +62,14 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
 - An approval with no record of having run after five minutes is listed in the person's trail as "unknown".
 - Workflows run under one fixed application version (the workflow engine's patching mode), so a deploy that changes workflow code still finishes what was in flight; a test starts an account deletion, stops, starts again as changed code, and sees it finish.
   A change to the steps of an existing workflow must go behind a named patch.
+- A turn cut short is finished (migration 0028): every five minutes a sweep finds the messages that got no reply after five minutes, through a lookup that returns ids and a time zone and no content, and a workflow keyed by the message id answers each as a late reply, the way a message held for a busy model is answered.
+  A message older than an hour, or one that came with forwarded content (never stored), gets a plain "I did not get to answer this message. Please send it again."
+  This is not the decision's "a turn runs as a workflow": the normal path is unchanged, and only the turn that died is run again.
+  A workflow per turn would also run the whole model step again on recovery, since the engine may not keep model output, so the outcome is the same for less change; the decision above stands until the founder accepts this reading (Q-41).
+- The add-item tool refuses the same open item (title, date, parent) added again within ten minutes, so a turn run again, or a model that calls twice, adds one.
+  Other tools are not guarded this way: a fact stored twice is merged by the memory gate, and approval cards and questions already refuse repeats.
 
-Not built: the turn as a workflow, the redeploy test on the stack compose, chat into memory, versions and rollback.
+Not built: the redeploy test on the stack compose, a lease for a turn slower than five minutes (it would be answered twice), chat into memory, versions and rollback.
 
 ## Consequences
 
