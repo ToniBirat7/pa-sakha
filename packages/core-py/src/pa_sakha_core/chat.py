@@ -104,6 +104,10 @@ PERSONAL_HELD = (
     "yet, so I've saved your message without processing it. If you're not safe, please call "
     "a crisis line."
 )
+# Added by the app under a reply whose action still waits: one reply said "I have forgotten your
+# old phone number" while the forget was a card nobody had approved (trajectories, 2026-10-01).
+WAITS = "Not done yet: this waits for your approval."
+SEVERAL_WAIT = "Not done yet: {n} actions wait for your approval."
 UNAVAILABLE = {
     "budget": "You've reached today's limit for Sakha. Your message is saved.",
     "no_model": "Sakha can't answer right now. Your message is saved.",
@@ -557,6 +561,10 @@ async def take_turn(
         if i in known
     ]
     reply = quarantine.render(run.output.reply)
+    approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
+    if approvals:
+        note = WAITS if len(approvals) == 1 else SEVERAL_WAIT.format(n=len(approvals))
+        reply = f"{reply.rstrip()}\n\n{note}"
     return await answer(reply, citations=citations, approvals=approvals)
 
 

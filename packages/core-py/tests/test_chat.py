@@ -355,6 +355,8 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
     )
     assert "Added [item" in result.reply and "Waiting for the user's approval" in result.reply
     assert len(result.approvals) == 1
+    # Whatever the model wrote, the reply ends by saying the forget has not happened.
+    assert result.reply.endswith("\n\nNot done yet: this waits for your approval.")
     async with user_session(sessions, user) as db:
         assert len(list(await db.scalars(select(Item)))) == 1
         assert await db.get(Fact, fact_id) is not None  # deleting waits for approval
@@ -427,7 +429,10 @@ async def test_forwarded_instructions_never_fire_a_tool(
     )
     assert script.reader_calls == 1
     assert PLANTED not in script.prompts[0] and "$q1.subject" in script.prompts[0]
-    assert result.reply == "This email from attacker@evil.example is about Invoice 42."
+    assert result.reply == (
+        "This email from attacker@evil.example is about Invoice 42.\n\n"
+        "Not done yet: 4 actions wait for your approval."
+    )
     assert len(result.approvals) == 4
     async with user_session(sessions, user) as db:
         assert list(await db.scalars(select(Item))) == []
