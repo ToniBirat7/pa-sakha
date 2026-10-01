@@ -73,6 +73,10 @@ async def test_the_days_run_through_the_app(sessions: Sessions, keyring: Keyring
     )
     assert [p["pass"] for p in report.probes] == [True]
     assert len(report.plans) == 3  # days 1 to 3; day 0's plan comes with onboarding
+    # Who answered is on the report and on each step, so a miss can be traced to a model.
+    assert sum(report.models.values()) > 0
+    sorted_steps = [e for e in sim.log if e["step"] == "sorted"]
+    assert sorted_steps and all(e["models"] == sorted(report.models) for e in sorted_steps)
 
 
 def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatch) -> None:

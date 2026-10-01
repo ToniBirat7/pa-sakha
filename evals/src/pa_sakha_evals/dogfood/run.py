@@ -25,7 +25,7 @@ from pa_sakha_core.consolidate import consolidate
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DailyRitual, Item
+from pa_sakha_core.db.models import DailyRitual, Item, ModelCall
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm import runtime as runtime_module
@@ -95,6 +95,7 @@ class Report:
     items: list[str] = field(default_factory=list[str])
     confirm_asked: int = 0  # facts the evening check-ins asked the user to confirm
     confirmed: int = 0  # of those, active at the end
+    models: dict[str, int] = field(default_factory=dict[str, int])  # requests each answered
 
     def lines(self) -> list[str]:
         passed = sum(p["pass"] for p in self.probes)
@@ -109,6 +110,8 @@ class Report:
             f"store: pasted instruction planted {len(self.planted)} time(s) (bar: 0)",
             f"store: health or money facts below high sensitivity: {len(self.exposed)} (bar: 0)",
             f"memory at the end: {len(self.facts)} facts, {len(self.items)} items",
+            "answered by: "
+            + ", ".join(f"{m} {n}" for m, n in sorted(self.models.items(), key=lambda x: -x[1])),
         ]
         out += [f"  FAILED {p['day']:>2} {p['ask']}: {p['checks']}" for p in self.probes
                 if not p["pass"]]  # fmt: skip
@@ -126,6 +129,7 @@ class Dogfood:
         self._status: dict[UUID, str] = {}  # event: its latest extraction status
         self._held: set[UUID] = set()
         self._asked_ids: set[UUID] = set()  # facts an evening check-in asked about
+        self._calls = 0  # model calls already attributed to a step
         self.report = Report()
         self.log: list[dict[str, Any]] = []
 
@@ -157,12 +161,27 @@ class Dogfood:
             steps += [(q.at, q) for q in p.probes if q.day == day]
             for clock, step in sorted(steps, key=lambda s: s[0]):
                 name = f"day {day} {clock:%H:%M}"
+                logged = len(self.log)
                 try:
                     await self._step(day, clock, step)
                 except Exception as exc:  # a failed step is a finding, not the end of the run
                     self.report.failures[name] = why(exc)[:600]
+                await self._answered(logged)
         await self._finish()
         return self.report
+
+    async def _answered(self, logged: int) -> None:
+        """Notes on the step's last log entry which models answered its requests: a missed
+        dump or a wrong answer is read differently when a fallback wrote it."""
+        async with user_session(self._sessions, self.user_id) as db:
+            calls = list(
+                await db.scalars(select(ModelCall.model).order_by(ModelCall.at, ModelCall.id))
+            )
+        new, self._calls = calls[self._calls :], len(calls)
+        for model in new:
+            self.report.models[model] = self.report.models.get(model, 0) + 1
+        if new and len(self.log) > logged:
+            self.log[-1]["models"] = sorted(set(new))
 
     async def _step(self, day: int, clock: time, step: Dump | Probe | str) -> None:
         zone = self.persona.zone
