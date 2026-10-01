@@ -1,9 +1,11 @@
 from uuid import UUID
 
+import pytest
 from api_harness import Api
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes import documents as documents_route
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
@@ -147,3 +149,16 @@ async def test_a_page_title_someone_else_wrote_is_kept_short(api: Api) -> None:
     (listed,) = (await api.client.get("/v1/documents", headers=headers)).json()
     shown = listed["name"].removesuffix(f" - {url}")
     assert len(shown) == 80 and "\u200b" not in shown
+
+
+async def test_one_account_cannot_make_the_server_fetch_without_end(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(documents_route, "KEPT_A_DAY", 2)
+    headers = await api.adult("user_with_many_links")
+    for n in range(3):
+        url = f"https://example.com/{n}"
+        api.web[url] = Fetched(url, "text/html", b"<p>Hello</p>", "")
+        sent = await api.client.post("/v1/links", headers=headers, json={"url": url})
+        assert sent.status_code == (200 if n < 2 else 429), sent.text
+    assert len((await api.client.get("/v1/documents", headers=headers)).json()) == 2

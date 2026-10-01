@@ -6,13 +6,14 @@ like a dump, and anyone else's is kept for the quarantined reader in chat. A lin
 by the server into a snapshot of the page, which is always someone else's words.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
 from pa_sakha_api import workflows
 from pa_sakha_api.deps import (
@@ -22,6 +23,7 @@ from pa_sakha_api.deps import (
     LinkFetcherDep,
     SessionsDep,
 )
+from pa_sakha_core.db.models import Attachment
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import (
     MAX_BYTES,
@@ -103,9 +105,10 @@ class LinkIn(BaseModel):
 
 
 TITLE_CHARS = 80  # of a page's own title in the name; someone else wrote it
+KEPT_A_DAY = 100  # documents from others a person may add in a day, links among them
 
 
-@router.post("/v1/links", responses={422: {}})
+@router.post("/v1/links", responses={422: {}, 429: {}})
 async def keep_link(
     body: LinkIn,
     principal: AdultPrincipalDep,
@@ -117,6 +120,19 @@ async def keep_link(
     """Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the
     user's goes with the request, and the page is never sorted into items: it is someone
     else's words (ADR 0025)."""
+    # The server fetches on the user's word, so one account must not be a way to make it
+    # fetch without end.
+    async with user_session(sessions, principal.user_id) as db:
+        today = await db.scalar(
+            select(func.count())
+            .select_from(Attachment)
+            .where(
+                Attachment.trust == "external",
+                Attachment.created_at > datetime.now(UTC) - timedelta(days=1),
+            )
+        )
+    if (today or 0) >= KEPT_A_DAY:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for one day.")
     try:
         page = await fetch(body.url)
         reading = await read_document(page.mime, page.data)
