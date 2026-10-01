@@ -97,4 +97,11 @@ async def read_untrusted[M: BaseModel](
     result = await runtime.run(
         agent, prompt, user_id=user_id, tier="fast", intimate=intimate, capture=False
     )
-    return quarantine.put(result.output)
+    # A field longer than a typed field should be is refused, not cut: it is left empty, as
+    # if the content did not state it, and the turn goes on with the fields that are sound.
+    long = {
+        name: ""
+        for name, value in result.output.model_dump().items()
+        if isinstance(value, str) and len(value) > MAX_FIELD_CHARS
+    }
+    return quarantine.put(result.output.model_copy(update=long))

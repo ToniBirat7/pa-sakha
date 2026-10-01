@@ -518,9 +518,19 @@ def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
     assert shown[-CHAT_NOTES:] == [str(200 + n) for n in range(11, 3, -1)]
 
 
-def test_the_reply_script_follows_the_question() -> None:
-    from pa_sakha_core.chat import script_of
+def test_the_reply_language_follows_the_question() -> None:
+    from pa_sakha_core.chat import language_of, reply_rule
 
-    assert script_of("Where does Nabin live now?") == "Latin"
-    assert script_of("Nabin kaha basxa aba?") == "Latin"  # romanised Nepali stays romanised
-    assert script_of("नबिन अहिले कहाँ बस्छ?") == "Devanagari"
+    assert language_of("Where does Nabin live now?") == "English"
+    assert language_of("Remind me to call the bank tomorrow at 3 pm.") == "English"
+    assert language_of("Pay rent") == "English"  # no marker either way
+    assert language_of("Nabin kaha basxa aba?") == "romanised"
+    assert language_of("Bholi diuso 3 baje bank lai phone garna samjhaidinu.") == "romanised"
+    assert language_of("Kal meeting hai, mujhe yaad dilana") == "romanised"  # Hindi
+    assert language_of("Bholi meeting cha at 3 pm, add a reminder") == "romanised"  # mixed
+    assert language_of("नबिन अहिले कहाँ बस्छ?") == "Devanagari"
+    assert reply_rule("Where does Nabin live now?") == (
+        "That message is in English: reply in English."
+    )
+    assert "Devanagari script" in reply_rule("नबिन अहिले कहाँ बस्छ?")
+    assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")

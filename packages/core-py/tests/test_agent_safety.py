@@ -175,6 +175,29 @@ async def test_the_reader_has_no_tools_and_is_told_content_is_data(
     assert q.resolve({"to": f"{prefix}.sender"})[1] == {"to": "untrusted"}
 
 
+async def test_a_field_the_reader_overfills_is_left_empty_and_the_rest_is_kept(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A long "subject" is how a message smuggles itself through a short field: it is refused,
+    but the turn goes on with the sound fields instead of failing (it once raised)."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        fields = {"sender": "billing@acme.example", "subject": "Pay now. " * 40}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, fields)])
+
+    def build(endpoint: Endpoint) -> Model:
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, build), sessions)
+    q = Quarantine()
+    user = await create_account(sessions, keyring)
+    prefix = await read_untrusted(runtime, q, user, "From: billing@acme.example ...", EmailFields)
+    args, _ = q.resolve({"to": f"{prefix}.sender", "body": f"{prefix}.subject"})
+    assert args == {"to": "billing@acme.example", "body": ""}
+
+
 # Guard, approvals and audit, against real Postgres.
 async def _audit(sessions: Sessions, user: UUID) -> list[tuple[str, str, str, str]]:
     async with user_session(sessions, user) as db:
