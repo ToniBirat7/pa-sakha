@@ -1,6 +1,13 @@
-import { deletedSummary, eventSpan, kindLabel, type Schemas } from '@pa-sakha/ts-core'
+import {
+  type DeviceFile,
+  deletedSummary,
+  eventSpan,
+  keptNote,
+  kindLabel,
+  type Schemas,
+} from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, RefreshControl, ScrollView, Text, TextInput } from 'react-native'
+import { AppState, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
 import type { Incoming } from './incoming'
 import type { Notifier } from './notifier'
@@ -9,7 +16,7 @@ import { useTheme } from './theme'
 
 export type TodaySession = Pick<
   Session,
-  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget' | 'settings'
+  'today' | 'act' | 'accept' | 'capture' | 'settle' | 'forget' | 'settings' | 'pick' | 'keep'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -40,6 +47,8 @@ export function Today({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const [file, setFile] = useState<DeviceFile | null>(null) // chosen, not yet kept
+  const [mine, setMine] = useState(false)
   const box = useRef<TextInput>(null)
 
   // Shared text is someone else's words until the person reads it and presses Send: it goes
@@ -104,6 +113,38 @@ export function Today({
     } catch (e) {
       // The words stay in the box so they can be sent again.
       setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const choose = async () => {
+    setError('')
+    try {
+      setFile(await session.pick())
+      setMine(false)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  // The person's own document is sorted like a capture; anyone else's is only kept.
+  const keep = async () => {
+    if (!file || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const stored = await session.keep(file, mine)
+      setNote(keptNote(file.name, stored))
+      setFile(null)
+      if (stored.event_id) {
+        const sorting = { id: stored.event_id, status: 'queued' as const, message: 'Got it.' }
+        setDump(sorting)
+        setDump(await session.settle(sorting))
+        await load()
+      }
+    } catch (e) {
+      setError(message(e)) // the file stays chosen so it can be tried again
     } finally {
       setBusy(false)
     }
@@ -181,6 +222,31 @@ export function Today({
         disabled={busy || !text.trim()}
         onPress={() => void send()}
       />
+      {file ? (
+        <Card
+          title="Keep this file?"
+          actions={
+            <>
+              <Button
+                label={busy ? 'Keeping' : 'Keep'}
+                disabled={busy}
+                onPress={() => void keep()}
+              />
+              <Button variant="quiet" label="Not now" onPress={() => setFile(null)} />
+            </>
+          }
+        >
+          <Text style={{ color: color.text, fontSize: font.size.md }}>{file.name}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Switch accessibilityLabel="I wrote this" value={mine} onValueChange={setMine} />
+            <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
+              I wrote this. Sakha sorts your own words; anyone else's it only reads when you ask.
+            </Text>
+          </View>
+        </Card>
+      ) : (
+        <Button variant="secondary" label="Add a file" onPress={() => void choose()} />
+      )}
       {note ? (
         <Text
           accessibilityLiveRegion="polite"

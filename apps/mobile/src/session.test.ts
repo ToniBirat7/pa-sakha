@@ -18,6 +18,7 @@ function fakeApi() {
     expired: false,
     refreshes: 0,
     sortedAfter: 2,
+    refusesFiles: false, // the API answers 415 to a type it does not read
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -26,7 +27,8 @@ function fakeApi() {
   const handle = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname
     const text = await request.text()
-    const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
+    const json_ = request.headers.get('content-type')?.includes('json')
+    const body = text && json_ ? (JSON.parse(text) as Record<string, unknown>) : null
     const auth = request.headers.get('Authorization')
     calls.push({ method: request.method, path, body, auth })
     const bearer = auth === `Bearer ${state.access}` && !state.expired
@@ -38,6 +40,13 @@ function fakeApi() {
       return json(200, { id: item[1], status: item[2] })
     }
     if (path === '/v1/audit') return bearer ? json(200, []) : json(401, {})
+    if (path === '/v1/documents') {
+      if (!bearer) return json(401, {})
+      if (state.refusesFiles) return json(415, { detail: 'unsupported' })
+      const mine = /name="mine"\r\n\r\ntrue/.test(text)
+      const stored = { id: 'a1', pages: 1, status: 'extracted', hidden_chars: 0 }
+      return json(200, { ...stored, queued: mine, event_id: mine ? 'd1' : null })
+    }
     if (path === '/v1/me/settings')
       return bearer ? json(404, { detail: 'settings not found' }) : json(401, {})
     if (path.startsWith('/v1/memory')) {
@@ -163,6 +172,7 @@ function fakePlatform(browse?: Platform['browse']) {
     randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
     sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
     timezone: () => 'Asia/Kathmandu',
+    pickFile: async () => ({ uri: 'file:///cache/plan.txt', name: 'plan.txt', type: 'text/plain' }),
   }
   return { platform, vault }
 }
@@ -310,6 +320,20 @@ describe('today', () => {
     const until = new Date(String(api.calls.at(-1)?.body?.until))
     expect([until.getDate(), until.getHours()]).toEqual([30, 9])
     await expect(session.act('missing', 'done')).rejects.toThrow('Sakha refused that (404).')
+  })
+
+  it("keeps a chosen file, as the person's own or as someone else's", async () => {
+    const { api, session } = await signedIn()
+    const file = await session.pick()
+    if (!file) throw new Error('the fake picker always picks')
+    expect(await session.keep(file, true)).toMatchObject({ queued: true, event_id: 'd1' })
+    expect(await session.keep(file, false)).toMatchObject({ queued: false, event_id: null })
+    expect(api.calls.at(-1)).toMatchObject({ path: '/v1/documents', auth: 'Bearer access-1' })
+    api.state.refusesFiles = true
+    const photo = { uri: 'file:///cache/photo.heic', name: 'photo.heic', type: 'image/heic' }
+    await expect(session.keep(photo, true)).rejects.toThrow(
+      'PDF, Word, text or Markdown files for now.',
+    )
   })
 
   it('waits while a capture is being sorted', async () => {

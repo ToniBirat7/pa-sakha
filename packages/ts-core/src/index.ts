@@ -1,5 +1,13 @@
 export { type ApiClient, type ApiOptions, CSRF_HEADER, createApi, type Schemas } from './api'
-export { DOCUMENT_TYPES, documentMeta, uploadDocument } from './documents'
+export {
+  type DeviceFile,
+  DOCUMENT_MIME_TYPES,
+  DOCUMENT_TYPES,
+  documentMeta,
+  documentType,
+  keptNote,
+  uploadDocument,
+} from './documents'
 export { fetchHealth, type Health } from './health'
 export {
   deletedSummary,

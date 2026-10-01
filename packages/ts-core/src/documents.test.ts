@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CSRF_HEADER, createApi } from './api'
-import { documentMeta, uploadDocument } from './documents'
+import { documentMeta, documentType, keptNote, uploadDocument } from './documents'
 
 describe('documents', () => {
   it('uploads a file as multipart form data with the CSRF header', async () => {
@@ -35,6 +35,35 @@ describe('documents', () => {
     expect(form.get('mine')).toBe('true')
     expect(form.get('timezone')).toBe('Asia/Kathmandu')
     expect((form.get('file') as File).name).toBe('plan.txt')
+  })
+
+  it('names the type by the file name, whatever the browser or phone reported', async () => {
+    expect(documentType('Notes.MD')).toBe('text/markdown')
+    expect(documentType('letter.docx')).toContain('wordprocessingml')
+    expect(documentType('photo.heic')).toBeUndefined()
+    let seen: Request | null = null
+    const api = createApi({
+      baseUrl: 'http://api.test',
+      fetch: async (input: RequestInfo | URL) => {
+        seen = input as Request
+        return new Response('{}', { headers: { 'content-type': 'application/json' } })
+      },
+    })
+    await uploadDocument(api, new Blob(['# plan']), 'plan.md', true, 'Asia/Kathmandu')
+    const form = await (seen as unknown as Request).formData()
+    expect((form.get('file') as File).type).toBe('text/markdown')
+  })
+
+  it('says what happened to a kept file', () => {
+    const stored = { id: 'd1', pages: 1, hidden_chars: 0, event_id: null }
+    expect(keptNote('a.pdf', { ...stored, status: 'extracted', queued: true })).toBe(
+      'Kept a.pdf. Sakha is sorting it like anything you say.',
+    )
+    expect(keptNote('a.pdf', { ...stored, status: 'extracted', queued: false })).toBe(
+      'Kept a.pdf. Ask about it in Chat.',
+    )
+    expect(keptNote('a.pdf', { ...stored, status: 'no_text', queued: false })).toMatch(/a scan/)
+    expect(keptNote('a.pdf', { ...stored, status: 'failed', queued: false })).toMatch(/not read/)
   })
 
   it('describes a document in a few words', () => {

@@ -1,4 +1,11 @@
-import { type ApiClient, createApi, type Schemas, tomorrowMorning } from '@pa-sakha/ts-core'
+import {
+  type ApiClient,
+  createApi,
+  type DeviceFile,
+  type Schemas,
+  tomorrowMorning,
+  uploadDocument,
+} from '@pa-sakha/ts-core'
 
 // Native sign-in (ADR 0019, RFC 8252): the system browser, PKCE, and our private-use scheme
 // redirect; the API brokers the exchange. The refresh token lives in the platform's secure
@@ -19,6 +26,8 @@ export type Platform = {
   randomBytes: (count: number) => Uint8Array
   sha256: (text: string) => Promise<Uint8Array>
   timezone: () => string
+  /** Opens the system's file picker for the types Sakha reads; null if cancelled. */
+  pickFile: () => Promise<DeviceFile | null>
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -145,6 +154,23 @@ export class Session {
       )
     }
     return current
+  }
+
+  /** A file the person chooses to keep (ADR 0025), or null if they backed out. */
+  pick(): Promise<DeviceFile | null> {
+    return this.platform.pickFile()
+  }
+
+  /** Keeps a file. `mine`: the person wrote it, so it is sorted like a dump; anyone else's
+   * is only read in chat, as someone else's words. */
+  async keep(file: DeviceFile, mine: boolean): Promise<Schemas['StoredOut']> {
+    const result = await this.authed(() =>
+      uploadDocument(this.api, file, file.name, mine, this.platform.timezone()),
+    )
+    if (result.response.status === 415)
+      throw new Error('PDF, Word, text or Markdown files for now.')
+    if (result.response.status === 413) throw new Error('Files up to 10 MB for now.')
+    return need(result)
   }
 
   /** The conversation, oldest first: what the person said, Sakha's replies, and rituals. */

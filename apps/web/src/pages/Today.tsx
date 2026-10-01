@@ -4,6 +4,7 @@ import {
   documentMeta,
   eventSpan,
   itemMeta,
+  keptNote,
   kindLabel,
   tomorrowMorning,
   uploadDocument,
@@ -87,13 +88,7 @@ export function Today() {
     setFiled('')
     try {
       const stored = await must(uploadDocument(api, file, file.name, mine, zone))
-      setFiled(
-        stored.status === 'no_text'
-          ? `Kept ${file.name}. It has no text Sakha can read yet (a scan).`
-          : stored.queued
-            ? `Kept ${file.name}. Sakha is sorting it like anything you say.`
-            : `Kept ${file.name}. Ask about it in Chat.`,
-      )
+      setFiled(keptNote(file.name, stored))
       await load()
       if (stored.event_id) {
         const params = { path: { event_id: stored.event_id } }

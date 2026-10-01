@@ -1,4 +1,4 @@
-import type { Schemas } from '@pa-sakha/ts-core'
+import type { DeviceFile, Schemas } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
@@ -114,6 +114,23 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       onboarded = false
     },
     settings: jest.fn(() => Promise.resolve({ timezone: 'Asia/Kathmandu', rituals_on: true })),
+    pick: jest.fn(() =>
+      Promise.resolve<DeviceFile | null>({
+        uri: 'file:///cache/plan.pdf',
+        name: 'plan.pdf',
+        type: 'application/pdf',
+      }),
+    ),
+    keep: jest.fn((_file: DeviceFile, mine: boolean) =>
+      Promise.resolve({
+        id: 'a1',
+        pages: 2,
+        status: 'extracted',
+        hidden_chars: 0,
+        queued: mine,
+        event_id: mine ? 'd1' : null,
+      }),
+    ),
     audit: jest.fn(() =>
       Promise.resolve([
         {
@@ -284,6 +301,42 @@ describe('Today', () => {
     expect(session.capture).toHaveBeenCalledWith('call Sita about rent')
     expect(screen.getByLabelText('Capture').props.value).toBe('')
     expect(session.today).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a file someone else wrote without sorting it', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
+    expect(await screen.findByText('plan.pdf')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Keep' }))
+    expect(await screen.findByText('Kept plan.pdf. Ask about it in Chat.')).toBeOnTheScreen()
+    expect(session.keep).toHaveBeenCalledWith(expect.objectContaining({ name: 'plan.pdf' }), false)
+    expect(session.settle).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Add a file' })).toBeOnTheScreen()
+  })
+
+  it('sorts a file the person wrote like a capture', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
+    fireEvent(await screen.findByLabelText('I wrote this'), 'valueChange', true)
+    fireEvent.press(screen.getByRole('button', { name: 'Keep' }))
+    expect(await screen.findByText('Sorted 1 item.')).toBeOnTheScreen()
+    expect(session.keep).toHaveBeenCalledWith(expect.objectContaining({ name: 'plan.pdf' }), true)
+    expect(session.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }))
+  })
+
+  it('leaves the file chosen when it cannot be kept, and lets the person back out', async () => {
+    const session = fakeSession(signedIn, {
+      keep: jest.fn(() => Promise.reject(new Error('Files up to 10 MB for now.'))),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Keep' }))
+    expect(await screen.findByText('Files up to 10 MB for now.')).toBeOnTheScreen()
+    expect(screen.getByText('plan.pdf')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Not now' }))
+    expect(screen.queryByText('plan.pdf')).toBeNull()
   })
 
   it('keeps the words when a send fails', async () => {

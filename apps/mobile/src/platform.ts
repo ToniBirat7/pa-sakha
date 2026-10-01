@@ -1,4 +1,6 @@
+import { DOCUMENT_MIME_TYPES } from '@pa-sakha/ts-core'
 import * as Crypto from 'expo-crypto'
+import * as DocumentPicker from 'expo-document-picker'
 import * as SecureStore from 'expo-secure-store'
 import * as WebBrowser from 'expo-web-browser'
 import type { Platform } from './session'
@@ -20,6 +22,16 @@ export const devicePlatform: Platform = {
       await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new TextEncoder().encode(text)),
     ),
   timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  pickFile: async () => {
+    // A copy in the app's cache: the upload reads it without a lasting grant on the original.
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: DOCUMENT_MIME_TYPES,
+      copyToCacheDirectory: true,
+    })
+    const file = picked.canceled ? undefined : picked.assets[0]
+    if (!file) return null
+    return { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream' }
+  },
 }
 
 /** The API. Phones and emulators reach this machine's port through `adb reverse`, so
