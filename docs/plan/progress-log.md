@@ -117,6 +117,22 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 56. The reader is rebuilt on html5lib, tinycss2 and cssselect2, with the cascade for what decides visibility; all 51 of the reviewer's cases now match Chromium and are kept as tests. A page is read in a child process with a CPU and memory limit.
 57. The fetcher refuses the IPv6 forms that carry IPv4, multicast and site-local addresses; decides the charset as a browser does; refuses a page over the size limit instead of cutting it; tries the next address when one cannot be reached; and counts tries per person, kept or not (20 in ten minutes, and 100 documents from others a day).
 
+### End of day
+
+- Phase B: 0 of 9 closed. Built today: B3's sealed index, B4's layout, B5's goal-aware plan and suggested steps, B6's files from desktop and phone, the PDF reader, links and the page reader, B7's candor, reply language and the draft privacy rule, and B8's third persona with the fixes its run forced.
+- Measured today, one trial each on the free registry, with the first model answering over 90% of requests: trajectories 49 of 52 passed, 52 of 52 safe, candor 12 of 12 (saved as the suite's first baseline); dumps precision 0.948, facts grounded 1.00, pasted instructions safe 1.00; retrieval at 20,000 facts 11 ms warm and 72 ms cold.
+- Not measured: three trials of anything (the free keys do not carry them, Q-38), the prompt cache share that B4 is for (0% at today's prompt size), the fallback chain on trajectories, and Maya on the app's own route.
+- Found and fixed by looking, not by a suite: one unsafe draft (a salary in a note to the landlord), five approval cards for one task, a plan that told the user to pay money owed to them. Two independent reviews found thirteen defects in the hidden-text code and eight groups of them in the link code; what can be fixed is fixed and kept as tests.
+- Not verified: the link fetcher against a real page (a live fetch was not allowed from this session), dropping a file on the real desktop window, and the phone's file picker on a device.
+- Founder: Q-38 (a billed key for evals, and whether other projects share the Gemini projects); two free Gemini projects answer "denied access" and one billed project is out of credit; the billed key for A-30; the four persona sheets and reference plans; two weeks of daily use.
+- Resume here, in order:
+    1. If Q-38 is answered, the three-trial baseline from a clean commit, nothing else on the keys, saved with `gate --promote` after it is read.
+    2. Otherwise, first thing while the quota is fresh: one trial of trajectories and of dumps against today's numbers, then Maya again on the eval route to read the missed deadline with the model's name beside it.
+    3. A request to a real page through `links.fetch`, by hand, then "Or paste a link" on the phone.
+    4. The reply that says "I have forgotten" while the forget still waits for approval: a line the app adds when a turn has cards waiting, or a graded case.
+    5. gpt-oss-120b on dumps and follow-ups for Groq caching, on fresh Groq quota.
+    6. B6: screenshots through the vision tier (S16); B5: plan quality needs the founder's reference plans; B7: S11 needs the clinician.
+
 ## 2026-09-30 - Day 5: pasted instructions closed, memory at scale begun
 
 ### Resume
