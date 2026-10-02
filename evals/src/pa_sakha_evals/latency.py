@@ -5,6 +5,10 @@ ones, then times `memory.retrieve.retrieve` on questions a chat turn would ask, 
 own request session as the app runs it. The bar is p95 under 150 ms at 20,000 facts. No model
 is called and nothing leaves the machine; it runs against a `pasakha_evals_<pid>` database.
 
+It also times a whole chat turn with a stand-in model that answers at once: what a turn costs
+outside the model (sessions, retrieval, sealing, the ledger), with the database statements and
+connections it took (report 28 section 3.4). The target is p95 under 100 ms.
+
 Warm is the steady state: the process holds the user's decrypted memory (`retrieve.CACHE`).
 Cold is a process that does not hold it: without a sealed index segment it decrypts and
 tokenizes every fact; with one (ADR 0026 step two) it loads the segment, and after a write
@@ -21,19 +25,29 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid7
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.retrieve import CACHE, retrieve, store_index
 from pa_sakha_core.memory.store import EntityContent, Sealer
+from pa_sakha_core.settings import Settings
 
 type Sessions = async_sessionmaker[AsyncSession]
 
 P95_BAR_MS = 150.0
+TURN_TARGET_MS = 100.0
 SEED = 20260930
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
 PEOPLE = 300
@@ -68,6 +82,23 @@ class Timing:
     segment: list[float] | None = None  # from the sealed segment
     behind: list[float] | None = None  # from the segment and `BEHIND` facts changed since
     segment_mb: float = 0.0
+
+    @property
+    def p50(self) -> float:
+        return statistics.median(self.runs)
+
+    @property
+    def p95(self) -> float:
+        return statistics.quantiles(self.runs, n=20, method="inclusive")[-1]
+
+
+@dataclass(frozen=True)
+class TurnCost:
+    """Chat turns answered at once by a stand-in model."""
+
+    runs: list[float]  # milliseconds
+    statements: float  # database statements a turn, transaction control not counted
+    connections: float  # times a turn took a connection from the pool
 
     @property
     def p50(self) -> float:
@@ -137,15 +168,58 @@ async def measure(
     return runs
 
 
-async def run(sizes: list[int], rounds: int) -> list[Timing]:
+def _at_once(endpoint: Endpoint) -> Model:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages
+        answer = ToolCallPart(info.output_tools[0].name, {"reply": "Noted."})
+        return ModelResponse(parts=[answer], model_name=endpoint.model)
+
+    return FunctionModel(respond, model_name=endpoint.model)
+
+
+async def measure_turns(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, rounds: int
+) -> TurnCost:
+    """Whole chat turns, one model request and no tool each, the memory cache warm."""
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _at_once), sessions)
+    engine: AsyncEngine = sessions.kw["bind"]
+    seen = {"statements": 0, "connections": 0}
+
+    def statement(*_: object) -> None:
+        seen["statements"] += 1
+
+    def connection(*_: object) -> None:
+        seen["connections"] += 1
+
+    await take_turn(runtime, sessions, keyring, user_id, QUESTIONS[0], "Asia/Kathmandu")  # warm
+    event.listen(engine.sync_engine, "before_cursor_execute", statement)
+    event.listen(engine.sync_engine, "checkout", connection)
+    runs: list[float] = []
+    try:
+        for _ in range(rounds):
+            for question in QUESTIONS:
+                start = time.perf_counter()
+                await take_turn(runtime, sessions, keyring, user_id, question, "Asia/Kathmandu")
+                runs.append((time.perf_counter() - start) * 1000)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", statement)
+        event.remove(engine.sync_engine, "checkout", connection)
+    return TurnCost(runs, seen["statements"] / len(runs), seen["connections"] / len(runs))
+
+
+async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost]:
     from pa_sakha_evals.trajectories.harness import eval_database
 
     sessions, keyring = eval_database()
     timings: list[Timing] = []
+    turns: TurnCost | None = None
     for size in sizes:
         user_id, people = await seed(sessions, keyring, size)
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
         warm = await measure(sessions, keyring, user_id, rounds)
+        if turns is None:  # at the first size: a turn's own cost barely depends on it
+            turns = await measure_turns(sessions, keyring, user_id, rounds)
         cold = await measure(sessions, keyring, user_id, 1, cold=True)
         async with user_session(sessions, user_id) as db:
             assert await store_index(db, keyring, user_id)
@@ -156,7 +230,8 @@ async def run(sizes: list[int], rounds: int) -> list[Timing]:
         await add_facts(sessions, keyring, user_id, people, BEHIND, random.Random(SEED))
         behind = await measure(sessions, keyring, user_id, 1, cold=True)
         timings.append(Timing(size, warm, cold, segment, behind, megabytes))
-    return timings
+    assert turns is not None
+    return timings, turns
 
 
 def main() -> None:
@@ -165,7 +240,8 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=5, help="passes over the questions")
     args = parser.parse_args()
     print(f"Retrieval latency, {len(QUESTIONS)} questions x {args.rounds} rounds per size")
-    for t in asyncio.run(run(args.facts, args.rounds)):
+    timings, turns = asyncio.run(run(args.facts, args.rounds))
+    for t in timings:
         verdict = "within" if t.p95 < P95_BAR_MS else "over"
         cold, segment, behind = (
             statistics.median(runs or [0.0]) for runs in (t.cold, t.segment, t.behind)
@@ -176,6 +252,12 @@ def main() -> None:
             f"everything, {segment:7.1f} ms from the segment ({t.segment_mb:.1f} MB sealed), "
             f"{behind:7.1f} ms with {BEHIND} facts changed since"
         )
+    verdict = "within" if turns.p95 < TURN_TARGET_MS else "over"
+    print(
+        f"A chat turn outside the model, at {args.facts[0]} facts: p50 {turns.p50:.1f} ms, "
+        f"p95 {turns.p95:.1f} ms ({verdict} the {TURN_TARGET_MS:.0f} ms target); "
+        f"{turns.statements:.1f} statements on {turns.connections:.1f} connections a turn"
+    )
 
 
 if __name__ == "__main__":

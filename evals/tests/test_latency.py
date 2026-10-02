@@ -5,7 +5,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_evals.latency import NOW, QUESTIONS, Timing, measure, seed
+from pa_sakha_evals.latency import NOW, QUESTIONS, Timing, measure, measure_turns, seed
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -25,3 +25,15 @@ async def test_the_seeded_user_has_the_facts_and_retrieval_finds_them(
 def test_p95_is_the_upper_tail() -> None:
     timing = Timing(10, [float(n) for n in range(1, 101)])
     assert (timing.p50, round(timing.p95, 2)) == (50.5, 95.05)
+
+
+async def test_a_turn_outside_the_model_keeps_to_its_statements(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """What a plain chat turn asks of the database, so growth is seen (report 28, P4):
+    measured at 26.8 statements on 6 connections a turn on 2026-10-02."""
+    user_id, _ = await seed(sessions, keyring, 300)
+    cost = await measure_turns(sessions, keyring, user_id, 1)
+    assert len(cost.runs) == len(QUESTIONS) and cost.p95 >= cost.p50 > 0
+    assert cost.statements <= 30
+    assert cost.connections <= 6

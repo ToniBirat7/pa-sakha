@@ -174,6 +174,9 @@ With the sealed index segment (ADR 0026 step two, 2026-10-01, same machine): a p
 Warm p95 in that run: 2.8 ms and 10.8 ms.
 Most of the old cold cost was not crypto or tokenizing but rating the sensitivity of every fact again each time it was opened.
 
+The same command times a whole chat turn with a stand-in model that answers at once (report 28, 2026-10-02): what a turn costs outside the model.
+First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 database statements on 6 connections a turn; a test holds a plain turn to 30 statements on 6 connections.
+
 ## Six weeks as a founder-like user (B8, #120)
 
 `python -m pa_sakha_evals.dogfood` plays a simulated user through the app's own code: onboarding, then each day the morning plan, every dump through extraction, goal cards approved or rejected as the user would, the day's questions as chat turns, the evening check-in (weekly on Sunday) with its confirm question answered as the user would, and the night's consolidation; held dumps are tried again each night, and daily token caps count simulated days.
