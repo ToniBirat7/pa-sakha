@@ -132,14 +132,15 @@ No new research: the day's first trial and report 23's own rules are what change
 - Candor gets no new code yet.
   Since the replaced-value guard, 24 candor case-trials have run and none acted on the person's version; [report 23](../research/23-candor-and-false-premises.md) says a change is judged on about 108 case-trials and reverted when it does not move them, and 24 clean ones bound the act rate only near 12%.
   So the `conflicts_with` field waits until the daily single trials have pooled enough to show whether anything is left for it to fix (12 a day; Q-44 decides whether days may be pooled into a baseline, and reading them needs no decision).
-- The areas suite has its baseline, answered by its tier's first model on every request: 0.931, English 0.972, romanised Nepali 0.889.
+- The areas suite has its baseline, answered by its tier's first model on every request: 0.924, English 0.958, romanised Nepali 0.889 (a second such run gave 0.931).
   The two earlier trials (0.951) were mostly answered by the fallback, so they measured another model; the romanised Nepali number is the one to watch.
 - The nightly consolidation now files what no capture's filing reached, so the sentence that names empty life areas in chat is not held back for long by one unfiled fact.
 
 Order of work for day 7:
 
 1. Done: the gate for the life-area sentence, pushed; the areas baseline; G8; the nightly filing pass.
-2. The made-up detail in dump d17, read with `membench dumps --misses`.
+2. Done: the made-up detail in dump d17 did not come back (facts grounded 46 of 46 and 47 of 47 on two runs); the misses showed weekdays worked out wrong and ideas stored twice, both fixed in the extraction prompt and gated (dumps precision 0.913 to 0.924, fact precision 0.900 to 0.957, nothing fell).
+   Left: read the three dumps that got worse (d16, d19, d35).
 3. Why the first model answered 70% an hour after the reset.
 4. C2 left: the redeploy test on the stack (the smoke test now stops the API with a dump just taken and checks the next start finishes it), a lease for very slow turns.
 5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
