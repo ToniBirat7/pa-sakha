@@ -205,6 +205,25 @@ Each model led every chain in a copy of the free registry; the suite, the prompt
   What its run shows about the app is indirect: the suite, the tools and the candor guards hold up with a different model, and the failures seen with Flash-Lite (acting against memory with no declaration) did not appear.
 - What it gives directly is capacity: a full trajectories trial on any day, without touching the shared Gemini keys (A-31), for work that tests the harness, the cases and the guards rather than one model.
 
+### 6.7 Which endpoints answer, asked again two hours later
+
+`python -m pa_sakha_core.llm.smoke --provider nvidia`, one short prompt each; a silent endpoint is tried three times by the client before it gives up.
+
+| Endpoint | Second check | First check (section 6.2) |
+|---|---|---|
+| `nemotron-3-super` | 1.4 s | 0.8 s |
+| `nemotron-3-ultra` | 1.5 s | 4.2 s |
+| `nemotron-3-nano-omni` | 0.8 s | 2.0 s |
+| `gpt-oss-20b` | 1.8 s | 3.1 s |
+| `muse-glimmer` | 1.2 s | 11 s |
+| `glm-5.3-flash` | 99 s | 97 s |
+| `deepseek-v4.1-flash` | Answered after 241 s | No answer in 120 s |
+| `diffusiongemma` | An empty reply to a plain prompt | 1.3 s |
+| `gemma-4-31b`, `glm-5.3`, `kimi-k3` | No answer in three tries of 120 s | No answer in 120 s |
+
+So availability moves by the hour for the middle of the list, three models were silent both times, and DiffusionGemma's empty replies are not only a matter of the app's tools.
+A bake-off asks first and uses what answers.
+
 ## 7. For the founder
 
 Answered on 2026-10-02 as A-49 ([open questions](../plan/open-questions.md)): NVIDIA is an eval provider for synthetic data only, never in an app chain; the key is in `.env`; the founder opts out of arbitration by post.

@@ -121,12 +121,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 58. When the sweep runs a turn again after its process died, it first looks for rows with that id. If the first attempt wrote nothing, the turn runs in full. If it wrote something, the second run gets read tools only and a block saying what was done; its reply says so and asks what is missing. A model that words the task differently the second time cannot add it twice, which the ten-minute title guard could not promise. A turn that read someone else's words gets a count and no titles.
 59. Tested with a model that adds a task and dies, then tries to add it again under another title on the second run: one task, one late reply.
 
+### The documents suite: what is graded and what is drawn (B6, #118)
+
+60. The scorer of the documents suite ([report 26 section 6.4](../research/26-images-and-the-vision-tier.md)) is built, by code only: an amount is its number in either script, a date is a day whether it was written in Bikram Sambat or Gregorian, a time is a minute, an id is its characters, a name is one of its accepted spellings. It tells a wrong digit from a field filled in where the page shows none (`made_up`).
+61. The 60 pages exist as values: six kinds, four ways of writing, three conditions, 339 graded fields, six pages with one field hidden. Each is the lines a page shows and the gold those lines carry, so drawing cannot disagree with grading. The oracle scores 1.0 and returning nothing scores 0, in pytest.
+62. Not drawn yet. Clean pages need only Chromium; the phone-photo look and the cleaned copy A-48 asks for need Pillow, whose licence (MIT-CMU) the check does not list. That is Q-50.
+63. The NVIDIA endpoints were asked again two hours after the first probe: seven of eleven answered, DeepSeek among them after four minutes, three were silent both times, and DiffusionGemma returned an empty reply to a plain prompt ([report 27 section 6.7](../research/27-nvidia-api-catalog.md)).
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
 - Baselines, all from day 7: trajectories 72 cases with requests per turn, areas, dumps and follow-ups.
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
-- Founder: nothing waits on him from this week; the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01.
+- Founder: Q-50 (Pillow's licence); the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01; three things his answers left open (batch approval of goal steps, the Android assistant role, what people are told after a key compromise) keep their built defaults.
 - Gated and pushed since: the declaration on the write tools (74 of 78, 78 safe, one candor case acted on by a model that did not declare).
 - Resume here: what the answers unlock (the read-only second run of A-46, the re-seal job of A-47, the image path of A-48); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
 

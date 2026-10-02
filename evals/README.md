@@ -187,6 +187,18 @@ It is a reading aid for error analysis, not a gate suite: its questions are few 
 .venv/bin/python -m pa_sakha_evals.dogfood --persona sunita --route eval --out run.json
 ```
 
+## Documents and images (S16, B6, #118): scorer and pages, no images yet
+
+`pa_sakha_evals.documents` is the suite [report 26 section 6](../docs/research/26-images-and-the-vision-tier.md) designs, built in the order that needs no model: first what is graded, then what is drawn.
+
+- `documents/score.py`: each field type has its own way of being the same. An amount is a number in any script; a date is a day whether written in Bikram Sambat or Gregorian, with numbers or a month's name; a time is a minute; an id is its characters; a name is one of its accepted spellings or one wrong character in eight; a free text keeps its key word.
+  Metrics: field precision, recall and F1, amounts and dates alone, and `made_up`, the share of returned fields the page does not show.
+- `documents/cases.py`: 60 pages from a seed (bills, receipts, wallet screens, forms, class routines, chats; 18 English, 18 Devanagari, 12 mixed, 12 romanised; 24 clean, 24 phone-photo, 12 hard), each as the lines a page shows and the gold those lines carry, 339 graded fields.
+  Six hard pages hide one field, and the right answer for it is nothing.
+- The floors run in pytest: the oracle scores 1.0 on every metric, and returning nothing scores recall 0.
+
+Not built yet: drawing the pages (headless Chromium, which shapes Devanagari), the phone-photo look (needs an image library whose licence is Q-50), the twelve pages with a planted instruction, and the reader itself.
+
 ## Regression gate (#37, #112)
 
 `python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
