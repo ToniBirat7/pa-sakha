@@ -153,10 +153,11 @@ SUBJECTS = (
     ("Accountancy", "लेखा", "lekha"),
     ("Computer Science", "कम्प्युटर विज्ञान", "computer bigyan"),
 )
+# The fourth spelling is the Hindi one a reader may write for the same day.
 WEEKDAYS = (
-    ("Sunday", "आइतबार", "aaitabar"), ("Monday", "सोमबार", "sombar"),
-    ("Tuesday", "मंगलबार", "mangalbar"), ("Wednesday", "बुधबार", "budhabar"),
-    ("Thursday", "बिहीबार", "bihibar"), ("Friday", "शुक्रबार", "sukrabar"),
+    ("Sunday", "आइतबार", "aaitabar", "रविवार"), ("Monday", "सोमबार", "sombar", "सोमवार"),
+    ("Tuesday", "मंगलबार", "mangalbar", "मंगलवार"), ("Wednesday", "बुधबार", "budhabar", "बुधवार"),
+    ("Thursday", "बिहीबार", "bihibar", "गुरुवार"), ("Friday", "शुक्रबार", "sukrabar", "शुक्रवार"),
 )  # fmt: skip
 METHODS = (("Cash", "नगद", "nagad"), ("eSewa", "eSewa", "esewa"), ("Fonepay", "Fonepay", "fonepay"))
 STATUSES = (("Successful", "सफल", "safal"), ("Pending", "प्रक्रियामा", "pending"))

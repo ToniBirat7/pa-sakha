@@ -122,6 +122,8 @@ Inputs: [25 key rotation and re-seal](25-key-rotation-and-reseal.md) and [26 ima
 7. Only one free endpoint takes images without training on them, and the provider calls it a preview; the free endpoint that reads best trains, so it may see synthetic images only ([26 section 5](26-images-and-the-vision-tier.md)).
 8. The registry cannot yet say that an endpoint accepts images, so a text-only fallback in a vision chain would answer without seeing the picture ([26 section 5](26-images-and-the-vision-tier.md)).
 9. A documents suite fits the free keys if its images are synthetic: about 72 drawn from templates and degraded to look like phone photos, graded by code ([26 section 6](26-images-and-the-vision-tier.md)).
+10. Measured on our own 60 pages, one trial on five endpoints: English, mixed and romanised pages are read almost perfectly; Devanagari digits are misread by every endpoint, on clean pages too (the best got 43 of 55 digit fields right), and the wrong values are well formed, so a wrong due date or amount looks like a right one ([26 addendum](26-images-and-the-vision-tier.md)).
+11. So a second reading of the digits and the person's confirmation of any amount or date from a Devanagari page are needed, not optional; and the one private route for images reads about 75 pages a day per organization ([26 addendum](26-images-and-the-vision-tier.md)).
 
 Checked by hand (2026-10-02):
 

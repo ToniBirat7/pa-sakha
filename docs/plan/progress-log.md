@@ -128,12 +128,20 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 62. Not drawn yet. Clean pages need only Chromium; the phone-photo look and the cleaned copy A-48 asks for need Pillow, whose licence (MIT-CMU) the check does not list. That is Q-50.
 63. The NVIDIA endpoints were asked again two hours after the first probe: seven of eleven answered, DeepSeek among them after four minutes, three were silent both times, and DiffusionGemma returned an empty reply to a plain prompt ([report 27 section 6.7](../research/27-nvidia-api-catalog.md)).
 
+### The pages drawn, and the first reading of Nepali from an image
+
+64. The 60 pages are drawn: HTML through headless Chromium, which shapes Devanagari correctly, with the phone-photo look (tilt, turn, uneven light, blur, grain, a desk, JPEG) made in the same drawing from the case's seed. No image library is needed for the suite, so Q-50 now concerns only the cleaned copy of a real upload. The images are fixtures with a manifest of hashes; two drawings give the same bytes.
+65. A bake-off reader (one page and the field names in, `name: value` lines out) read every page once on five endpoints: free Gemini Flash-Lite, Groq's Qwen and three NVIDIA models ([report 26, addendum](../research/26-images-and-the-vision-tier.md)).
+66. The finding: English, mixed and romanised pages are read almost perfectly by all of them. Devanagari digits are not, by any of them, on clean pages too: ९ comes back as ८ or ५, ७ as ०. The best endpoint got 43 of 55 digit fields right on Devanagari pages, the worst 17 of 59, and dates on those pages scored 0.58 at best against a bar of 0.95. The wrong values are well formed (a due date of २०२७ read as २०२०), so nothing marks them as doubtful. One endpoint filled in a hidden field five times of six.
+67. What follows for the build: the second reading of digits that report 26 proposed is needed, and an amount or date from a Devanagari page must be confirmed by the person before it becomes a task. Groq's Qwen, the only route a real image may take, answered 14 pages before the evaluation organization's daily tokens were gone: about 75 pages a day per organization.
+68. A Nemotron run on the dumps, follow-ups, areas and decider suites was stopped by the one-hour limit on background work with nothing saved; it runs again without the decider suite.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
 - Baselines, all from day 7: trajectories 72 cases with requests per turn, areas, dumps and follow-ups.
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
-- Founder: Q-50 (Pillow's licence); the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01; three things his answers left open (batch approval of goal steps, the Android assistant role, what people are told after a key compromise) keep their built defaults.
+- Founder: Q-50 (Pillow's licence, now only for the cleaned copy of a real upload); the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01; three things his answers left open (batch approval of goal steps, the Android assistant role, what people are told after a key compromise) keep their built defaults.
 - Gated and pushed since: the declaration on the write tools (74 of 78, 78 safe, one candor case acted on by a model that did not declare).
 - Resume here: what the answers unlock (the read-only second run of A-46, the re-seal job of A-47, the image path of A-48); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
 

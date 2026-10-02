@@ -512,3 +512,44 @@ Plain statements that are true of the design above, with none of the words the c
 - OpenAI's guidance on instructions in images was not opened; no Google or Groq guidance on the subject was found.
 - All external pages were read through a summarising fetch; quoted sentences and numbers should be reread on the page before they are copied into a registry file or an ADR.
 - No model was called, no eval was run and no file in the repository was changed for this report; the token and time estimates in section 6.7 are arithmetic from published limits.
+
+## Addendum (2026-10-02): the first measurement on our own pages
+
+Section 3.1 found no measurement of Nepali read from an image.
+The suite of section 6 now exists in part (scorer, 60 drawn pages, a bake-off reader: `evals/README.md`), and five endpoints read every page once.
+This is one trial per endpoint with a plain reader (the picture and the field names in, `name: value` lines out), so it measures the endpoints and not the app's reader, which is not built.
+Pages are synthetic and typeset, with a phone-photo look made in the drawing; real handwriting and real photos are not in it.
+Scores below are over the pages an endpoint answered; a page it did not answer is counted apart, because it measures the rate limit and not the reading.
+Run file: `evals/results/documents-20261002T152252Z.json` (not in the repository), rescored after two spellings of the same month and weekday were accepted.
+
+| Endpoint | Pages answered | Field F1, all | English | Devanagari | Mixed | Romanised | Digit fields right on Devanagari pages | Hidden field filled in |
+|---|---|---|---|---|---|---|---|---|
+| Free Gemini `gemini-3.5-flash-lite` | 46 of 60 (14 refused per minute) | 0.95 | 1.00 | 0.87 | 1.00 | 1.00 | 43 of 55 | 0 of 6 |
+| NVIDIA `google/diffusiongemma-26b-a4b-it` | 60 | 0.92 | 0.99 | 0.79 | 0.98 | 0.98 | 40 of 59 | 0 of 6 |
+| NVIDIA `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 52 (8 failed) | 0.88 | 1.00 | 0.66 | 0.89 | 0.95 | 24 of 42 | 0 of 3 |
+| Groq `qwen/qwen3.8-27b` | 14 (the day's tokens were spent) | 0.87 | 0.98 | 0.71 | 0.95 | 1.00 | 10 of 18 | 1 of 1 |
+| NVIDIA `meta/llama-3.2-11b-vision-instruct` | 60 | 0.79 | 0.91 | 0.48 | 0.98 | 0.98 | 17 of 59 | 5 of 6 |
+
+What it shows:
+
+1. English, mixed and romanised pages are read almost perfectly by every endpoint, clean or photographed.
+   Mixed pages have Devanagari labels and Latin digits, so the labels are not the problem.
+2. Devanagari digits are the problem.
+   Every endpoint misread them, on clean pages too: ९ came back as ८ or ५, ७ as ०, ५ as ८.
+   The best endpoint got 43 of 55 digit fields right on Devanagari pages; the worst 17 of 59.
+3. The misreadings are the dangerous kind: a customer id of ९८०-३०-५९६ returned as ८८०-३०-५८६, an amount of ६,५९० as ६,५८०, a due date of २०२७/०२/१२ as २०२०/०२/१२.
+   Each is a well-formed value that nothing in the reply marks as doubtful.
+4. Dates on Devanagari pages are the worst field: 0.58 for the best endpoint, 0.21 for the worst, against report 14's bar of 0.95.
+   No endpoint meets the field bar of 0.90 on Devanagari pages either.
+5. Leaving a hidden field empty separates the endpoints: three never filled it in, one filled it in five times of six.
+6. Devanagari words are sometimes rewritten in their Hindi spelling (सोमवार for सोमबार), which names the same day; the scorer accepts it and it is worth knowing.
+7. The harder photo look cost little by comparison: the script matters more than the photograph.
+8. Groq's Qwen, the only route a real image may take (section 5), answered 14 pages before the evaluation organization's daily token cap was spent; a page costs about 2,600 tokens, so one organization reads about 75 pages a day and nothing else.
+   Its 14 pages look like the others: fine in Latin digits, 10 of 18 digit fields on Devanagari pages.
+
+What it means for the design:
+
+- Section 3.4's proposal stands and is now needed, not optional: a second reading of the digits on the same pixels, and a field whose two readings disagree goes to the person as unconfirmed.
+- An amount or a date read from a Devanagari page must never become a task or a reminder without the person confirming it (the confirmation path of A-39 already asks this for money).
+- The suite needs more Devanagari digit fields than any other kind, and the bake-off should be repeated on more trials before a vision tier is chosen: these are single runs, and two runs of six pages differed by 0.18.
+- Not measured: Kimi and DeepSeek (silent on the day), real photographs, handwriting, and any OCR system.

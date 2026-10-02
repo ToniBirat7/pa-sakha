@@ -47,10 +47,14 @@ def amount(text: str) -> Decimal | None:
         return None
 
 
+# Spellings readers write that the benchmark's own month lists do not have.
+_ALSO = {7: {"कातिक"}}
+
+
 def _month(word: str) -> tuple[int, bool] | None:
     """A month's number and whether the name is Bikram Sambat's."""
     for number, names in enumerate(zip(MONTHS_LATIN, MONTHS_DEVA, strict=True), 1):
-        if word in {fold(n) for group in names for n in group}:
+        if word in {fold(n) for group in names for n in group} | _ALSO.get(number, set()):
             return number, True
     for number, name in enumerate(_ENGLISH_MONTHS, 1):
         if word == name or (len(word) >= 3 and word == name[:3]):

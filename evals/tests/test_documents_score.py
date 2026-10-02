@@ -151,3 +151,13 @@ def test_a_wrong_digit_a_filled_gap_and_an_invented_field_are_told_apart() -> No
 def test_a_gold_value_that_cannot_be_read_is_a_broken_case() -> None:
     with pytest.raises(ValueError, match="cannot be read"):
         right(Gold("date", "sometime in Asoj"), "2026-10-15")
+
+
+def test_a_month_or_weekday_in_another_common_spelling_is_the_same() -> None:
+    assert day("२०८३ कातिक १० गते") == day("२०८३ कात्तिक १० गते")
+    from pa_sakha_evals.documents.cases import CASES
+
+    routine = next(c for c in CASES if c.kind == "routine" and c.language == "ne")
+    name, gold = next((n, g) for n, g in routine.gold if n.endswith(".day"))
+    hindi = next(s for s in gold.also if s.endswith("वार"))
+    assert right(gold, hindi), name
