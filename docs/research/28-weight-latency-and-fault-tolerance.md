@@ -164,6 +164,11 @@ As built: Tauri 2.12, one window made at start and kept hidden, a tray icon, a g
   Inside a package, start at login is a `windows.startupTask` in the manifest, not the registry key the autostart plugin writes ([StartupTask](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptask)); whether the plugin's key works inside a package was not confirmed.
 - Faults: a webview process that dies raises `ProcessFailed` and the control must be made again ([process-related events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events)); Tauri does not surface the event.
   A capture typed into the pill should be written to disk by the Rust side before any network call, since the webview is the part that can die; the single-instance plugin is not installed, so a second start makes a second pill.
+- The pill's queue as built (2026-10-02): the Rust side writes a capture, with the id it will be sent with, to a file in the app's data directory before the network is tried.
+  The file is sealed with AES-256-GCM under a key held in the operating system's credential store; the store itself could not hold the captures, since a Windows credential is at most 2,560 bytes ([CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw), `CRED_MAX_CREDENTIAL_BLOB_SIZE`, "5*512 bytes", opened by the author).
+  The cipher comes from the library the pill already builds for TLS, so no crate was added.
+  When nobody answers, or the API is down or busy, the pill says the capture is kept; a task looks once a minute while something is kept and sends it oldest first; one the API later refuses comes back into the pill's box; sign-out or a refused session clears the file.
+  Where the credential store cannot hold the key (a Linux session without a secret service) nothing is kept and the pill behaves as before.
 
 ## 6. The web app
 
@@ -230,7 +235,7 @@ A budget is a number the gate or a named measurement holds; a target is one stil
 ## 9. Order of work
 
 Ranked by what a user loses today, then by cost.
-P1 to P3 are done, P6 and the phone half of P7 are built; P4, P5 and the pill's queue are small and inside what A-29 already allows; P8 is C5; P9 to P11 are surface work that the plan holds until the brain gate unless the founder moves it.
+P1 to P3 are done, P6 and P7 are built; what is left of P4 and P5 is small and inside what A-29 already allows; P8 is C5; P9 to P11 are surface work that the plan holds until the brain gate unless the founder moves it.
 
 | # | Step | Gain | Cost | State |
 |---|---|---|---|---|
@@ -240,7 +245,7 @@ P1 to P3 are done, P6 and the phone half of P7 are built; P4, P5 and the pill's 
 | P4 | Time a turn with a model that answers at once; then merge the single-lookup sessions and keep what is immutable | A measured number; fewer round trips | Small | Measured and held by a test 2026-10-02; merging waits, since 62 ms is small next to the model |
 | P5 | Keep-alive above the proxy's idle time, a short pool wait mapped to 503, a longer drain | No 502 race, load shed instead of queued | Small | Keep-alive done 2026-10-02; the rest next |
 | P6 | An endpoint rests after two requests in a row with no answer, with one probe to wake it | A silent endpoint costs one turn in five minutes its timeout, not every turn | Small | Built 2026-10-02 with unit tests, gated with P1 |
-| P7 | Offline capture queue on the phone and in the pill's Rust side, the client id stored with each entry (ADR 0031) | No capture lost offline or on a kill | Medium | Phone built 2026-10-02 (unit tested, not yet run on a device); the pill's side is left |
+| P7 | Offline capture queue on the phone and in the pill's Rust side, the client id stored with each entry (ADR 0031) | No capture lost offline or on a kill | Medium | Built 2026-10-02 on both: the phone's unit tested and not yet run on a device; the pill's tested in Rust against a stand-in API and not yet run on Windows |
 | P8 | Streamed turns as a task the stream watches (C5, section 4) | First words in about a second | Large, high risk | After P4 to P6 |
 | P9 | Pill: test the hidden window over two hours on Tauri 2.12, then idle teardown or suspend, `ProcessFailed` handling, single instance | Idle memory, no dead pill | Medium | Needs a Windows machine; `opt-level = "s"` done 2026-10-02 |
 | P10 | Android: release settings (R8, resource shrinking, two ABIs), chat as a lazy list, a cold-start measure | Download size, memory on long chats | Small to medium | Surface work |
