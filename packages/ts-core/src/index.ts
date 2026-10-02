@@ -1,5 +1,5 @@
 export { type ApiClient, type ApiOptions, CSRF_HEADER, createApi, type Schemas } from './api'
-export { awaitsReply, STILL_COMING } from './chat'
+export { awaitsReply, keepLooking, LOOK_FIRST_MS, lookAgainIn, STILL_COMING } from './chat'
 export {
   type DeviceFile,
   DOCUMENT_MIME_TYPES,

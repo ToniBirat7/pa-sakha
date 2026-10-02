@@ -1,6 +1,6 @@
-import { awaitsReply, type Schemas, STILL_COMING } from '@pa-sakha/ts-core'
+import { awaitsReply, keepLooking, type Schemas, STILL_COMING } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScrollView, Text, TextInput, View } from 'react-native'
+import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -10,11 +10,15 @@ export type ChatSession = Pick<
   'conversation' | 'say' | 'approvals' | 'decide' | 'questions' | 'answer'
 >
 
-// A message held while every model was busy, or left without a reply by a crash or a deploy,
-// is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
-// screen looks again every few seconds until then.
-export const LOOK_EVERY_MS = 5_000
-const WAIT_MS = 35 * 60_000
+/** Whether the app is in front; in the background it asks the API nothing. */
+function useInFront(): boolean {
+  const [active, setActive] = useState(AppState.currentState !== 'background')
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setActive(state === 'active'))
+    return () => sub.remove()
+  }, [])
+  return active
+}
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -48,20 +52,19 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }, [session])
 
+  // On arrival, and again whenever the app comes back in front.
+  const inFront = useInFront()
   useEffect(() => {
-    void load()
-  }, [load])
+    if (inFront) void load()
+  }, [inFront, load])
 
+  // A message held while every model was busy, or left without a reply by a crash or a deploy,
+  // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
+  // screen looks again until then, less often as time passes and not at all in the background.
   const waiting = !busy && awaitsReply(messages)
   useEffect(() => {
-    if (!waiting) return
-    const started = Date.now()
-    const timer = setInterval(() => {
-      if (Date.now() - started > WAIT_MS) clearInterval(timer)
-      else void load()
-    }, LOOK_EVERY_MS)
-    return () => clearInterval(timer)
-  }, [waiting, load])
+    if (waiting && inFront) return keepLooking(load)
+  }, [waiting, inFront, load])
 
   const shown = async (turn: Schemas['TurnOut'] | null) => {
     if (turn?.disclosure) setDisclosure(turn.disclosure)

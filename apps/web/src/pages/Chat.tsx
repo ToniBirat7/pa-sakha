@@ -1,4 +1,4 @@
-import { awaitsReply, STILL_COMING } from '@pa-sakha/ts-core'
+import { awaitsReply, keepLooking, STILL_COMING } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
@@ -9,11 +9,18 @@ type Citation = Schemas['CitationOut']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
 
-// A message held while every model was busy, or left without a reply by a crash or a deploy,
-// is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
-// page looks again every few seconds until then.
-const LOOK_EVERY_MS = 5_000
-const WAIT_MS = 35 * 60_000
+const showing = () => document.visibilityState !== 'hidden'
+
+/** Whether the page is in front; a hidden tab asks the API nothing. */
+function useShowing(): boolean {
+  const [shown, setShown] = useState(showing)
+  useEffect(() => {
+    const changed = () => setShown(showing())
+    document.addEventListener('visibilitychange', changed)
+    return () => document.removeEventListener('visibilitychange', changed)
+  }, [])
+  return shown
+}
 
 export function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
@@ -43,20 +50,19 @@ export function Chat() {
     }
   }, [])
 
+  // On arrival, and again whenever the page comes back in front.
+  const inFront = useShowing()
   useEffect(() => {
-    void load()
-  }, [load])
+    if (inFront) void load()
+  }, [inFront, load])
 
+  // A message held while every model was busy, or left without a reply by a crash or a deploy,
+  // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
+  // page looks again until then, less often as time passes and not at all while hidden.
   const waiting = !busy && awaitsReply(messages)
   useEffect(() => {
-    if (!waiting) return
-    const started = Date.now()
-    const timer = setInterval(() => {
-      if (Date.now() - started > WAIT_MS) clearInterval(timer)
-      else void load()
-    }, LOOK_EVERY_MS)
-    return () => clearInterval(timer)
-  }, [waiting, load])
+    if (waiting && inFront) return keepLooking(load)
+  }, [waiting, inFront, load])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes
   useEffect(() => {

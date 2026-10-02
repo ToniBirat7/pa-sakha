@@ -1,8 +1,7 @@
-import type { DeviceFile, Schemas } from '@pa-sakha/ts-core'
+import { type DeviceFile, LOOK_FIRST_MS, type Schemas } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
-import { LOOK_EVERY_MS } from './Chat'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import type { Status } from './session'
@@ -511,10 +510,42 @@ describe('Chat', () => {
       expect(await screen.findByText('Sakha is busy right now.')).toBeOnTheScreen()
       session.answerLate()
       await act(async () => {
-        jest.advanceTimersByTime(LOOK_EVERY_MS)
+        jest.advanceTimersByTime(LOOK_FIRST_MS)
       })
       expect(await screen.findByText('Answered later')).toBeOnTheScreen()
       expect(screen.getByText('Pay rent first, sorry.')).toBeOnTheScreen()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('asks nothing about a held reply in the background, and looks at once when back', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void)
+      return { remove: jest.fn() }
+    })
+    const tell = async (state: AppStateStatus) => {
+      await act(async () => {
+        for (const listener of listeners) listener(state)
+      })
+    }
+    jest.useFakeTimers()
+    try {
+      const session = await openChat()
+      session.busyNext()
+      fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+      fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+      expect(await screen.findByText('Sakha is busy right now.')).toBeOnTheScreen()
+      await tell('background')
+      const asked = jest.mocked(session.conversation).mock.calls.length
+      await act(async () => {
+        jest.advanceTimersByTime(10 * 60_000)
+      })
+      expect(session.conversation).toHaveBeenCalledTimes(asked)
+      session.answerLate()
+      await tell('active')
+      expect(await screen.findByText('Answered later')).toBeOnTheScreen()
     } finally {
       jest.useRealTimers()
     }

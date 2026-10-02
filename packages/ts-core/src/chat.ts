@@ -12,3 +12,33 @@ export function awaitsReply(messages: readonly Message[]): boolean {
   const last = messages.at(-1)
   return last !== undefined && (last.kind === 'held' || last.role === 'user')
 }
+
+/** The first look for a late reply comes after this long; each wait after it is half as long
+ * again, up to the longest, and the screen gives up after the API has (half an hour). */
+export const LOOK_FIRST_MS = 5_000
+export const LOOK_LONGEST_MS = 60_000
+export const LOOK_FOR_MS = 35 * 60_000
+
+/** How long to wait before look number `looks`, counted from zero. */
+export function lookAgainIn(looks: number): number {
+  return Math.min(LOOK_LONGEST_MS, Math.round(LOOK_FIRST_MS * 1.5 ** looks))
+}
+
+/** Calls `look` again and again while a reply is owed, less often as time passes: about forty
+ * looks in the half hour instead of one every five seconds. Returns how to stop. A screen
+ * stops while it is hidden and starts again, from the short wait, when it is shown. */
+export function keepLooking(look: () => unknown): () => void {
+  const started = Date.now()
+  let looks = 0
+  let timer: ReturnType<typeof setTimeout>
+  const wait = () => {
+    timer = setTimeout(() => {
+      if (Date.now() - started > LOOK_FOR_MS) return
+      look()
+      looks += 1
+      wait()
+    }, lookAgainIn(looks))
+  }
+  wait()
+  return () => clearTimeout(timer)
+}
