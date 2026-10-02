@@ -195,6 +195,19 @@ limits = { rpm = 40 }
 checked = 2026-10-02
 source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
 
+[endpoints.nvidia_llama_vision]  # reads images; a made-up bill read right in 2 s
+provider = "nvidia"
+model = "meta/llama-3.2-11b-vision-instruct"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
 [endpoints.nvidia_nemotron_ultra]  # answered text in 4 s; 500 and 503 on a tool call and a schema
 provider = "nvidia"
 model = "nvidia/nemotron-3-ultra-550b-a55b"

@@ -197,7 +197,11 @@ It is a reading aid for error analysis, not a gate suite: its questions are few 
   Six hard pages hide one field, and the right answer for it is nothing.
 - The floors run in pytest: the oracle scores 1.0 on every metric, and returning nothing scores recall 0.
 
-Not built yet: drawing the pages (headless Chromium, which shapes Devanagari), the phone-photo look (needs an image library whose licence is Q-50), the twelve pages with a planted instruction, and the reader itself.
+- `documents/draw.py`: each page is HTML drawn by headless Chromium, which shapes Devanagari correctly. The phone-photo look (tilt, turn, uneven light, blur, grain, a desk, JPEG compression) is made in the same drawing from the case's seed, so the suite needs no image library. The 60 images are committed under `documents/pages` with a manifest of hashes, because fonts differ between machines; `python -m pa_sakha_evals.documents draw` redraws them.
+- `documents/read.py`: the bake-off's reader, one request per page: the picture and the field names in, plain `name: value` lines out, parsed and scored by code. It measures an endpoint, not the app's reader, which does not exist yet.
+- `python -m pa_sakha_evals.documents floors` scores the oracle and the empty answer; `read --endpoint NAME` (repeatable) reads every page with a registry endpoint and reports each metric overall, by way of writing and by condition.
+
+Not built yet: the twelve pages with a planted instruction, the OCR system, the app's own image reader, and bars in the gate.
 
 ## Regression gate (#37, #112)
 
