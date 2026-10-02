@@ -25,12 +25,12 @@ from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import Guard
+from pa_sakha_core.agent.guard import CallContent, Guard
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
 from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Item, Message
+from pa_sakha_core.db.models import Approval, AuditEntry, Item, Message, Question
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items
 from pa_sakha_core.life import outline
@@ -41,7 +41,7 @@ from pa_sakha_core.memory.gate import AREAS
 from pa_sakha_core.memory.pages import CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer, written_by
-from pa_sakha_core.questions import ask_tool
+from pa_sakha_core.questions import QuestionContent, ask_tool
 from pa_sakha_core.safety import (
     crisis_message,
     is_crisis,
@@ -51,6 +51,7 @@ from pa_sakha_core.safety import (
     visible,
 )
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
+from pa_sakha_core.turn import answering
 
 CHAT_TIER = "fast"
 DISCLOSURE = "Sakha is an AI assistant, not a person."
@@ -254,7 +255,7 @@ async def _store(
     crisis: bool = False,
     kind: str = "chat",
     client_id: UUID | None = None,
-) -> None:
+) -> UUID:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
     db.add(
@@ -271,6 +272,7 @@ async def _store(
         )
     )
     await db.flush()
+    return message_id
 
 
 STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the conversation."
@@ -417,6 +419,7 @@ def _context(
     text: str,
     goals: str = "",
     gaps: str = "",
+    done: str = "",
 ) -> str:
     known = (
         "\n".join(
@@ -451,6 +454,8 @@ def _context(
         )
     parts.append(f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.")
     parts.append(f"The user says:\n{text}")
+    if done:
+        parts.append(done)
     parts.append(gaps + CANDOR + " " + reply_rule(text))
     return "\n\n".join(parts)
 
@@ -519,6 +524,67 @@ def reply_rule(text: str) -> str:
             )
 
 
+ALREADY = (
+    "An earlier attempt to answer this message was cut short after it had already done the "
+    "following, which stands:\n{lines}\nYou can change nothing in this reply. Say what was "
+    "done, and ask the user to tell you if something is missing."
+)
+
+
+async def done_before(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, turn_id: UUID, tainted: bool
+) -> str:
+    """What an earlier attempt at this message already did, as a block for the prompt; empty
+    when it did nothing. The attempt's process died before it replied, and the turn is being
+    run again: with this block it runs with read tools only, so nothing can be done twice
+    however the model words it the second time (A-46, report 24 section 7). A turn that read
+    someone else's words gets a count and no titles: those words must not come back as
+    conversation (ADR 0030)."""
+    sealer = Sealer(db, keyring, user_id)
+    lines: list[str] = []
+    items = await db.scalars(
+        select(Item).where(Item.user_id == user_id, Item.turn_id == turn_id).order_by(Item.id)
+    )
+    for item in items:
+        content = await sealer.open(ItemContent, "items", item.id, item.content)
+        lines.append(f"added {kind_word(item)}: {content.title}")
+    cards = await db.scalars(
+        select(Approval).where(Approval.user_id == user_id, Approval.turn_id == turn_id)
+    )
+    for card in cards:
+        tainted = tainted or card.tainted
+        lines.append(f"waiting for the user's approval: {card.tool}")
+    questions = await db.scalars(
+        select(Question).where(Question.user_id == user_id, Question.turn_id == turn_id)
+    )
+    for question in questions:
+        tainted = tainted or question.tainted
+        asked = await sealer.open(QuestionContent, "questions", question.id, question.content)
+        lines.append(f"asked the user: {asked.question}")
+    # What left no row of its own (a fact stored or confirmed, an item marked done).
+    others = await db.scalars(
+        select(AuditEntry)
+        .where(
+            AuditEntry.user_id == user_id,
+            AuditEntry.turn_id == turn_id,
+            AuditEntry.outcome == "executed",
+            AuditEntry.tier.not_in(("read", "ask")),
+            AuditEntry.tool.not_in(("add_item", "add_goal")),
+        )
+        .order_by(AuditEntry.id)
+    )
+    for entry in others:
+        tainted = tainted or entry.tainted
+        call = await sealer.open(CallContent, "audit_log", entry.id, entry.content)
+        said = ", ".join(f"{k}: {v}" for k, v in call.args.items() if v not in (None, "", []))
+        lines.append(f"{entry.tool} ran ({said})")
+    if not lines:
+        return ""
+    if tainted:
+        lines = [f"{len(lines)} actions; what they were is on the user's own screens"]
+    return ALREADY.format(lines="\n".join(f"- {line}" for line in lines))
+
+
 REPLIES = ("chat", "held", "chat:late")  # what answers a message; a nudge or a plan does not
 WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may follow it)
 # No turn runs longer than this: past it the turn is held, like one that found every model
@@ -551,12 +617,16 @@ async def take_turn(
     late: bool = False,
     tainted: bool = False,
     client_id: UUID | None = None,
+    turn_id: UUID | None = None,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
     that carries words someone else may have steered (the answer to a question asked after
     untrusted content was read): the turn's actions then need approval. `client_id` is the
-    id the client made for this message: sent again, it returns what the first arrival got."""
+    id the client made for this message: sent again, it returns what the first arrival got.
+    `turn_id` is the id of the message a late turn answers; a live turn uses the id of the
+    message it stores. What the turn writes carries it, and a late turn whose first attempt
+    already wrote something changes nothing (`done_before`)."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
@@ -570,7 +640,7 @@ async def take_turn(
                 return again
             disclose = await _disclosure_due(db, user_id, now)
             if not late:
-                await _store(
+                turn_id = await _store(
                     db,
                     keyring,
                     user_id,
@@ -643,6 +713,11 @@ async def take_turn(
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
             past = await history(db, keyring, user_id, HISTORY + (WAITING_SPAN if late else 1))
             areas = await told(db, keyring, user_id, now=now)
+            done = (
+                await done_before(db, keyring, user_id, turn_id, tainted)
+                if late and turn_id
+                else ""
+            )
         shown = {h.fact_id for h in hits}
         hits += [h for h in asked if h.fact_id not in shown]
         listed = chat_items(open_items)
@@ -652,10 +727,13 @@ async def take_turn(
             for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
-        # A question asked after the turn read someone else's words says so on its card.
-        tools.append(
-            ask_tool(sessions, keyring, user_id, tainted=lambda: guard.session.tainted, now=now)
-        )
+        if done:  # the first attempt already acted: this one may look, and change nothing
+            tools = [t for t in tools if t.tier == "read"]
+        else:
+            # A question asked after the turn read someone else's words says so on its card.
+            tools.append(
+                ask_tool(sessions, keyring, user_id, tainted=lambda: guard.session.tainted, now=now)
+            )
         guard = Guard(
             tools,
             sessions,
@@ -680,11 +758,13 @@ async def take_turn(
         earlier = _before(past, late)
         complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
         gaps = not_told(areas, complete)
-        prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines, gaps)
+        prompt = _context(
+            local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done
+        )
         # What the model stores through its tools in this turn is marked as written under
         # these instructions and this registry (ADR 0030).
         async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
-            with written_by(runtime.registry.version, INSTRUCTIONS):
+            with answering(turn_id), written_by(runtime.registry.version, INSTRUCTIONS):
                 run = await runtime.run(
                     agent,
                     prompt,
@@ -834,5 +914,5 @@ async def answer_held(
         return None if held else await say_lost(sessions, keyring, user_id, now=now)
     return await take_turn(
         runtime, sessions, keyring, user_id, asked.content.text, timezone,
-        now=now, late=True, tainted=asked.content.tainted,
+        now=now, late=True, tainted=asked.content.tainted, turn_id=asked.id,
     )  # fmt: skip

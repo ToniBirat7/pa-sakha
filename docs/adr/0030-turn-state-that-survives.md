@@ -84,9 +84,19 @@ Not built: the message id carried on what a turn writes, and with it a read-only
 - Chat becoming memory raises what is stored about a person; whether that is wanted is the founder's call ([open questions](../plan/open-questions.md) Q-41).
 - Third-party tools ([ADR 0029](0029-context-sources-and-coverage-map.md)) wait on the taint and approval changes here.
 
+## As built (2026-10-02): a second run that cannot repeat a write
+
+A-46 is built.
+Items, approvals, questions and audit rows carry `turn_id`, the id of the message the turn answers, filled in by the column's default from a context variable (`pa_sakha_core.turn`), in the same transaction as the row (migration 0032).
+When the sweep runs a turn again, `chat.done_before` looks for rows with that id.
+None: the turn runs in full.
+Some: the turn runs with read tools only and no question tool, and the prompt lists what was done, so the reply says so and asks what is missing.
+A turn that read someone else's words gets a count and no titles.
+Not built from report 24 item 5: `messages.reply_to` with a unique index, since the turn deadline (180 seconds) is already shorter than the sweep's wait (five minutes), so a live turn and a second run cannot both reply.
+
 ## Founder decisions (2026-10-02)
 
 A-41: accepted.
 Chat is a capture surface: what is said there becomes a fact only through the same confirmation as a dump.
-A-46: a turn run again after its first run wrote something runs read-only, says what was done and asks for what is missing; what a turn writes carries its message id (not built yet).
+A-46: a turn run again after its first run wrote something runs read-only, says what was done and asks for what is missing; what a turn writes carries its message id (built the same day, above).
 Source: [open questions](../plan/open-questions.md), Answered.

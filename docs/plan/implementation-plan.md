@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 977 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 980 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -154,7 +154,7 @@ Added the same day, from reports 25 and 26:
 8. Keys (C6, #126): the three fixes any rotation needs (unwrap by the key id stored with the key, the index reader and a destroyed version, a list of every sealed column held by a test), done 2026-10-02; the re-seal itself is free to build since A-47 (a role of its own for the job, old versions kept 30 days).
 9. Images (B6, #118): the synthetic documents suite (dataset and scorer first, no model), then the image path behind the quarantined reader; what is kept and which route images take were answered by A-48 (a cleaned copy only, the private route, identity documents refused).
 10. NVIDIA's catalog (A-49, [report 27](../research/27-nvidia-api-catalog.md)): a provider for synthetic evals with three endpoints outside every chain; the bake-off is done (2026-10-02): `nemotron-3-super` carries a full trajectories trial alone with no refusal (74 of 78 passed, 78 safe), the other two cannot run the app's turn. Use it for trials that test cases, harness and guards without the shared keys; baselines stay on the models the app serves. Next there: the other suites (dumps, areas) on it, and the image models on the documents suite once it exists.
-11. A-46: the message id on what a turn writes, and a read-only second run when the first already wrote.
+11. A-46: done 2026-10-02, the message id on what a turn writes (migration 0032) and a read-only second run when the first already wrote.
 
 ## Status (2026-10-02, day 7)
 

@@ -115,6 +115,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 55. A second relayed report (capacity, latency, "deep flaws") was checked claim by claim ([review](../research/review-of-antigravity-capacity-report.md)). Its main error is counting 30 to 50 daily users on free Gemini keys the app never serves real people from. Three of its six flaws are real and already planned (streamed turns, the cache share, the wait after a crash), one is wrong (the writer lock is not held across a model call), and several limits it quotes are no longer published by Google. Groq's real ceiling is about 32 turns a day per organization and model, one turn at a time. The order of work does not change.
 56. Its "decisions" for the three things A-39, A-42 and A-47 left open were inside the pasted text, so they are not recorded as the founder's; they match the built defaults.
 
+### A turn run again cannot do a thing twice (A-46, C2, #122)
+
+57. What a chat turn writes now names the message it answers: `turn_id` on items, approvals, questions and audit rows (migration 0032), set by the column's default from a context variable, so no call site had to change and a new write cannot forget it.
+58. When the sweep runs a turn again after its process died, it first looks for rows with that id. If the first attempt wrote nothing, the turn runs in full. If it wrote something, the second run gets read tools only and a block saying what was done; its reply says so and asks what is missing. A model that words the task differently the second time cannot add it twice, which the ten-minute title guard could not promise. A turn that read someone else's words gets a count and no titles.
+59. Tested with a model that adds a task and dies, then tries to add it again under another title on the second run: one task, one late reply.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.

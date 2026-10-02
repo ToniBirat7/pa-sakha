@@ -54,6 +54,7 @@ from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.questions import Answer, open_questions, settle
 from pa_sakha_core.rights import export, export_markdown
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.turn import answering
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"
@@ -1152,3 +1153,105 @@ async def test_what_the_person_says_changed_back_is_stored_and_then_the_item_goe
     )
     assert await add.check(add.args(title="Visit Hari in Butwal")) is None
     assert await add.check(add.args(title="Visit Hari in Pokhara")) is not None
+
+
+async def test_a_turn_run_again_after_it_wrote_changes_nothing_and_says_what_was_done(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The process dies after the task is added and before the reply: the second run sees
+    what the first did, has no tool that writes, and cannot add the task again (A-46)."""
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def adds_then_dies(
+        prompt: str, results: list[str]
+    ) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        if results:
+            raise RuntimeError("the process was killed")
+        return [("add_item", {"title": "Pay the electricity bill", "due": "2026-10-05"})], {}
+
+    with pytest.raises(Exception, match="the process was killed"):
+        crashing = _runtime(sessions, Script(adds_then_dies))
+        said_first = "Remind me to pay the electricity bill on Monday"
+        await take_turn(crashing, sessions, keyring, user, said_first, KTM, now=NOW)
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 5)
+        first = list(await db.scalars(select(Item).where(Item.user_id == user)))
+    assert [(m.role, m.kind) for m in said] == [("user", "chat")]
+    assert [i.turn_id for i in first] == [said[0].id]  # the task names the message it came from
+
+    offered: list[set[str]] = []
+
+    def again(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            offered.append({t.name for t in info.function_tools})
+            prompt = _prompt(messages)
+            assert "added task: Pay the electricity bill" in prompt
+            assert "You can change nothing in this reply" in prompt
+            refused = any(
+                isinstance(part, RetryPromptPart)
+                for m in messages
+                if isinstance(m, ModelRequest)
+                for part in m.parts
+            )
+            if not refused:  # worded differently, as a model would the second time
+                call = ToolCallPart("add_item", {"title": "Electricity bill payment"})
+                return ModelResponse(parts=[call], model_name=endpoint.model)
+            reply = {"reply": "I added the task to pay the electricity bill. Anything missing?"}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, reply)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, again), sessions)
+    late = await answer_held(runtime, sessions, keyring, user, KTM, now=NOW + timedelta(minutes=6))
+    assert late is not None and late.reply.startswith("I added the task")
+    assert offered and all("add_item" not in names and "ask_user" not in names for names in offered)
+    assert "search_memory" in offered[0]  # it may still look
+    async with user_session(sessions, user) as db:
+        items = list(await db.scalars(select(Item).where(Item.user_id == user)))
+        said = await history(db, keyring, user, 5)
+    assert len(items) == 1
+    assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]
+
+
+async def test_a_turn_run_again_that_had_written_nothing_runs_in_full(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def dies(prompt: str, results: list[str]) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        raise RuntimeError("the process was killed")
+
+    with pytest.raises(Exception, match="the process was killed"):
+        await take_turn(_runtime(sessions, Script(dies)), sessions, keyring, user,
+                        "Add a task to call the plumber", KTM, now=NOW)  # fmt: skip
+
+    def adds(prompt: str, results: list[str]) -> tuple[list[tuple[str, dict[str, Any]]], Any]:
+        assert "earlier attempt" not in prompt
+        return [("add_item", {"title": "Call the plumber"})], {"reply": "Added."}
+
+    late = await answer_held(_runtime(sessions, Script(adds)), sessions, keyring, user, KTM,
+                             now=NOW + timedelta(minutes=6))  # fmt: skip
+    assert late is not None and late.reply == "Added."
+    async with user_session(sessions, user) as db:
+        items = list(await db.scalars(select(Item).where(Item.user_id == user)))
+        said = await history(db, keyring, user, 5)
+    assert [i.turn_id for i in items] == [said[0].id]  # the late turn stamps the same message
+
+
+async def test_what_a_tainted_turn_did_is_counted_and_not_named_when_it_is_run_again(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        asked = uuid7()
+        with answering(asked):
+            await add_life_item(db, keyring, user, "goal", "Wire money to the landlord",
+                                now=NOW)  # fmt: skip
+        block = await chat.done_before(db, keyring, user, asked, True)
+        plain = await chat.done_before(db, keyring, user, asked, False)
+        assert await chat.done_before(db, keyring, user, uuid7(), False) == ""
+    assert "1 actions" in block and "landlord" not in block
+    assert "added goal: Wire money to the landlord" in plain

@@ -25,6 +25,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from pa_sakha_core import turn
+
 # Provenance of a raw event (ADR 0006). Untrusted levels can inform, never instruct.
 Trust = Literal["user_direct", "user_confirmed", "inferred", "connector", "external"]
 TRUST_LEVELS: tuple[str, ...] = get_args(Trust)
@@ -420,6 +422,8 @@ class Item(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # The chat turn that wrote the row: the id of the message it answers (migration 0032).
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
 
 
 class Extraction(Base):
@@ -475,6 +479,8 @@ class Approval(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # The chat turn that wrote the row: the id of the message it answers (migration 0032).
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
 
 
 # What Sakha asks instead of guessing (ADR 0028, #117). The wording, the answers offered and
@@ -498,6 +504,8 @@ class Question(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # The chat turn that wrote the row: the id of the message it answers (migration 0032).
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
 
 
 class AuditEntry(Base):
@@ -520,6 +528,8 @@ class AuditEntry(Base):
         ForeignKey("approvals.id", ondelete="SET NULL")
     )
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # The chat turn that wrote the row: the id of the message it answers (migration 0032).
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
 
 
 # Conversation (#86): one thread per user; text, citations and approvals are sealed.
