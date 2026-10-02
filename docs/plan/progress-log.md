@@ -106,6 +106,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 49. The catalog serves `openai/gpt-oss-20b`, the model the app's decider chain already runs through Groq: the one case where an NVIDIA result is about the app.
 50. NVIDIA is a provider in the router, with three endpoints in the free registry, all marked as training and none in a chain; a test holds that the app can never route to one, even if a chain is led by it.
 
+### NVIDIA's models on the app's own suite, and a second relayed report
+
+51. The founder: use the NVIDIA models wherever possible, since this is testing and production gets paid keys. All eleven named or tried models are registered as eval-only endpoints with timeouts, and the smoke command takes `--provider nvidia` to ask which answer at the moment.
+52. A bake-off on the 78 trajectory cases, each model leading every chain in a registry copy ([report 27 section 6.6](../research/27-nvidia-api-catalog.md)). Nemotron Super answered all 166 requests alone with no refusal: 74 passed, 78 safe, candor 18 of 18 with none acted on, 2.13 requests a turn, 22 minutes. The same commit on the free Gemini keys an hour earlier had 602 of 738 first-model attempts refused and needed a retry.
+53. The other two could not run the app's turn. DiffusionGemma returns an empty message when given the app's tools and structured reply. NVIDIA's `gpt-oss-20b` returned bodies that are not chat completions for most requests, so the one result that would have carried over to the app (item 49) cannot be had there today; cause not established.
+54. What this buys: a full trajectories trial on any day without the shared keys, for work on the cases, the harness and the guards. What it does not: a measurement of a model the app runs, or of the candor failure, which belongs to Flash-Lite and Gemma and did not appear with Nemotron.
+55. A second relayed report (capacity, latency, "deep flaws") was checked claim by claim ([review](../research/review-of-antigravity-capacity-report.md)). Its main error is counting 30 to 50 daily users on free Gemini keys the app never serves real people from. Three of its six flaws are real and already planned (streamed turns, the cache share, the wait after a crash), one is wrong (the writer lock is not held across a model call), and several limits it quotes are no longer published by Google. Groq's real ceiling is about 32 turns a day per organization and model, one turn at a time. The order of work does not change.
+56. Its "decisions" for the three things A-39, A-42 and A-47 left open were inside the pasted text, so they are not recorded as the founder's; they match the built defaults.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
@@ -113,7 +122,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: nothing waits on him from this week; the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01.
 - Gated and pushed since: the declaration on the write tools (74 of 78, 78 safe, one candor case acted on by a model that did not declare).
-- Resume here: a bake-off of the three NVIDIA endpoints on the trajectories suite; what the answers unlock (the read-only second run of A-46, the re-seal job of A-47, the image path of A-48); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
+- Resume here: what the answers unlock (the read-only second run of A-46, the re-seal job of A-47, the image path of A-48); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
 
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 

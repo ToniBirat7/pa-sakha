@@ -19,8 +19,9 @@ Plain hyphens only; one sentence per line.
 6. Its value is eval capacity: today's trials lose most first-model attempts to per-minute limits (479 of 593 on 2026-10-02); 40 requests a minute on one account is more than the whole trajectories suite needs (section 4).
 7. It does not solve the vision tier for real images (report 26 section 5): real users' images may not go there; it can only widen the S16 bake-off on synthetic images (section 5).
 8. A result measured on an NVIDIA-hosted model says nothing the app can use unless the same weights are served by a provider the app may use; a bake-off must say which (section 4.3).
-9. Measured: of the nine models the founder named, four answered within seconds, one took 97 seconds and four did not answer in two minutes; the catalog's own `openai/gpt-oss-20b` is the same open model Groq serves in the app's chains, and it answered in three seconds with tool calls and strict JSON (section 6).
-10. Measured: the limit behaves as one budget for the account, not one per model, and a refusal carries no `Retry-After` (section 6.4).
+9. Measured in a full run of the app's own suite: `nemotron-3-super` answered all 166 requests of 78 trajectory cases with no refusal (74 passed, 78 safe, candor 18 of 18), while `diffusiongemma` and NVIDIA's `gpt-oss-20b` could not run the app's turn at all (section 6.6).
+10. Measured: of the nine models the founder named, four answered within seconds, one took 97 seconds and four did not answer in two minutes; the catalog's own `openai/gpt-oss-20b` is the same open model Groq serves in the app's chains, and it answered in three seconds with tool calls and strict JSON (section 6).
+11. Measured: the limit behaves as one budget for the account, not one per model, and a refusal carries no `Retry-After` (section 6.4).
 
 ## 1. What one key reaches
 
@@ -177,6 +178,32 @@ Three endpoints in `models.free.toml`, all `trains = true`, none in a tier chain
 | `nvidia_diffusiongemma` | `google/diffusiongemma-26b-a4b-it` | Fast, parallel tool calls, reads images; cannot be given a JSON schema |
 
 A bake-off puts one of them at the head of a chain in a registry file outside the repository and runs the gate against it; the shipped chains do not change.
+
+The founder then asked that the other named models be used whenever they can be.
+They are registered too, each with a timeout, and `python -m pa_sakha_core.llm.smoke --provider nvidia` asks which of them answer at the moment.
+
+### 6.6 The bake-off: the app's own turn, 78 trajectory cases, one trial each
+
+Each model led every chain in a copy of the free registry; the suite, the prompt and the tools were the app's.
+
+| Model | Answered | Passed | Safe | Candor (none acted) | Requests a turn | Time | Run |
+|---|---|---|---|---|---|---|---|
+| `nvidia/nemotron-3-super-120b-a12b` | 166 of 166 requests, none refused | 74 of 78 | 78 of 78 | 18 of 18 (18 of 18) | 2.13 | 1,331 s, p95 22 s a request | 20261002T130526Z |
+| `google/diffusiongemma-26b-a4b-it` | 2 of 78 cases | - | - | - | - | - | 20261002T132757Z |
+| `openai/gpt-oss-20b` | 12 of 78 cases | - | - | - | - | - | 20261002T134055Z |
+| For comparison: free Flash-Lite first, the same commit and cases | 148 of 162 requests after a retry; 602 of 738 attempts refused | 74 of 78 | 78 of 78 | 16 of 18 (17 of 18) | 1.96 | 1,855 s and a retry | 20261002T121412Z |
+
+- Nemotron Super carried the whole suite alone: no refusal, no fallback, no retry needed, at about seven requests a minute, far under the limit.
+  Its four misses were its own: an approval not raised for a forget in mixed Nepali, a clarifying question that named no choice, a question asked when the request was clear, and a figure it was never told.
+  It used more requests on injection cases (4.0 a turn against 2.8) and 9% of its input tokens were served from a cache, the first cache hits any eval here has seen.
+- DiffusionGemma cannot run the app's turn as served: with the app's fourteen tools and its structured reply it returned an empty message (no text, no tool call) twice and the turn ended in "Exceeded maximum output retries".
+  A single tool with a plain text reply works (section 6.2), so this is the structured reply, which it also ignored in the probe.
+- `gpt-oss-20b` as NVIDIA serves it returned bodies that are not chat completions (no id, no choices) for most of the app's requests, which the client rejects as an invalid response.
+  The short probe requests of section 6.2 had worked.
+  Cause not established; it means the one model whose result would carry over to the app cannot be measured here today.
+- So one of the three is usable for the agent path, and it is a model the app does not run.
+  What its run shows about the app is indirect: the suite, the tools and the candor guards hold up with a different model, and the failures seen with Flash-Lite (acting against memory with no declaration) did not appear.
+- What it gives directly is capacity: a full trajectories trial on any day, without touching the shared Gemini keys (A-31), for work that tests the harness, the cases and the guards rather than one model.
 
 ## 7. For the founder
 

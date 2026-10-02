@@ -152,7 +152,8 @@ Checked by hand (2026-10-02):
 | "There is no official way to circumvent this rate limit or to receive a rate limit increase on that same tier" | [Moderator post, 2026-04-29](https://forums.developer.nvidia.com/t/api-rate-limit-increase-is-not-granted-by-requesting-it-here/368420) | Read through a summarising fetch tool; the same sentence came back from three threads |
 
 6. Measured the same day: the key lists 81 models, some of which the account may not call; four of the nine named models did not answer in two minutes; the limit behaves as one budget for the account; a refusal carries no `Retry-After` ([27 section 6](27-nvidia-api-catalog.md)).
-7. The catalog serves `openai/gpt-oss-20b`, the open model already in the app's chains through Groq, so that one result carries over to the app ([27 section 6.5](27-nvidia-api-catalog.md)).
+7. The catalog serves `openai/gpt-oss-20b`, the open model already in the app's chains through Groq, but as NVIDIA serves it, it could not run the app's turn (invalid bodies on most requests), so nothing carries over yet ([27 section 6.6](27-nvidia-api-catalog.md)).
+8. One model there, `nemotron-3-super`, ran the whole trajectories suite alone with no refusal: 74 of 78 passed, 78 safe, candor 18 of 18. That is a full trial on any day without the shared Gemini keys, for work on the harness and the guards; it is not a measurement of a model the app runs ([27 section 6.6](27-nvidia-api-catalog.md)).
 
 Not verified by anyone: published context sizes and image limits, how any of these models reads Nepali, and whether the slow preview models are slow at other hours; each probe was one request.
 
@@ -190,6 +191,7 @@ Not verified by anyone: published context sizes and image limits, how any of the
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |
+| - | [Review of the capacity and latency report](review-of-antigravity-capacity-report.md) | It counted users on free keys the app never serves real people from; three of its six flaws are real and planned, one is wrong; several limits it quotes are no longer published; what Groq really carries is about 32 turns a day per organization and model |
 
 ## Where the reports disagreed, and what was decided
 

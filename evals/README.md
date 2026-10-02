@@ -232,6 +232,9 @@ Each request takes the next key; a key that is rate limited or rejected rests, a
 When every key of an endpoint rests, an eval request waits up to 90 seconds for the first one back (`eval_settings()`), so a per-minute limit costs a pause, not a suite; the report names the quota behind any 429 and the share of input tokens served from the prompt cache per suite.
 Free Gemini and Mistral train on what they get, so the router serves them only to the eval commands, whose data is synthetic; the speech harness, the API and the pilot bot never reach them.
 A baseline written on the free registry is a baseline for those models; write a new one when the paid registry takes over.
+NVIDIA's API catalog is a provider for these synthetic runs only (A-49, [report 27](../docs/research/27-nvidia-api-catalog.md)): one key in `PA_SAKHA_NVIDIA_API_KEYS`, about 40 requests a minute for the whole account, endpoints named `nvidia_*` that sit in no chain.
+To run a suite on one of them, copy `models.free.toml` outside the repository, put the endpoint first in the chains, and point `PA_SAKHA_MODEL_REGISTRY` at the copy; never `--write-baseline` or `--promote` such a run, since it measures a model the app does not serve.
+`python -m pa_sakha_core.llm.smoke --provider nvidia` says which of its models answer this hour; on 2026-10-02 only `nvidia_nemotron_super` carried the trajectories suite.
 The deterministic suites (crisis, agent safety, the memory write gate, the gate's own statistics) run in pytest as part of `tools/check.sh`.
 The statistics live in `pa_sakha_evals.stats` for the suites Phase B adds.
 

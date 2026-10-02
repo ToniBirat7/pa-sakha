@@ -13,3 +13,18 @@ async def test_smoke_reports_every_tier_down_without_keys(
     out = capsys.readouterr().out
     assert "MissingApiKeyError" in out
     assert out.count("TIER DOWN") == 5
+
+
+async def test_smoke_for_one_provider_lists_its_endpoints_and_never_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pa_sakha_core.llm import registry
+
+    free = registry.__file__.replace("registry.py", "models.free.toml")
+    monkeypatch.setenv("PA_SAKHA_MODEL_REGISTRY", free)
+    monkeypatch.delenv("PA_SAKHA_NVIDIA_API_KEYS", raising=False)
+    monkeypatch.chdir("/")
+    assert await smoke.main("nvidia") == 0  # none in a chain, so no tier is judged
+    out = capsys.readouterr().out
+    assert "nvidia_gpt_oss_20b" in out and "PA_SAKHA_NVIDIA_API_KEYS" in out
+    assert "TIER DOWN" not in out and "flash_lite" not in out

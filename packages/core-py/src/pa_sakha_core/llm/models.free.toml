@@ -7,6 +7,10 @@
 # data is synthetic), and only in local or test; real users' words never reach them.
 # Limits are per project (Gemini) or per organization (Groq), never per key; see
 # docs/research/15-free-tier-models.md. Checked 2026-09-29; re-check before each baseline.
+# Since 2026-10-02 Google's rate-limit page lists no per-model figures (they are on each
+# project's AI Studio page), so the Gemini `limits` below are the 2026-09-29 reading. The free
+# tier has no context caching ("Not available" on the pricing page), which is why eval runs on
+# it report 0% of input tokens from cache.
 version = 2
 
 [budgets]  # tokens per user per UTC day: about 40 dumps and chat turns before the soft cap
@@ -167,6 +171,114 @@ model = "google/diffusiongemma-26b-a4b-it"
 price = { input = "0", output = "0" }
 context_window = 120_000
 timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+# The other models the founder named, to use whenever they answer (2026-10-02): on the day
+# they were tried most did not, so each has a timeout and a bake-off first asks which are up
+# (`python -m pa_sakha_core.llm.smoke --provider nvidia`). 32,768 is a placeholder where no
+# long prompt could be tried.
+[endpoints.nvidia_nemotron_nano_omni]  # reads images; a made-up bill read right in 5.5 s
+provider = "nvidia"
+model = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+price = { input = "0", output = "0" }
+context_window = 120_000
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_nemotron_ultra]  # answered text in 4 s; 500 and 503 on a tool call and a schema
+provider = "nvidia"
+model = "nvidia/nemotron-3-ultra-550b-a55b"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_muse_glimmer]  # 11 s for a word, 30 s for a tool call; ignores a JSON schema
+provider = "nvidia"
+model = "meta/muse-glimmer-30b"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_glm_flash]  # 97 s for one word when tried
+provider = "nvidia"
+model = "z-ai/glm-5.3-flash"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 120
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_glm]  # no answer in 125 s when tried
+provider = "nvidia"
+model = "z-ai/glm-5.3"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 120
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_gemma_31b]  # no answer in 120 s when tried
+provider = "nvidia"
+model = "google/gemma-4-31b-it"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 120
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_kimi_k3]  # images per its sample; no answer in 120 s when tried
+provider = "nvidia"
+model = "moonshotai/kimi-k3"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 120
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_deepseek_flash]  # images per its sample; no answer in 120 s when tried
+provider = "nvidia"
+model = "deepseek-ai/deepseek-v4.1-flash"
+price = { input = "0", output = "0" }
+context_window = 32_768
+timeout_s = 120
 zdr = false
 trains = true
 retention_days = 30
