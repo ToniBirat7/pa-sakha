@@ -553,3 +553,18 @@ What it means for the design:
 - An amount or a date read from a Devanagari page must never become a task or a reminder without the person confirming it (the confirmation path of A-39 already asks this for money).
 - The suite needs more Devanagari digit fields than any other kind, and the bake-off should be repeated on more trials before a vision tier is chosen: these are single runs, and two runs of six pages differed by 0.18.
 - Not measured: Kimi and DeepSeek (silent on the day), real photographs, handwriting, and any OCR system.
+
+A second reader as the digit check, from the same saved readings (no new request):
+
+| Pair | Digit fields on Devanagari pages both answered | Agree and right | Agree and wrong | Disagree, one right | Disagree, both wrong |
+|---|---|---|---|---|---|
+| Flash-Lite and DiffusionGemma | 55 | 34 | 2 | 11 | 8 |
+| Flash-Lite and Nemotron Nano Omni | 38 | 19 | 4 | 9 | 6 |
+| DiffusionGemma and Nemotron Nano Omni | 42 | 18 | 3 | 13 | 8 |
+| Flash-Lite and Llama Vision | 55 | 12 | 0 | 33 | 10 |
+
+- Read alone, the best endpoint returned 12 wrong digit fields of 55 with nothing to mark them.
+  Accepting a digit field only when it and a second, different model agree leaves 2 wrong among 36 accepted, and sends 19 to the person, 8 of which neither had right.
+- So the second reading of section 3.4 need not be classical OCR: a second model is a measured alternative, at the cost of one more request per page and a question to the person for about a third of the digit fields on a Devanagari page.
+- Models do share some misreadings (one customer id came back identically wrong from two of them), so agreement lowers the risk and does not remove it; confirmation by the person stays for money and dates.
+- Small numbers, one trial each; the OCR route of section 3.4 is still unmeasured and Tesseract's Nepali data is not installed on this machine.
