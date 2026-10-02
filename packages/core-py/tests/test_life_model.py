@@ -195,6 +195,10 @@ async def test_goals_through_the_chat_tools(sessions: Sessions, keyring: Keyring
 
     goal = added(await call("add_goal", kind="goal", title="Finish the thesis",
                             why="to graduate", target="2026-12-15"))  # fmt: skip
+    # The same goal said again within minutes is one goal, however it is spaced or cased.
+    assert await call("add_goal", kind="goal", title="finish the  Thesis") == (
+        f"Already in the outline: [item {goal}]."
+    )
     project = added(await call("add_goal", kind="project", title="Chapter 3", parent_id=goal))
     await call("add_goal", kind="routine", title="Write two hours", parent_id=goal,
                recurrence="FREQ=WEEKLY;BYDAY=MO,WE,FR")  # fmt: skip

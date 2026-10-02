@@ -12,7 +12,7 @@ from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import pending_actions
@@ -204,10 +204,34 @@ def user_tools(
             tree = await outline(db, keyring, user_id, zone)
         return tree or "No vision, values or goals yet."
 
+    async def same_again(
+        db: AsyncSession, sealer: Sealer, kind: str, parent_id: UUID | None, title: str,
+        *also: ColumnElement[bool],
+    ) -> UUID | None:  # fmt: skip
+        """The open item of this kind, place and title added in the last minutes, if any. The
+        same thing again that soon is a repeat, not a second wish: a model that calls twice,
+        or a turn run again after the process that took it died (report 24)."""
+        recent = await db.scalars(
+            select(Item).where(
+                Item.user_id == user_id, Item.status == "open", Item.kind == kind,
+                Item.parent_id.is_not_distinct_from(parent_id),
+                Item.created_at > func.now() - SAME_AGAIN, *also,
+            )
+        )  # fmt: skip
+        for item in recent:
+            was = await sealer.open(ItemContent, "items", item.id, item.content)
+            if normalize(was.title) == normalize(title):
+                return item.id
+        return None
+
     async def add_goal(args: AddGoal) -> str:
         target_at, _ = local_due(args.target, zone)
         try:
             async with user_session(sessions, user_id) as db:
+                if same := await same_again(
+                    db, Sealer(db, keyring, user_id), args.kind, args.parent_id, args.title
+                ):
+                    return f"Already in the outline: [item {same}]."
                 item_id = await add_life_item(
                     db, keyring, user_id, args.kind, args.title, why=args.why,
                     parent_id=args.parent_id, target_at=target_at,
@@ -265,22 +289,11 @@ def user_tools(
             person_id = (
                 await resolve_entity(sealer, db, args.person, "person") if args.person else None
             )
-            # The same item again within minutes is a repeat, not a second wish: a model
-            # that calls twice, or a turn run again after the process that took it died.
-            recent = await db.scalars(
-                select(Item).where(
-                    Item.user_id == user_id, Item.status == "open", Item.kind == args.kind,
-                    Item.parent_id.is_not_distinct_from(args.parent_id),
-                    Item.due_at.is_not_distinct_from(due_at),
-                    Item.created_at > func.now() - SAME_AGAIN,
-                )
-            )  # fmt: skip
-            for item in recent:
-                was = await sealer.open(ItemContent, "items", item.id, item.content)
-                if " ".join(was.title.casefold().split()) == " ".join(
-                    args.title.casefold().split()
-                ):
-                    return f"Already on the list: [item {item.id}]."
+            if same := await same_again(
+                db, sealer, args.kind, args.parent_id, args.title,
+                Item.due_at.is_not_distinct_from(due_at),
+            ):  # fmt: skip
+                return f"Already on the list: [item {same}]."
             content = ItemContent(title=args.title, quote=args.title, person=args.person)
             db.add(
                 Item(id=item_id, user_id=user_id, kind=args.kind, parent_id=args.parent_id,

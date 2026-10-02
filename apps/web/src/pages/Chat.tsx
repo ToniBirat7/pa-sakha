@@ -1,3 +1,4 @@
+import { awaitsReply, STILL_COMING } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
@@ -8,8 +9,9 @@ type Citation = Schemas['CitationOut']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
 
-// A message held while every model was busy is answered later (a `chat:late` message); the
-// API keeps trying for half an hour, so the page looks again every few seconds until then.
+// A message held while every model was busy, or left without a reply by a crash or a deploy,
+// is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
+// page looks again every few seconds until then.
 const LOOK_EVERY_MS = 5_000
 const WAIT_MS = 35 * 60_000
 
@@ -45,7 +47,7 @@ export function Chat() {
     void load()
   }, [load])
 
-  const waiting = messages.at(-1)?.kind === 'held'
+  const waiting = !busy && awaitsReply(messages)
   useEffect(() => {
     if (!waiting) return
     const started = Date.now()
@@ -158,6 +160,9 @@ export function Chat() {
           </li>
         ))}
       </ol>
+      {waiting && last?.role === 'user' ? (
+        <p className="ps-muted ps-small">{STILL_COMING}</p>
+      ) : null}
       {asked.map((card) => (
         <QuestionCard
           key={card.id}

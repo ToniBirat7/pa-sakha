@@ -73,7 +73,9 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
 - Since 2026-10-02: the stack smoke test stops the API with a dump just taken and checks that the next start finishes it; and a fact version written while a model was working (extraction, the filing of life areas, a chat tool) records the registry version and a hash of the instructions in force (migration 0030, `memory.store.written_by`), empty for a change made by hand.
   That is the half of rollback that cannot be added later: which versions a bad prompt or model wrote.
 
-Not built: the message id carried on what a turn writes (so a turn run again could see what its first attempt did), chat into memory, the revert command that uses the recorded writer.
+- Also since 2026-10-02: a goal said twice within ten minutes is one goal, as a task was; and the chat screens on web and Android look again for an answer whenever the last message is the person's own, not only after a hold.
+
+Not built: the message id carried on what a turn writes, and with it a read-only second run when the first attempt already wrote (Q-46); chat into memory; the revert command that uses the recorded writer.
 
 ## Consequences
 

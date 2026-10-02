@@ -36,12 +36,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 16. A fact version now records the model registry version and a hash of the instructions in force when a model wrote it: extraction, the filing under life areas, and what chat stores through its tools (migration 0030). A change made by hand carries neither. This is row 11 of the production audit (report 19 section 6): after a bad prompt or model, the versions it wrote can be told from the rest. The revert command that would use it is not built; it changes a person's memory in bulk and belongs with Q-41.
 
+### The rest of report 24 (C2, #122)
+
+17. The founder: there is no tomorrow to leave things for, keep working. Report 24's list was read again for what was still open. Done now: a goal said twice within ten minutes is one goal ("Already in the outline"), as a task already was, and both match titles through the same normalising the memory uses (its items 4 and 7).
+18. Its item 8, the clients: the chat screen on web and Android looked again for a late answer only after a "held" reply, so a message whose turn died showed nothing until the page was reloaded. Both now look again whenever the last message is the person's own, and say under it "Sakha has not answered this yet. The answer will appear here." One rule for both, in `ts-core` (`awaitsReply`).
+19. Its items 5 and 6 (the message id stamped on what a turn writes, and a read-only second run when the first already wrote) are not built: the report marks the cost, one more message from the person after a half-finished turn, as the founder's choice. It is Q-46.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions.
 - Baselines: trajectories 68 cases (day 6), dumps and follow-ups (day 6), areas (day 7). Today's trajectories, dumps and follow-ups trials were clean but not baseline-fit where the first model answered under 80%.
-- Not verified: the TypeScript, web, desktop and mobile stages of `tools/check.sh` were not run today (nothing of theirs changed); anything on a real phone; three trials of anything.
-- Founder: Q-39 to Q-42, Q-44, Q-45, and which of the two assistants may write and push to `main`.
+- Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
+- Founder: Q-39 to Q-42, Q-44 to Q-46, and which of the two assistants may write and push to `main`.
 - Resume here: tomorrow's single trial after 12:45 with the provider lines read; candor read with `gate --pool`; then the earlier list (Maya's run, screenshots through the vision tier, gpt-oss on dumps).
 
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline

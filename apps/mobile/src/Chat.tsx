@@ -1,4 +1,4 @@
-import type { Schemas } from '@pa-sakha/ts-core'
+import { awaitsReply, type Schemas, STILL_COMING } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
@@ -10,8 +10,9 @@ export type ChatSession = Pick<
   'conversation' | 'say' | 'approvals' | 'decide' | 'questions' | 'answer'
 >
 
-// A message held while every model was busy is answered later (a `chat:late` message); the
-// API keeps trying for half an hour, so the screen looks again every few seconds until then.
+// A message held while every model was busy, or left without a reply by a crash or a deploy,
+// is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
+// screen looks again every few seconds until then.
 export const LOOK_EVERY_MS = 5_000
 const WAIT_MS = 35 * 60_000
 
@@ -51,7 +52,7 @@ export function Chat({ session }: { session: ChatSession }) {
     void load()
   }, [load])
 
-  const waiting = messages.at(-1)?.kind === 'held'
+  const waiting = !busy && awaitsReply(messages)
   useEffect(() => {
     if (!waiting) return
     const started = Date.now()
@@ -173,6 +174,9 @@ export function Chat({ session }: { session: ChatSession }) {
             </View>
           )
         })}
+        {waiting && last?.role === 'user' ? (
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{STILL_COMING}</Text>
+        ) : null}
         {asked.map((card) => (
           <QuestionCard
             key={card.id}
