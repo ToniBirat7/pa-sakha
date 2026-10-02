@@ -9,6 +9,10 @@ Anything else, including the 503 a model returns under load, is the model's prob
 than the key's: it goes straight to the caller, so the tier's fallback chain moves on. So
 does a request that times out or loses its connection, which some provider SDKs raise as a
 bare transport error that a fallback chain would not catch.
+
+A request that gets no answer at all costs its whole timeout. After two in a row the endpoint
+itself rests for a few minutes: the chain passes it at once, and the first request after the
+rest is the probe that wakes it or sends it back to rest.
 """
 
 import asyncio
@@ -34,6 +38,8 @@ MINUTE = 60.0
 HOUR = 3600.0
 DAY = 86400.0
 WAITS = 3  # rounds a waiting request sleeps for resting keys before it gives up
+SILENT_TRIP = 2  # requests in a row with no answer before the endpoint rests
+ENDPOINT_REST = 5 * MINUTE
 
 
 # Gemini's requests-per-day quotas "reset at midnight Pacific time"
@@ -140,6 +146,8 @@ class KeyPool:
         self._next = 0
         self._clock = clock
         self.wait_s = wait_s
+        self._silent = 0
+        self._closed_until = 0.0
 
     def order(self) -> list[int]:
         """The keys to try for one request: the ones not resting, starting after the last
@@ -156,6 +164,21 @@ class KeyPool:
     def ready_in(self) -> float:
         """Seconds until the first resting key is back; 0 when one is ready now."""
         return max(0.0, min(self._resting_until) - self._clock())
+
+    def unanswered(self) -> None:
+        """A request timed out or lost its connection. The count is not cleared by the rest,
+        so a probe that also gets no answer sends the endpoint straight back to rest."""
+        self._silent += 1
+        if self._silent >= SILENT_TRIP:
+            self._closed_until = self._clock() + ENDPOINT_REST
+
+    def answered(self) -> None:
+        """The endpoint answered, with a reply or an error of its own."""
+        self._silent = 0
+
+    def closed(self) -> bool:
+        """Whether the endpoint rests after requests that got no answer."""
+        return self._closed_until > self._clock()
 
 
 class RotatingModel(WrapperModel):
@@ -175,6 +198,8 @@ class RotatingModel(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
+        if self.pool.closed():
+            raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
             for key in self.pool.order():
@@ -185,15 +210,22 @@ class RotatingModel(WrapperModel):
                     )
                 except ModelHTTPError as exc:
                     _note(Attempt(self.endpoint, key, exc.status_code, _ms(started)))
+                    self.pool.answered()
                     seconds = rest_for(exc)
                     if seconds is None:
                         raise
                     self.pool.rest(key, seconds)
                     last = exc
-                except httpx2.TransportError as exc:
+                except (httpx2.TransportError, ModelAPIError) as exc:
+                    # No answer at all: a bare transport error from one SDK, the library's
+                    # own error from another.
                     _note(Attempt(self.endpoint, key, 0, _ms(started)))
+                    self.pool.unanswered()
+                    if isinstance(exc, ModelAPIError):
+                        raise
                     raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
                 else:
+                    self.pool.answered()
                     usage = response.usage
                     _note(Attempt(self.endpoint, key, 200, _ms(started), usage.input_tokens,
                                   usage.output_tokens))  # fmt: skip

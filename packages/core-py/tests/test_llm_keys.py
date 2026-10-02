@@ -11,7 +11,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models import Model, override_allow_model_requests
 from pydantic_ai.models.fallback import FallbackModel
@@ -22,8 +22,10 @@ from pa_sakha_core.llm import registry, router
 from pa_sakha_core.llm.keys import (
     ATTEMPTS,
     DAY,
+    ENDPOINT_REST,
     HOUR,
     MINUTE,
+    SILENT_TRIP,
     Attempt,
     KeyPool,
     RotatingModel,
@@ -147,6 +149,60 @@ async def test_a_timeout_fails_over_to_the_next_endpoint() -> None:
     model = FallbackModel(slow, _key("other endpoint", log))
     assert (await Agent(model).run("hi")).output == "other endpoint"
     assert log == ["slow", "other endpoint"]
+
+
+async def test_an_endpoint_that_gives_no_answer_twice_rests_and_is_woken_by_a_probe() -> None:
+    """Each silent request costs its whole timeout, so the chain passes a silent endpoint
+    without asking, and asks once after the rest (report 28 section 3.4)."""
+    log: list[str] = []
+    up = False
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        log.append("first")
+        if not up:
+            raise ModelAPIError("m", "Request timed out.")  # what the OpenAI SDK's timeout becomes
+        return ModelResponse(parts=[TextPart("first")], model_name="m")
+
+    clock = Clock()
+    pool = KeyPool(1, clock)
+    silent = RotatingModel([FunctionModel(respond, model_name="m")], pool, "groq:m")
+    chain = FallbackModel(silent, _key("next", log))
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        for _ in range(4):
+            assert (await Agent(chain).run("hi")).output == "next"
+    finally:
+        ATTEMPTS.reset(collecting)
+    assert log.count("first") == SILENT_TRIP  # the third and fourth turns did not ask it
+    assert [a.status for a in attempts if a.endpoint == "groq:m"] == [0, 0]
+    clock.now = ENDPOINT_REST
+    assert (await Agent(chain).run("hi")).output == "next"  # the probe, still silent
+    assert log.count("first") == SILENT_TRIP + 1 and pool.closed()
+    clock.now = 2 * ENDPOINT_REST
+    up = True
+    assert (await Agent(chain).run("hi")).output == "first"
+    assert (await Agent(chain).run("hi")).output == "first" and not pool.closed()
+
+
+async def test_an_answer_between_two_silences_keeps_the_endpoint_open() -> None:
+    log: list[str] = []
+    replies = iter([None, 503, None, None])
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        status = next(replies)
+        if status is None:
+            raise httpx2.ReadTimeout("timed out")
+        raise ModelHTTPError(status, "m")  # busy, but it answered
+
+    pool = KeyPool(1)
+    chain = FallbackModel(RotatingModel([FunctionModel(respond, model_name="m")], pool),
+                          _key("next", log))  # fmt: skip
+    for closed in (False, False, False, True):
+        await Agent(chain).run("hi")
+        assert pool.closed() is closed
 
 
 async def test_an_eval_waits_out_a_per_minute_limit_instead_of_failing() -> None:
