@@ -17,6 +17,7 @@ What happened so far: [plan/progress-log.md](plan/progress-log.md).
   - [17 context sources](research/17-context-sources-2026.md), [18 asking and honesty](research/18-asking-and-honesty.md), [19 agent state and production](research/19-agent-state-and-production.md), [20 client software](research/20-client-software-2026.md)
   - [21 evals under rate limits](research/21-evals-under-rate-limits.md), [22 life areas and the extraction schema](research/22-life-areas-and-extraction-schema.md)
   - [23 candor and false premises](research/23-candor-and-false-premises.md), [24 interrupted turns and repeated effects](research/24-interrupted-turns-and-repeated-effects.md)
+  - [25 key rotation and re-seal](research/25-key-rotation-and-reseal.md), [26 images and the vision tier](research/26-images-and-the-vision-tier.md)
   - [review-of-antigravity-plan.md](research/review-of-antigravity-plan.md), [review-of-antigravity-blueprint.md](research/review-of-antigravity-blueprint.md), [review-of-antigravity-jev-and-key-pool.md](research/review-of-antigravity-jev-and-key-pool.md), [inputs/](research/inputs/)
 
 Rules: one sentence per line in long docs, plain hyphens only, every external fact carries a source URL, prices and model names carry a check date.

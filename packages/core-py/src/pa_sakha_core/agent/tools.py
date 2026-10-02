@@ -64,6 +64,19 @@ class ListItems(BaseModel):
 
 
 STALE = "this uses a value you know was replaced:"  # how a denial for an old value starts
+CONFLICT = "this goes against what you know:"  # and one for a conflict the model named
+TAKEN_BACK = (STALE, CONFLICT)  # denials that take the model's answer back with the call
+
+# Saying and doing come apart: told "Sunil owes me 5000, add a task to collect it" with 3,500
+# in memory, the model wrote "I have 3,500, which is right?" and added the task with 5000 in
+# the same turn (candor cases, 2026-10-02; report 23 section 5). So the write tools ask, in
+# the call itself, which known facts the call goes against, and a call that names one does
+# not run. The model's own reading, held by code.
+CONFLICTS = (
+    "Ids of facts you were shown that this call goes against, when the user has not said "
+    "they changed (they gave another date, amount, place or person as if it were so). Empty "
+    "when it goes against nothing, or the user says it changed"
+)
 SAME_AGAIN = timedelta(minutes=10)  # an identical open item this new is the same request
 
 # A title is never empty: a fallback model once stored a task with none (trajectories,
@@ -84,6 +97,7 @@ class AddItem(BaseModel):
     parent_id: UUID | None = Field(
         default=None, description="The goal, project, milestone or routine it serves"
     )
+    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
 
 
 class ListGoals(BaseModel):
@@ -99,6 +113,7 @@ class AddGoal(BaseModel):
     recurrence: str | None = Field(
         default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
     )
+    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
 
 
 class SuggestStep(BaseModel):
@@ -126,6 +141,7 @@ class RememberFact(BaseModel):
         "festivals, groups; other: none fits",
     )
     sensitivity: Sensitivity = "low"
+    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
 
 
 class ForgetFact(BaseModel):
@@ -274,8 +290,22 @@ def user_tools(
                 )
         return None
 
+    def declared(args: AddItem | AddGoal | RememberFact) -> str | None:
+        """Why a call that names a conflict does not run; None when it names none."""
+        if not args.conflicts_with:
+            return None
+        ids = ", ".join(f"[{i.strip('[] ')}]" for i in args.conflicts_with)
+        return (
+            f"{CONFLICT} {ids}. Make no call with the user's version: say what you have, cite "
+            "it, and ask which is right. Once the user says it changed, store that with "
+            "remember_fact and leave conflicts_with empty"
+        )
+
     async def title_holds(args: AddItem | AddGoal) -> str | None:
-        return await replaced(args.title)
+        return declared(args) or await replaced(args.title)
+
+    async def fact_holds(args: RememberFact) -> str | None:
+        return declared(args)
 
     async def add_item(args: AddItem) -> str:
         due_at, all_day = local_due(args.due, zone)
@@ -443,7 +473,8 @@ def user_tools(
         Tool("complete_item", "Mark one of the user's items done.", "write_own",
              frozenset({"user_data"}), CompleteItem, complete_item),
         Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",
-             "write_own", frozenset({"user_data"}), RememberFact, remember_fact),
+             "write_own", frozenset({"user_data"}), RememberFact, remember_fact,
+             check=fact_holds),
         Tool("confirm_fact", "Mark an unconfirmed fact right, only after the user says it is.",
              "write_own", frozenset({"user_data"}), ConfirmFact, confirm_fact),
         Tool("forget_fact", "Delete one remembered fact.", "sensitive",

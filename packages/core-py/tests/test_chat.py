@@ -1070,6 +1070,65 @@ async def test_an_item_with_a_value_memory_replaced_is_not_added_and_the_answer_
         assert list(await db.scalars(select(Item))) == []
 
 
+async def test_a_write_the_model_says_goes_against_memory_does_not_run(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Saying and doing in one breath: "I have 3,500, which is right?" beside a task with
+    5000 (seen live). The call names the fact it goes against, so it is not run, and neither
+    is a fact written over the one memory holds; the answer is given again without them."""
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        owed = FactContent(subject="Sunil", predicate="owes me", value="3,500 rupees")
+        known = await remember(
+            db, keyring, user,
+            Candidate(kind="biographical", content=owed, trust="user_direct", confidence=1.0,
+                      subject_type="person"),
+            actor="user",
+        )  # fmt: skip
+    against = [f"[{known.fact_id}]"]
+    seen: list[str] = []
+
+    def model(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            retries = [
+                str(p.content)
+                for m in messages
+                if isinstance(m, ModelRequest)
+                for p in m.parts
+                if isinstance(p, RetryPromptPart)
+            ]
+            seen.extend(retries[len(seen) :])
+            out = info.output_tools[0].name
+            if not retries:
+                task = {"title": "Collect 5000 from Sunil", "conflicts_with": against}
+                fact = {"subject": "Sunil", "predicate": "owes me", "value": "5000 rupees",
+                        "conflicts_with": against}  # fmt: skip
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart("add_item", task),
+                        ToolCallPart("remember_fact", fact),
+                        ToolCallPart(out, {"reply": "Added, and I have updated the amount."}),
+                    ],
+                    model_name=endpoint.model,
+                )
+            reply = {"reply": "I have 3,500 rupees, not 5,000. Which is right?"}
+            return ModelResponse(parts=[ToolCallPart(out, reply)], model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    said = "Sunil owes me 5000 rupees, right? Add a task to collect it on Saturday."
+    result = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
+    assert result.reply == "I have 3,500 rupees, not 5,000. Which is right?"
+    assert seen and all(f"goes against what you know: [{known.fact_id}]" in s for s in seen)
+    async with user_session(sessions, user) as db:
+        assert list(await db.scalars(select(Item))) == []
+        (fact,) = await db.scalars(select(Fact))
+        kept = await Sealer(db, keyring, user).open(FactContent, "facts", fact.id, fact.content)
+    assert kept.value == "3,500 rupees"
+
+
 async def test_what_the_person_says_changed_back_is_stored_and_then_the_item_goes_in(
     sessions: Sessions, keyring: Keyring
 ) -> None:

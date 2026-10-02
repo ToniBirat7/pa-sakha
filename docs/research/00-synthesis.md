@@ -109,6 +109,31 @@ Checked by hand against the primary page (2026-10-01):
 | "Steps are tried at least once but are never re-executed after they complete" | [DBOS workflows](https://docs.dbos.dev/python/tutorials/workflow-tutorial) | Confirmed |
 | A rescuer by age reschedules a job "potentially alongside an existing execution attempt" | [River maintenance services](https://riverqueue.com/docs/maintenance-services) | Confirmed |
 
+## Keys and images (2026-10-02)
+
+Inputs: [25 key rotation and re-seal](25-key-rotation-and-reseal.md) and [26 images and the vision tier](26-images-and-the-vision-tier.md), written on day 7 for the two next steps that wait on nobody.
+
+1. The sealed format is ready for rotation and nothing else is: the key version is inside every blob, but no code makes a second version, re-seals a row or retires one ([25 section 1](25-key-rotation-and-reseal.md)).
+2. "Rotation" is three jobs: re-wrapping data keys under a new root key, a new data key with every row and blob sealed again, and the cloud's automatic rotation, which does neither; only the second answers a compromise ([25 sections 2 and 3](25-key-rotation-and-reseal.md)).
+3. Three things in the code would break a rotation today: the KMS wrapper unwraps with the configured key id and never reads the one stored with the key, the index reader does not catch a destroyed key version, and a document blob has one fixed key ([25 section 1.5](25-key-rotation-and-reseal.md)).
+4. The app's database role cannot rewrite nine sealed tables, by design; a re-seal needs a narrow role of its own, and whether an audit row's ciphertext may be rewritten at all is the founder's ([25 sections 4.7 and 6](25-key-rotation-and-reseal.md)).
+5. Nobody has published how well any system reads Nepali from an image; the Devanagari evidence is Hindi, where general multimodal models read real scans best and most dedicated OCR systems failed ([26 section 3](26-images-and-the-vision-tier.md)).
+6. The quarantined reader already gives typed fields, handles and taint; an image path adds its own hygiene: type from the bytes, decoding in a limited child process, a pixel cap, one downscale, re-encoding without metadata, never a remote fetch ([26 section 4](26-images-and-the-vision-tier.md)).
+7. Only one free endpoint takes images without training on them, and the provider calls it a preview; the free endpoint that reads best trains, so it may see synthetic images only ([26 section 5](26-images-and-the-vision-tier.md)).
+8. The registry cannot yet say that an endpoint accepts images, so a text-only fallback in a vision chain would answer without seeing the picture ([26 section 5](26-images-and-the-vision-tier.md)).
+9. A documents suite fits the free keys if its images are synthetic: about 72 drawn from templates and degraded to look like phone photos, graded by code ([26 section 6](26-images-and-the-vision-tier.md)).
+
+Checked by hand (2026-10-02):
+
+| Claim | Source | Result |
+|---|---|---|
+| Key rotation "does not rotate the data keys that the KMS key generated or re-encrypt any data protected by the KMS key. Key rotation will not mitigate the effect of a compromised data key"; all old key material is kept; the default period is 365 days | [AWS KMS, rotate keys](https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html) | Confirmed, word for word |
+| The KMS wrapper passes the configured key id to decrypt, and nothing reads `user_keys.wrapper_key_id` | `packages/core-py/src/pa_sakha_core/keys.py`, `db/keyring.py` | Confirmed in the code |
+| Every version of one fact is sealed with the same associated data (the fact's id), so two version blobs of one fact could be swapped by someone who can write the table | `packages/core-py/src/pa_sakha_core/memory/store.py`, `crypto.py` | Confirmed in the code |
+| Ten systems on 300 real printed Hindi scans; Gemini 2.5 Flash, Claude Opus 4.7 and Qwen3-VL-8B best in that order; clean renders overstate quality | [arXiv 2606.29213](https://arxiv.org/abs/2606.29213) | Confirmed from the abstract (chrF++ 86.3, 82.2, 75.2); the character error figures in report 26 are from the paper's body and were not read again |
+
+Not verified by anyone: any accuracy figure for Nepali images, whether Groq's zero retention covers images, the free limits for image requests, and everything in report 25's design, which was reasoned and not run.
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -137,6 +162,8 @@ Checked by hand against the primary page (2026-10-01):
 | 22 | [Life areas and the extraction schema](22-life-areas-and-extraction-schema.md) | Nine life areas; no evidence that one enum field harms extraction, and ours is inside the noise; where else the label can be made; how to measure it in two scripts |
 | 23 | [Candor and false premises](23-candor-and-false-premises.md) | Knowing a claim is false and acting on it anyway; what prompts can and cannot do; where code can check the doing; how many trials a 3% failure needs |
 | 24 | [Interrupted turns and repeated effects](24-interrupted-turns-and-repeated-effects.md) | How engines recover an agent run and where they keep its content; sweeps, deadlines and leases; idempotent tool effects; a review of the sweep as first built |
+| 25 | [Key rotation and re-seal](25-key-rotation-and-reseal.md) | What rotation means for per-user sealed data, what the cloud's rotation does not do, where sealed content lives, a re-seal that can be interrupted, and what would break today |
+| 26 | [Images and the vision tier](26-images-and-the-vision-tier.md) | What a planner needs from a bill, a form or a screenshot; reading by model, by OCR or both; instructions hidden in images; which endpoints take images; a synthetic documents suite |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

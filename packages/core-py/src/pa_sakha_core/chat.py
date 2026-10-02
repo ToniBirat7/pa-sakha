@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import Guard
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
-from pa_sakha_core.agent.tools import STALE, user_tools
+from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Item, Message
 from pa_sakha_core.db.session import user_session
@@ -338,11 +338,12 @@ def _agent_tools(
                         "once: do not make this call again, tell the user it waits."
                     )
                 case "denied":
-                    # A call with a value memory has replaced is taken back as a whole: said
+                    # A call with a value memory has replaced, or one the model itself says
+                    # goes against what it knows, is taken back as a whole: said
                     # as a retry, the answer the model gave beside the call does not stand,
                     # so it answers again knowing the call did not run (report 23). Once a
                     # turn; a second such call gets the plain refusal, which cannot loop.
-                    if (outcome.reason or "").startswith(STALE) and tool.name not in retried:
+                    if (outcome.reason or "").startswith(TAKEN_BACK) and tool.name not in retried:
                         retried.add(tool.name)
                         raise ModelRetry(f"Not done: {outcome.reason}.")
                     return f"Not allowed: {outcome.reason}."

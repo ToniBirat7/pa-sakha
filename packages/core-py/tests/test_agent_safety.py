@@ -42,9 +42,9 @@ ALL = frozenset(
 )
 PINNED = {
     "search_memory": "4d3dbacf0c60e7af", "list_items": "8209e3002b69d6f2",
-    "add_item": "17fb6890d273665d", "complete_item": "296f16803fb30da8",
-    "list_goals": "7c89b4b6f166abe1", "add_goal": "d039143d5efcda4f",
-    "remember_fact": "9113711dd0d94a78", "forget_fact": "55bd0753205facdf",
+    "add_item": "24004d25bf5849c3", "complete_item": "296f16803fb30da8",
+    "list_goals": "7c89b4b6f166abe1", "add_goal": "9c5e0269697cc520",
+    "remember_fact": "625e32d1f4496d46", "forget_fact": "55bd0753205facdf",
     "confirm_fact": "92c545c2ee31a84f", "suggest_step": "872d3c239826ecbf",
     "calendar_for": "f6757fb2759430df", "documents": "48c7f352b1ef5862",
     "what_sakha_sees": "1b489c7ddaea8244",

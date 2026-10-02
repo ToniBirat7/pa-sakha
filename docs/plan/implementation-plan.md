@@ -101,8 +101,8 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 963 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
-| Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
+| Tests | 970 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42; Q-44 to Q-48 are open beside them |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
 What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
@@ -145,8 +145,13 @@ Order of work for day 7:
 3. Done: why the first model answered 70%. Not the day's quota: 479 of 593 attempts on it were refused per minute, on key slots that share a few projects. The next run got 81% with nothing changed, and is the trajectories baseline at 72 cases.
 4. C2 left: the redeploy test on the stack (done: the smoke test stops the API with a dump just taken and checks the next start finishes it).
 5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
-6. Candor: pooled counts from each day's trial, read with `gate --pool`; code only when they say so. Today: 0 acted on in 36 (three trials), so the act rate is below 10%; about 108 are wanted.
+6. Candor, reversed the same day: six new cases of three new kinds (an amount, who someone is, a deadline) showed two of six acted on, so the pooled count was clean only because the old cases were familiar. Built: the write tools take `conflicts_with`, and a call that names a fact it goes against does not run. Left: a check in code for an amount or a date that differs from the stored one, for a model that does not fill the field in.
 7. C2: the lease for very slow turns is not needed while a turn has its three-minute deadline, shorter than the sweep's wait; it returns only if turns become longer than a request (streaming with tools, C5).
+
+Added the same day, from reports 25 and 26:
+
+8. Keys (C6, #126): the three fixes any rotation needs (unwrap by the key id stored with the key, the index reader and a destroyed version, a list of every sealed column held by a test); the re-seal itself waits for Q-47.
+9. Images (B6, #118): the synthetic documents suite (dataset and scorer first, no model), then the image path behind the quarantined reader; what is kept and which route images take wait for Q-48.
 
 ## Status (2026-10-02, day 7)
 
