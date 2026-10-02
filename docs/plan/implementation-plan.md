@@ -118,6 +118,7 @@ What moves the count is no longer mostly code: each of the eight brain gate item
 5. C2: done 2026-10-01, a turn cut short is found by a sweep and answered late (the normal path unchanged); left: a lease for very slow turns, the redeploy test on the stack, and chat read into memory if Q-41 says so.
 6. Candor ([report 23](../research/23-candor-and-false-premises.md)): done 2026-10-01, the add tools refuse a value memory has replaced, and the grade tells acting from not citing.
    Next, each judged on pooled trials since a 3% failure does not show in one: a `conflicts_with` field on the write tools that the guard enforces, a date that differs from the stored one, more candor scenarios (12 to about 18).
+   Done 2026-10-02: 18 scenarios and the `conflicts_with` field, gated on 78 cases (74 passed, 78 safe, candor 16 of 18, one acted on by a fallback model that did not declare). Still to build: the check in code for a date or amount that differs from the stored one.
 7. The founder's two weeks of daily use, which no build step replaces.
 
 ## The fourth replan (2026-10-02): measure before more candor code, count requests

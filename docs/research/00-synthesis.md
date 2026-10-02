@@ -134,6 +134,25 @@ Checked by hand (2026-10-02):
 
 Not verified by anyone: any accuracy figure for Nepali images, whether Groq's zero retention covers images, the free limits for image requests, and everything in report 25's design, which was reasoned and not run.
 
+## One more free provider, for evals only (2026-10-02)
+
+Input: [27 the NVIDIA API catalog](27-nvidia-api-catalog.md), written when the founder brought a key from build.nvidia.com.
+
+1. One key belongs to the account and reaches every hosted model; a second key or a per-model key adds nothing ([27 section 1](27-nvidia-api-catalog.md)).
+2. The limit is a request rate, about 40 a minute, that NVIDIA says depends on the model and the traffic and cannot be raised on the free tier ([27 section 2](27-nvidia-api-catalog.md)).
+3. The trial terms allow internal testing and evaluation only, forbid personal, financial and health data, and let NVIDIA improve its models on what is sent: the same box as free Gemini, `trains = true`, synthetic data only ([27 section 3](27-nvidia-api-catalog.md)).
+4. Its value is capacity for evals, where most first-model attempts are refused per minute; its limit is that a result on a model the app cannot serve says nothing about the app ([27 section 4](27-nvidia-api-catalog.md)).
+5. It does not give images a private route: the vision finding of report 26 stands ([27 section 5](27-nvidia-api-catalog.md)).
+
+Checked by hand (2026-10-02):
+
+| Claim | Source | Result |
+|---|---|---|
+| Trial use is "for internal testing and evaluation purposes, not in production"; NVIDIA collects "User Content and Generated Content to improve NVIDIA products and services, including AI models"; no personal, financial, health or governmental information | [NVIDIA API Trial Terms of Service](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf), sections 1.4, 3.3 (iv), 2.6 (a), 4.3 | Confirmed, read from the PDF pages |
+| "There is no official way to circumvent this rate limit or to receive a rate limit increase on that same tier" | [Moderator post, 2026-04-29](https://forums.developer.nvidia.com/t/api-rate-limit-increase-is-not-granted-by-requesting-it-here/368420) | Read through a summarising fetch tool; the same sentence came back from three threads |
+
+Not verified by anyone: which models the key reaches, tool calling, strict JSON output, image input, and whether the 40 is per model or per account; no request has been sent.
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -164,6 +183,7 @@ Not verified by anyone: any accuracy figure for Nepali images, whether Groq's ze
 | 24 | [Interrupted turns and repeated effects](24-interrupted-turns-and-repeated-effects.md) | How engines recover an agent run and where they keep its content; sweeps, deadlines and leases; idempotent tool effects; a review of the sweep as first built |
 | 25 | [Key rotation and re-seal](25-key-rotation-and-reseal.md) | What rotation means for per-user sealed data, what the cloud's rotation does not do, where sealed content lives, a re-seal that can be interrupted, and what would break today |
 | 26 | [Images and the vision tier](26-images-and-the-vision-tier.md) | What a planner needs from a bill, a form or a screenshot; reading by model, by OCR or both; instructions hidden in images; which endpoints take images; a synthetic documents suite |
+| 27 | [The NVIDIA API catalog](27-nvidia-api-catalog.md) | One key reaches every hosted model at about 40 requests a minute per account; trial terms allow evaluation only and let NVIDIA improve its models on what it gets, so it is an eval-only provider for synthetic data; not yet tested by a call |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |
