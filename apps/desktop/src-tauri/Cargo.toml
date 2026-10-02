@@ -29,6 +29,7 @@ url = "2"
 keyring = "4"
 iana-time-zone = "0.1"
 thiserror = "2"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }  # already built for TLS; seals the unsent captures
 
 [profile.release]
 opt-level = "s"  # the pill sends requests and reads files: size over speed (13 MB to 9 MB)

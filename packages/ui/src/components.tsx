@@ -1,4 +1,10 @@
-import { type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, useState } from 'react'
+import {
+  type ButtonHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from 'react'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -46,13 +52,20 @@ export function CapturePill({
   placeholder = 'Dump anything: tasks, promises, ideas...',
   busy = false,
   label = 'Capture',
+  given = '',
 }: {
   onSubmit: (text: string) => void | Promise<void>
   placeholder?: string
   busy?: boolean
   label?: string
+  /** Words handed in from outside, such as a kept capture the API refused: they join what
+   * is in the box. */
+  given?: string
 }) {
   const [text, setText] = useState('')
+  useEffect(() => {
+    if (given) setText((now) => (now.trim() ? `${now.trimEnd()}\n${given}` : given))
+  }, [given])
   const send = async () => {
     const value = text.trim()
     if (!value || busy) return

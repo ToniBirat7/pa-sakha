@@ -15,6 +15,7 @@ export function Pill() {
   const [dropped, setDropped] = useState<string | null>(null) // the path of a file to keep
   const [mine, setMine] = useState(false)
   const [over, setOver] = useState(false)
+  const [given, setGiven] = useState('') // kept earlier, refused since: back in the box
   const recorder = useRef<HTMLDivElement>(null)
   const keeper = useRef<HTMLDivElement>(null)
 
@@ -39,6 +40,13 @@ export function Pill() {
       setRecording(true)
       void refresh()
     })
+    const refused = listen<string>('pill-refused', ({ payload }) => {
+      setRecording(false)
+      setDropped(null)
+      setGiven(payload)
+      setNote('Sakha could not take something you wrote earlier. It is back in the box.')
+      void refresh()
+    })
     const drop = getCurrentWebview().onDragDropEvent(({ payload }) => {
       setOver(payload.type === 'enter' || payload.type === 'over')
       if (payload.type !== 'drop' || payload.paths.length === 0) return
@@ -49,6 +57,7 @@ export function Pill() {
     return () => {
       void shown.then((stop) => stop())
       void hotkey.then((stop) => stop())
+      void refused.then((stop) => stop())
       void drop.then((stop) => stop())
     }
   }, [refresh])
@@ -184,6 +193,7 @@ export function Pill() {
         <CapturePill
           onSubmit={send}
           busy={busy}
+          given={given}
           placeholder="What's on your mind? Enter sends, Esc hides. Drop a file to keep it."
         />
       ) : null}

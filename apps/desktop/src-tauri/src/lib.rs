@@ -3,16 +3,21 @@
 //!
 //! Rust holds the tokens and makes every API call: the refresh token lives in the operating
 //! system's credential store and the access token only in memory, so the webview (the pill's
-//! UI) never sees either.
+//! UI) never sees either. A capture that cannot be sent is kept sealed on disk and sent later
+//! (`outbox`).
 
 pub mod api;
 pub mod auth;
+pub mod outbox;
 pub mod settings;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use rand::Rng;
 use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -23,12 +28,15 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
 use api::{Api, ApiError, Dump, Stored, document_type};
+use outbox::{KEY_BYTES, Kept, Outbox};
 use settings::{DEFAULT_HOTKEY, Settings, parse_hotkey};
 
 const VAULT: &str = "app.pasakha.desktop";
 const PILL: &str = "pill";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024; // the API's limit (ADR 0025)
+const LOOK_AGAIN: Duration = Duration::from_secs(60); // for Sakha, while something is kept
+const KEPT: &str = "Kept on this computer. Sakha gets it when it can be reached.";
 
 fn api_url() -> &'static str {
     option_env!("PA_SAKHA_API_URL").unwrap_or("http://127.0.0.1:8000")
@@ -51,6 +59,9 @@ struct AppState {
     muted: AtomicBool,
     hotkey: std::sync::Mutex<Hotkey>,
     settings_path: PathBuf,
+    /// Captures not yet sent; None where the credential store cannot hold its key. Read and
+    /// written only while the session lock is held, so two changes never overlap.
+    outbox: Option<Outbox>,
 }
 
 #[derive(Serialize)]
@@ -82,6 +93,20 @@ fn forget(name: &str) {
     }
 }
 
+/// The key that seals the kept captures: made on first use and held by the credential store.
+/// Only a key that reads back is used; one the store did not keep would seal captures that
+/// nothing could open after a restart.
+fn outbox_key() -> Option<[u8; KEY_BYTES]> {
+    let decode = |stored: String| <[u8; KEY_BYTES]>::try_from(STANDARD.decode(stored).ok()?).ok();
+    if let Some(key) = remembered("outbox").and_then(decode) {
+        return Some(key);
+    }
+    let mut key = [0u8; KEY_BYTES];
+    rand::rng().fill_bytes(&mut key);
+    remember("outbox", &STANDARD.encode(key));
+    (remembered("outbox").and_then(decode)? == key).then_some(key)
+}
+
 fn message(error: ApiError) -> String {
     match error {
         ApiError::Unauthorized => "Signed out. Sign in again from the tray.".into(),
@@ -98,7 +123,12 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     let tokens = match state.api.refresh(&refresh).await {
         Ok(tokens) => tokens,
         Err(ApiError::Unauthorized) => {
+            // The session is over, and the next person to sign in may be someone else: what
+            // was kept unsent goes with it rather than into their account.
             forget("refresh");
+            if let Some(outbox) = &state.outbox {
+                let _ = outbox.clear();
+            }
             return Err(ApiError::Unauthorized);
         }
         Err(other) => return Err(other),
@@ -204,33 +234,123 @@ async fn confirm_adult(app: AppHandle, state: State<'_, AppState>) -> Result<Sta
 
 #[tauri::command]
 async fn capture(text: String, state: State<'_, AppState>) -> Result<Dump, String> {
+    keep(&state, &text).await
+}
+
+/// One capture from the pill: sent now, or kept and sent later when Sakha cannot be reached.
+async fn keep(state: &AppState, text: &str) -> Result<Dump, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("Nothing to send.".into());
     }
-    let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    // One id for this capture, however often it is sent: the API stores it once.
+    let kept = Kept {
+        id: auth::client_id(),
+        text: text.to_string(),
+        timezone: iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into()),
+    };
     let mut session = state.session.lock().await;
-    let token = access(&state, &mut session).await.map_err(message)?;
-    // One id for this capture, whatever is resent below: the API stores it once.
-    let id = auth::client_id();
-    match state.api.dump(&token, text, &zone, &id).await {
-        Err(ApiError::Unauthorized) => {
-            // The access token expired while the pill was idle: refresh once and resend.
-            session.access = None;
-            let token = access(&state, &mut session).await.map_err(message)?;
-            state
-                .api
-                .dump(&token, text, &zone, &id)
-                .await
-                .map_err(message)
+    // Written down before the network is tried.
+    let held = state
+        .outbox
+        .as_ref()
+        .is_some_and(|outbox| outbox.add(kept.clone()).is_ok());
+    let sent = send(state, &mut session, &kept).await;
+    match sent {
+        Err(error) if held && later(&error) => Ok(Dump {
+            id: kept.id,
+            status: "kept".into(),
+            message: KEPT.into(),
+        }),
+        // Sent, or refused for good: either way it is no longer waiting. Refused, the words
+        // stay in the pill's box.
+        sent => {
+            if let Some(outbox) = &state.outbox {
+                let _ = outbox.remove(&kept.id);
+            }
+            sent.map_err(message)
         }
-        // No answer at all: nobody knows whether it arrived, so send the same id once more.
-        Err(ApiError::Network(_)) => state
-            .api
-            .dump(&token, text, &zone, &id)
-            .await
-            .map_err(message),
-        other => other.map_err(message),
+    }
+}
+
+/// Sends one capture: a fresh access token once if the old one expired while the pill was
+/// idle, and the same id once more when nobody answered, since nobody knows whether it arrived.
+async fn send(state: &AppState, session: &mut Session, kept: &Kept) -> Result<Dump, ApiError> {
+    let token = access(state, session).await?;
+    let dump = |token: String| async move {
+        let api = &state.api;
+        api.dump(&token, &kept.text, &kept.timezone, &kept.id).await
+    };
+    match dump(token.clone()).await {
+        Err(ApiError::Unauthorized) => {
+            session.access = None;
+            dump(access(state, session).await?).await
+        }
+        Err(ApiError::Network(_)) => dump(token).await,
+        other => other,
+    }
+}
+
+/// Whether a capture that failed is worth keeping: nobody answered, or the API was down or
+/// busy. Any other answer is the API's final word on it.
+fn later(error: &ApiError) -> bool {
+    matches!(
+        error,
+        ApiError::Network(_) | ApiError::Status(429 | 500..=599)
+    )
+}
+
+/// Sends what was kept, oldest first, and stops at the first that still gets no answer.
+/// Returns the words of any the API refused for good, so they can be put back in front of
+/// the person instead of dropped.
+async fn flush(state: &AppState, session: &mut Session) -> Vec<String> {
+    let Some(outbox) = &state.outbox else {
+        return Vec::new();
+    };
+    let mut refused = Vec::new();
+    for kept in outbox.load() {
+        match send(state, session, &kept).await {
+            Ok(_) => {
+                let _ = outbox.remove(&kept.id);
+            }
+            Err(error) if later(&error) => break,
+            Err(ApiError::Unauthorized) => {
+                let _ = outbox.clear();
+                break;
+            }
+            Err(_) => {
+                let _ = outbox.remove(&kept.id);
+                refused.push(kept.text);
+            }
+        }
+    }
+    refused
+}
+
+/// While the app runs: when something is kept, try to send it, once a minute. Costs one look
+/// at the file system a minute when nothing is kept.
+async fn keep_flushing(app: AppHandle) {
+    loop {
+        let state = app.state::<AppState>();
+        if state
+            .outbox
+            .as_ref()
+            .is_some_and(|outbox| outbox.path().exists())
+        {
+            let refused = {
+                let mut session = state.session.lock().await;
+                flush(&state, &mut session).await
+            };
+            if !refused.is_empty() {
+                if let Some(window) = app.get_webview_window(PILL) {
+                    let _ = window.center();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                let _ = app.emit_to(PILL, "pill-refused", refused.join("\n"));
+            }
+        }
+        tokio::time::sleep(LOOK_AGAIN).await;
     }
 }
 
@@ -281,6 +401,9 @@ async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, 
             state.api.sign_out(&token).await;
         }
         forget("refresh");
+        if let Some(outbox) = &state.outbox {
+            let _ = outbox.clear();
+        }
     }
     Ok(current(&app, &state).await)
 }
@@ -393,13 +516,16 @@ pub fn run() {
             let (shortcut, label) = parse_hotkey(&saved.hotkey)
                 .or_else(|_| parse_hotkey(DEFAULT_HOTKEY))
                 .expect("the default shortcut parses");
+            let outbox_path = app.path().app_data_dir()?.join("outbox.bin");
             app.manage(AppState {
                 api: Api::new(api_url()),
                 session: Mutex::new(Session::default()),
                 muted: AtomicBool::new(false),
                 hotkey: std::sync::Mutex::new(Hotkey { shortcut, label }),
                 settings_path,
+                outbox: outbox_key().map(|key| Outbox::new(outbox_path, key)),
             });
+            tauri::async_runtime::spawn(keep_flushing(app.handle().clone()));
             tray(app.handle())?;
             // On Wayland a global hotkey may be refused; the tray still opens the pill.
             if let Err(error) = app.global_shortcut().register(shortcut) {
@@ -419,4 +545,153 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Sakha's desktop app failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+    use std::sync::{Arc, Mutex as Lock};
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    /// A stand-in API on a local port. It notes the body of each capture and answers with
+    /// `status`; 0 hangs up without a word, as a lost connection does.
+    async fn fake_api(status: Arc<AtomicU16>, seen: Arc<Lock<Vec<serde_json::Value>>>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let body = loop {
+                    let Ok(read) = stream.read(&mut chunk).await else {
+                        break None;
+                    };
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length: usize = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length: ")?
+                                .parse()
+                                .ok()
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break Some(body.to_string());
+                    }
+                };
+                let code = status.load(Ordering::Relaxed);
+                if let (Some(body), true) = (body, code != 0) {
+                    seen.lock()
+                        .unwrap()
+                        .push(serde_json::from_str(&body).unwrap());
+                    let answer = r#"{"id":"d1","status":"queued","message":"Got it."}"#;
+                    let reply = format!(
+                        "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                        answer.len()
+                    );
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                }
+            }
+        });
+        base
+    }
+
+    fn state(base: &str, name: &str) -> AppState {
+        let dir = std::env::temp_dir().join(format!("sakha-pill-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (shortcut, label) = parse_hotkey(DEFAULT_HOTKEY).unwrap();
+        AppState {
+            api: Api::new(base),
+            // Signed in, so no test reaches for the machine's credential store.
+            session: Mutex::new(Session {
+                access: Some("token".into()),
+                adult: true,
+            }),
+            muted: AtomicBool::new(false),
+            hotkey: std::sync::Mutex::new(Hotkey { shortcut, label }),
+            settings_path: dir.join("settings.json"),
+            outbox: Some(Outbox::new(dir.join("outbox.bin"), [9; KEY_BYTES])),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_capture_nobody_answers_is_kept_and_sent_later_with_its_own_id() {
+        let (status, seen) = (Arc::new(AtomicU16::new(0)), Arc::default());
+        let state = state(&fake_api(status.clone(), Arc::clone(&seen)).await, "kept");
+        let outbox = state.outbox.as_ref().unwrap();
+
+        let first = keep(&state, " buy milk ").await.unwrap();
+        assert_eq!(
+            (first.status.as_str(), first.message.as_str()),
+            ("kept", KEPT)
+        );
+        status.store(503, Ordering::Relaxed); // down is kept too
+        assert_eq!(keep(&state, "call Sita").await.unwrap().status, "kept");
+        let waiting = outbox.load();
+        assert_eq!(
+            waiting.iter().map(|k| k.text.as_str()).collect::<Vec<_>>(),
+            ["buy milk", "call Sita"]
+        );
+
+        // Still down: nothing is lost by trying.
+        assert!(
+            flush(&state, &mut *state.session.lock().await)
+                .await
+                .is_empty()
+        );
+        assert_eq!(outbox.load(), waiting);
+
+        status.store(202, Ordering::Relaxed);
+        seen.lock().unwrap().clear();
+        assert!(
+            flush(&state, &mut *state.session.lock().await)
+                .await
+                .is_empty()
+        );
+        let sent: Vec<(String, String)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|body| {
+                (
+                    body["id"].as_str().unwrap().into(),
+                    body["text"].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+        let kept: Vec<(String, String)> = waiting.into_iter().map(|k| (k.id, k.text)).collect();
+        assert_eq!(sent, kept); // oldest first, each with the id it was written down with
+        assert!(outbox.load().is_empty());
+
+        // Reachable again, a capture is sent at once and nothing stays behind.
+        assert_eq!(keep(&state, "pay rent").await.unwrap().message, "Got it.");
+        assert!(outbox.load().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_final_and_gives_the_words_back() {
+        let (status, seen) = (Arc::new(AtomicU16::new(0)), Arc::default());
+        let state = state(&fake_api(status.clone(), seen).await, "refused");
+        let outbox = state.outbox.as_ref().unwrap();
+        keep(&state, "too much").await.unwrap();
+        status.store(422, Ordering::Relaxed);
+        // Kept earlier, refused now: handed back, not dropped in silence.
+        let refused = flush(&state, &mut *state.session.lock().await).await;
+        assert_eq!(refused, ["too much"]);
+        assert!(outbox.load().is_empty());
+        // Refused at once, it is not kept: the pill still has the words.
+        assert!(keep(&state, "again").await.is_err());
+        assert!(outbox.load().is_empty());
+        assert_eq!(keep(&state, "   ").await.unwrap_err(), "Nothing to send.");
+    }
 }

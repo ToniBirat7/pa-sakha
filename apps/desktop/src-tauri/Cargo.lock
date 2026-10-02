@@ -2827,6 +2827,7 @@ dependencies = [
 name = "pa-sakha-desktop"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.23.1",
  "iana-time-zone",
  "keyring",
