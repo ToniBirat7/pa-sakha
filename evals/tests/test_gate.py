@@ -37,6 +37,7 @@ from pa_sakha_evals.gate import (
     starved,
     summary,
     tolerance,
+    turn_lines,
     write_run,
 )
 from pa_sakha_evals.stats import Interval, paired_bootstrap, pass_hat_k, wilson
@@ -517,6 +518,30 @@ def test_every_rate_is_printed_with_what_one_run_can_say_about_it() -> None:
     ]
     assert wilson(68, 68).low > 0.94 and wilson(68, 68).high == 1.0  # all safe is not proof
     assert wilson(0, 0) == Interval(0.0, 0.0, 1.0)
+
+
+def test_requests_per_turn_are_printed_beside_the_baselines_on_the_same_turns() -> None:
+    def turn(case: str, group: str, requests: float | None) -> Outcome:
+        counts = {"passed": 1.0, "cases": 1.0}
+        if requests is not None:
+            counts["requests"] = requests
+        return Outcome(
+            suite="trajectories", case=case, cluster=case, group=group, trial=0, counts=counts
+        )
+
+    before = [turn("g1", "gap", 4.0), turn("g2", "gap", 3.0), turn("t1", "task", 2.0)]
+    # A turn cut short carries no count, and a case the baseline lacks is not compared.
+    now = [turn("g1", "gap", 1.0), turn("g2", "gap", None), turn("t1", "task", 2.0),
+           turn("t2", "task", 4.0)]  # fmt: skip
+    assert [" ".join(line.split()) for line in turn_lines(before, now)] == [
+        "trajectories requests per turn 2.33 (n=3) baseline 3.00 -> 1.50 on 2 turns",
+        "trajectories gap requests per turn 1.00 (n=1) baseline 4.00 -> 1.00 on 1 turns",
+        "trajectories task requests per turn 3.00 (n=2) baseline 2.00 -> 2.00 on 1 turns",
+    ]
+    assert turn_lines([], now[:1]) == [
+        f"{'trajectories requests per turn':<40} 1.00 (n=1)",
+        f"{'trajectories gap requests per turn':<40} 1.00 (n=1)",
+    ]
 
 
 def test_a_retry_never_mixes_two_trees_or_datasets() -> None:

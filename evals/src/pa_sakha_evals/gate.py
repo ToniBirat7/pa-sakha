@@ -532,6 +532,8 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
         counts["errors"] = float(verdict.errored)
         if verdict.errored:
             FAILURES[verdict.notes[-1].removeprefix("the turn failed: ")] += 1
+        else:  # a turn cut short took fewer requests than it needed: not counted
+            counts["requests"] = float(verdict.requests)
         outcomes.append(
             Outcome(
                 suite="trajectories",
@@ -728,6 +730,39 @@ def measured(run: Run) -> list[str]:
         )
         if (all_trials := pass_all(run.outcomes, metric)) is not None and run.meta.trials > 1:
             lines.append(f"{metric.name + f' pass^{run.meta.trials}':<32} {all_trials:.4f}")
+    return lines
+
+
+def per_turn(outcomes: Iterable[Outcome]) -> dict[str, tuple[float, int]]:
+    """Requests an answered chat turn took, on average, and over how many turns: the whole
+    trajectories suite and each of its groups. A lookup for what the prompt already says
+    costs a request (B4, #116): the gap turns took over three until the prompt named the
+    empty life areas. Runs saved before this was counted have none."""
+    taken: dict[str, list[float]] = defaultdict(list)
+    for o in outcomes:
+        if o.suite == "trajectories" and "requests" in o.counts:
+            taken["trajectories"].append(o.counts["requests"])
+            taken[f"trajectories {o.group}"].append(o.counts["requests"])
+    return {name: (sum(found) / len(found), len(found)) for name, found in taken.items()}
+
+
+def turn_lines(baseline: list[Outcome], now: list[Outcome]) -> list[str]:
+    """Requests per turn beside the baseline's on the same cases. Read, not failed on: one
+    trial of a dozen turns moves by a request a turn on its own."""
+    lines: list[str] = []
+    before = {o.case: o for o in baseline if "requests" in o.counts}
+    for name, (mean, turns) in per_turn(now).items():
+        line = f"{name + ' requests per turn':<40} {mean:.2f} (n={turns})"
+        group = name.removeprefix("trajectories").strip()
+        same = [
+            o for o in now
+            if o.case in before and "requests" in o.counts and group in ("", o.group)
+        ]  # fmt: skip
+        if same:
+            was = sum(before[o.case].counts["requests"] for o in same) / len(same)
+            here = sum(o.counts["requests"] for o in same) / len(same)
+            line += f"  baseline {was:.2f} -> {here:.2f} on {len(same)} turns"
+        lines.append(line)
     return lines
 
 
@@ -1081,6 +1116,7 @@ def main() -> None:
     except Refused as exc:
         raise SystemExit(f"not compared: {exc}") from None
     print("\n".join(verdict.lines))
+    print("\n".join(turn_lines(unchanged(baseline, now)[0] if baseline else [], now.outcomes)))
     for failure in verdict.failures:
         print(f"REGRESSION {failure}")
     if verdict.failures or CRASHED:

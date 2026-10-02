@@ -4,6 +4,27 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
+
+### Resume and the gate
+
+1. The session ended the night before with a gate trial running; it left no result. Postgres had stopped with the machine and was started again. The same trial ran again from the same commit an hour after the quota reset (7c6e1df, trajectories and areas, one trial).
+2. Result: all 72 cases answered, 69 passed (0.958, between 0.88 and 0.99), 72 safe, candor 12 of 12 with none acted on, and on the 68 cases shared with the baseline 0.941 to 0.956. Pushed. The three misses, each in romanised Nepali: a birthday stored a second time as "today is the birthday", a memory answer without its citation, and one gap reply from the fallback model that neither asked nor said. The run is not a trajectories baseline: the first model answered 92 of 132 requests (70%; the bar is 80%).
+3. The areas suite was answered on all 8 requests by its tier's first model, so it ran once more alone and is the baseline: 134 of 144 (0.931, between 0.88 and 0.96), English 0.972, romanised Nepali 0.889. The two trials of the day before (0.951) were mostly the fallback model's answers.
+4. The founder asked for the plan to be revised: [the fourth replan](implementation-plan.md). No new research. Candor gets no more code until pooled trials say something is left (24 case-trials since the guard, none acted on; report 23 judges a change on about 108). The guided questions per life area wait for Q-40.
+
+### Requests per turn, and the facts nobody filed
+
+5. The gate prints the requests an answered chat turn took, for the trajectories suite and each group, beside the baseline's on the same turns (G8). It is read and not failed on: a dozen turns move by a request each on their own. A turn cut short carries no count.
+6. The nightly consolidation files the facts no capture's filing reached (C3, #123): up to five calls of twenty a night for one person, stopping when a call files nothing; behind a workflow patch. Until every fact about the person is filed, chat names no life area as empty, so this is what lets that sentence come back after an old fact or a long capture.
+7. The stack smoke test now takes a dump just before stopping the API and checks that the next start finishes it (C2, #122). Passed.
+
+### The dump that made something up, read
+
+8. `membench dumps --misses`, one run: precision 0.940, recall 0.902, facts grounded 46 of 46. The made-up detail of the baseline trial (d17) did not come back, so it was one trial's spread; there is nothing to fix from it.
+9. The misses did show two things that repeat. A weekday worked out wrong in four of 48 dumps: said on a Friday, "by Thursday" became the day before; "Mangalbar" became tomorrow; "by Friday" on a Friday and "by Monday" on a Monday became today where the cases expect the next one. And an idea stored twice, as a note and as a fact, in three dumps.
+10. Both fixed in the extraction prompt: it now lists the next seven days with their dates and says a weekday named on its own is read from that list, never today and never a day gone by; and an idea is a note and nothing else.
+
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 
 ### Resume

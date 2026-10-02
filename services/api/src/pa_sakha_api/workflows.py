@@ -48,7 +48,7 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.memory.areas import label_areas
+from pa_sakha_core.memory.areas import label_areas, label_backlog
 from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health
@@ -301,10 +301,23 @@ async def run_night(user_id: str, day: str) -> bool:
     return run is not None
 
 
+@DBOS.step()
+async def file_backlog(user_id: str) -> int:
+    """File the facts no capture's filing reached (ADR 0029). Best effort, like `file_facts`."""
+    deps = _get()
+    try:
+        return await label_backlog(deps.runtime, deps.sessions, deps.keyring, UUID(user_id))
+    except Exception as exc:
+        log.warning("filing the backlog failed: %s", type(exc).__name__)
+        return 0
+
+
 @DBOS.workflow()
 async def night(user_id: str, day: str) -> bool:
     ran = await run_night(user_id, day)
     if ran:
+        if await DBOS.patch_async("file-backlog-at-night"):
+            await file_backlog(user_id)
         await warm_memory(user_id)
     return ran
 

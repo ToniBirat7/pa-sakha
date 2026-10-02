@@ -24,7 +24,13 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.memory.areas import Filed, Filing, filed_areas, label_areas
+from pa_sakha_core.memory.areas import (
+    Filed,
+    Filing,
+    filed_areas,
+    label_areas,
+    label_backlog,
+)
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.settings import Settings
@@ -143,3 +149,35 @@ async def test_a_busy_model_leaves_the_facts_for_the_next_capture(
     again = Fake([{"n": 1, "about": "a fast", "area": "community"}])
     assert await label_areas(_runtime(sessions, again), sessions, keyring, user) == 1
     assert "works at" not in again.prompts[0]  # the two the model skipped were asked again
+
+
+async def test_the_nightly_pass_files_the_backlog_in_batches_and_stops_when_nothing_moves(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        for n in range(45):  # more than two calls' worth, as after an import or a long capture
+            content = FactContent(subject="me", predicate=f"client {n}", value=f"Shop {n}")
+            candidate = Candidate(
+                kind="biographical", content=content, trust="user_direct", confidence=1.0
+            )
+            await remember(db, keyring, user, candidate, actor="user")
+    every = Fake([{"n": n, "about": "a client", "area": "work"} for n in range(1, 21)])
+    assert await label_backlog(_runtime(sessions, every), sessions, keyring, user, batches=2) == 40
+    assert len(every.prompts) == 2  # the night's calls are bounded
+    assert await label_backlog(_runtime(sessions, every), sessions, keyring, user) == 5
+    assert len(every.prompts) == 3  # the last five; the look that finds none makes no call
+    async with user_session(sessions, user) as db:
+        facts = await load_facts(Sealer(db, keyring, user), db)
+    assert {f.content.domain for f in facts} == {"work"}
+
+    # A model that returns nothing does not spin the night away.
+    async with user_session(sessions, user) as db:
+        content = FactContent(subject="me", predicate="name", value="Asha")
+        candidate = Candidate(
+            kind="biographical", content=content, trust="user_direct", confidence=1.0
+        )
+        await remember(db, keyring, user, candidate, actor="user")
+    silent = Fake([])
+    assert await label_backlog(_runtime(sessions, silent), sessions, keyring, user) == 0
+    assert len(silent.prompts) == 1

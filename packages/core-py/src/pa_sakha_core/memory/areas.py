@@ -7,7 +7,9 @@ about shows as not seen. Facts about other people are not filed; the map never r
 
 Best effort, like warming the cache: with no model, no budget or a busy provider the facts
 stay unfiled and the next capture tries again. A fact the model cannot place is filed as
-"other", so it is asked about once.
+"other", so it is asked about once. The nightly consolidation files what is still left
+(`label_backlog`): facts from before areas existed, more than one call's worth from a long
+capture, and what a busy model skipped; until then chat names no life area as empty.
 """
 
 import logging
@@ -26,7 +28,8 @@ from pa_sakha_core.memory.store import Sealer, load_facts, relabel
 from pa_sakha_core.safety import is_personal
 
 log = logging.getLogger(__name__)
-BATCH = 20  # facts in one call; the rest wait for the next capture
+BATCH = 20  # facts in one call; the rest wait for the next capture, or for the night
+NIGHT_BATCHES = 5  # calls a night for one person's backlog
 
 # The definitions are here and not only in the schema: a model weighs its instructions more
 # than a field's description (report 22 section 2.2).
@@ -120,3 +123,22 @@ async def label_areas(
             for position, area in areas.items()
         ]
     return sum(done)
+
+
+async def label_backlog(
+    runtime: LlmRuntime,
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    batches: int = NIGHT_BATCHES,
+) -> int:
+    """File what is still unfiled, a batch at a time, until none is left, a call files nothing
+    (no model, or one that skips them all) or the night's calls are used; how many were filed."""
+    total = 0
+    for _ in range(batches):
+        filed = await label_areas(runtime, sessions, keyring, user_id)
+        if not filed:
+            break
+        total += filed
+    return total

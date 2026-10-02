@@ -131,6 +131,11 @@ def test_the_prompt_gives_the_time_where_the_user_spoke() -> None:
     spoken = datetime(2026, 9, 26, 12, 0, tzinfo=UTC).astimezone(ZoneInfo(KTM))
     prompt = build_prompt("Call Sita tomorrow", spoken)
     assert "Now: 2026-09-26 17:45 (Saturday), time zone Asia/Kathmandu." in prompt
+    # A weekday is looked up, never worked out: the next seven days, each with its date.
+    assert (
+        "The days ahead: Sunday 2026-09-27, Monday 2026-09-28, Tuesday 2026-09-29, Wednesday "
+        "2026-09-30, Thursday 2026-10-01, Friday 2026-10-02, Saturday 2026-10-03." in prompt
+    )
     assert "<dump>\nCall Sita tomorrow\n</dump>" in prompt
 
 

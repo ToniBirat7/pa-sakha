@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test of the production shape (#18), `tools/check.sh stack`: build both images, start the stack with
 # throwaway keys, sign in through the web proxy (dev sign-in), take the core loop's first steps,
-# check the security headers and a graceful stop, then tear everything down.
+# check the security headers, a graceful stop and a restart that finishes what was in
+# flight, then tear everything down.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f infra/compose.stack.yml)
@@ -53,10 +54,24 @@ grep -q '"status":"held"' <<<"$state" || fail "the workflow never ran: $state"
   "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)" \
   || fail "not ready"
 
-# A stop drains and exits cleanly within the grace period.
+# A deploy in the middle of work (ADR 0030): a dump taken just before the stop. The stop
+# drains and exits cleanly within the grace period.
+dump=$(curl -fsS -b "$jar" "${csrf[@]}" -X POST "$web/v1/dumps" \
+  -d '{"text":"Renew the bike insurance on Friday.","timezone":"Asia/Kathmandu"}')
+id=$(python3 -c "import json, sys; print(json.loads(sys.argv[1])['id'])" "$dump")
 started=$(date +%s)
 "${compose[@]}" stop api >/dev/null
 code=$(docker inspect "$("${compose[@]}" ps -a -q api)" --format '{{.State.ExitCode}}')
 [ "$code" = 0 ] || fail "api exited with $code on SIGTERM"
 [ $(( $(date +%s) - started )) -lt 25 ] || fail "api took too long to stop"
+
+# The next start finishes what the stop interrupted, or had already finished it: either way
+# the dump taken before the stop does not stay queued.
+"${compose[@]}" up -d --wait api web >/dev/null 2>&1 || fail "the api did not come back"
+for _ in $(seq 1 60); do
+  state=$(curl -fsS -b "$jar" "$web/v1/dumps/$id" 2>/dev/null || true)  # the proxy may lag
+  grep -q '"status":"held"' <<<"$state" && break
+  sleep 1
+done
+grep -q '"status":"held"' <<<"$state" || fail "a dump taken before the stop was left: $state"
 echo "stack smoke test passed"

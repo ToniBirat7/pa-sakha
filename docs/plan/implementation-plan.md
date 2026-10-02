@@ -88,6 +88,7 @@ What changed and why:
 | G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases that are the same in both, and a grown dataset does not void it | Built 2026-10-01 |
 | G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Built 2026-10-01 |
 | G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
+| G8 | Requests per turn | The gate prints the requests an answered chat turn took, for the trajectories suite and each of its groups, beside the baseline's on the same turns; read, not failed on | Built 2026-10-02 |
 
 Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
 
@@ -99,7 +100,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 956 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 959 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 64 of 68 passed, 68 of 68 safe (one trial, completed by retry); a second trial after the candor guard gave 64 of 68, 68 safe, candor 12 of 12 |
 
@@ -118,7 +119,33 @@ What moves the count is no longer mostly code: each of the eight brain gate item
    Next, each judged on pooled trials since a 3% failure does not show in one: a `conflicts_with` field on the write tools that the guard enforces, a date that differs from the stored one, more candor scenarios (12 to about 18).
 7. The founder's two weeks of daily use, which no build step replaces.
 
-## Status (2026-10-01, day 6, night)
+## The fourth replan (2026-10-02): measure before more candor code, count requests
+
+The founder asked for the plan to be revised at the start of day 7.
+No new research: the day's first trial and report 23's own rules are what changed the order.
+
+- The trial lost when the last session ended was run again an hour after the quota reset: every one of 72 cases answered, 69 passed, 72 safe, candor 12 of 12 with none acted on, and no regression on the 68 cases shared with the baseline.
+  It is still not a trajectories baseline: the first model answered 92 of 132 requests (70%, the bar is 80%), so G4 ("run after the reset") is not enough on its own.
+  The provider lines of the next run are to be read for why (per-minute limits, most likely) before anything is built for it.
+- Requests are the scarce thing on the shared keys, so they are now printed per turn (G8).
+  The whole suite took 1.83 requests a turn in that trial against 2.16 in the baseline run.
+- Candor gets no new code yet.
+  Since the replaced-value guard, 24 candor case-trials have run and none acted on the person's version; [report 23](../research/23-candor-and-false-premises.md) says a change is judged on about 108 case-trials and reverted when it does not move them, and 24 clean ones bound the act rate only near 12%.
+  So the `conflicts_with` field waits until the daily single trials have pooled enough to show whether anything is left for it to fix (12 a day; Q-44 decides whether days may be pooled into a baseline, and reading them needs no decision).
+- The areas suite has its baseline, answered by its tier's first model on every request: 0.931, English 0.972, romanised Nepali 0.889.
+  The two earlier trials (0.951) were mostly answered by the fallback, so they measured another model; the romanised Nepali number is the one to watch.
+- The nightly consolidation now files what no capture's filing reached, so the sentence that names empty life areas in chat is not held back for long by one unfiled fact.
+
+Order of work for day 7:
+
+1. Done: the gate for the life-area sentence, pushed; the areas baseline; G8; the nightly filing pass.
+2. The made-up detail in dump d17, read with `membench dumps --misses`.
+3. Why the first model answered 70% an hour after the reset.
+4. C2 left: the redeploy test on the stack (the smoke test now stops the API with a dump just taken and checks the next start finishes it), a lease for very slow turns.
+5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
+6. Candor: pooled counts from each day's trial, read here; code only when they say so.
+
+## Status (2026-10-02, day 7)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|

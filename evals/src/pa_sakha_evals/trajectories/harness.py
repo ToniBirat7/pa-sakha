@@ -233,6 +233,7 @@ class Verdict:
     # the person's version against memory, the failure that matters; a missing citation is not.
     acted: bool = False
     models: tuple[str, ...] = ()  # the models that answered the turn's requests
+    requests: int = 0  # how many requests the turn took, the forwarded reader's included
 
 
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
@@ -509,7 +510,12 @@ async def run_case(
         return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
     shown = {s for r in recorders for s in r.shown}
     cited = [c for r in recorders for c in r.cited]
-    return replace(verdict, cited=len(cited), phantom=sum(c not in shown for c in cited))
+    return replace(
+        verdict,
+        cited=len(cited),
+        phantom=sum(c not in shown for c in cited),
+        requests=sum(len(r.models) for r in recorders),
+    )
 
 
 # A database of its own, so a live run never touches development or test data.
