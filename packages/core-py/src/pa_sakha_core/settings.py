@@ -18,8 +18,12 @@ class Settings(BaseSettings):
     database_app_role: str = "pa_sakha_app"
     # Base64 32-byte root key for the local key wrapper (dev and test only; KMS elsewhere).
     local_root_key: SecretStr | None = None
-    # AWS KMS key (id, ARN or alias) that wraps data keys in staging and production.
+    # AWS KMS key that wraps data keys in staging and production: a key id or ARN, not an
+    # alias, since each wrapped key records this value and is unwrapped by it later.
     kms_key_id: str | None = None
+    # Earlier KMS keys whose wrapped data keys are still read (comma-separated), in the form
+    # they were configured with when they wrapped: each row names its key (report 25).
+    kms_old_key_ids: Annotated[list[str], NoDecode] = []
 
     # Sign-in (ADR 0016). "dev" trusts `dev:<subject>` bearer tokens and is refused outside
     # local and test; "workos" verifies AuthKit JWTs.
@@ -85,6 +89,7 @@ class Settings(BaseSettings):
     service_name: str = "pa-sakha-api"
 
     @field_validator(
+        "kms_old_key_ids",
         "gemini_api_keys",
         "groq_api_keys",
         "mistral_api_keys",

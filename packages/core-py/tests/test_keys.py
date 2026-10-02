@@ -15,7 +15,8 @@ def _settings(**overrides: object) -> Settings:
 def test_local_root_key_builds_a_working_wrapper() -> None:
     key = SecretStr(base64.b64encode(os.urandom(32)).decode())
     wrapper = create_key_wrapper(_settings(environment="test", local_root_key=key))
-    assert wrapper.unwrap(wrapper.wrap(b"k" * 32, aad=b"a"), aad=b"a") == b"k" * 32
+    wrapped = wrapper.wrap(b"k" * 32, aad=b"a")
+    assert wrapper.unwrap(wrapped, aad=b"a", key_id=wrapper.key_id) == b"k" * 32
 
 
 def test_missing_local_root_key_explains_how_to_make_one(monkeypatch: pytest.MonkeyPatch) -> None:

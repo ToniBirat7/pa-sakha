@@ -40,7 +40,11 @@ class KeyWrapper(Protocol):
 
     def wrap(self, dek: bytes, *, aad: bytes) -> bytes: ...
 
-    def unwrap(self, wrapped: bytes, *, aad: bytes) -> bytes: ...
+    def unwrap(self, wrapped: bytes, *, aad: bytes, key_id: str) -> bytes:
+        """`key_id` is the root key the row says wrapped it (`user_keys.wrapper_key_id`), not
+        the one this process wraps with: after the root key changes, old rows still name
+        the old one (report 25 section 1.5)."""
+        ...
 
 
 class LocalKeyWrapper:
@@ -64,7 +68,8 @@ class LocalKeyWrapper:
         nonce = os.urandom(_NONCE_BYTES)
         return nonce + self._aead.encrypt(nonce, dek, aad)
 
-    def unwrap(self, wrapped: bytes, *, aad: bytes) -> bytes:
+    def unwrap(self, wrapped: bytes, *, aad: bytes, key_id: str) -> bytes:
+        del key_id  # one root key in memory: a key wrapped by another fails to decrypt
         try:
             return self._aead.decrypt(wrapped[:_NONCE_BYTES], wrapped[_NONCE_BYTES:], aad)
         except Exception as exc:

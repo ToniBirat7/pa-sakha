@@ -25,7 +25,7 @@ def create_key_wrapper(settings: Settings) -> KeyWrapper:
             )
         # Region and credentials come from the standard AWS chain (the task role on ECS).
         client: KMSClient = boto3.client("kms")  # pyright: ignore[reportUnknownMemberType]
-        return KmsKeyWrapper(client, settings.kms_key_id)
+        return KmsKeyWrapper(client, settings.kms_key_id, frozenset(settings.kms_old_key_ids))
     if settings.local_root_key is None:
         raise RootKeyNotConfiguredError(
             "PA_SAKHA_LOCAL_ROOT_KEY is not set. Generate one with: "
@@ -42,10 +42,19 @@ class KmsKeyWrapper:
 
     The root key never leaves KMS. Each wrap is bound to its user and key version through KMS
     encryption context, so a wrapped key copied onto another user's row does not unwrap.
+
+    New keys are wrapped by `key_id`. A stored key is unwrapped by the KMS key its row names,
+    which must be `key_id` or one of `old_key_ids`: with a `KeyId` given, KMS refuses
+    ciphertext made under another key, so asking with the configured one would make every
+    user unreadable the day the root key changes (report 25 section 1.5). A row naming a key
+    outside the set is refused without a call: the table is not what chooses the key.
     """
 
-    def __init__(self, client: KMSClient, key_id: str) -> None:
+    def __init__(
+        self, client: KMSClient, key_id: str, old_key_ids: frozenset[str] = frozenset()
+    ) -> None:
         self._client, self._key_id = client, key_id
+        self._accepted = old_key_ids | {key_id}
 
     @property
     def key_id(self) -> str:
@@ -61,10 +70,12 @@ class KmsKeyWrapper:
         )
         return response["CiphertextBlob"]
 
-    def unwrap(self, wrapped: bytes, *, aad: bytes) -> bytes:
+    def unwrap(self, wrapped: bytes, *, aad: bytes, key_id: str) -> bytes:
+        if key_id not in self._accepted:
+            raise DecryptionError("data key wrapped by a root key this process does not accept")
         try:
             response = self._client.decrypt(
-                KeyId=self._key_id, CiphertextBlob=wrapped, EncryptionContext=_context(aad)
+                KeyId=key_id, CiphertextBlob=wrapped, EncryptionContext=_context(aad)
             )
         except ClientError as exc:
             raise DecryptionError("cannot unwrap data key") from exc

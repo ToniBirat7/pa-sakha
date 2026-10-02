@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, IndexSegment, User
+from pa_sakha_core.db.models import Fact, IndexSegment, User, UserKey
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory import retrieve as retrieval
 from pa_sakha_core.memory.gate import Candidate, FactContent
@@ -272,6 +272,21 @@ async def test_what_a_person_deletes_does_not_stay_in_a_segment(
     async with user_session(sessions, user) as db:
         await db.execute(text("DELETE FROM entities"))
     assert await _segment(sessions, user) is None
+
+
+async def test_a_segment_under_a_key_version_that_is_gone_is_not_read(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A rotation destroys the newer key version after sealing the facts again under the
+    one that stays (here: the facts never left version 1); the segment was left behind."""
+    user = await create_account(sessions, keyring)
+    await _remember(sessions, keyring, user, _fact("works at", "Himal Bank"))
+    async with user_session(sessions, user) as db:
+        await keyring.create(db, user, version=2)
+    assert await _store(sessions, keyring, user) is True  # sealed under version 2
+    async with user_session(sessions, user) as db:
+        await db.execute(delete(UserKey).where(UserKey.user_id == user, UserKey.version == 2))
+    assert await _cold(sessions, keyring, user, "where do I work") == ["Himal Bank"]
 
 
 def _snap(version: int) -> Snapshot:

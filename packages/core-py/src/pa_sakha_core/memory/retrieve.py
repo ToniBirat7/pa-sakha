@@ -43,7 +43,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core import safety
-from pa_sakha_core.crypto import DecryptionError
+from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
@@ -264,7 +264,8 @@ async def _from_segment(
         return None
     try:
         columns = await sealer.open(Columns, SEGMENTS, row.id, row.content)
-    except DecryptionError, ValidationError:  # a key that is gone, or a damaged blob
+    # A damaged blob, or a segment left under a key version that was destroyed since.
+    except DecryptionError, KeyShreddedError, ValidationError:
         return None
     dead: set[int] = set()
     if row.version != version:

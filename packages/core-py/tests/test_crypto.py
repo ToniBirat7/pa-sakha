@@ -56,9 +56,9 @@ def test_local_wrapper_round_trips_and_rejects_other_aad() -> None:
     wrapper = LocalKeyWrapper(os.urandom(32))
     dek = new_dek()
     wrapped = wrapper.wrap(dek, aad=b"user_keys|a|1")
-    assert wrapper.unwrap(wrapped, aad=b"user_keys|a|1") == dek
+    assert wrapper.unwrap(wrapped, aad=b"user_keys|a|1", key_id=wrapper.key_id) == dek
     with pytest.raises(DecryptionError):
-        wrapper.unwrap(wrapped, aad=b"user_keys|b|1")
+        wrapper.unwrap(wrapped, aad=b"user_keys|b|1", key_id=wrapper.key_id)
 
 
 def test_local_wrapper_requires_32_byte_root_key() -> None:

@@ -92,6 +92,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 41. The founder brought a key from build.nvidia.com with nine preview models and asked what it reaches, at what limits, and whether more keys are needed. [Report 27](../research/27-nvidia-api-catalog.md) answers from the trial terms, read in full, and NVIDIA's forum: one key per account reaches every hosted model; about 40 requests a minute, not raisable on the free tier; evaluation only, no production, no personal data, and NVIDIA improves its models on what it gets. So it can be an eval-only provider for synthetic data and never part of an app chain, and it gives images no private route.
 42. Nothing was tested. The session's permission layer refused to write the key into `.env` and refused every command that carried it, and that was not worked around. The probe (models, chat, tool calls, strict JSON, an image of a made-up bill, a burst to find the limit) is written and waits for the founder (Q-49). A relayed note that the key "solves" the vision tier is wrong by the terms.
 
+### What any key rotation needs first (C6, #126)
+
+43. Report 25's step zero, built. A data key is unwrapped by the root key its own row names, not by whichever key the process is configured with: before this, pointing the service at a new KMS key would have made every existing person unreadable until it was pointed back. Old root keys are listed in `PA_SAKHA_KMS_OLD_KEY_IDS`; a row naming a key outside the list is refused. Tested against a mock KMS with two keys.
+44. An index segment left under a key version that no longer exists made retrieval raise instead of reading the facts (a different error class from the one the reader caught). Reproduced by a test first, then fixed.
+45. Every sealed column is listed in `pa_sakha_core/db/sealed.py` with the row id its blobs are bound to, and a test walks the models: a binary column that is in neither the list nor the one named exception fails the suite. A re-seal job will read this list; a new sealed table can no longer be forgotten by it.
+46. Not built, and why: the check in code for a date or amount that differs from memory. Read against the cases, a hard refusal cannot tell "remind me Friday" for a booking that is on Monday from "study on the 12th" for an exam on the 15th, and the guard has no way to let a second, considered call through. It needs trials to design, and trials are what the free keys cannot carry; the NVIDIA key, once usable, is the way to afford them.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
@@ -99,7 +106,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: Q-39 to Q-42, Q-44 to Q-49, and which of the two assistants may write and push to `main`.
 - Gated and pushed since: the declaration on the write tools (74 of 78, 78 safe, one candor case acted on by a model that did not declare).
-- Resume here: the NVIDIA probe once the key is in `.env` (Q-49); the check in code for an amount or date that differs from memory; from report 25 the three small fixes any rotation needs; from report 26 the synthetic image dataset and its scorer, which call no model.
+- Resume here: the NVIDIA probe once the key is in `.env` (Q-49); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
 
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 

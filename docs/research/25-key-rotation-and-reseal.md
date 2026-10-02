@@ -201,6 +201,12 @@ Everything in this section is my recommendation unless marked.
 3. Add a registry of sealed locations in one module (table, row-id column, column label), and a test that walks `Base.metadata` for every `LargeBinary` column and fails when one is in neither the registry nor an explicit exclusion (`user_keys.wrapped_dek`).
    This test is the guard against the worst failure in section 5: a new sealed table that rotation does not know.
 
+As built, 2026-10-02: all three are in `main`.
+`KeyWrapper.unwrap` takes the row's `wrapper_key_id`; the KMS wrapper asks KMS with it after checking it against the configured key and `PA_SAKHA_KMS_OLD_KEY_IDS`, and refuses a row that names any other key.
+The row records the value the process was configured with, so `PA_SAKHA_KMS_KEY_ID` should be a key id or ARN and not an alias: an alias moved to a new key would name the wrong key for old rows.
+The segment defect of section 1.5 item 3 was reproduced by a test before the fix (a segment sealed under a version whose key row is deleted made retrieval raise).
+The registry is `pa_sakha_core/db/sealed.py`, held by `tests/test_sealed.py`.
+
 ### 4.2 Data model
 
 - Keep "current is the highest version": it is what the code does, and a committed insert is seen by every process at once, so a separate "active" pointer adds a second source of truth without removing a race (my reading of section 2.5).

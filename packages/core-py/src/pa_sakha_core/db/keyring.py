@@ -70,12 +70,14 @@ class Keyring:
     async def _unwrap(self, key: UserKey) -> bytes:
         aad = _wrap_aad(key.user_id, key.version)
         if not self._wrapper.remote:
-            return self._wrapper.unwrap(key.wrapped_dek, aad=aad)
+            return self._wrapper.unwrap(key.wrapped_dek, aad=aad, key_id=key.wrapper_key_id)
         now = self._clock()
         hit = self._cache.get((key.user_id, key.version))
         if hit is not None and hit[0] > now:
             return hit[1]
-        dek = await asyncio.to_thread(self._wrapper.unwrap, key.wrapped_dek, aad=aad)
+        dek = await asyncio.to_thread(
+            self._wrapper.unwrap, key.wrapped_dek, aad=aad, key_id=key.wrapper_key_id
+        )
         if len(self._cache) >= CACHE_LIMIT:
             self._cache = {k: v for k, v in self._cache.items() if v[0] > now}
             if len(self._cache) >= CACHE_LIMIT:
