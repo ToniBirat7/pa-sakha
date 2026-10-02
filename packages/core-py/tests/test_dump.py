@@ -21,7 +21,7 @@ from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Extraction, Fact, Item, Trust
+from pa_sakha_core.db.models import Extraction, Fact, FactVersion, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
     Replayable,
@@ -36,13 +36,20 @@ from pa_sakha_core.dump.extract import (
     sort_output,
     summary,
 )
-from pa_sakha_core.dump.schema import DumpExtraction, FactOut, TaskOut, build_prompt
+from pa_sakha_core.dump.schema import (
+    INSTRUCTIONS,
+    DumpExtraction,
+    FactOut,
+    TaskOut,
+    build_prompt,
+)
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.memory.store import Sealer, load_entities
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.store import Sealer, load_entities, prompt_hash, remember
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -196,6 +203,21 @@ async def test_a_dump_becomes_items_facts_and_people(sessions: Sessions, keyring
             for entity, content in await load_entities(Sealer(session, keyring, user), session)
         }
         facts = list(await session.scalars(select(Fact)))
+        (written,) = await session.scalars(select(FactVersion))
+        # A change made by hand, outside any model's turn, names no registry and no prompt.
+        name = FactContent(subject="me", predicate="name", value="Asha")
+        mine = await remember(
+            session, keyring, user,
+            Candidate(kind="biographical", content=name, trust="user_direct", confidence=1.0),
+            actor="user",
+        )  # fmt: skip
+        by_hand = await session.scalar(
+            select(FactVersion).where(FactVersion.fact_id == mine.fact_id)
+        )
+    # The fact's version says which registry and which instructions the model worked under.
+    assert written.registry_version == load_registry().version
+    assert written.prompt == prompt_hash(INSTRUCTIONS) and len(prompt_hash(INSTRUCTIONS)) == 16
+    assert by_hand is not None and (by_hand.registry_version, by_hand.prompt) == (None, None)
     by_title = {content.title: item for item, content in items}
     call = by_title["Call Sita didi about the flat"]
     assert call.due_at == datetime(2026, 9, 27, 3, 15, tzinfo=UTC) and call.remind_at is None

@@ -34,6 +34,7 @@ from pa_sakha_core.db.models import (
     ItemKind,
 )
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.schema import INSTRUCTIONS as EXTRACT_INSTRUCTIONS
 from pa_sakha_core.dump.schema import (
     DumpExtraction,
     FactOut,
@@ -45,7 +46,7 @@ from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
-from pa_sakha_core.memory.store import Sealer, remember, resolve_entity
+from pa_sakha_core.memory.store import Sealer, remember, resolve_entity, written_by
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
@@ -343,9 +344,10 @@ async def extract_event(
             raise
         return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
-        counts, goals = await _apply(
-            session, keyring, user_id, event_id, text, zone, run.output, open_items
-        )
+        with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS):
+            counts, goals = await _apply(
+                session, keyring, user_id, event_id, text, zone, run.output, open_items
+            )
         await _write(session, user_id, event_id, "done", None, timezone, counts)
     await propose_goals(sessions, keyring, user_id, timezone, goals)
     return Result("done", None, counts)

@@ -25,6 +25,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.areas import (
+    INSTRUCTIONS,
     Filed,
     Filing,
     filed_areas,
@@ -32,7 +33,7 @@ from pa_sakha_core.memory.areas import (
     label_backlog,
 )
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.store import Sealer, load_facts, remember
+from pa_sakha_core.memory.store import Sealer, load_facts, prompt_hash, remember
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -133,6 +134,9 @@ async def test_facts_about_the_person_are_filed_and_the_map_shows_them(
     assert lines["Work"].state == "told" and lines["Health"].state == "not_seen"
     assert lines["Faith, festivals and community"].says.startswith("1 thing you told me, which")
     assert len(labelled) == 3 and {v.actor for v in labelled} == {"system"}
+    assert {(v.registry_version, v.prompt) for v in labelled} == {
+        (load_registry().version, prompt_hash(INSTRUCTIONS))
+    }  # which registry and which filing instructions wrote the label
     assert before is not None and after is not None and after > before  # retrieval sees it
     # Nothing left to file: no second call.
     assert await label_areas(_runtime(sessions, fake), sessions, keyring, user) == 0

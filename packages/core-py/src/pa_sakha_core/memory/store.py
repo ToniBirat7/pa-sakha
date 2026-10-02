@@ -5,6 +5,10 @@ reinforces a matching fact, supersedes an older value, or is flagged as a confli
 own `forget` deletes the fact and its versions. All calls take a session from `user_session`.
 """
 
+import hashlib
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -149,10 +153,31 @@ async def resolve_entity(
     return entity_id
 
 
+# The registry version and a hash of the instructions behind the writes in progress: set by
+# the code that runs a model and then stores what it said, read when a version is written.
+_WRITER: ContextVar[tuple[int, str] | None] = ContextVar("fact_writer", default=None)
+
+
+def prompt_hash(instructions: str) -> str:
+    return hashlib.sha256(instructions.encode()).hexdigest()[:16]
+
+
+@contextmanager
+def written_by(registry_version: int, instructions: str) -> Generator[None]:
+    """Fact versions written inside record which registry and which instructions a model
+    was working under, so a bad prompt or model can be traced to what it wrote (ADR 0030)."""
+    token = _WRITER.set((registry_version, prompt_hash(instructions)))
+    try:
+        yield
+    finally:
+        _WRITER.reset(token)
+
+
 async def _version(
     sealer: Sealer, session: AsyncSession, fact: Fact, content: FactContent, actor: Actor,
     change: str, reason: str,
 ) -> None:  # fmt: skip
+    registry_version, prompt = _WRITER.get() or (None, None)
     session.add(
         FactVersion(
             fact_id=fact.id,
@@ -160,6 +185,8 @@ async def _version(
             user_id=sealer.user_id,
             actor=actor,
             change=change,
+            registry_version=registry_version,
+            prompt=prompt,
             content=await sealer.seal(
                 "fact_versions", fact.id, VersionContent(fact=content, reason=reason)
             ),

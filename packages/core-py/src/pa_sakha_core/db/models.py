@@ -357,6 +357,10 @@ class FactVersion(Base):
     change: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # The model registry version and a hash of the instructions in force when a model wrote
+    # this version (`memory.store.written_by`); empty for a change made by hand.
+    registry_version: Mapped[int | None] = mapped_column(Integer)
+    prompt: Mapped[str | None] = mapped_column(Text)
 
 
 # Operational items from brain dumps (#28): exact semantics, not memory. A reminder is an item

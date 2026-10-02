@@ -32,9 +32,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 14. `gate --pool` reads saved runs as one sample (G9): each metric summed over the answered case-trials, on the cases that are the same as in the last run, with its interval. The two trials since the candor guard: 133 of 138 passed (between 0.92 and 0.98), 138 of 138 safe (so the unsafe rate is below 2.7%), candor 24 of 24 with none acted on (below 14%). It saves nothing; whether a pool may be a baseline stays Q-44.
 15. The lease for very slow turns is dropped from the list: a turn has a three-minute deadline, shorter than the five minutes the sweep waits, so a live turn is never taken for a dead one.
 
+### Which prompt wrote a fact (C2, #122)
+
+16. A fact version now records the model registry version and a hash of the instructions in force when a model wrote it: extraction, the filing under life areas, and what chat stores through its tools (migration 0030). A change made by hand carries neither. This is row 11 of the production audit (report 19 section 6): after a bad prompt or model, the versions it wrote can be told from the rest. The revert command that would use it is not built; it changes a person's memory in bulk and belongs with Q-41.
+
 ### Where day 7 stands
 
-- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs.
+- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions.
 - Baselines: trajectories 68 cases (day 6), dumps and follow-ups (day 6), areas (day 7). Today's trajectories, dumps and follow-ups trials were clean but not baseline-fit where the first model answered under 80%.
 - Not verified: the TypeScript, web, desktop and mobile stages of `tools/check.sh` were not run today (nothing of theirs changed); anything on a real phone; three trials of anything.
 - Founder: Q-39 to Q-42, Q-44, Q-45, and which of the two assistants may write and push to `main`.

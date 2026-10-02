@@ -40,7 +40,7 @@ from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS
 from pa_sakha_core.memory.pages import CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
-from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.memory.store import Sealer, written_by
 from pa_sakha_core.questions import ask_tool
 from pa_sakha_core.safety import (
     crisis_message,
@@ -677,16 +677,19 @@ async def take_turn(
         complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
         gaps = not_told(areas, complete)
         prompt = _context(local_now, core, hits, items, earlier, handles, text, goal_lines, gaps)
+        # What the model stores through its tools in this turn is marked as written under
+        # these instructions and this registry (ADR 0030).
         async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
-            run = await runtime.run(
-                agent,
-                prompt,
-                user_id=user_id,
-                tier=CHAT_TIER,
-                intimate=intimate,
-                # Crisis turns are never kept for debugging, even when the user shares (#70).
-                capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
-            )
+            with written_by(runtime.registry.version, INSTRUCTIONS):
+                run = await runtime.run(
+                    agent,
+                    prompt,
+                    user_id=user_id,
+                    tier=CHAT_TIER,
+                    intimate=intimate,
+                    # Crisis turns are never kept for debugging, even when the user shares (#70).
+                    capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
+                )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)
     except NoZdrRouteError:

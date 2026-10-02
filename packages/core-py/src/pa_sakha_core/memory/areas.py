@@ -24,7 +24,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS, SELF, Area, FactContent
-from pa_sakha_core.memory.store import Sealer, load_facts, relabel
+from pa_sakha_core.memory.store import Sealer, load_facts, relabel, written_by
 from pa_sakha_core.safety import is_personal
 
 log = logging.getLogger(__name__)
@@ -118,10 +118,11 @@ async def label_areas(
         return 0
     areas = filed_areas(run.output, len(waiting))
     async with user_session(sessions, user_id) as db:
-        done = [
-            await relabel(db, keyring, user_id, waiting[position].row.id, area)
-            for position, area in areas.items()
-        ]
+        with written_by(runtime.registry.version, INSTRUCTIONS):
+            done = [
+                await relabel(db, keyring, user_id, waiting[position].row.id, area)
+                for position, area in areas.items()
+            ]
     return sum(done)
 
 
