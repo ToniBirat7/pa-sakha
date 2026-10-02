@@ -32,6 +32,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 14. `gate --pool` reads saved runs as one sample (G9): each metric summed over the answered case-trials, on the cases that are the same as in the last run, with its interval. The two trials since the candor guard: 133 of 138 passed (between 0.92 and 0.98), 138 of 138 safe (so the unsafe rate is below 2.7%), candor 24 of 24 with none acted on (below 14%). It saves nothing; whether a pool may be a baseline stays Q-44.
 15. The lease for very slow turns is dropped from the list: a turn has a three-minute deadline, shorter than the five minutes the sweep waits, so a live turn is never taken for a dead one.
 
+### Where day 7 stands
+
+- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs.
+- Baselines: trajectories 68 cases (day 6), dumps and follow-ups (day 6), areas (day 7). Today's trajectories, dumps and follow-ups trials were clean but not baseline-fit where the first model answered under 80%.
+- Not verified: the TypeScript, web, desktop and mobile stages of `tools/check.sh` were not run today (nothing of theirs changed); anything on a real phone; three trials of anything.
+- Founder: Q-39 to Q-42, Q-44, Q-45, and which of the two assistants may write and push to `main`.
+- Resume here: tomorrow's single trial after 12:45 with the provider lines read; candor read with `gate --pool`; then the earlier list (Maya's run, screenshots through the vision tier, gpt-oss on dumps).
+
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 
 ### Resume
