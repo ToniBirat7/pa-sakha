@@ -14,6 +14,17 @@ py=(packages services evals tools/license-check tools/openapi tools/docs-check c
 
 step() { printf '\n== %s\n' "$*"; }
 
+# Weight budgets (report 28): what a client downloads may not grow unseen.
+# Raise a limit in the same change that needs it, with the reason in its message.
+WEB_JS_GZIP=110000      # bytes of JavaScript, gzipped; 81,793 on 2026-10-02
+DESKTOP_JS_GZIP=95000   # the pill's page; 74,241 on 2026-10-02
+ANDROID_BUNDLE=3500000  # Hermes bytecode; 2,939,120 on 2026-10-02
+
+within() {  # within <what> <limit> <bytes>
+  printf '%s: %s bytes (limit %s)\n' "$1" "$3" "$2"
+  [[ $3 -le $2 ]] || { echo "$1 is over its budget" >&2; exit 1; }
+}
+
 docs() {
   step docs
   python3 tools/docs-check/check_docs.py
@@ -37,6 +48,8 @@ typescript() {
   pnpm test
   pnpm generate:api
   git diff --exit-code packages/ts-core/openapi.json packages/ts-core/src/schema.ts
+  pnpm --filter @pa-sakha/web build
+  within "web JavaScript" "$WEB_JS_GZIP" "$(gzip -9 -c apps/web/dist/assets/*.js | wc -c)"
   python3 tools/license-check/check_licenses.py node
 }
 
@@ -48,6 +61,7 @@ web() {
 desktop() {
   step desktop
   pnpm --filter @pa-sakha/desktop build
+  within "pill JavaScript" "$DESKTOP_JS_GZIP" "$(gzip -9 -c apps/desktop/dist/assets/*.js | wc -c)"
   (
     cd apps/desktop/src-tauri
     cargo fmt --check
@@ -68,6 +82,7 @@ mobile() {
   out=$(mktemp -d)
   trap 'rm -rf "$out" apps/mobile/.expo' RETURN
   (cd apps/mobile && CI=1 pnpm exec expo export --platform android --output-dir "$out")
+  within "android bundle" "$ANDROID_BUNDLE" "$(cat "$out"/_expo/static/js/android/*.hbc | wc -c)"
 }
 
 stack() {
