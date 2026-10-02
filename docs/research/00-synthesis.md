@@ -159,6 +159,22 @@ Checked by hand (2026-10-02):
 
 Not verified by anyone: published context sizes and image limits, how any of these models reads Nepali, and whether the slow preview models are slow at other hours; each probe was one request.
 
+## Light, fast, and failing over (2026-10-02, evening)
+
+Input: [28 weight, latency and fault tolerance](28-weight-latency-and-fault-tolerance.md), written when the founder asked for low memory, low latency, light clients and a proven, fault-tolerant system.
+Method: the repository was measured first, then primary sources were read for what the numbers raised.
+
+1. The clients are light where measurable: web 82 kB of script gzipped, the pill's page 74 kB and its binary 13 MB, the Android bundle 2.9 MB ([28 section 2](28-weight-latency-and-fault-tolerance.md)).
+2. The server was heavy for no reason: 232 MB to import, a fifth of it SDKs for providers with no key; now 186 MB ([28 section 3.3](28-weight-latency-and-fault-tolerance.md)).
+3. The worst finding was a fault, not a weight: the provider SDKs retried by themselves, so a hung endpoint cost three timeouts and a turn could not fail over inside its deadline; reproduced and fixed ([28 section 3.1](28-weight-latency-and-fault-tolerance.md)).
+4. No chat turn's time has been measured in the app, so latency work starts with a measurement ([28 section 2.3](28-weight-latency-and-fault-tolerance.md)).
+5. Streaming shows the first words sooner and shortens nothing; here it must not show text before the crisis flag, and the turn must outlive its connection ([28 section 4](28-weight-latency-and-fault-tolerance.md)).
+6. The pill's idle memory is the system webview's, measurable only on Windows; a hidden window that dies after about 50 minutes is a reported Tauri fault to test first ([28 section 5](28-weight-latency-and-fault-tolerance.md)).
+7. Tauri cannot build the Store package A-42 chose; it is made with Microsoft's own tool ([28 section 5](28-weight-latency-and-fault-tolerance.md)).
+8. On phone and web the gaps are offline and waiting behaviour: no capture queue, a poll every 5 s for up to 35 minutes ([28 sections 6 and 7](28-weight-latency-and-fault-tolerance.md)).
+
+Verified by hand: the SDK retry defaults in the installed packages and the Pydantic AI page that names them; the two Tauri issues; Tauri's size guide; the load balancer's idle timeout; Play's thresholds; the poll constants in both clients.
+
 ## Reports
 
 | # | Report | One-line takeaway |
@@ -190,6 +206,7 @@ Not verified by anyone: published context sizes and image limits, how any of the
 | 25 | [Key rotation and re-seal](25-key-rotation-and-reseal.md) | What rotation means for per-user sealed data, what the cloud's rotation does not do, where sealed content lives, a re-seal that can be interrupted, and what would break today |
 | 26 | [Images and the vision tier](26-images-and-the-vision-tier.md) | What a planner needs from a bill, a form or a screenshot; reading by model, by OCR or both; instructions hidden in images; which endpoints take images; a synthetic documents suite |
 | 27 | [The NVIDIA API catalog](27-nvidia-api-catalog.md) | One key reaches every hosted model at about 40 requests a minute per account; trial terms allow evaluation only and let NVIDIA improve its models on what it gets, so it is an eval-only provider for synthetic data; four of the nine named preview models did not answer in two minutes, and it serves the `gpt-oss-20b` the app already runs |
+| 28 | [Weight, latency and fault tolerance](28-weight-latency-and-fault-tolerance.md) | Clients are light; the server carried unused SDKs; a hung endpoint cost three timeouts (fixed); no turn has been timed; streaming and the pill on Windows are the open designs |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

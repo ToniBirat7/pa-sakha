@@ -1,0 +1,257 @@
+# 28 - Weight, latency and fault tolerance: measured, then researched
+
+Written: 2026-10-02.
+Scope: how much memory, download and time the server and the three clients cost today, where a turn loses time or fails badly, and what to change, in order.
+Read first: [report 19](19-agent-state-and-production.md), [report 20](20-client-software-2026.md), [report 24](24-interrupted-turns-and-repeated-effects.md), [ADR 0030](../adr/0030-turn-state-that-survives.md), [ADR 0031](../adr/0031-client-software-one-inbox.md).
+The founder asked for low memory, low latency, a light desktop, web and phone client, and a system that is fault tolerant, tested and proven.
+Method: measure this repository first, then read primary sources for what the measurements raise.
+Each claim is marked "measured" (on the development machine, Linux, 2026-10-02), "code" (a path), "sourced" (a link, opened 2026-10-02) or "my reading".
+Three research agents read the sources; the pages marked "opened again" were read a second time by the author, the others were not.
+Plain hyphens only; one sentence per line.
+
+## 0. Summary
+
+1. The clients are already light where it could be measured: the web app is one 82 kB script (gzipped), the pill's page 74 kB, the Android bundle 2.9 MB, the pill's release binary 13 MB, and 9 MB once built for size (section 2).
+2. The server was not: the API process took 232 MB and 2.7 s to import, a fifth of it SDKs for providers it had no key for (section 3.3).
+   Fixed the same day: 186 MB and 1.8 s.
+3. The worst fault found is in failing over, not in weight.
+   A provider's SDK retried a failed request twice by itself, so an endpoint that hung for its 60 second timeout was asked for three minutes, a chat turn's whole deadline, before the chain moved on (section 3.1).
+   Reproduced against a silent local server (three requests where one was meant) and fixed the same day.
+4. Every turn built a new HTTP client per key per endpoint, so no connection outlived its turn; now one client serves the process (section 3.2).
+5. No time of a real chat turn had ever been measured; the figures in the pasted report ("2.0 to 4.5 seconds") have no run behind them (section 2.3).
+   Measured now with a stand-in model that answers at once: a turn costs 62 ms outside the model (p95 72 ms), 27 database statements on 6 connections.
+   So the model is nearly all of a turn's time, and merging database sessions is worth little.
+6. Streaming is the one change that makes a turn feel faster, and it is the riskiest: the reply would be shown before the crisis flag is known, memory handles would show raw, and a turn run inside the stream dies with the connection (section 4).
+7. The pill's idle memory on Windows is the system webview's process group, which nothing in this repository can measure; the options are known and need one hour on a Windows machine (section 5).
+8. On the phone and the web the gaps are in what happens offline and while waiting, not in size: no capture queue, a poll every 5 seconds for up to 35 minutes, every tab refetched on every visit (sections 6 and 7).
+9. Budgets now fail the local gate when a client grows (section 8); the order of work is section 9.
+
+## 1. How to read the numbers
+
+- Measured numbers come from one machine and one run each unless a count is given; they are baselines to hold, not benchmarks.
+- A Linux measurement of the pill says nothing about WebView2 on Windows.
+- A request time on a free endpoint in an eval includes waiting for a rate-limited key, so it is not what a user of a paid route would see.
+
+## 2. What was measured
+
+### 2.1 Server
+
+| What | Value | How |
+|---|---|---|
+| API process after import, before the change | 232 MB resident, 2.7 s, 4,771 modules | `import pa_sakha_api.app`, three runs |
+| The same after section 3.3 | 186 MB, 1.8 s, 3,146 modules | three runs |
+| Anthropic's SDK alone | 55 MB, 0.6 s, 1,500 modules | imported in a bare interpreter |
+| Google's SDK alone | 45 MB, 0.3 s | same |
+| WorkOS's SDK alone | 43 MB, 0.4 s | same; needed for sign-in |
+| DBOS alone | 61 MB, 0.3 s | same; needed for workflows |
+| A chat turn outside the model, 2,000 facts, memory warm | p50 62 ms, p95 72 ms; 26.8 statements on 6.0 connections a turn | `pa_sakha_evals.latency`, 60 turns, a stand-in model that answers at once, one request and no tool; local Postgres |
+| Retrieval at 2,000 facts | warm p95 12 ms; cold 40 ms from the sealed segment | `pa_sakha_evals.latency` |
+| Retrieval at 20,000 facts | warm p95 39 ms; cold 141 ms from the segment | same; the bar is 150 ms |
+
+Sizes of single imports overlap (they share dependencies), so they do not add up.
+
+### 2.2 Clients
+
+| What | Value | How |
+|---|---|---|
+| Web app JavaScript | 266 kB, 81.8 kB gzipped, one chunk, 44 modules | `vite build` |
+| Web app CSS | 7.6 kB, 1.8 kB gzipped | same |
+| Pill page JavaScript | 244 kB, 74.2 kB gzipped | `vite build` in `apps/desktop` |
+| Pill release binary, Linux | 13 MB, stripped, with link-time optimisation; 9.0 MB with `opt-level = "s"` | `cargo build --release`, both ways |
+| Android JavaScript bundle | 2.94 MB of Hermes bytecode | `expo export --platform android` |
+
+### 2.3 What has not been measured
+
+- The time of a chat turn in the app end to end, with a real model on the route a person's words take: the development database holds no model attempt from the last 24 hours, and no eval times a turn.
+  Its share outside the model is measured (section 2.1); a hosted database adds a network round trip to each of about 50 exchanges (27 statements, and a begin, a setting and a commit on each of 6 connections).
+- The time of one request, as the eval runs record it, is a p95 by tier on free endpoints with key waits included: 22 to 63 seconds across the day's trajectory trials.
+  That is the eval's patience, not the app's speed.
+- The pill on Windows: idle memory, time from shortcut to visible, installer size.
+- The Android app: download size, installed size, cold start, memory.
+- The web app on a slow phone and network.
+
+### 2.4 One model, two speeds in a day
+
+NVIDIA's `nemotron-3-super` answered a simple request in 0.8 s in the afternoon ([report 27 section 6.2](27-nvidia-api-catalog.md)).
+In the evening the same endpoint took 46 s a request on the dumps suite: 48 requests, 2,214 s, every one answered by it, precision 0.919 and recall 0.926, facts grounded 45 of 45 (run 20261002T150828Z).
+So its quality on dumps matches the baseline (0.924) and its speed depends on the hour; an eval that leads with it needs the patience of a batch job.
+
+## 3. The server: what the code does
+
+### 3.1 A hang cost three timeouts (fixed)
+
+- Code: `llm/router.py` built provider clients with the SDKs' defaults, and the OpenAI and Anthropic SDKs retry twice (`DEFAULT_MAX_RETRIES = 2` in both packages as installed).
+- Sourced, opened again: "The provider SDKs on which Models are based (like OpenAI, Anthropic, etc.) often have built-in retry logic that can delay the `FallbackModel` from activating", and the remedy is `max_retries=0` on a custom client ([Pydantic AI, models overview](https://pydantic.dev/docs/ai/models/overview/)).
+- Effect on a hang: three attempts of `timeout_s` each, so 180 s for a 60 s endpoint, which is `chat.TURN_DEADLINE`; the fallback was never reached inside a turn.
+- Effect on a 429: the SDK asked the same key again, with backoff, before `KeyPool` could rest it and move to the next key.
+- Seen live the same evening: a ping of the NVIDIA endpoints produced no line in 400 s.
+- Reproduced: a local server that accepts a request and says nothing received three requests; one that answers 429 received three.
+- Fixed: the SDK clients are built with no retries (Google's SDK retries only when given options, read in `google/genai/_api_client.py`); failing over stays with the key pool and the chain.
+  Tests: `test_an_endpoint_that_hangs_is_asked_once_then_the_chain_moves_on`, `test_a_rate_limited_key_rests_after_one_request`.
+- The paid registry named no timeout, so its endpoints had the library's ten minutes; each now names one, and a test holds both registries to at most 180 s.
+
+### 3.2 A new client for every turn (fixed)
+
+- Code: `LlmRuntime.run` asks the router for the tier's model on every run, and the builder made a provider, an SDK client and an HTTP client per key per endpoint each time; Pydantic AI closes a client it made itself when the run ends.
+- So the first request of every turn paid a new TCP and TLS handshake, and with 42 free Gemini keys an eval process built 42 Google clients per run (about 18 ms and 1.5 MB each, measured by the agent, not again by the author).
+- Fixed: one HTTP client for the process (idle connections kept 60 s) and one SDK client per key, kept by the builder.
+  Test: `test_what_is_costly_is_made_once_for_the_process`.
+- Not measured: the time a handshake costs from Kathmandu or from the hosting region.
+
+### 3.3 SDKs for providers with no key (fixed)
+
+- Code: `router.py` imported the Anthropic, Google, DeepSeek and TypeSafe model classes at the top, whatever keys existed.
+- Fixed: a provider's SDK is imported when its first endpoint is built.
+  A process with only Groq, Mistral or NVIDIA endpoints carries the OpenAI SDK alone: 46 MB and 0.9 s less (section 2.1).
+  Test: `test_a_process_carries_only_the_sdks_of_providers_it_builds`.
+- In production with every paid provider keyed the saving is smaller, since each SDK loads on first use.
+- Python 3.15 makes this one keyword (`lazy import`, [PEP 810](https://peps.python.org/pep-0810/)); the project is on 3.14.
+
+### 3.4 Open in the server
+
+| Finding | Evidence | Size of the gain |
+|---|---|---|
+| A plain turn takes 6 connections in a row inside `take_turn` (the API route adds its own) and 27 statements; three sessions hold a single lookup | Measured (section 2.1); the agent's count by reading was 10 sessions and about 65 round trips with the route included | 62 ms locally in all; tens of milliseconds more on a hosted database. Small next to the model |
+| `Agent(...)` and 13 tool schemas are rebuilt per turn | Code: `chat.py` | Inside the 62 ms |
+| No connection is held across the model call | Code: the context session closes before `runtime.run` | Good as it is |
+| Keep-alive is 5 s (uvicorn's default), below a load balancer's 60 s | Code: `api/__main__.py`; sourced, opened again: AWS recommends the application's idle timeout be larger than the load balancer's, or the balancer may answer 502 ([ALB attributes](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)) | Removes a class of rare 502 |
+| Shutdown drains for 20 s; a turn may run 180 s | Code; ECS allows a stop timeout up to 120 s ([task definition parameters](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html)) | Fewer turns cut by a deploy; the sweep already answers the rest late |
+| The pool waits 30 s when exhausted (SQLAlchemy's default, 5 plus 10 connections); DBOS holds its own pool of up to 20 | Code: `db/session.py` sets only `pool_pre_ping` | Shedding with a 503 after 2 to 3 s instead of queueing |
+| Only keys rested; an endpoint that timed out again and again was asked again by every turn, and a timeout from an OpenAI-compatible endpoint was not recorded as an attempt | Code: `llm/keys.py` rested on 429 and 401 to 403 only | Built 2026-10-02: after two requests in a row with no answer the endpoint rests five minutes, the chain passes it at once, and the first request after the rest is the probe; a fast error such as 503 is an answer and does not count |
+| A streamed request never switches keys and records no attempt | Code: `RotatingModel.request_stream` | Must be fixed before C5 |
+
+Not recommended: more than one worker per container ([FastAPI, containers](https://fastapi.tiangolo.com/deployment/docker/)), the free-threaded build (no gain for one I/O loop, and it uses more memory, [Python 3.14 how-to](https://docs.python.org/3.14/howto/free-threading-python.html)), hedged requests (each hedge spends shared quota), HTTP/2 to providers (no measured gain found).
+
+## 4. Streaming a turn (C5): what the documents say, and what it means here
+
+- Sourced: for a turn with tools the documented ways are `run_stream_events()` or `run(event_stream_handler=...)`; `run_stream` treats the first matching output as final ([Pydantic AI, agents](https://pydantic.dev/docs/ai/core-concepts/agent/)).
+- Sourced, opened again: "For streaming requests (`agent.run_stream()`), only exception-based fallback is supported" ([models overview](https://pydantic.dev/docs/ai/models/overview/)).
+- Sourced: FastAPI has server-sent events built in since 0.135, with a ping every 15 s and the header that stops nginx from buffering ([FastAPI, server-sent events](https://fastapi.tiangolo.com/tutorial/server-sent-events/)); the installed version is 0.141.
+- Code: Starlette cancels a streaming generator when the client disconnects, so a turn run inside the stream would die with the connection; today's plain request does not.
+- Sourced: the documented pattern for surviving a drop is a response that keeps running in the background, events with sequence numbers, and a client that resumes after the last one it saw ([OpenAI, background mode](https://developers.openai.com/api/docs/guides/background)).
+
+What it means for this codebase (my reading, code named):
+
+1. The turn must run as its own task that the stream only watches, with the stored reply as the fallback when the stream is lost; the client id lookup of ADR 0030 already gives that fallback.
+2. `ChatReply` has `reply` before `risk`, so streamed text would be shown before the crisis flag is known; the order must change, or text is held until the flag has arrived.
+3. Memory handles are rendered at the end of the turn; streamed text would show them raw.
+4. Groq's strict output can be neither streamed nor combined with tools ([report 19 section 3.5](19-agent-state-and-production.md)), so the intimate route streams plain text or not at all.
+5. `request_stream` needs key rotation and attempt records first (section 3.4).
+
+Streaming does not shorten a turn; it shows the first words sooner.
+The vendor's own guide calls it "the single most effective approach" for perceived latency and gives no number ([OpenAI, latency optimisation](https://developers.openai.com/api/docs/guides/latency-optimization)).
+
+## 5. The desktop pill
+
+As built: Tauri 2.12, one window made at start and kept hidden, a tray icon, a global shortcut, start at login; release profile with `lto`, `codegen-units = 1` and `strip`.
+
+- Sourced: a WebView2 app runs a group of processes (browser, renderer, GPU and helpers) for as long as any webview exists ([WebView2 process model](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-model)); Microsoft publishes no memory figure.
+- So idle memory is the Rust process plus that group, and the Rust side (13 MB of binary) is not where the weight is.
+- Sourced: the webview can be told to target low memory while hidden, or be suspended when not visible ([MemoryUsageTargetLevel](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2.memoryusagetargetlevel), [TrySuspendAsync](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2.trysuspendasync)); Tauri exposes neither directly, only the raw controller through `with_webview`.
+- Third-party measurements on other Tauri apps, not ours: a low-memory target cut the working set from 435 MB to 106 MB one minute after hiding but made no difference after four minutes, because WebView2 trims a hidden app by itself ([Carrier pull request 309](https://github.com/kristofferR/Carrier/pull/309)); committed memory did not change.
+- Sourced, opened again: with every window hidden, the webviews of a Tauri app on Windows 10 and 11 died after about 50 minutes and the window could not be shown again; the report is closed as an upstream problem with no fix named ([Tauri issue 14088](https://github.com/tauri-apps/tauri/issues/14088), Tauri 2.8.3).
+  The pill keeps its only window hidden all day, so this must be tested on 2.12 before anything else.
+- The alternative: destroy the window after some idle minutes and make it again on the shortcut.
+  Tauri supports making and destroying windows at run time (from an async context on Windows, [WebviewWindowBuilder](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindowBuilder.html)); when the last webview closes its process group exits ([process-related events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events)).
+  The cost is a cold show after a long idle, which Microsoft calls "a noticeable delay" without a number ([WebView2 performance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/performance)).
+  Raycast's Windows app made the same trade ([Raycast, technical deep dive](https://www.raycast.com/blog/a-technical-deep-dive-into-the-new-raycast), vendor).
+- Size: sourced, opened again, Tauri's size guide adds `opt-level = "s"` and `panic = "abort"` to what the repository has, and `removeUnusedCommands` from Tauri 2.4 ([Tauri, app size](https://v2.tauri.app/concept/size/)).
+  Measured on Linux: `opt-level = "s"` takes the binary from 13 MB to 9.0 MB, and it is now set; the Rust side sends requests and reads files, so speed is not what it needs.
+  `panic = "abort"` turns any panic into the death of a process that starts only at login, so it is not taken.
+- The Evergreen WebView2 runtime is on every Windows 11 machine, so the installer carries no browser ([Evergreen and fixed version](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/evergreen-vs-fixed-version)).
+- Store package: sourced, opened again, Tauri has no MSIX bundler; the request has been open since 2022-08-01 ([Tauri issue 4818](https://github.com/tauri-apps/tauri/issues/4818)).
+  A-42 chose the Store, so the package is made outside Tauri: Microsoft's own `makeappx`, or a community tool.
+  Inside a package, start at login is a `windows.startupTask` in the manifest, not the registry key the autostart plugin writes ([StartupTask](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptask)); whether the plugin's key works inside a package was not confirmed.
+- Faults: a webview process that dies raises `ProcessFailed` and the control must be made again ([process-related events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events)); Tauri does not surface the event.
+  A capture typed into the pill should be written to disk by the Rust side before any network call, since the webview is the part that can die; the single-instance plugin is not installed, so a second start makes a second pill.
+
+## 6. The web app
+
+Code, read by an agent and spot-checked by the author:
+
+- Runtime dependencies are React, the shared components and one small fetch wrapper; no router, state or data library.
+- No font is downloaded: the tokens name Inter and Noto families with no `@font-face`, so they resolve only where installed and the page looks different from machine to machine.
+  Android ships Noto Sans Devanagari as a system font, so Nepali text needs no download there.
+- No manifest and no service worker: not installable, nothing shown offline.
+- Every page fetches on mount with no cache: Today sends five requests, Memory four, Chat three, again on every visit.
+- While a reply is awaited, the chat reloads three endpoints every 5 s for up to 35 minutes, hidden tab or not (`LOOK_EVERY_MS`, `WAIT_MS` in `Chat.tsx`, checked by the author): up to about 1,260 requests for one held reply, and the phone does the same.
+- The gate tested the dev server only; the production build was never built or measured (it is now, section 8).
+
+Targets from the sources: Core Web Vitals at the 75th percentile are 2.5 s to largest paint, 200 ms to next paint, 0.1 layout shift ([web.dev, vitals](https://web.dev/articles/vitals)); one engineer's 2026 budget for a mid-range Android phone on a 9 Mbps link is about 0.3 MiB of compressed JavaScript for a light page ([Performance inequality gap 2026](https://infrequently.org/2025/11/performance-inequality-gap-2026/), an individual's post, not a standard).
+The app is at a quarter of that.
+
+## 7. The Android app
+
+Code, read by an agent:
+
+- Hermes and the New Architecture are on by default in Expo 57; nothing sets release options, so all four ABIs are built, and R8 and resource shrinking are off ([expo-build-properties](https://docs.expo.dev/versions/latest/sdk/build-properties/) has the switches).
+- Every screen is a `ScrollView` over a mapped list, which renders every row at once ([React Native, ScrollView](https://reactnative.dev/docs/scrollview)); a long chat will cost memory and first paint.
+- Nothing is kept locally but the refresh token and the device id; tabs remount and refetch on every switch.
+- There is no offline queue: a capture is retried once after 800 ms and then stays in the box, and its client id lives only in memory, so it does not survive the app being killed.
+  ADR 0031 already decides the sealed queue; it is not built.
+- Text shared from another app is held in memory in the native module and is lost if the process dies before the app takes it.
+
+From the sources:
+
+- Sourced, opened again: Play's thresholds are a user-perceived crash rate of 1.09% and an ANR rate of 0.47%, over 28 days, and above them an app may lose visibility; memory limits (2.00 GB in the foreground on a 4 GB phone) count from February 2027 ([Android vitals](https://developer.android.com/topic/performance/vitals)).
+- Start is flagged as slow at 5 s cold, 2 s warm, 1.5 s hot ([launch time](https://developer.android.com/google/play/vitals/launch-time)).
+- Background work through Expo is `expo-background-task` on WorkManager: at least 15 minutes apart, and after the user kills the app its behaviour "varies by device manufacturer" ([expo-background-task](https://docs.expo.dev/versions/latest/sdk/background-task/)).
+  So the queue is flushed on open and when the network returns; background work is a backstop.
+- The Play Store takes an app bundle and serves each device its own split, so the only true size is the store's ([Expo, app size](https://docs.expo.dev/distribution/app-size/)).
+
+## 8. Budgets
+
+A budget is a number the gate or a named measurement holds; a target is one still to be measured.
+
+| What | Now | Budget or target | Held by |
+|---|---|---|---|
+| Web JavaScript, gzipped | 81.8 kB | 110 kB | `tools/check.sh typescript`, built 2026-10-02 |
+| Pill page JavaScript, gzipped | 74.2 kB | 95 kB | `tools/check.sh desktop` |
+| Android bundle | 2.94 MB | 3.5 MB | `tools/check.sh mobile` |
+| SDKs of providers without endpoints | not imported | not imported | a test |
+| A hung endpoint | one attempt | one attempt | a test |
+| Every endpoint's timeout | at most 180 s | at most the turn deadline | a test |
+| Retrieval, warm p95 at 20,000 facts | 39 ms | 150 ms | `pa_sakha_evals.latency` |
+| API process after import | 186 MB | target 200 MB; a 1 GB task | to be added to the stack smoke test |
+| A turn's time outside the model | p95 72 ms | target 100 ms p95 | `pa_sakha_evals.latency` |
+| Database statements in a plain turn | 26.8 on 6 connections | at most 30 on 6 | a test |
+| First text of a reply | the whole turn | target 1.5 s once streamed | C5 |
+| Pill idle memory on Windows | not measured | to be set after measuring | a Windows machine |
+| Shortcut to visible | not measured | target 150 ms warm | a Windows machine |
+| Android cold start | not measured | target 2 s on a 2 GB emulator | `droid.sh`, P10 |
+| Android download size | not measured | to be set after the first release build | `bundletool` |
+
+## 9. Order of work
+
+Ranked by what a user loses today, then by cost.
+P1 to P3 are done and P6 is built; P4, P5 and P7 are small and inside what A-29 already allows; P8 is C5; P9 to P11 are surface work that the plan holds until the brain gate unless the founder moves it.
+
+| # | Step | Gain | Cost | State |
+|---|---|---|---|---|
+| P1 | SDK retries off, one HTTP client, SDKs on first use, timeouts on paid endpoints | A hang costs one timeout, not three; no handshake per turn; 46 MB | Small | Done 2026-10-02, gated on one trajectories trial |
+| P2 | Weight budgets in the local gate | Growth is seen | Small | Done 2026-10-02 |
+| P3 | The chat poll backs off (5 s growing to 60 s) and stops while the page or app is hidden, both clients | About 420 looks of three requests each per held reply down to about 40 | Small | Done 2026-10-02 |
+| P4 | Time a turn with a model that answers at once; then merge the single-lookup sessions and keep what is immutable | A measured number; fewer round trips | Small | Measured and held by a test 2026-10-02; merging waits, since 62 ms is small next to the model |
+| P5 | Keep-alive above the proxy's idle time, a short pool wait mapped to 503, a longer drain | No 502 race, load shed instead of queued | Small | Keep-alive done 2026-10-02; the rest next |
+| P6 | An endpoint rests after two requests in a row with no answer, with one probe to wake it | A silent endpoint costs one turn in five minutes its timeout, not every turn | Small | Built 2026-10-02 with unit tests; its own live trial is still owed |
+| P7 | Offline capture queue on the phone and in the pill's Rust side, the client id stored with each entry (ADR 0031) | No capture lost offline or on a kill | Medium | After P3 |
+| P8 | Streamed turns as a task the stream watches (C5, section 4) | First words in about a second | Large, high risk | After P4 to P6 |
+| P9 | Pill: test the hidden window over two hours on Tauri 2.12, then idle teardown or suspend, `ProcessFailed` handling, single instance | Idle memory, no dead pill | Medium | Needs a Windows machine; `opt-level = "s"` done 2026-10-02 |
+| P10 | Android: release settings (R8, resource shrinking, two ABIs), chat as a lazy list, a cold-start measure | Download size, memory on long chats | Small to medium | Surface work |
+| P11 | Web: manifest and a shell-caching service worker, fonts named honestly, last-known Today shown while loading | Installable, opens offline | Medium | Surface work |
+
+## 10. Not verified
+
+- Every number in section 5 that is not ours: nothing here was run on Windows.
+- Whether Tauri's `hide()` sets the webview controller to not visible, which suspend requires.
+- The gain from a kept connection, from merged sessions and from brotli sidecar files: none was timed.
+- The Android figures (cold start, sizes) and anything on a real slow network in Nepal.
+- Pages read by an agent and not opened again by the author: the Microsoft WebView2 and Store pages, the Expo and React Native pages, web.dev, the FastAPI pages, the ECS page.
+- The agents could not reach three sources (AWS Builders' Library, the Communications of the ACM page of "The Tail at Scale", Lighthouse's throttling page).
+
+## 11. For the founder
+
+1. Nothing here needs a decision to continue: P4 to P7 are inside A-29.
+2. One hour on a Windows machine decides the pill's design (P9): memory at 1, 5 and 30 minutes hidden, shortcut to visible, and whether the pill is still alive after two hours hidden.
+3. Surface work (P9 to P11) waits behind the brain gate by the plan of 2026-09-29; say so if it should move up.
+4. The Store package (A-42) cannot come from Tauri itself; the default is Microsoft's `makeappx` with a hand-written manifest, which adds no dependency.

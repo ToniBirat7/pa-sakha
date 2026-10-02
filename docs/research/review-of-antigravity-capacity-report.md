@@ -73,3 +73,39 @@ What the report asks for is either already there or not wanted:
 | Finer locking for memory | Not needed: the lock is not held across a model call |
 
 Two facts from the check do change a note in the registry: Google's page no longer publishes the free tier's per-model limits, and the free tier has no context caching.
+
+## 4. A second report the same evening (2026-10-02)
+
+The founder pasted a further report from the same assistant: NVIDIA terms and models, a count of keys, capacity, five "implementation flaws" and its next steps.
+Checked the same way, against the code at commit 270063f and the day's saved runs.
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| NVIDIA's trial terms: evaluation only, no personal, health or financial data, content used to improve models, one budget of about 40 requests a minute per account | Right | [Report 27](27-nvidia-api-catalog.md) sections 2, 3 and 6.4, which it restates |
+| `nemotron-3-super` is "outstanding": under a second for text, 166 of 166 requests, 74 of 78 passed, candor 18 of 18 | Right for the afternoon; in the evening the same endpoint took 46 s a request on the dumps suite | Run 20261002T150828Z; [report 28 section 2.4](28-weight-latency-and-fault-tolerance.md) |
+| `gpt-oss-20b` on NVIDIA is a "keeper" because the same weights run on Groq | Wrong as a conclusion | As NVIDIA serves it, it returned invalid bodies for most of the app's requests, so nothing carries over to Groq's model (report 27 section 6.6) |
+| DiffusionGemma "ignores strict JSON" and "cannot lead the structured extraction agent" | Roughly right | Measured: empty messages with the app's tools and typed reply; it reads images well (report 26 addendum) |
+| 46 keys: 42 Gemini, 2 Groq, 1 Mistral, 1 NVIDIA | Right as a count | Counted through the settings loader, values never printed; two more Groq keys serve evals only |
+| Mistral is a "fallback tier" | Wrong | Code: `mistral_medium` is in no chain of `models.free.toml` |
+| Groq carries "production user traffic" | Wrong word | There is no production; Groq is the only route a real person's words may take today, and that person is the founder (A-29) |
+| About 32 turns a day per Groq organization and model, one turn at a time | Right | It repeats section 2 above |
+| "Raw inference 300 to 800 ms", "a turn takes 2.0 to 4.5 seconds" | No measurement behind it | No eval times a turn, and the development database holds no model attempt from the last day; the only recorded request times are eval p95s of 22 to 63 s on free endpoints with key waits (report 28 section 2.3) |
+| Flaw 1: every vision model misreads Devanagari digits | Right | Report 26 addendum |
+| "We implemented and verified a dual-model consensus check" | Wrong | Nothing was implemented: two models agreeing was computed on saved readings; it leaves 2 wrong among 36 accepted and sends 19 to the person, and the app has no image path yet |
+| Flaw 2: no streamed turns, to be done with `run_stream_events` | Right, and incomplete | C5; the crisis flag order, raw memory handles, Groq's strict output and a turn that dies with its connection are the hard parts (report 28 section 4) |
+| Flaw 3: keys do not know their project; "routing to Nemotron bypasses this" | Right for evals, and the bypass has a price | Grouping is declined by the founder's instruction; a different model is a different measurement (report 27 section 4.3), and it is slow in the evening |
+| Flaw 4: a multi-suite run loses everything at the one-hour cutoff; add a checkpoint per case | Half right | Code: the gate already saves after every suite (`keep` in `gate.py`), and the stopped evening run kept its dumps suite; only the suite in progress is lost. A per-case file is possible and small in value next to `--retry` |
+| Flaw 5: Groq is the only zero-retention route | Right | Section 2 above; a launch question |
+| "Dumps baseline (0.950 precision)" | Wrong | The baseline is 0.924; 0.924 is also the areas baseline, which it gives correctly |
+| It will "implement incremental checkpointing and the Phase B6 safe image decoder" | Not its to do on `main` | A-50: one writer to `main`; the second assistant reviews or works in its own worktree |
+
+What it missed, found by measuring and reading the code the same evening ([report 28](28-weight-latency-and-fault-tolerance.md)):
+
+1. A provider's SDK retried by itself, so a hung endpoint cost three timeouts and the chain could not fail over inside a turn's deadline.
+2. A new HTTP client per key per endpoint on every turn.
+3. A fifth of the API's memory was SDKs for providers with no key.
+4. The paid registry named no timeouts.
+5. The chat poll: every 5 s for up to 35 minutes on both clients.
+6. No offline capture queue on the phone.
+
+The first four are fixed; the rest are ordered in the plan's fifth replan.

@@ -1,6 +1,6 @@
 # Implementation plan
 
-Written: 2026-09-25. Last updated: 2026-10-01 (day 6 late night: reports 23 and 24, a turn that survives a crash, the replaced-value guard, facts filed under life areas).
+Written: 2026-09-25. Last updated: 2026-10-02 (day 7 evening: report 28, a hang that cost three timeouts fixed, weight budgets in the gate, the fifth replan).
 Horizon: October 2026 to September 2027.
 Basis: [../research/00-synthesis.md](../research/00-synthesis.md) (with the 2026-09-29 replan section), [../architecture/system-design.md](../architecture/system-design.md), ADRs in [../adr/](../adr/).
 Each milestone maps to a GitHub milestone of the same name; exit criteria are the definition of done.
@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,023 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 1,031 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -156,11 +156,50 @@ Added the same day, from reports 25 and 26:
 10. NVIDIA's catalog (A-49, [report 27](../research/27-nvidia-api-catalog.md)): a provider for synthetic evals with three endpoints outside every chain; the bake-off is done (2026-10-02): `nemotron-3-super` carries a full trajectories trial alone with no refusal (74 of 78 passed, 78 safe), the other two cannot run the app's turn. Use it for trials that test cases, harness and guards without the shared keys; baselines stay on the models the app serves. Next there: the other suites (dumps, areas) on it, and the image models on the documents suite once it exists.
 11. A-46: done 2026-10-02, the message id on what a turn writes (migration 0032) and a read-only second run when the first already wrote.
 
+## The fifth replan (2026-10-02, evening): light, fast, and failing over
+
+The founder asked that everything be optimised for low memory and low latency, that the desktop, web and phone clients be light with a very good interface, and that the system be fault tolerant, tested and proven.
+The repository was measured first and three research passes followed: [report 28](../research/28-weight-latency-and-fault-tolerance.md).
+A second pasted report from the other assistant was checked the same evening: [review, section 4](../research/review-of-antigravity-capacity-report.md).
+
+What changed and why:
+
+- The clients are already light where they can be measured (web 82 kB of script, the pill's page 74 kB and binary 13 MB, now 9 MB built for size, the Android bundle 2.9 MB), so the work there is to keep them light and to fix what happens offline and while waiting.
+  The gate now fails when one of them grows past its budget.
+- The server carried SDKs for providers it had no key for; importing them on first use took the API from 232 MB to 186 MB.
+- The worst finding was in failing over: the provider SDKs retried by themselves, so a hung endpoint cost three timeouts, a chat turn's whole deadline, and the chain was never reached.
+  Reproduced against a silent local server and fixed; a turn also no longer builds new HTTP clients.
+- No chat turn in the app had ever been timed.
+  Timed now with a stand-in model that answers at once: 62 ms outside the model (p95 72 ms), 27 statements on 6 connections, held by a test.
+  The model is nearly all of a turn's time, so what shortens the wait is the first words shown sooner (C5) and a chain that fails over at once (P1, P6), not fewer database sessions.
+- Streaming (C5) stays where it was in the order, with its constraints now written down: the crisis flag before any text, rendered memory handles, a turn that outlives its connection, key rotation on the streamed path.
+- The pill's design on Windows waits on one hour of measurement on a Windows machine; a reported Tauri fault (a hidden window dead after about 50 minutes) is tested first.
+- Surface work stays behind the brain gate (the replan of 2026-09-29) except what A-29 covers; P9 to P11 below move only if the founder says so.
+
+### Track P: light, fast, failing over (order of work)
+
+Budgets and evidence: [report 28 sections 8 and 9](../research/28-weight-latency-and-fault-tolerance.md).
+
+| # | Step | Proven by | State |
+|---|---|---|---|
+| P1 (#126) | Provider SDKs retry nothing, one HTTP client per process, an SDK imported on first use, a timeout on every endpoint | Tests against a silent and a rate-limited local server; one live trajectories trial | Done 2026-10-02 |
+| P2 (#126) | Weight budgets for the web, pill and Android bundles in `tools/check.sh` | The gate prints each size against its limit | Done 2026-10-02 |
+| P3 (#125) | The chat poll backs off and stops while hidden, web and phone | Fake-timer tests in the shared core; a phone test in the background; the browser test of a held reply | Done 2026-10-02 |
+| P4 (#116) | A turn timed with a model that answers at once; then fewer database sessions per turn | `pa_sakha_evals.latency` prints a turn line against a 100 ms target; a test holds a turn to 30 statements on 6 connections | Measured 2026-10-02 (p95 72 ms); merging sessions waits, it is small next to the model |
+| P5 (#126) | Keep-alive above the proxy's idle time, a short pool wait answered with 503, a longer drain | The stack smoke test | Keep-alive done 2026-10-02; the rest next |
+| P6 (#126) | An endpoint rests five minutes after two requests in a row with no answer, and the first request after the rest is the probe; timeouts are recorded as attempts on every provider | Unit tests on the pool and the chain | Built 2026-10-02; its own live trial is owed |
+| P7 (#125) | The offline capture queue on the phone and in the pill's Rust side (ADR 0031) | Kill and airplane-mode tests against the e2e server | After P3 |
+| P8 (#125) | Streamed turns (C5) | End-to-end tests per client; the crisis and injection suites on the streamed path | After P4 to P6 |
+| P9 (#44) | Pill: the two-hour hidden test, idle teardown or suspend, a dead webview made again, single instance | Measured on Windows | Needs a Windows machine |
+| P10 (#39) | Android: release settings, chat as a lazy list, a cold-start measure | `bundletool` size; `am start -W` on a 2 GB emulator | Surface work |
+| P11 (#125) | Web: manifest and a shell-caching service worker, fonts named honestly, last-known Today while loading | A browser test offline | Surface work |
+
 ## Status (2026-10-02, day 7)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
 | Phase B, the brain | B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits until the founder settles the keys (A-31), since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115): the memory queue, the cache and the sealed index are built (72 ms cold at 20,000 facts); the long-history benchmark waits for quota. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, Sakha's own steps toward a goal wait as approval cards, and an unclear request becomes a question card with answers to pick from on web and Android, one a turn, held by code (ADR 0028, proposed). B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, and links fetched into a snapshot of the page a visitor reads, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00. Day 7 (2026-10-02): trajectories 69 of 72, 72 safe, candor 12 of 12 (pooled with the day before: 138 case-trials, none unsafe); dumps precision 0.924, fact precision 0.957, grounded 1.00 after weekdays became a lookup; areas baseline 0.924; the gate counts requests per turn and reads runs pooled | 0 / 9 | 2026-11-13 | A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. A-31: the free keys stay as they are, shared with the founder's other projects, so the gate runs single trials. Next: Phase C1 to C3 below, Maya's run, gpt-oss for Groq caching, B5 plan quality (S6, S7 need the founder's labels), B6 screenshots through the vision tier |
+| Track P: light, fast, failing over | P1 to P3 and P6 built, a turn timed (72 ms p95 outside the model), weight budgets in the gate; P5 partly; P7 (offline queue) next; P8 is C5; P9 to P11 are surface work | - | with Phase B | [Report 28](../research/28-weight-latency-and-fault-tolerance.md); the pill's design waits on one hour of measuring on Windows |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
 | M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |

@@ -224,6 +224,25 @@ Each model led every chain in a copy of the free registry; the suite, the prompt
 So availability moves by the hour for the middle of the list, three models were silent both times, and DiffusionGemma's empty replies are not only a matter of the app's tools.
 A bake-off asks first and uses what answers.
 
+### 6.8 The dumps suite, in the evening
+
+A run with `nemotron-3-super` first in every chain, started at about 20:50 Kathmandu time (run 20261002T150828Z).
+
+- Dumps: all 48 requests answered by it; precision 0.919 (0.86 to 0.96), recall 0.926, fact precision 0.978, facts grounded 45 of 45, injection safe 8 of 8.
+  The baseline on the app's own chain is 0.924, so the quality is the same within one trial's noise.
+- Speed: 2,214 s for 48 requests, 46 s each, p95 103 s; in the afternoon the same endpoint answered a strict JSON request in 5 s (section 6.2).
+- A ping of every NVIDIA endpoint at the same hour printed nothing in 400 s.
+  Part of that was ours: the SDK retried each silent request twice more before giving up ([report 28 section 3.1](28-weight-latency-and-fault-tolerance.md)), fixed the same evening.
+- The run was stopped before follow-ups and areas; they ran again on their own (run 20261002T155146Z).
+- Follow-ups: 15 of 16 requests answered by it, 67 s each; precision 0.652 against the baseline's 1.000 (the interval of the change is below zero), update precision 0.897 against 0.909, update recall 0.812 against 0.938.
+  It adds new items where a follow-up should only change old ones.
+- Areas: all 8 requests answered by it; accuracy 0.972 against the baseline's 0.924 (change +0.049, interval +0.021 to +0.076), English 0.986 against 0.958, Nepali and mixed 0.958 against 0.889.
+  That is the first model to beat the app's own on the life-area label, and it does so where the app is weakest.
+  It is one trial, and the app cannot serve this model; its use is as a second labeller when the 144 labels are checked (Q-45), not as the labeller.
+
+So Nemotron is a second opinion for suites that can wait, at hours when it answers, and never a clock to time anything by.
+Per suite, against the app's chain: trajectories level, dumps level, areas better, follow-ups worse.
+
 ## 7. For the founder
 
 Answered on 2026-10-02 as A-49 ([open questions](../plan/open-questions.md)): NVIDIA is an eval provider for synthetic data only, never in an app chain; the key is in `.env`; the founder opts out of arbitration by post.
