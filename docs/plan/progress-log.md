@@ -54,9 +54,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 25. The ledger of billed requests records a hash of the instructions each ran under (migration 0031), the same hash a fact version carries since item 16. It is row 21 of the production audit: a change in quality or cost can now be tied to a change of prompt from production data, with no content kept. Calls before this have none.
 
+### One writer for a person's memory (C2, #122)
+
+26. Row 17 of the production audit, reproduced before it was fixed: two writers storing the same fact at once (two devices, or chat beside an extraction) each read "no such fact" and each added it, so the person had it twice. Every memory write (remember, confirm, correct, the area label, forget, deleting a capture) now takes the person's row lock first, the lock the index writer already took; the second writer waits and then reinforces the first one's fact. All of them take it before touching a fact, so two cannot wait on each other.
+
 ### Where day 7 stands
 
-- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look.
+- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory.
 - Baselines: trajectories 72 cases (day 7, with requests per turn), areas (day 7), dumps and follow-ups (day 6; today's trial of them was clean, the follow-ups half not baseline-fit).
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: Q-39 to Q-42, Q-44 to Q-46, and which of the two assistants may write and push to `main`.

@@ -20,7 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Actor, Entity, EntityType, Fact, FactStatus, FactVersion
+from pa_sakha_core.db.models import (
+    Actor,
+    Entity,
+    EntityType,
+    Fact,
+    FactStatus,
+    FactVersion,
+    User,
+)
 from pa_sakha_core.llm.registry import prompt_hash
 from pa_sakha_core.memory.gate import (
     SELF,
@@ -191,6 +199,16 @@ async def _version(
     await session.flush()
 
 
+async def one_writer(session: AsyncSession, user_id: UUID) -> None:
+    """Hold the person's row until this transaction ends, so memory has one writer at a time
+    (report 19 row 17). A write reads the facts and then decides; two at once, from two
+    devices or from chat beside an extraction, each saw no such fact and each added it. The
+    same lock the index writer takes (`retrieve.store_index`). Every writer takes it before
+    it touches a fact: a fact's triggers lock this row too, so taking it afterwards in one
+    place and first in another would let two writers wait on each other."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
 async def remember(
     session: AsyncSession,
     keyring: Keyring,
@@ -205,6 +223,7 @@ async def remember(
     verdict = gate(candidate)
     if verdict.status is None:
         return Outcome("rejected", None, None, verdict.reason)
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     c = candidate.content
     subject_id = await resolve_entity(
@@ -300,6 +319,7 @@ def _confidence(value: float) -> Decimal:
 
 async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID) -> None:
     """The user says a pending or conflicting fact is right; it becomes active and confirmed."""
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     fact = await session.get(Fact, fact_id)
     if fact is None or fact.status not in ("pending", "conflict"):
@@ -329,6 +349,7 @@ async def correct(
     session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, value: str
 ) -> Outcome:
     """The user fixes a fact: the corrected value supersedes it at user trust."""
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     fact = await session.get(Fact, fact_id)
     if fact is None:
@@ -351,6 +372,7 @@ async def relabel(
 ) -> bool:
     """File a fact under a life area (ADR 0029): what it says is unchanged, so its status,
     trust and standing stay; the change is kept in its history like any other."""
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     fact = await session.get(Fact, fact_id)
     if fact is None or fact.status not in LIVE:
@@ -367,6 +389,7 @@ async def relabel(
 
 async def forget(session: AsyncSession, user_id: UUID, fact_id: UUID) -> bool:
     """The user deletes a fact: the row and every version go (ADR 0021)."""
+    await one_writer(session, user_id)
     fact = await session.get(Fact, fact_id)
     if fact is None or fact.user_id != user_id:
         return False

@@ -1,3 +1,4 @@
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -459,3 +460,23 @@ async def test_model_aliases_join_scripts_but_never_merge_two_people(
     assert sita is not None and hari is not None and both is not None
     assert "Sita didi" in names[sita] and "सीता" not in names[hari]
     assert names[both] == {"Gita"}
+
+
+async def test_two_writers_at_once_do_not_store_the_same_fact_twice(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Two devices, or chat beside an extraction: each read "no such fact" and each added it."""
+    user = await create_account(sessions, keyring)
+    content = FactContent(subject="me", predicate="works at", value="Nepa Wholesale")
+    candidate = Candidate(kind="biographical", content=content, trust="user_direct", confidence=1.0)
+
+    async def write() -> str:
+        async with user_session(sessions, user) as db:
+            outcome = await remember(db, keyring, user, candidate, actor="user")
+            await asyncio.sleep(0.2)  # the other writer reads while this one has not committed
+            return outcome.action
+
+    actions = await asyncio.gather(write(), write())
+    assert sorted(actions) == ["added", "reinforced"]
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Fact)))) == 1

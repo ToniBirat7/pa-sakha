@@ -29,7 +29,7 @@ from pa_sakha_core.db.models import (
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.pages import read_pages
-from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent
+from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent, one_writer
 
 
 class MessageText(BaseModel):
@@ -183,6 +183,7 @@ async def delete_event(session: AsyncSession, user_id: UUID, event_id: UUID) -> 
     """
     if await session.get(Event, event_id) is None:
         return None
+    await one_writer(session, user_id)
     items = list(await session.scalars(select(Item).where(Item.source_event_id == event_id)))
     touched = {i.person_entity_id for i in items}
     facts = list(
