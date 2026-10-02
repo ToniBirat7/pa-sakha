@@ -151,7 +151,10 @@ Checked by hand (2026-10-02):
 | Trial use is "for internal testing and evaluation purposes, not in production"; NVIDIA collects "User Content and Generated Content to improve NVIDIA products and services, including AI models"; no personal, financial, health or governmental information | [NVIDIA API Trial Terms of Service](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf), sections 1.4, 3.3 (iv), 2.6 (a), 4.3 | Confirmed, read from the PDF pages |
 | "There is no official way to circumvent this rate limit or to receive a rate limit increase on that same tier" | [Moderator post, 2026-04-29](https://forums.developer.nvidia.com/t/api-rate-limit-increase-is-not-granted-by-requesting-it-here/368420) | Read through a summarising fetch tool; the same sentence came back from three threads |
 
-Not verified by anyone: which models the key reaches, tool calling, strict JSON output, image input, and whether the 40 is per model or per account; no request has been sent.
+6. Measured the same day: the key lists 81 models, some of which the account may not call; four of the nine named models did not answer in two minutes; the limit behaves as one budget for the account; a refusal carries no `Retry-After` ([27 section 6](27-nvidia-api-catalog.md)).
+7. The catalog serves `openai/gpt-oss-20b`, the open model already in the app's chains through Groq, so that one result carries over to the app ([27 section 6.5](27-nvidia-api-catalog.md)).
+
+Not verified by anyone: published context sizes and image limits, how any of these models reads Nepali, and whether the slow preview models are slow at other hours; each probe was one request.
 
 ## Reports
 
@@ -183,7 +186,7 @@ Not verified by anyone: which models the key reaches, tool calling, strict JSON 
 | 24 | [Interrupted turns and repeated effects](24-interrupted-turns-and-repeated-effects.md) | How engines recover an agent run and where they keep its content; sweeps, deadlines and leases; idempotent tool effects; a review of the sweep as first built |
 | 25 | [Key rotation and re-seal](25-key-rotation-and-reseal.md) | What rotation means for per-user sealed data, what the cloud's rotation does not do, where sealed content lives, a re-seal that can be interrupted, and what would break today |
 | 26 | [Images and the vision tier](26-images-and-the-vision-tier.md) | What a planner needs from a bill, a form or a screenshot; reading by model, by OCR or both; instructions hidden in images; which endpoints take images; a synthetic documents suite |
-| 27 | [The NVIDIA API catalog](27-nvidia-api-catalog.md) | One key reaches every hosted model at about 40 requests a minute per account; trial terms allow evaluation only and let NVIDIA improve its models on what it gets, so it is an eval-only provider for synthetic data; not yet tested by a call |
+| 27 | [The NVIDIA API catalog](27-nvidia-api-catalog.md) | One key reaches every hosted model at about 40 requests a minute per account; trial terms allow evaluation only and let NVIDIA improve its models on what it gets, so it is an eval-only provider for synthetic data; four of the nine named preview models did not answer in two minutes, and it serves the `gpt-oss-20b` the app already runs |
 | - | [Review of the Antigravity plan](review-of-antigravity-plan.md) | Verdict per item: keep, change, drop |
 | - | [Review of the Antigravity blueprint](review-of-antigravity-blueprint.md) | Second AI draft (2026-09-29): verdicts, factual errors, what it misses |
 | - | [Review of the Jev and key-pool notes](review-of-antigravity-jev-and-key-pool.md) | Jev notes repeat ADR 0004 with wrong latency and a Jev sensitivity screen that would leak intimate text; the key-pool note's test "fixes" were concurrent edits that broke the tests |

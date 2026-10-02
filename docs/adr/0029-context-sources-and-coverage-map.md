@@ -1,6 +1,6 @@
 # 0029. Where context comes from: a source ladder, guided imports, and a coverage map
 
-- Status: Proposed
+- Status: Accepted (2026-10-02, [A-40](../plan/open-questions.md))
 - Date: 2026-10-01
 - Deciders: founder
 - Refines: [0012](0012-data-sources-and-connectors.md), [0025](0025-universal-capture-and-document-ingestion.md)
@@ -80,3 +80,10 @@ The trajectories suite has the first "does not assume" cases: four requests that
 - Personalization is slower and costs the person answers; question fatigue is the risk, so questions come one area at a time and only when a plan needs them.
 - Each rung ships with an eval: a "does not assume" suite for rung 1 (an empty area must produce a question or a stated gap, never an invention), and the injection suite extended with each new carrier (export files, tool descriptions, tool results).
 - ADR 0012's "self-hosted Nango" line no longer holds; its "never" list gains notification reading.
+
+## Founder decisions (2026-10-02)
+
+A-40: accepted.
+No third-party chat exports; a raw import file is deleted when its review ends; our own MCP server comes after Phase B and never serves highly sensitive facts; the positioning says outright that Sakha does not passively read social feeds or bank data.
+A-45: the nine life areas stand, and faith and community is counted and never named on the coverage map.
+Source: [open questions](../plan/open-questions.md), Answered.

@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
     mistral_api_keys: Annotated[list[SecretStr], NoDecode] = []
     cerebras_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    # NVIDIA's API catalog (A-49): its trial terms allow evaluation only and let NVIDIA improve
+    # its models on what it gets, so its endpoints are marked `trains` and serve synthetic
+    # evals alone. One key per account; a second key adds no capacity (report 27).
+    nvidia_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # Keys of a billed Google AI Studio project (Q-37, A-30): paid Gemini does not train but
     # keeps abuse logs for 55 days, so it serves non-intimate turns only; evals never use it.
     gemini_paid_api_keys: Annotated[list[SecretStr], NoDecode] = []
@@ -94,6 +98,7 @@ class Settings(BaseSettings):
         "groq_api_keys",
         "mistral_api_keys",
         "cerebras_api_keys",
+        "nvidia_api_keys",
         "gemini_paid_api_keys",
         "eval_groq_api_keys",
         mode="before",

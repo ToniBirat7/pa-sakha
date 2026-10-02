@@ -1,6 +1,6 @@
 # 0030. State that survives: taint, exactly-once messages and actions, durable turns
 
-- Status: Proposed
+- Status: Accepted (2026-10-02, [A-41](../plan/open-questions.md))
 - Date: 2026-10-01
 - Deciders: founder
 - Refines: [0005](0005-backend-stack.md), [0010](0010-agent-safety.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)
@@ -83,3 +83,10 @@ Not built: the message id carried on what a turn writes, and with it a read-only
 - Clients must mint ids and retry with them; this is also what an offline capture queue needs ([report 20 section 5.1](../research/20-client-software-2026.md)).
 - Chat becoming memory raises what is stored about a person; whether that is wanted is the founder's call ([open questions](../plan/open-questions.md) Q-41).
 - Third-party tools ([ADR 0029](0029-context-sources-and-coverage-map.md)) wait on the taint and approval changes here.
+
+## Founder decisions (2026-10-02)
+
+A-41: accepted.
+Chat is a capture surface: what is said there becomes a fact only through the same confirmation as a dump.
+A-46: a turn run again after its first run wrote something runs read-only, says what was done and asks for what is missing; what a turn writes carries its message id (not built yet).
+Source: [open questions](../plan/open-questions.md), Answered.

@@ -128,6 +128,52 @@ limits = { rpm = 5, tpm = 30000, tpd = 1000000 }
 checked = 2026-09-30
 source = "https://inference-docs.cerebras.ai/support/rate-limits"
 
+# NVIDIA's API catalog (A-49, report 27): the trial terms allow evaluation only, forbid
+# personal data and let NVIDIA improve its models on what it gets, so every endpoint here
+# trains and is for synthetic evals alone; none is in a tier chain. One key per account,
+# about 40 requests a minute across all models (measured 2026-10-02: of 45 at once, 31 were
+# answered, and 16 of 45 on a second model seconds later); a 429 carries no Retry-After.
+# Context sizes are a measured floor (a 120,000-token prompt was accepted), not a published
+# figure; 30 days is what the terms name for services that store content (section 2.4).
+[endpoints.nvidia_gpt_oss_20b]  # the weights Groq serves as gpt_oss_20b: a result carries over
+provider = "nvidia"
+model = "openai/gpt-oss-20b"
+price = { input = "0", output = "0" }
+context_window = 120_000
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_nemotron_super]  # tool calls and strict JSON in about a second; text only
+provider = "nvidia"
+model = "nvidia/nemotron-3-super-120b-a12b"
+price = { input = "0", output = "0" }
+context_window = 120_000
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
+[endpoints.nvidia_diffusiongemma]  # parallel tool calls, reads images; ignores a JSON schema
+provider = "nvidia"
+model = "google/diffusiongemma-26b-a4b-it"
+price = { input = "0", output = "0" }
+context_window = 120_000
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 30
+limits = { rpm = 40 }
+checked = 2026-10-02
+source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf"
+
 # Paid Gemini (Q-37, A-30): a billed AI Studio project does not train on what it gets but
 # logs it for 55 days for abuse checks (usage policies), so it is not ZDR and never serves an
 # intimate turn. Used only when PA_SAKHA_GEMINI_PAID_API_KEYS is set; evals strip that key.

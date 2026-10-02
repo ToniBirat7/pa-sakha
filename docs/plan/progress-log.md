@@ -99,14 +99,21 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 45. Every sealed column is listed in `pa_sakha_core/db/sealed.py` with the row id its blobs are bound to, and a test walks the models: a binary column that is in neither the list nor the one named exception fails the suite. A re-seal job will read this list; a new sealed table can no longer be forgotten by it.
 46. Not built, and why: the check in code for a date or amount that differs from memory. Read against the cases, a hard refusal cannot tell "remind me Friday" for a booking that is on Monday from "study on the 12th" for an exam on the 15th, and the guard has no way to let a second, considered call through. It needs trials to design, and trials are what the free keys cannot carry; the NVIDIA key, once usable, is the way to afford them.
 
+### The founder's answers, and the NVIDIA key measured
+
+47. The founder answered every open question of the week in one message (A-39 to A-50 in [open questions](open-questions.md)): ADRs 0028 to 0031 accepted with the cautious defaults; single trials pooled across days make the baseline; the nine life areas stand; a turn run again after it wrote something runs read-only; the key rotation policy; only a cleaned copy of an image is kept and identity documents are refused; NVIDIA for synthetic evals only; and one assistant alone writes to `main`. The message was in the wording of a draft the second assistant prepared; the rows record what it says and name what it leaves open (batch approval of goal steps, the Android assistant role, what people are told after a compromise).
+48. He also put the NVIDIA key in `.env`, so the probe ran ([report 27 section 6](../research/27-nvidia-api-catalog.md)). One key lists 81 models. Of the nine he named, four answered in seconds, one took 97 seconds and four did not answer in two minutes. The limit behaves as one budget for the account (of 45 requests at once 31 were answered, then 16 of 45 on a second model seconds later), and a refusal says nothing about when to retry. Three models read a made-up bill from an image correctly.
+49. The catalog serves `openai/gpt-oss-20b`, the model the app's decider chain already runs through Groq: the one case where an NVIDIA result is about the app.
+50. NVIDIA is a provider in the router, with three endpoints in the free registry, all marked as training and none in a chain; a test holds that the app can never route to one, even if a chain is led by it.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
 - Baselines, all from day 7: trajectories 72 cases with requests per turn, areas, dumps and follow-ups.
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
-- Founder: Q-39 to Q-42, Q-44 to Q-49, and which of the two assistants may write and push to `main`.
+- Founder: nothing waits on him from this week; the arbitration opt-out letter to NVIDIA is his to send by 2026-11-01.
 - Gated and pushed since: the declaration on the write tools (74 of 78, 78 safe, one candor case acted on by a model that did not declare).
-- Resume here: the NVIDIA probe once the key is in `.env` (Q-49); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
+- Resume here: a bake-off of the three NVIDIA endpoints on the trajectories suite; what the answers unlock (the read-only second run of A-46, the re-seal job of A-47, the image path of A-48); the check in code for an amount or date that differs from memory, once trials are affordable; from report 25 the data model and the re-seal job, which wait on Q-47; from report 26 the synthetic image dataset and its scorer, which call no model.
 
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 

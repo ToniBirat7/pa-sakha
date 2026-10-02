@@ -34,7 +34,7 @@ No stack choice is final until it has an Accepted ADR.
 | [0025](0025-universal-capture-and-document-ingestion.md) | Universal capture: text, voice notes, images, documents, links (refines 0006, 0010, 0012) | Accepted |
 | [0026](0026-sealed-per-user-retrieval-index.md) | Sealed per-user retrieval index and one memory queue per user (refines 0021, 0005) | Accepted |
 | [0027](0027-eval-program-as-release-gate.md) | The eval program is the release gate (refines 0023) | Accepted |
-| [0028](0028-questions-instead-of-guesses.md) | Sakha asks instead of guessing: questions as stored cards (refines 0010, 0024) | Proposed |
-| [0029](0029-context-sources-and-coverage-map.md) | Where context comes from: a source ladder, guided imports, a coverage map (refines 0012, 0025) | Proposed |
-| [0030](0030-turn-state-that-survives.md) | State that survives: taint, exactly-once messages and actions, durable turns (refines 0005, 0010, 0021) | Proposed |
-| [0031](0031-client-software-one-inbox.md) | Client software: one inbox, our own card types, push that only wakes (refines 0003, 0008) | Proposed |
+| [0028](0028-questions-instead-of-guesses.md) | Sakha asks instead of guessing: questions as stored cards (refines 0010, 0024) | Accepted |
+| [0029](0029-context-sources-and-coverage-map.md) | Where context comes from: a source ladder, guided imports, a coverage map (refines 0012, 0025) | Accepted |
+| [0030](0030-turn-state-that-survives.md) | State that survives: taint, exactly-once messages and actions, durable turns (refines 0005, 0010, 0021) | Accepted |
+| [0031](0031-client-software-one-inbox.md) | Client software: one inbox, our own card types, push that only wakes (refines 0003, 0008) | Accepted |

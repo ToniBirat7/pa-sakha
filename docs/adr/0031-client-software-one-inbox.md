@@ -1,6 +1,6 @@
 # 0031. Client software: one "needs you" inbox, our own card types, push that only wakes
 
-- Status: Proposed
+- Status: Accepted (2026-10-02, [A-42](../plan/open-questions.md))
 - Date: 2026-10-01
 - Deciders: founder
 - Refines: [0003](0003-first-surfaces.md), [0008](0008-client-stack.md)
@@ -54,3 +54,10 @@ After the brain gate: push, the installable web app, the Android share target fo
 - Push through Google, Apple and browser services is a new processor of metadata (that something happened, never what); the founder decides whether that is acceptable ([open questions](../plan/open-questions.md) Q-42).
 - Q-3 (Windows signing) has a route that needs no entity; whether to take the Store route is still the founder's call.
 - Unverified until a device or an account exists: delivery on Xiaomi and Samsung phones, iPhone Home Screen push, how an MSIX package behaves with autostart, the keychain and the global shortcut.
+
+## Founder decisions (2026-10-02)
+
+A-42: accepted.
+Push only wakes the app and carries an id; Windows goes through the Microsoft Store as MSIX; an installable web app serves iPhone until Phase B is done.
+The Android assistant role and reading the screen were not answered and stay undecided.
+Source: [open questions](../plan/open-questions.md), Answered.

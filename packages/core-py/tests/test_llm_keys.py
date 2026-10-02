@@ -237,8 +237,9 @@ def test_the_free_registry_is_marked_honestly() -> None:
         assert endpoint.zdr == (endpoint.provider == "groq"), name  # ZDR on since 2026-09-30
         paid = endpoint.provider == "google_paid"  # A-30: billed, keeps abuse logs 55 days
         assert (endpoint.price.input > 0) == paid, name  # every other endpoint is a free tier
-        # Free Gemini trains; Groq never does; Mistral stopped when the founder opted out.
-        assert endpoint.trains == (endpoint.provider == "google"), name
+        # Free Gemini trains, and so does NVIDIA's trial catalog; Groq never does; Mistral
+        # stopped when the founder opted out.
+        assert endpoint.trains == (endpoint.provider in ("google", "nvidia")), name
 
 
 def test_free_and_paid_gemini_are_told_apart_by_the_chain_that_ran() -> None:
@@ -249,3 +250,23 @@ def test_free_and_paid_gemini_are_told_apart_by_the_chain_that_ran() -> None:
     )
     found = FREE.endpoint_for_model("gemini-3.5-flash-lite", among=["flash_lite", "qwen"])
     assert found is not None and found[0] == "flash_lite"
+
+
+def test_nvidia_serves_evals_only_and_is_in_no_chain() -> None:
+    """Its trial terms allow evaluation alone (A-49, report 27)."""
+    names = [n for n, e in FREE.endpoints.items() if e.provider == "nvidia"]
+    assert names and all(FREE.endpoints[n].trains for n in names)
+    for tier, config in FREE.tiers.items():
+        assert not set(names) & set(config.chain + config.trial), tier
+    settings = _settings(nvidia_api_keys="n1", allow_training_endpoints=True)
+    assert api_keys(settings, "nvidia") == ["n1"]
+    built = provider_builder(settings)(FREE.endpoints["nvidia_gpt_oss_20b"])
+    assert isinstance(built, RotatingModel) and built.endpoint == "nvidia:openai/gpt-oss-20b"
+    with pytest.raises(MissingApiKeyError, match="PA_SAKHA_NVIDIA_API_KEYS"):
+        provider_builder(_settings())(FREE.endpoints["nvidia_gpt_oss_20b"])
+    # Even at the head of a chain it never reaches the app, which drops what trains.
+    led = FREE.model_copy(
+        update={"tiers": {**FREE.tiers, "fast": TierConfig(chain=["nvidia_gpt_oss_20b", "qwen"])}}
+    )
+    app = Router(led, _settings(nvidia_api_keys="n1"), provider_builder(_settings()))
+    assert app.chain("fast", intimate=False) == ["qwen"]

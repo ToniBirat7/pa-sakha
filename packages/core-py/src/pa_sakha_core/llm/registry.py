@@ -22,6 +22,7 @@ type ProviderName = Literal[
     "groq",
     "mistral",
     "cerebras",
+    "nvidia",
 ]
 TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
 _MILLION = Decimal(1_000_000)

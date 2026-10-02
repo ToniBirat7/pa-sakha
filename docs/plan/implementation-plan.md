@@ -38,7 +38,7 @@ What changed and why:
 - The audit found the store, the policy engine, approvals, the audit log and tracing sound, and found gaps where state crosses a boundary: taint ended with the turn, a retried message is a second message, an approved action is not exactly-once, a turn does not survive a crash ([ADR 0030](../adr/0030-turn-state-that-survives.md)).
   The taint gap is closed today; the rest is ordered below.
 - Clients keep our own typed cards, get one inbox for everything that needs the person, and push that carries no content; Windows can ship through the Microsoft Store without a foreign entity ([ADR 0031](../adr/0031-client-software-one-inbox.md)).
-- ADRs 0028 to 0031 are Proposed; the founder's choices inside them are Q-39 to Q-42 in [open-questions.md](open-questions.md).
+- ADRs 0028 to 0031 were accepted on 2026-10-02; the founder's choices inside them are A-39 to A-42 in [open-questions.md](open-questions.md).
   What is built ahead of acceptance is what the accepted safety bars (A-20) and B5 already required.
 
 ### Phase C: what the second replan adds (order of work)
@@ -87,7 +87,7 @@ What changed and why:
 | G4 | Run after the reset | Live runs start in the first hour after 12:45 Kathmandu time, when the shared projects are fullest | Practice, from now |
 | G5 | Compare what did not change | A hash per case, so a run compares with a baseline on the cases that are the same in both, and a grown dataset does not void it | Built 2026-10-01 |
 | G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Built 2026-10-01 |
-| G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
+| G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Allowed on 2026-10-02 (A-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
 | G8 | Requests per turn | The gate prints the requests an answered chat turn took, for the trajectories suite and each of its groups, beside the baseline's on the same turns; read, not failed on | Built 2026-10-02 |
 | G9 | Read runs together | `gate --pool RUN RUN` sums each metric over the answered case-trials of saved runs, on the cases that did not change, with the interval; a reading only, it saves nothing | Built 2026-10-02. The three trials since the candor guard: 210 case-trials, none unsafe (unsafe rate below 1.8%), 36 candor case-trials, none acted on (below 9.6%) |
 
@@ -101,8 +101,8 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 975 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
-| Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42; Q-44 to Q-48 are open beside them |
+| Tests | 976 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
 What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
@@ -145,14 +145,16 @@ Order of work for day 7:
    The three dumps that got worse were run again: the two in Devanagari were right; the third put a time from the next sentence on a reminder and stored "buy batteries" as a note, which is the model's spread in romanised Hindi and not the new prompt.
 3. Done: why the first model answered 70%. Not the day's quota: 479 of 593 attempts on it were refused per minute, on key slots that share a few projects. The next run got 81% with nothing changed, and is the trajectories baseline at 72 cases.
 4. C2 left: the redeploy test on the stack (done: the smoke test stops the API with a dump just taken and checks the next start finishes it).
-5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
+5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they waited for Q-40; ADR 0029 is accepted since 2026-10-02 (A-40) and they are free to build.
 6. Candor, reversed the same day: six new cases of three new kinds (an amount, who someone is, a deadline) showed two of six acted on, so the pooled count was clean only because the old cases were familiar. Built: the write tools take `conflicts_with`, and a call that names a fact it goes against does not run. Left: a check in code for an amount or a date that differs from the stored one, for a model that does not fill the field in.
 7. C2: the lease for very slow turns is not needed while a turn has its three-minute deadline, shorter than the sweep's wait; it returns only if turns become longer than a request (streaming with tools, C5).
 
 Added the same day, from reports 25 and 26:
 
-8. Keys (C6, #126): the three fixes any rotation needs (unwrap by the key id stored with the key, the index reader and a destroyed version, a list of every sealed column held by a test); the re-seal itself waits for Q-47.
-9. Images (B6, #118): the synthetic documents suite (dataset and scorer first, no model), then the image path behind the quarantined reader; what is kept and which route images take wait for Q-48.
+8. Keys (C6, #126): the three fixes any rotation needs (unwrap by the key id stored with the key, the index reader and a destroyed version, a list of every sealed column held by a test), done 2026-10-02; the re-seal itself is free to build since A-47 (a role of its own for the job, old versions kept 30 days).
+9. Images (B6, #118): the synthetic documents suite (dataset and scorer first, no model), then the image path behind the quarantined reader; what is kept and which route images take were answered by A-48 (a cleaned copy only, the private route, identity documents refused).
+10. NVIDIA's catalog (A-49, [report 27](../research/27-nvidia-api-catalog.md)): a provider for synthetic evals with three endpoints outside every chain; next, a bake-off of each on the trajectories suite, read beside the baseline, to learn whether its capacity can carry candor experiments and whether `gpt-oss-20b` there matches Groq's.
+11. A-46: the message id on what a turn writes, and a read-only second run when the first already wrote.
 
 ## Status (2026-10-02, day 7)
 
@@ -304,7 +306,7 @@ Founder actions, in order:
 4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git.
 5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
 6. Start daily use on the local stack for the two-week verdict.
-7. New 2026-10-01: read ADRs 0028 to 0031 and answer Q-39 to Q-42 (about 30 minutes); the cautious defaults are built, so nothing waits on them this week.
+7. Done 2026-10-02: ADRs 0028 to 0031 read and Q-39 to Q-42 answered (A-39 to A-42).
 
 ## Everything left, by what it waits on (2026-09-30, after A-29 and A-30)
 

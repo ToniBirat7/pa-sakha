@@ -1,6 +1,6 @@
 # 0028. Sakha asks instead of guessing: questions as stored cards
 
-- Status: Proposed
+- Status: Accepted (2026-10-02, [A-39](../plan/open-questions.md))
 - Date: 2026-10-01
 - Deciders: founder
 - Refines: [0010](0010-agent-safety.md), [0024](0024-life-model-and-goal-hierarchy.md)
@@ -57,3 +57,12 @@ Not decided here, and left for the founder ([open questions](../plan/open-questi
 Migration 0025, `pa_sakha_core.questions`, the `ask` tier in the policy engine, `GET /v1/questions` and `POST /v1/questions/answers`, the card on the web and Android chat screens, and three clarify scenarios in the trajectories suite.
 Since then: `GET /v1/inbox` and the "Needs you" strip on the web and Android Today screens.
 Not built yet: a consequence line per answer, "ask me later", questions raised by workflows, the desktop pill, and push.
+
+## Founder decisions (2026-10-02)
+
+A-39: accepted with the cautious defaults.
+A tap confirms a preference; a health or money fact needs a typed or otherwise deliberate confirmation.
+One question a turn, three a day outside chat and rituals.
+A lock-screen notification says only "Sakha has a question".
+Batch approval of goal steps was not answered, so steps stay one card each.
+Source: [open questions](../plan/open-questions.md), Answered.

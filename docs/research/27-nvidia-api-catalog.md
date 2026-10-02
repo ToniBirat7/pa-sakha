@@ -6,12 +6,12 @@ Read first: [report 15](15-free-tier-models.md), [report 26 section 5](26-images
 Every external page below was opened on 2026-10-02.
 The terms were read in full from the PDF itself; forum pages were read through a fetch tool that summarises, so their quotes should be read again on the page before they enter a registry file.
 Each claim is marked as sourced (link), code (path), "founder" (what the founder reported from the account pages) or "my reading".
-Status of testing: no request was sent to NVIDIA for this report (section 6 says why and holds the test plan).
+Status of testing: the first version of this report was written before any request could be sent; the founder then put the key in `.env`, and section 6 holds what was measured the same day with synthetic prompts.
 Plain hyphens only; one sentence per line.
 
 ## 0. Summary
 
-1. One key is enough: an `nvapi-` key belongs to the account and reaches every hosted model of the catalog at `https://integrate.api.nvidia.com/v1`; there is no key per model (section 1).
+1. One key is enough: an `nvapi-` key belongs to the account and is not tied to a model; it listed 81 models at `https://integrate.api.nvidia.com/v1`, though a listed model is not always one the account may call (sections 1 and 6).
 2. More keys add nothing: the limit is per account, about 40 requests a minute, and NVIDIA says it varies with the model, the use and the traffic and cannot be raised on the free tier (section 2).
 3. Phone verification is what unlocks the key; no source says it raises the limit (section 2).
 4. The terms allow internal testing and evaluation only, forbid production, forbid personal, financial and health data, and let NVIDIA use what is sent and returned to improve its models (section 3).
@@ -19,12 +19,14 @@ Plain hyphens only; one sentence per line.
 6. Its value is eval capacity: today's trials lose most first-model attempts to per-minute limits (479 of 593 on 2026-10-02); 40 requests a minute on one account is more than the whole trajectories suite needs (section 4).
 7. It does not solve the vision tier for real images (report 26 section 5): real users' images may not go there; it can only widen the S16 bake-off on synthetic images (section 5).
 8. A result measured on an NVIDIA-hosted model says nothing the app can use unless the same weights are served by a provider the app may use; a bake-off must say which (section 4.3).
+9. Measured: of the nine models the founder named, four answered within seconds, one took 97 seconds and four did not answer in two minutes; the catalog's own `openai/gpt-oss-20b` is the same open model Groq serves in the app's chains, and it answered in three seconds with tool calls and strict JSON (section 6).
+10. Measured: the limit behaves as one budget for the account, not one per model, and a refusal carries no `Retry-After` (section 6.4).
 
 ## 1. What one key reaches
 
 - The endpoint is OpenAI compatible: `POST https://integrate.api.nvidia.com/v1/chat/completions` with `Authorization: Bearer <key>` (founder: the code samples on each model page all use the same base address and the same `NVIDIA_API_KEY`).
-- The key is created once at [build.nvidia.com/settings/api-keys](https://build.nvidia.com/settings/api-keys) and is not tied to a model (my reading of the samples above; to be confirmed by `GET /v1/models` with the key, section 6).
-- Models the founder listed from the catalog's preview filter on 2026-10-02, not yet confirmed by a call:
+- The key is created once at [build.nvidia.com/settings/api-keys](https://build.nvidia.com/settings/api-keys) and is not tied to a model (measured: one key listed 81 models and called twelve of them, section 6).
+- Models the founder listed from the catalog's preview filter on 2026-10-02; what the samples show (what a call showed is in section 6):
 
 | Id as given | Maker | Sample shows images | Sample shows thinking switch |
 |---|---|---|---|
@@ -38,16 +40,16 @@ Plain hyphens only; one sentence per line.
 | `moonshotai/kimi-k3` | Moonshot | yes | yes, `reasoning_effort` |
 | `meta/muse-glimmer-30b` | Meta | no | no |
 
-- The two Z.ai ids were given as `glm-5-3` in the list and `glm-5.3` in the samples; the samples are what the API is called with, so the dotted form is used here until a call confirms it.
+- The two Z.ai ids were given as `glm-5-3` in the list and `glm-5.3` in the samples; the model listing confirms the dotted form.
 - "Preview" is the catalog's own filter (`nimType: nim_type_preview`): the terms say a pre-release service may be withdrawn at any time (section 3), so no chain should depend on one of these alone.
-- Unknown until tested: tool calling, strict JSON schema output, context sizes, image limits, and which ids `GET /v1/models` returns beyond these nine.
+- Still unknown: published context sizes and image limits (the model pages could not be read by the fetch tool); section 6 has a measured floor.
 
 ## 2. Rate limits
 
 - Credits are gone; trial access is limited by a request rate (sourced: moderator post, [2026-04-29](https://forums.developer.nvidia.com/t/api-rate-limit-increase-is-not-granted-by-requesting-it-here/368420)).
 - The moderator's words: "Many of you are using free tier API access to NVIDIA NIMs. This usually involves a rate limit that is dependent on model, use-case and the amount of current overall traffic using the same access. There is no official way to circumvent this rate limit or to receive a rate limit increase on that same tier." (sourced: same post, repeated on [2026-05-11](https://forums.developer.nvidia.com/t/clarity-on-nim-api-free-tier-rate-limit-increases/369624)).
 - The number: 40 requests a minute, shown on the account page (founder), and the figure every forum request starts from (sourced: [forum thread](https://forums.developer.nvidia.com/t/request-for-nvidia-build-api-rate-limit-increase-40-rpm-200-rpm/377433)).
-- No published limit per day, per token or per model was found; whether the 40 is shared by all models or counted per model is unknown until measured.
+- No published limit per day, per token or per model was found; measured, the 40 behaves as shared by all models (section 6.4).
 - Phone verification: the forum shows it as a step required to get API access at all, with many people blocked at that step in March 2026 (sourced: [forum thread](https://forums.developer.nvidia.com/t/phone-number-verification-limit-exceeded-on-build-nvidia-com-india-91-cannot-get-api-access/363890)); no source says a verified account gets a higher rate.
 - My reading: a second key from the same account shares the same limit, and a second account made to double the limit is the "circumvent" the moderator names; do neither.
 - The only official way to more capacity is to leave the free tier: a NIM run on one's own GPUs or a paid partner endpoint (sourced: the moderator post above).
@@ -112,26 +114,71 @@ Section 3.3 (iv) is such a disclosure and is the contract, so the registry follo
 - So they join the S16 bake-off on synthetic images only, as free Gemini does, and the scarcity of a private vision route stands.
 - The samples fetch an image by address; ours must send bytes as a data address, since the reader never lets a provider fetch (report 26 section 4).
 
-## 6. Test plan, not yet run
+## 6. What was measured (2026-10-02)
 
-The session that wrote this report could not send a request: its permission layer refused every command that carried the key, and refused writing the key into `.env`.
-The probe is written and waits for the founder to put the key in `.env` as `PA_SAKHA_NVIDIA_API_KEYS` and allow the run.
-All prompts are synthetic.
+All prompts were synthetic: one arithmetic question, two made-up tasks, one made-up bill.
+One request per model and step unless a count is given, so every row is a single observation, not a rate.
+Times are from Kathmandu, in seconds, for the whole request.
+The probe script is not in the repository; it read the key from `.env` and printed nothing of it.
 
-| Step | What it sends | What it answers |
+### 6.1 What the key lists and what it may call
+
+- `GET /v1/models` returned 81 ids and no rate-limit headers.
+- A listed id is not always callable: `moonshotai/kimi-k2.6` and `nvidia/nemotron-nano-3-30b-a3b` answered 404, "Not found for account".
+- The list holds chat models, embedding models, safety classifiers, translation and document parsers together; nothing in it says which is which.
+- It includes `openai/gpt-oss-20b`, the open model the app's `decider` chain already uses through Groq (`models.free.toml`, `gpt_oss_20b`).
+  It does not include `openai/gpt-oss-120b` or `qwen/qwen3.8-27b`, the two that lead the app's other chains.
+
+### 6.2 The nine named models, and three more
+
+| Model | One short question | A tool call (two tasks asked) | Strict JSON schema | Image of a bill |
+|---|---|---|---|---|
+| `nvidia/nemotron-3-super-120b-a12b` | 0.8 s | 1 call, 1.1 s | Followed, 5.3 s | Refused: text only |
+| `nvidia/nemotron-3-ultra-550b-a55b` | 4.2 s | HTTP 500 | HTTP 503, overloaded | Not tried |
+| `google/gemma-4-31b-it` | No answer in 120 s | Not tried | Not tried | Not tried |
+| `google/diffusiongemma-26b-a4b-it` | 1.3 s | 2 calls in one reply, 0.7 s | Ignored: prose came back | All three fields right, 3.8 s |
+| `deepseek-ai/deepseek-v4.1-flash` | No answer in 120 s | Not tried | Not tried | No answer in 90 s |
+| `z-ai/glm-5.3` | No answer in 125 s | Not tried | Not tried | Not tried |
+| `z-ai/glm-5.3-flash` | 97 s | Not tried | Not tried | Not tried |
+| `moonshotai/kimi-k3` | No answer in 120 s | Not tried | Not tried | No answer in 90 s |
+| `meta/muse-glimmer-30b` | 11 s | 1 call, 30 s | Ignored: prose came back | Not tried |
+| `openai/gpt-oss-20b` | 3.1 s | 1 call, 1.5 s | Followed, 4.1 s | Not tried |
+| `nvidia/nemotron-3.5-lightning-30b-a3b` | 10 s | 1 call, 51 s | Followed, 14 s | Not tried |
+| `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 2.0 s | Not tried | Not tried | All three fields right, 5.5 s |
+
+- `meta/llama-3.2-11b-vision-instruct` also read the bill right in 2.0 s; `meta/llama-3.2-90b-vision-instruct` did not answer a text question in 60 s.
+- The bill was drawn in English with Latin digits, so this says the image path works, not that Nepali is read.
+- Four of the nine named models were unusable when tried: a preview endpoint that queues for two minutes cannot carry an eval.
+  This may be the hour and not the model; it was one try each.
+- Only `google/diffusiongemma-26b-a4b-it` made both tool calls in one reply; the others made one, which costs a request more per extra tool call.
+
+### 6.3 Prompt length
+
+A prompt of about 120,000 tokens was accepted by `nemotron-3-super`, `diffusiongemma`, `nemotron-3-nano-omni` and `gpt-oss-20b` (prompt tokens reported: 120,018 to 120,069).
+That is a floor, not the model's limit, and it is what the registry records.
+
+### 6.4 The rate limit
+
+- 45 one-token requests sent at once to `nemotron-3-super`: 31 answered, 14 refused with HTTP 429.
+- 45 more to `diffusiongemma` a few seconds later: 16 answered, 29 refused.
+- My reading: one budget for the account, near the 40 a minute the account page shows, refilled as time passes; were it per model, the second model would have answered about as many as the first.
+  One measurement, so not a proof.
+- A refusal is `{"status": 429, "title": "Too Many Requests"}` with no `Retry-After` and no rate-limit headers; a successful reply carries none either.
+- So the key pool rests the key for a minute on a refusal (`llm/keys.py`, `rest_for`), and an eval run waits it out (`EVAL_KEY_WAIT_S`).
+
+### 6.5 What went into the registry
+
+Three endpoints in `models.free.toml`, all `trains = true`, none in a tier chain (a test holds both):
+
+| Name | Model | Why |
 |---|---|---|
-| list | `GET /v1/models` | Every id the key reaches; rate-limit headers, if any |
-| chat | One short question to each of the nine models | Which ids answer, latency, token use, whether reasoning text is returned apart from the reply |
-| tools | One request with an `add_item` function and two tasks | Tool calling, and parallel calls, per model |
-| json | One request with a strict JSON schema | Structured output per model |
-| vision | One generated picture of a made-up bill, sent as bytes | Which models read images, and whether they read the amount and date right |
-| burst | 45 one-token requests at once on one model, then on two models together | Where 429 starts, what the refusal says, whether the limit is per model or per account |
+| `nvidia_gpt_oss_20b` | `openai/gpt-oss-20b` | The same open model Groq serves the app, so a result here is about a model the app runs |
+| `nvidia_nemotron_super` | `nvidia/nemotron-3-super-120b-a12b` | Fast, calls tools, follows a JSON schema |
+| `nvidia_diffusiongemma` | `google/diffusiongemma-26b-a4b-it` | Fast, parallel tool calls, reads images; cannot be given a JSON schema |
 
-Results go into this section as a table, with the date, and the registry entries are written from them.
+A bake-off puts one of them at the head of a chain in a registry file outside the repository and runs the gate against it; the shipped chains do not change.
 
 ## 7. For the founder
 
-1. Put the key in `.env` yourself as `PA_SAKHA_NVIDIA_API_KEYS=<key>` (one line), or allow the session to write it.
-2. The key was pasted into a chat; if that transcript is ever shared, make a new key and delete this one on the keys page.
-3. Decide whether NVIDIA may be an eval provider at all under these terms (the recommendation here: yes, evals only).
-4. Decide whether to opt out of arbitration (section 14.4 of the terms: by post, within 30 days of first use).
+Answered on 2026-10-02 as A-49 ([open questions](../plan/open-questions.md)): NVIDIA is an eval provider for synthetic data only, never in an app chain; the key is in `.env`; the founder opts out of arbitration by post.
+Still his to do: send that letter within 30 days of 2026-10-02 (section 14.4 of the terms), and make a new key if the chat the key was pasted into is ever shared.

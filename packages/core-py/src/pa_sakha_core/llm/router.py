@@ -17,11 +17,13 @@ from pa_sakha_core.llm.keys import KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, ProviderName, Registry, Tier
 from pa_sakha_core.settings import Settings
 
-# Groq, Mistral and Cerebras speak the OpenAI chat API, so they need no SDK of their own.
+# Groq, Mistral, Cerebras and NVIDIA's API catalog speak the OpenAI chat API, so they need no
+# SDK of their own.
 BASE_URLS: dict[ProviderName, str] = {
     "groq": "https://api.groq.com/openai/v1",
     "mistral": "https://api.mistral.ai/v1",
     "cerebras": "https://api.cerebras.ai/v1",
+    "nvidia": "https://integrate.api.nvidia.com/v1",
 }
 
 
@@ -52,6 +54,7 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
         "groq": (None, settings.groq_api_keys),
         "mistral": (None, settings.mistral_api_keys),
         "cerebras": (None, settings.cerebras_api_keys),
+        "nvidia": (None, settings.nvidia_api_keys),
         "google_paid": (None, settings.gemini_paid_api_keys),
     }[provider]
     keys = [k.get_secret_value() for k in ([single] if single else []) + many]
@@ -84,7 +87,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
             case "typesafe":
                 provider = TypeSafeProvider(api_key=key)
                 return TypeSafeModel(name, provider=provider, settings=settings)
-            case "groq" | "mistral" | "cerebras":
+            case "groq" | "mistral" | "cerebras" | "nvidia":
                 provider = OpenAIProvider(base_url=BASE_URLS[endpoint.provider], api_key=key)
                 return OpenAIChatModel(name, provider=provider, settings=settings)
 
@@ -96,6 +99,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "groq": "PA_SAKHA_GROQ_API_KEYS",
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
                 "cerebras": "PA_SAKHA_CEREBRAS_API_KEYS",
+                "nvidia": "PA_SAKHA_NVIDIA_API_KEYS",
                 "google_paid": "PA_SAKHA_GEMINI_PAID_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
