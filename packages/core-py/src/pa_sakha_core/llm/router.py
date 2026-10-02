@@ -1,16 +1,12 @@
 from collections.abc import Callable
+from typing import Any, cast
 
+import httpx2
+from openai import AsyncOpenAI
 from pydantic_ai.models import Model
-from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from pydantic_ai.models.typesafe import TypeSafeModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.providers.deepseek import DeepSeekProvider
-from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.providers.typesafe import TypeSafeProvider
 from pydantic_ai.settings import ModelSettings
 
 from pa_sakha_core.llm.keys import KeyPool, RotatingModel
@@ -61,35 +57,111 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
     return list(dict.fromkeys(keys))
 
 
+# A provider's SDK retries a failed request by itself (twice by default, with backoff), which
+# hides the failure from this module: an endpoint that hangs is asked three times before the
+# chain moves on, and a 429 is retried on the same key before the pool can rest it. Failing
+# over is this module's job, so the SDKs retry nothing.
+SDK_RETRIES = 0
+# The read timeout for an endpoint whose registry entry names none (the library's default),
+# and how long an idle connection is kept for the next request.
+BACKSTOP_TIMEOUT_S = 600.0
+KEEP_ALIVE_S = 60.0
+
+
 def provider_builder(settings: Settings) -> ModelBuilder:
     """Builds real provider models; API keys come from settings, never from code. Each endpoint
-    is a RotatingModel over its keys, with one pool that every build shares."""
+    is a RotatingModel over its keys, with one pool that every build shares.
+
+    What is costly is made once and kept for the life of the process: one HTTP client for
+    every provider, so a turn finds the connection the last one left open, and one SDK client
+    per key. A provider's SDK is imported when its first endpoint is built, so a process
+    carries only the SDKs of the providers it has keys for."""
     pools: dict[str, KeyPool] = {}
+    providers: dict[tuple[ProviderName, str], Any] = {}
+    shared: list[httpx2.AsyncClient] = []
+
+    def http() -> httpx2.AsyncClient:
+        if not shared:
+            shared.append(
+                httpx2.AsyncClient(
+                    timeout=httpx2.Timeout(BACKSTOP_TIMEOUT_S, connect=5.0),
+                    limits=httpx2.Limits(
+                        max_connections=100,
+                        max_keepalive_connections=20,
+                        keepalive_expiry=KEEP_ALIVE_S,
+                    ),
+                )
+            )
+        return shared[0]
+
+    def openai_client(key: str, base_url: str | None = None) -> AsyncOpenAI:
+        return AsyncOpenAI(
+            api_key=key, base_url=base_url, max_retries=SDK_RETRIES, http_client=http()
+        )
+
+    def kept[P](endpoint: Endpoint, key: str, make: Callable[[], P]) -> P:
+        if (endpoint.provider, key) not in providers:
+            providers[endpoint.provider, key] = make()
+        return cast(P, providers[endpoint.provider, key])
 
     def one(endpoint: Endpoint, key: str) -> Model:
         name = endpoint.model
         settings = ModelSettings(timeout=endpoint.timeout_s) if endpoint.timeout_s else None
         match endpoint.provider:
             case "anthropic":
-                return AnthropicModel(
-                    name, provider=AnthropicProvider(api_key=key), settings=settings
-                )
-            case "openai":
-                return OpenAIResponsesModel(
-                    name, provider=OpenAIProvider(api_key=key), settings=settings
-                )
+                from anthropic import AsyncAnthropic
+                from pydantic_ai.models.anthropic import AnthropicModel
+                from pydantic_ai.providers.anthropic import AnthropicProvider
+
+                def anthropic() -> AnthropicProvider:
+                    client = AsyncAnthropic(
+                        api_key=key, max_retries=SDK_RETRIES, http_client=http()
+                    )
+                    return AnthropicProvider(anthropic_client=client)
+
+                made = kept(endpoint, key, anthropic)
+                return AnthropicModel(name, provider=made, settings=settings)
             case "google" | "google_paid":
-                return GoogleModel(name, provider=GoogleProvider(api_key=key), settings=settings)
-            case "deepseek":
-                return OpenAIChatModel(
-                    name, provider=DeepSeekProvider(api_key=key), settings=settings
-                )
+                from pydantic_ai.models.google import GoogleModel
+                from pydantic_ai.providers.google import GoogleProvider
+
+                # Google's SDK retries only when given retry options.
+                made = kept(endpoint, key, lambda: GoogleProvider(api_key=key, http_client=http()))
+                return GoogleModel(name, provider=made, settings=settings)
             case "typesafe":
-                provider = TypeSafeProvider(api_key=key)
-                return TypeSafeModel(name, provider=provider, settings=settings)
+                from pydantic_ai.models.typesafe import TypeSafeModel
+                from pydantic_ai.providers.typesafe import TypeSafeProvider
+                from typesafe_sdk import AsyncTypeSafeClient, RetryPolicy
+
+                def typesafe() -> TypeSafeProvider:
+                    client = AsyncTypeSafeClient(
+                        api_key=key, retry=RetryPolicy(max_retries=SDK_RETRIES), http_client=http()
+                    )
+                    return TypeSafeProvider(typesafe_client=client)
+
+                return TypeSafeModel(
+                    name, provider=kept(endpoint, key, typesafe), settings=settings
+                )
+            case "deepseek":
+                from pydantic_ai.providers.deepseek import DeepSeekProvider
+
+                made = kept(
+                    endpoint,
+                    key,
+                    lambda: DeepSeekProvider(
+                        openai_client=openai_client(key, "https://api.deepseek.com")
+                    ),
+                )
+                return OpenAIChatModel(name, provider=made, settings=settings)
+            case "openai":
+                made = kept(endpoint, key, lambda: OpenAIProvider(openai_client=openai_client(key)))
+                return OpenAIResponsesModel(name, provider=made, settings=settings)
             case "groq" | "mistral" | "cerebras" | "nvidia":
-                provider = OpenAIProvider(base_url=BASE_URLS[endpoint.provider], api_key=key)
-                return OpenAIChatModel(name, provider=provider, settings=settings)
+                url = BASE_URLS[endpoint.provider]
+                made = kept(
+                    endpoint, key, lambda: OpenAIProvider(openai_client=openai_client(key, url))
+                )
+                return OpenAIChatModel(name, provider=made, settings=settings)
 
     def build(endpoint: Endpoint) -> Model:
         keys = api_keys(settings, endpoint.provider)

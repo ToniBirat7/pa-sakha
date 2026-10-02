@@ -1,5 +1,11 @@
+import asyncio
+import re
+import subprocess
+import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import httpx2
 import pytest
@@ -7,10 +13,12 @@ from pydantic import SecretStr
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models import Model, override_allow_model_requests
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
 
-from pa_sakha_core.llm import registry
+from pa_sakha_core.llm import registry, router
 from pa_sakha_core.llm.keys import (
     ATTEMPTS,
     DAY,
@@ -270,3 +278,91 @@ def test_nvidia_serves_evals_only_and_is_in_no_chain() -> None:
     )
     app = Router(led, _settings(nvidia_api_keys="n1"), provider_builder(_settings()))
     assert app.chain("fast", intimate=False) == ["qwen"]
+
+
+async def _provider(answer: bytes | None, seen: list[bytes]) -> asyncio.Server:
+    """A stand-in provider on a local port: it notes each request, then answers with `answer`
+    or, given None, says nothing until the caller gives up."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await reader.readuntil(b"\r\n\r\n")
+        size = re.search(rb"content-length: (\d+)", head.lower())
+        assert size is not None
+        seen.append(await reader.readexactly(int(size[1])))
+        if answer is None:
+            await reader.read()  # until the caller hangs up
+        else:
+            writer.write(answer)
+            await writer.drain()
+        writer.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+
+def _served(server: asyncio.Server, monkeypatch: pytest.MonkeyPatch, timeout_s: int = 1) -> Model:
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setitem(router.BASE_URLS, "groq", f"http://127.0.0.1:{port}/v1")
+    endpoint = FREE.endpoints["qwen"].model_copy(update={"timeout_s": timeout_s})
+    return provider_builder(_settings(groq_api_keys="k1"))(endpoint)
+
+
+async def test_an_endpoint_that_hangs_is_asked_once_then_the_chain_moves_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The provider's SDK retried twice by itself: a 60 second timeout cost three minutes, the
+    whole of a turn's deadline, before the next endpoint was tried (report 28 section 3)."""
+    seen: list[bytes] = []
+    log: list[str] = []
+    async with await _provider(None, seen) as server:
+        chain = FallbackModel(_served(server, monkeypatch), _key("next", log))
+        started = time.monotonic()
+        with override_allow_model_requests(True):
+            result = await Agent(chain).run("hello")
+    assert result.output == "next"
+    assert len(seen) == 1
+    assert time.monotonic() - started < 2.5
+
+
+async def test_a_rate_limited_key_rests_after_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    busy = (
+        b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 2\r\nretry-after: 7\r\n"
+        b"connection: close\r\n\r\n{}"
+    )
+    seen: list[bytes] = []
+    async with await _provider(busy, seen) as server:
+        model = _served(server, monkeypatch)
+        assert isinstance(model, RotatingModel)
+        with pytest.raises(ModelHTTPError), override_allow_model_requests(True):
+            await Agent(model).run("hello")
+    assert len(seen) == 1  # the SDK did not ask again before the pool rested the key
+    assert 6 < model.pool.ready_in() <= 7
+
+
+def test_what_is_costly_is_made_once_for_the_process() -> None:
+    """A turn used to build an SDK client and an HTTP client per key per endpoint, so no
+    connection outlived its turn (report 28 section 3)."""
+    build = provider_builder(_settings(groq_api_keys="k1,k2"))
+    qwen, again, other = (build(FREE.endpoints[n]) for n in ("qwen", "qwen", "gpt_oss_120b"))
+    assert isinstance(qwen, RotatingModel) and isinstance(again, RotatingModel)
+    assert isinstance(other, RotatingModel)
+    first, second = (cast(OpenAIChatModel, m).client for m in qwen.models)
+    assert first is not second and first.max_retries == 0
+    assert cast(OpenAIChatModel, again.models[0]).client is first
+    assert cast(OpenAIChatModel, other.models[0]).client is first  # one client per key
+
+
+def test_a_process_carries_only_the_sdks_of_providers_it_builds() -> None:
+    """Anthropic's SDK alone is about 55 MB and 0.6 s of import (report 28 section 2)."""
+    code = (
+        "import sys, pa_sakha_core.llm.router;"
+        "print(sorted({'anthropic', 'google.genai', 'typesafe_sdk'} & set(sys.modules)))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_every_endpoint_names_the_time_it_may_take() -> None:
+    """Without one a request may hang for ten minutes, past a chat turn's whole deadline."""
+    for registry_ in (FREE, load_registry()):
+        for name, endpoint in registry_.endpoints.items():
+            assert endpoint.timeout_s and endpoint.timeout_s <= 180, name
