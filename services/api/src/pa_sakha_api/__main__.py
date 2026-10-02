@@ -19,6 +19,10 @@ def main() -> None:
         port=args.port,
         reload=args.reload,
         timeout_graceful_shutdown=args.graceful_timeout,
+        # An idle connection is kept longer than the load balancer keeps its side (60 s by
+        # default), or the balancer may send a request down a connection this side has just
+        # closed and answer 502 (report 28 section 3.4).
+        timeout_keep_alive=75,
         proxy_headers=True,
         forwarded_allow_ips="*",  # behind the load balancer or the web proxy only
     )
