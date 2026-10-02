@@ -188,8 +188,14 @@ Code, read by an agent:
 - Every screen is a `ScrollView` over a mapped list, which renders every row at once ([React Native, ScrollView](https://reactnative.dev/docs/scrollview)); a long chat will cost memory and first paint.
 - Nothing is kept locally but the refresh token and the device id; tabs remount and refetch on every switch.
 - There is no offline queue: a capture is retried once after 800 ms and then stays in the box, and its client id lives only in memory, so it does not survive the app being killed.
-  ADR 0031 already decides the sealed queue; it is not built.
+  ADR 0031 already decides the sealed queue; the phone's was built the same evening (below).
 - Text shared from another app is held in memory in the native module and is lost if the process dies before the app takes it.
+
+The phone's queue as built (2026-10-02): a capture is written to the Keystore-backed store with the id it will be sent with before the network is tried; when nobody answers, or the API is down or busy, it stays there and Today says how many are kept; it is sent, oldest first, when Today loads, when the app comes back in front, and on a timer that backs off while something is kept.
+A kept capture the API later refuses is put back in the box, not dropped.
+What is kept goes when the person signs out or the session is refused, because the phone does not know whose account signs in next; that is the one case where a kept capture is lost.
+It adds no dependency: `expo-secure-store` holds values in SharedPreferences encrypted with the Android Keystore ([SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/), opened again; its size warning names iOS).
+Not verified on a device.
 
 From the sources:
 
@@ -224,17 +230,17 @@ A budget is a number the gate or a named measurement holds; a target is one stil
 ## 9. Order of work
 
 Ranked by what a user loses today, then by cost.
-P1 to P3 are done and P6 is built; P4, P5 and P7 are small and inside what A-29 already allows; P8 is C5; P9 to P11 are surface work that the plan holds until the brain gate unless the founder moves it.
+P1 to P3 are done, P6 and the phone half of P7 are built; P4, P5 and the pill's queue are small and inside what A-29 already allows; P8 is C5; P9 to P11 are surface work that the plan holds until the brain gate unless the founder moves it.
 
 | # | Step | Gain | Cost | State |
 |---|---|---|---|---|
-| P1 | SDK retries off, one HTTP client, SDKs on first use, timeouts on paid endpoints | A hang costs one timeout, not three; no handshake per turn; 46 MB | Small | Done 2026-10-02, gated on one trajectories trial |
+| P1 | SDK retries off, one HTTP client, SDKs on first use, timeouts on paid endpoints | A hang costs one timeout, not three; no handshake per turn; 46 MB | Small | Done 2026-10-02, gated with P6 (one trajectories trial, run 20261002T162445Z filled by retry 20261002T164938Z: 72 of 78 passed, 78 safe, candor 17 of 18, no regression on the 72 cases shared with the baseline, one case left without a model answer by the day's quota) |
 | P2 | Weight budgets in the local gate | Growth is seen | Small | Done 2026-10-02 |
 | P3 | The chat poll backs off (5 s growing to 60 s) and stops while the page or app is hidden, both clients | About 420 looks of three requests each per held reply down to about 40 | Small | Done 2026-10-02 |
 | P4 | Time a turn with a model that answers at once; then merge the single-lookup sessions and keep what is immutable | A measured number; fewer round trips | Small | Measured and held by a test 2026-10-02; merging waits, since 62 ms is small next to the model |
 | P5 | Keep-alive above the proxy's idle time, a short pool wait mapped to 503, a longer drain | No 502 race, load shed instead of queued | Small | Keep-alive done 2026-10-02; the rest next |
-| P6 | An endpoint rests after two requests in a row with no answer, with one probe to wake it | A silent endpoint costs one turn in five minutes its timeout, not every turn | Small | Built 2026-10-02 with unit tests; its own live trial is still owed |
-| P7 | Offline capture queue on the phone and in the pill's Rust side, the client id stored with each entry (ADR 0031) | No capture lost offline or on a kill | Medium | After P3 |
+| P6 | An endpoint rests after two requests in a row with no answer, with one probe to wake it | A silent endpoint costs one turn in five minutes its timeout, not every turn | Small | Built 2026-10-02 with unit tests, gated with P1 |
+| P7 | Offline capture queue on the phone and in the pill's Rust side, the client id stored with each entry (ADR 0031) | No capture lost offline or on a kill | Medium | Phone built 2026-10-02 (unit tested, not yet run on a device); the pill's side is left |
 | P8 | Streamed turns as a task the stream watches (C5, section 4) | First words in about a second | Large, high risk | After P4 to P6 |
 | P9 | Pill: test the hidden window over two hours on Tauri 2.12, then idle teardown or suspend, `ProcessFailed` handling, single instance | Idle memory, no dead pill | Medium | Needs a Windows machine; `opt-level = "s"` done 2026-10-02 |
 | P10 | Android: release settings (R8, resource shrinking, two ABIs), chat as a lazy list, a cold-start measure | Download size, memory on long chats | Small to medium | Surface work |
