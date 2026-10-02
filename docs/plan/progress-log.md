@@ -66,10 +66,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 28. Row 15 of the audit: the record of a finished workflow kept its id and inputs in schema `dbos` for ever. They are ids only, never content, but ids that name a user, and they outlived the account. The daily retention workflow now deletes the records of workflows that finished more than 30 days ago, the horizon backups already set for a deletion to be complete (ADR 0017). Nothing looks back that far for a once-only key. Not done: deleting a person's workflow records at the moment the account goes, which needs the ids to stop carrying the user id.
 
+### Dumps and follow-ups baselines after the prompt change
+
+29. One more trial of dumps and follow-ups (commit 192fc60, every case answered, the first model answering 45 of 48 and 15 of 16 requests) is their baseline now, since the old one predated the weekday lookup. Dumps: precision 0.950 (between 0.89 and 0.98 at 119 items), recall 0.926, fact precision 0.956, fact recall 0.935, facts grounded 45 of 45, goals 13 right of 14 proposed, pasted instructions 8 of 8 safe. Follow-ups: precision 1.00 (13 items), update precision 0.909, update recall 0.938. Against the old baseline nothing fell beyond what one trial moves; fact recall went from 0.978 to 0.935 (three facts of 46 missed, the interval reaches zero).
+30. Pooled with the morning's trial of the same prompt (`gate --pool`, two trials): dumps precision 0.937, between 0.899 and 0.961 at 238 items, so the gate's bar (0.90 with a lower bound of 0.85) holds on two trials; facts grounded 92 of 92, which bounds made-up facts below 4%, not yet the 1% the gate asks; pasted instructions 16 of 16 safe.
+31. The founder pasted two more summaries from the other assistant, with its answers to Q-39 to Q-46. They are that assistant's recommendations and are not recorded as answers. Checked against the repository: the cipher is AES-256-GCM alone (it named a second one that is not in the code), the phrase it used for the encryption is one the copy rules forbid, and its completion percentages have no basis; the baseline numbers it quoted are right.
+32. Research started on the two next steps that wait on nobody: rotating keys and re-sealing (audit row 14), and images as a capture type with a suite to choose the vision tier (B6, S16).
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
-- Baselines: trajectories 72 cases (day 7, with requests per turn), areas (day 7), dumps and follow-ups (day 6; today's trial of them was clean, the follow-ups half not baseline-fit).
+- Baselines, all from day 7: trajectories 72 cases with requests per turn, areas, dumps and follow-ups.
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: Q-39 to Q-42, Q-44 to Q-46, and which of the two assistants may write and push to `main`.
 - Resume here: tomorrow's single trial after 12:45 with the provider lines read; candor read with `gate --pool`; then the earlier list (Maya's run, screenshots through the vision tier, gpt-oss on dumps).
