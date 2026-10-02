@@ -59,6 +59,12 @@ def read_decision(result: AgentRunResult[Any]) -> tuple[dict[str, float], str | 
     return {k: float(v) for k, v in pairs if isinstance(v, int | float)}, answered.model_name
 
 
+# Model requests in one run. The library's default is 50; the longest turn in the trajectories
+# suite takes about six (a goal broken into five steps), so a run that asks for more is a
+# model going round in circles, and each lap spends the day's free quota (report 19 row 8).
+MAX_REQUESTS = 12
+
+
 class BudgetExceededError(RuntimeError):
     """The user reached today's hard spend cap; the turn does not run."""
 
@@ -218,6 +224,7 @@ class LlmRuntime:
                     model=self.router.model(tier, intimate=intimate),
                     capabilities=[Hooks(after_model_request=meter)],
                     usage_limits=UsageLimits(
+                        request_limit=MAX_REQUESTS,
                         cost_limit=budget.hard_usd - spent.usd,
                         per_request_input_tokens_limit=self._input_cap(chain),
                     ),

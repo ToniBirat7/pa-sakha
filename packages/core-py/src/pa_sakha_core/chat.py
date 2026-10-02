@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from sqlalchemy import select, tuple_
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
@@ -123,6 +123,9 @@ UNAVAILABLE = {
     "busy": "Sakha is busy right now. Your message is saved; Sakha keeps trying for half an "
     "hour and answers here.",
 }
+
+
+TOO_LONG = "I could not finish this in one go, so I stopped. Please ask again, one thing at a time."
 
 
 class ChatReply(BaseModel):
@@ -692,6 +695,12 @@ async def take_turn(
                 )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)
+    except UsageLimitExceeded as exc:
+        if "request_limit" not in str(exc):  # the day's spend ran out part way through
+            return await answer(UNAVAILABLE["budget"], held=True)
+        # The model kept calling tools without answering. Running it again would do the
+        # same, so this is the reply, and what the tools already did stays done.
+        return await answer(TOO_LONG)
     except NoZdrRouteError:
         return await answer(PERSONAL_HELD, held=True)
     except BudgetExceededError:

@@ -58,6 +58,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 26. Row 17 of the production audit, reproduced before it was fixed: two writers storing the same fact at once (two devices, or chat beside an extraction) each read "no such fact" and each added it, so the person had it twice. Every memory write (remember, confirm, correct, the area label, forget, deleting a capture) now takes the person's row lock first, the lock the index writer already took; the second writer waits and then reinforces the first one's fact. All of them take it before touching a fact, so two cannot wait on each other.
 
+### A turn cannot go round for ever
+
+27. Row 8 of the audit: one run could make fifty model requests, the library's default. It is twelve now; the longest turn in the trajectories suite takes about six and today's baseline none over four. A chat turn that hits it ends with a plain reply ("I could not finish this in one go, so I stopped. Please ask again, one thing at a time.") stored as the answer, so the sweep does not run the same circle again; what its tools already did stays done and is in the trail. A turn whose spend ran out part way is held with the day's-limit reply, where before it was an error.
+
 ### Where day 7 stands
 
 - Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory.

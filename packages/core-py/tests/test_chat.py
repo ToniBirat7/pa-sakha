@@ -28,6 +28,7 @@ from pa_sakha_core.chat import (
     LATE_WINDOW,
     LOST,
     PERSONAL_HELD,
+    TOO_LONG,
     UNAVAILABLE,
     MessageContent,
     answer_held,
@@ -47,7 +48,7 @@ from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.runtime import MAX_REQUESTS, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.questions import Answer, open_questions, settle
@@ -987,6 +988,30 @@ async def test_a_turn_slower_than_its_deadline_is_held_not_left_running(
     runtime = LlmRuntime(Router(load_registry(), settings, slow), sessions)
     result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
     assert (result.reply, result.held, result.retry) == (UNAVAILABLE["busy"], True, True)
+
+
+async def test_a_model_that_goes_round_in_circles_is_stopped_and_the_person_is_told(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    asked = 0
+
+    def circling(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal asked
+            asked += 1
+            return ModelResponse([ToolCallPart("list_items", {})], model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, circling), sessions)
+    result = await take_turn(runtime, sessions, keyring, user, "What is on my list?", KTM, now=NOW)
+    assert (result.reply, result.held, result.retry) == (TOO_LONG, False, False)
+    assert asked == MAX_REQUESTS  # and not the library's fifty
+    async with user_session(sessions, user) as db:
+        log = await history(db, keyring, user, 5)
+    assert [m.content.text for m in log][-1] == TOO_LONG  # answered: no sweep runs it again
 
 
 async def _hari_moved(sessions: Sessions, keyring: Keyring) -> UUID:
