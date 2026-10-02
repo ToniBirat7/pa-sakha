@@ -2,6 +2,7 @@ import {
   type DeviceFile,
   deletedSummary,
   eventSpan,
+  keepLooking,
   keptNote,
   kindLabel,
   type Schemas,
@@ -21,6 +22,7 @@ export type TodaySession = Pick<
   | 'act'
   | 'accept'
   | 'capture'
+  | 'flush'
   | 'settle'
   | 'forget'
   | 'settings'
@@ -59,6 +61,7 @@ export function Today({
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [kept, setKept] = useState(0) // captures on the phone, not yet sent
   const [error, setError] = useState('')
   const [file, setFile] = useState<DeviceFile | null>(null) // chosen, not yet kept
   const [mine, setMine] = useState(false)
@@ -78,6 +81,16 @@ export function Today({
   }, [incoming, onIncomingTaken])
 
   const load = useCallback(async () => {
+    // First what was written while Sakha was out of reach; it never blocks Today.
+    try {
+      const sent = await session.flush()
+      setKept(sent.waiting)
+      if (sent.refused.length) {
+        const back = sent.refused.join('\n')
+        setText((now) => (now.trim() ? `${now.trimEnd()}\n${back}` : back))
+        setNote('Sakha could not take something you wrote earlier. It is back in the box.')
+      }
+    } catch {}
     try {
       const today = await session.today()
       setRituals(today.rituals)
@@ -111,6 +124,11 @@ export function Today({
     return () => sub.remove()
   }, [load])
 
+  // While something is kept on the phone, try again now and then, less often as time passes.
+  useEffect(() => {
+    if (kept > 0) return keepLooking(load)
+  }, [kept, load])
+
   const refresh = async () => {
     setRefreshing(true)
     await load()
@@ -125,6 +143,11 @@ export function Today({
     try {
       const saved = await session.capture(value)
       setText('')
+      if (!saved) {
+        setKept((now) => now + 1)
+        setNote('')
+        return
+      }
       setNote('')
       setDump(saved)
       setDump(await session.settle(saved))
@@ -286,6 +309,16 @@ export function Today({
       ) : (
         <Button variant="secondary" label="Add a file" onPress={() => void choose()} />
       )}
+      {kept ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: color.text, fontSize: font.size.md }}
+        >
+          {kept === 1
+            ? '1 capture is kept on this phone. Sakha gets it when it can be reached.'
+            : `${kept} captures are kept on this phone. Sakha gets them when it can be reached.`}
+        </Text>
+      ) : null}
       {note ? (
         <Text
           accessibilityLiveRegion="polite"

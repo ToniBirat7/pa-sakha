@@ -19,6 +19,8 @@ function fakeApi() {
     refreshes: 0,
     sortedAfter: 2,
     refusesFiles: false, // the API answers 415 to a type it does not read
+    offline: false, // no answer at all
+    refusesDumps: false, // the API answers 422
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -104,6 +106,7 @@ function fakeApi() {
         return new Response(null, { status: 204 })
       case '/v1/dumps':
         if (!bearer) return json(401, {})
+        if (state.refusesDumps) return json(422, { detail: 'refused' })
         return json(202, { id: 'd1', status: 'queued', message: 'Got it.' })
       case '/v1/rituals/today':
         return bearer
@@ -152,7 +155,10 @@ function fakeApi() {
         return json(404, {})
     }
   }
-  const fetchImpl = ((input: Request) => handle(input)) as typeof fetch
+  const fetchImpl = ((input: Request) =>
+    state.offline
+      ? Promise.reject(new TypeError('Network request failed'))
+      : handle(input)) as typeof fetch
   return { calls, state, fetchImpl, authorizeState: () => authorizeState }
 }
 
@@ -237,7 +243,7 @@ describe('a signed-in session', () => {
   it('confirms 18+ and captures with the device time zone', async () => {
     const { api, session } = await signedIn()
     expect(await session.confirmAdult()).toEqual({ signedIn: true, adult: true })
-    expect((await session.capture('call Sita about rent')).message).toBe('Got it.')
+    expect((await session.capture('call Sita about rent'))?.message).toBe('Got it.')
     const dump = api.calls.at(-1)
     expect(dump?.body).toEqual({
       text: 'call Sita about rent',
@@ -247,6 +253,57 @@ describe('a signed-in session', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     expect(dump?.auth).toBe('Bearer access-1')
+  })
+
+  it('keeps a capture on the phone when Sakha cannot be reached, and sends it later', async () => {
+    const { api, session, vault } = await signedIn()
+    api.state.offline = true
+    expect(await session.capture('buy milk')).toBeNull()
+    expect(await session.capture('call Sita')).toBeNull()
+    const kept = await session.waiting()
+    expect(kept.map((one) => one.text)).toEqual(['buy milk', 'call Sita'])
+    expect(vault.has('outbox')).toBe(true)
+    expect(await session.flush()).toEqual({ waiting: 2, refused: [] }) // still out of reach
+    api.state.offline = false
+    const before = api.calls.length
+    expect(await session.flush()).toEqual({ waiting: 0, refused: [] })
+    const sent = api.calls.slice(before).filter((call) => call.path === '/v1/dumps')
+    // In the order they were written, each with the id it was written down with.
+    expect(sent.map((call) => call.body?.id)).toEqual(kept.map((one) => one.id))
+    expect(sent.map((call) => call.body?.timezone)).toEqual(['Asia/Kathmandu', 'Asia/Kathmandu'])
+    expect(vault.has('outbox')).toBe(false)
+  })
+
+  it('finds what was kept after the app was killed', async () => {
+    const { api, platform, session } = await signedIn()
+    api.state.offline = true
+    await session.capture('pay rent friday')
+    api.state.offline = false
+    const reopened = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await reopened.restore()
+    expect(await reopened.flush()).toEqual({ waiting: 0, refused: [] })
+    expect(api.calls.at(-1)?.body?.text).toBe('pay rent friday')
+  })
+
+  it('hands back the words of a kept capture the API refuses, and of none it took', async () => {
+    const { api, session } = await signedIn()
+    api.state.offline = true
+    await session.capture('too much')
+    api.state.offline = false
+    api.state.refusesDumps = true
+    expect(await session.flush()).toEqual({ waiting: 0, refused: ['too much'] })
+    // Refused at once, it is not kept: the screen still has the words.
+    await expect(session.capture('again')).rejects.toThrow('Sakha could not save that')
+    expect(await session.waiting()).toEqual([])
+  })
+
+  it('lets go of what was kept when the person signs out', async () => {
+    const { api, session, vault } = await signedIn()
+    api.state.offline = true
+    await session.capture('private thought')
+    api.state.offline = false
+    await session.signOut()
+    expect(vault.has('outbox')).toBe(false)
   })
 
   it('refreshes once when the access token expired while the app slept', async () => {
@@ -341,6 +398,7 @@ describe('today', () => {
   it('waits while a capture is being sorted', async () => {
     const { session } = await signedIn()
     const dump = await session.capture('pay rent friday')
+    if (!dump) throw new Error('the capture was kept instead of sent')
     expect((await session.settle(dump)).message).toBe('Sorted 1 item.')
   })
 })

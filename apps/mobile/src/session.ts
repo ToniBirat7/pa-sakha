@@ -1,5 +1,6 @@
 import {
   type ApiClient,
+  clientId,
   createApi,
   type DeviceFile,
   type Schemas,
@@ -41,6 +42,12 @@ export type ItemAction = 'done' | 'snooze' | 'drop'
 
 const SORTING_FOR_MS = 60_000
 const POLL_MS = 600
+const AGAIN_MS = 800
+const OUTBOX = 'outbox'
+
+/** A capture written down on the phone before the network is tried (ADR 0031): it carries
+ * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
+export type Kept = { id: string; text: string; timezone: string }
 
 export class SignInError extends Error {}
 
@@ -72,6 +79,7 @@ export class Session {
   private access: string | null = null
   private adult = false
   private refreshing: Promise<boolean> | null = null
+  private outbox: Promise<unknown> = Promise.resolve()
 
   constructor(
     baseUrl: string,
@@ -133,17 +141,72 @@ export class Session {
     return this.status()
   }
 
-  async capture(text: string): Promise<Schemas['DumpOut']> {
-    // A dropped connection sends the same id again, so it is still one capture (ADR 0030).
-    const { data } = await sendOnce((id) =>
-      this.authed(() =>
+  /** Keeps what the person wrote. Null when Sakha could not be reached: the capture is then
+   * kept on the phone, in the Keystore-backed store, and `flush` sends it later. */
+  async capture(text: string): Promise<Schemas['DumpOut'] | null> {
+    const kept = { id: clientId(), text, timezone: this.platform.timezone() }
+    await this.change((all) => [...all, kept]) // written down before the network is tried
+    let answer = await this.deliver(kept)
+    if (!answer) {
+      await this.wait(AGAIN_MS)
+      answer = await this.deliver(kept)
+    }
+    if (!answer) return null
+    await this.change((all) => all.filter((one) => one.id !== kept.id))
+    // Refused for good: the words stay in the box on the screen, not in the outbox.
+    if (!answer.data) throw new Error('Sakha could not save that. Try again.')
+    return answer.data
+  }
+
+  /** Captures kept on the phone because Sakha could not be reached, oldest first. */
+  async waiting(): Promise<Kept[]> {
+    try {
+      const kept: unknown = JSON.parse((await this.platform.vault.get(OUTBOX)) ?? '[]')
+      return Array.isArray(kept) ? (kept as Kept[]) : []
+    } catch {
+      return []
+    }
+  }
+
+  /** Sends what was kept, oldest first, and stops at the first that gets no answer. Says how
+   * many still wait, and gives back the words of any the API refused for good, so the screen
+   * can put them in front of the person instead of dropping them. */
+  async flush(): Promise<{ waiting: number; refused: string[] }> {
+    const refused: string[] = []
+    for (const kept of await this.waiting()) {
+      const answer = await this.deliver(kept)
+      if (!answer) break
+      await this.change((all) => all.filter((one) => one.id !== kept.id))
+      if (!answer.data) refused.push(kept.text)
+    }
+    return { waiting: (await this.waiting()).length, refused }
+  }
+
+  /** Sends one kept capture. Null when nobody answered or the API was down or busy, which
+   * is when it stays kept; anything else is the API's final word on it. */
+  private async deliver(kept: Kept) {
+    try {
+      const answer = await this.authed(() =>
         this.api.POST('/v1/dumps', {
-          body: { text, timezone: this.platform.timezone(), source: PLATFORM, id },
+          body: { text: kept.text, timezone: kept.timezone, source: PLATFORM, id: kept.id },
         }),
-      ),
-    )
-    if (!data) throw new Error('Sakha could not save that. Try again.')
-    return data
+      )
+      const status = answer.response.status
+      return status >= 500 || status === 429 ? null : answer
+    } catch {
+      return null
+    }
+  }
+
+  /** One change to the kept captures at a time: a read and a write that overlap lose one. */
+  private change(edit: (kept: Kept[]) => Kept[]): Promise<void> {
+    const done = this.outbox.then(async () => {
+      const next = edit(await this.waiting())
+      if (next.length) await this.platform.vault.set(OUTBOX, JSON.stringify(next))
+      else await this.platform.vault.remove(OUTBOX)
+    })
+    this.outbox = done.catch(() => {})
+    return done
   }
 
   /** Waits while the dump is being sorted into items, up to a minute. */
@@ -345,6 +408,7 @@ export class Session {
     this.access = null
     this.adult = false
     await this.platform.vault.remove('refresh')
+    await this.platform.vault.remove(OUTBOX)
     return this.status()
   }
 
@@ -374,7 +438,12 @@ export class Session {
       body: { refresh_token: stored },
     })
     if (!data) {
-      if (response.status === 401) await this.platform.vault.remove('refresh')
+      if (response.status === 401) {
+        // The session is over, and the next person to sign in may be someone else: what
+        // was kept unsent goes with it rather than into their account.
+        await this.platform.vault.remove('refresh')
+        await this.platform.vault.remove(OUTBOX)
+      }
       return false
     }
     await this.platform.vault.set('refresh', data.refresh_token)

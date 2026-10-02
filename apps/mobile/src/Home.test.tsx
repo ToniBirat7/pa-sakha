@@ -47,9 +47,11 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     signIn: jest.fn(() => set({ signedIn: true })),
     confirmAdult: jest.fn(() => set({ adult: true })),
     signOut: jest.fn(() => set({ signedIn: false, adult: false })),
-    capture: jest.fn(() =>
-      Promise.resolve({ id: 'd1', status: 'queued' as const, message: 'Got it.' }),
+    capture: jest.fn(
+      (): Promise<Schemas['DumpOut'] | null> =>
+        Promise.resolve({ id: 'd1', status: 'queued' as const, message: 'Got it.' }),
     ),
+    flush: jest.fn(() => Promise.resolve({ waiting: 0, refused: [] as string[] })),
     settle: jest.fn(() => {
       items = [...items, item('i3', 'Call Sita about rent')]
       return Promise.resolve({
@@ -404,6 +406,30 @@ describe('Today', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Sakha is unreachable. Try again.')).toBeOnTheScreen()
     expect(screen.getByLabelText('Capture').props.value).toBe('buy milk')
+  })
+
+  it('says a capture is kept on the phone when Sakha cannot be reached', async () => {
+    const session = fakeSession(signedIn, { capture: jest.fn(() => Promise.resolve(null)) })
+    render(<Home session={session} />)
+    fireEvent.changeText(await screen.findByLabelText('Capture'), 'buy milk')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(
+      await screen.findByText(
+        '1 capture is kept on this phone. Sakha gets it when it can be reached.',
+      ),
+    ).toBeOnTheScreen()
+    expect(screen.getByLabelText('Capture').props.value).toBe('')
+  })
+
+  it('puts back in the box what the API refused from the kept captures', async () => {
+    const session = fakeSession(signedIn, {
+      flush: jest.fn(() => Promise.resolve({ waiting: 0, refused: ['too much'] })),
+    })
+    render(<Home session={session} />)
+    await waitFor(() => expect(screen.getByLabelText('Capture').props.value).toBe('too much'))
+    expect(
+      screen.getByText('Sakha could not take something you wrote earlier. It is back in the box.'),
+    ).toBeOnTheScreen()
   })
 
   it('takes a done item off the list at once', async () => {
