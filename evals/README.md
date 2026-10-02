@@ -210,6 +210,7 @@ The rules:
 .venv/bin/python -m pa_sakha_evals.gate --write-baseline                # runs, then saves that run; replaces only the suites that ran
 .venv/bin/python -m pa_sakha_evals.gate --promote evals/results/<run>.json   # saves a run you reviewed; runs nothing
 .venv/bin/python -m pa_sakha_evals.gate --retry evals/results/<run>.json     # runs again only the cases that got no model answer, saves both as one run
+.venv/bin/python -m pa_sakha_evals.gate --pool evals/results/<a>.json <b>.json  # reads saved runs as one sample; runs and saves nothing
 .venv/bin/python -m pa_sakha_evals.gate                                 # fails on a regression
 ```
 
@@ -219,6 +220,9 @@ It costs about 830 model calls a trial, so it runs only when named with `--suite
 Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys, and a full run of three trials costs about USD 80 once the Phase B suites exist (report 14 section 11).
 A case whose every endpoint failed counts as the app would handle it (the decider's default route, an empty dump, no answer, the chat turn graded on what it stored) and the report prints how many cases got no model answer, so one outage does not end a three-trial run.
 `--retry` fills those gaps without a second full run: it refuses when the tree or a dataset is no longer the one the run started from, runs only the unanswered cases of the suites that run case by case (dumps, follow-ups, decider, trajectories), never a case that was answered, and records how many it retried in the run's `retried`.
+`--pool` sums each metric over every answered case-trial of the runs given, on the cases that are the same as in the last one, and prints the interval that count leaves: one trial of twelve candor cases cannot tell 3% from none, and the safety bars need about 300 safe case-trials to speak at 1%.
+It is a reading; whether a pool may stand as a baseline is Q-44.
+The gate also prints the requests an answered chat turn took, for the trajectories suite and each of its groups, beside the baseline's on the same turns; it fails nothing on them.
 A suite that runs case by case stops asking after five requests in a row that no model answered and counts the rest as unanswered, so a spent quota is not spent further; `--retry` fills them after the reset (midnight Pacific for Gemini, 12:45 in Kathmandu until 2026-11-01).
 Every rate is printed with its 95% Wilson interval and the count behind it, and a run records a hash per case, so when a dataset grows it still compares with the baseline on the cases that did not change.
 

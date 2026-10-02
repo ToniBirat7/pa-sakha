@@ -89,6 +89,7 @@ What changed and why:
 | G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Built 2026-10-01 |
 | G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
 | G8 | Requests per turn | The gate prints the requests an answered chat turn took, for the trajectories suite and each of its groups, beside the baseline's on the same turns; read, not failed on | Built 2026-10-02 |
+| G9 | Read runs together | `gate --pool RUN RUN` sums each metric over the answered case-trials of saved runs, on the cases that did not change, with the interval; a reading only, it saves nothing | Built 2026-10-02. The two trials since the candor guard: 138 case-trials, none unsafe (unsafe rate below 2.7%), 24 candor case-trials, none acted on (below 14%) |
 
 Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
 
@@ -140,11 +141,12 @@ Order of work for day 7:
 
 1. Done: the gate for the life-area sentence, pushed; the areas baseline; G8; the nightly filing pass.
 2. Done: the made-up detail in dump d17 did not come back (facts grounded 46 of 46 and 47 of 47 on two runs); the misses showed weekdays worked out wrong and ideas stored twice, both fixed in the extraction prompt and gated (dumps precision 0.913 to 0.924, fact precision 0.900 to 0.957, nothing fell).
-   Left: read the three dumps that got worse (d16, d19, d35).
+   The three dumps that got worse were run again: the two in Devanagari were right; the third put a time from the next sentence on a reminder and stored "buy batteries" as a note, which is the model's spread in romanised Hindi and not the new prompt.
 3. Why the first model answered 70% an hour after the reset.
-4. C2 left: the redeploy test on the stack (the smoke test now stops the API with a dump just taken and checks the next start finishes it), a lease for very slow turns.
+4. C2 left: the redeploy test on the stack (done: the smoke test stops the API with a dump just taken and checks the next start finishes it).
 5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
-6. Candor: pooled counts from each day's trial, read here; code only when they say so.
+6. Candor: pooled counts from each day's trial, read with `gate --pool`; code only when they say so. Today: 0 acted on in 24.
+7. C2: the lease for very slow turns is not needed while a turn has its three-minute deadline, shorter than the sweep's wait; it returns only if turns become longer than a request (streaming with tools, C5).
 
 ## Status (2026-10-02, day 7)
 

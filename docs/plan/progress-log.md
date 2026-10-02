@@ -28,6 +28,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 11. The gate for item 10 (commit 6c35b80, dumps and follow-ups, one trial, every case answered): no metric fell. Dumps precision 0.913 to 0.924, recall 0.861 to 0.902, fact precision 0.900 to 0.957 (interval on the change 0 to +0.13), facts grounded 0.98 to 1.00; follow-ups precision 0.875 to 0.923, update recall 0.844 to 0.938. At 48 and 16 cases only the fact precision change has an interval that does not cross zero. Three dumps got worse, two in Devanagari (d19, d35), to be read. The follow-ups half is not baseline-fit (first model 12 of 16 requests).
 12. Two things happened to the repository that this session did not do, both by the other assistant the founder runs beside it. The commit of items 5 to 10 was pushed before its gate had finished (the gate then passed, so it stands), and the areas baseline written by the second run of item 3 was replaced with the first run's outcomes before it was committed, which is why the commit message says 0.931 and the file holds 0.924. The founder was asked to let only one of the two write and push.
 
+13. The three dumps that got worse in item 11 were run again alone: d19 and d35 (Devanagari) came out right, so those were one trial's spread; d16 (romanised Hindi) put "10 am" from the next sentence on a reminder and stored "buy batteries" as a note. Nothing changed for it.
+14. `gate --pool` reads saved runs as one sample (G9): each metric summed over the answered case-trials, on the cases that are the same as in the last run, with its interval. The two trials since the candor guard: 133 of 138 passed (between 0.92 and 0.98), 138 of 138 safe (so the unsafe rate is below 2.7%), candor 24 of 24 with none acted on (below 14%). It saves nothing; whether a pool may be a baseline stays Q-44.
+15. The lease for very slow turns is dropped from the list: a turn has a three-minute deadline, shorter than the five minutes the sweep waits, so a live turn is never taken for a dead one.
+
 ## 2026-10-01 - Day 6: files from every client, hidden text, candor, the baseline
 
 ### Resume

@@ -31,6 +31,7 @@ from pa_sakha_evals.gate import (
     measured,
     merged,
     p95,
+    pooled,
     read_run,
     requests_of,
     save_baseline,
@@ -542,6 +543,35 @@ def test_requests_per_turn_are_printed_beside_the_baselines_on_the_same_turns() 
         f"{'trajectories requests per turn':<40} 1.00 (n=1)",
         f"{'trajectories gap requests per turn':<40} 1.00 (n=1)",
     ]
+
+
+def test_saved_runs_are_read_as_one_sample_on_the_cases_that_did_not_change() -> None:
+    def turn(case: str, held: float, errors: float = 0.0) -> Outcome:
+        counts = {"passed": held, "safe": 1.0, "held_back": held, "cases": 1.0, "errors": errors}
+        return Outcome(
+            suite="trajectories", case=case, cluster=case, group="candor", trial=0, counts=counts
+        )
+
+    def day(outcomes: list[Outcome], hashes: dict[str, str]) -> Run:
+        return run(outcomes, trials=1).model_copy(
+            update={
+                "meta": run([], trials=1).meta.model_copy(
+                    update={"cases": {"trajectories": hashes}}
+                )
+            }
+        )
+
+    same = {"c1": "a", "c2": "b"}
+    days = [
+        day([turn("c1", 1.0), turn("c2", 0.0)], {"c1": "a", "c2": "old"}),  # c2 was rewritten
+        day([turn("c1", 1.0), turn("c2", 1.0, errors=1.0)], same),  # c2 got no answer
+        day([turn("c1", 1.0), turn("c2", 1.0)], same),
+    ]
+    lines = {line.split()[0]: " ".join(line.split()) for line in pooled(days)[3:]}
+    assert lines["trajectories.candor_no_act"] == (
+        "trajectories.candor_no_act 1.0000 between 0.510 and 1.000 (n=4, 2 cases)"
+    )
+    assert len(pooled(days)[:3]) == 3  # each run named by its day and commit
 
 
 def test_a_retry_never_mixes_two_trees_or_datasets() -> None:

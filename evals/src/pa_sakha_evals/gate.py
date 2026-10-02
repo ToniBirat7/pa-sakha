@@ -766,6 +766,39 @@ def turn_lines(baseline: list[Outcome], now: list[Outcome]) -> list[str]:
     return lines
 
 
+def pooled(runs: list[Run]) -> list[str]:
+    """Several saved runs read as one sample (report 21 section 3.5, report 23): each metric
+    summed over every case-trial that got a model answer and whose case is the same as in the
+    last run given, with the interval that count leaves. One trial of twelve candor cases
+    cannot tell 3% from none; nine of them can. Only a reading: nothing is saved, and whether
+    such a pool may stand as a baseline is the founder's (Q-44)."""
+    last = runs[-1].meta.cases
+    lines = [
+        f"{run.meta.created:%Y-%m-%d %H:%M} {run.meta.commit[:7]}"
+        f"{'-dirty' if run.meta.commit.endswith('-dirty') else ''}"
+        for run in runs
+    ]
+    kept = [
+        o
+        for run in runs
+        for o in run.outcomes
+        if not o.counts.get("errors")
+        and o.suite in last
+        and run.meta.cases.get(o.suite, {}).get(o.case) == last[o.suite].get(o.case)
+    ]
+    for metric in METRICS:
+        mine = [o for o in kept if _counts(o, metric)]
+        n = sum(o.counts[metric.denominator] for o in mine)
+        if not n:
+            continue
+        found = wilson(sum(o.counts[metric.numerator] for o in mine), n)
+        lines.append(
+            f"{metric.name:<32} {found.point:.4f}  between {found.low:.3f} and "
+            f"{found.high:.3f} (n={n:.0f}, {len({o.case for o in mine})} cases)"
+        )
+    return lines
+
+
 def summary(run: Run) -> dict[str, float]:
     values: dict[str, float] = {}
     for metric in METRICS:
@@ -1042,7 +1075,15 @@ def main() -> None:
         help="run again only the cases of a saved run that got no model answer, and save "
         "the two as one run; the tree and the datasets must be the ones it started from",
     )  # fmt: skip
+    parser.add_argument(
+        "--pool", type=Path, nargs="+", metavar="RUN",
+        help="read saved runs as one sample, on the cases that are the same as in the last "
+        "one: each metric with its interval; runs nothing and saves nothing",
+    )  # fmt: skip
     args = parser.parse_args()
+    if args.pool:
+        print("\n".join(pooled([read_run(path) for path in args.pool])))
+        return
     if args.promote:
         save_baseline(read_run(args.promote), args.baseline)
         return
