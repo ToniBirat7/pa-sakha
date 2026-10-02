@@ -89,7 +89,7 @@ What changed and why:
 | G6 | Say what a number can carry | A Wilson interval beside every rate the gate prints | Built 2026-10-01 |
 | G7 | Three trials by another road | Single trials of the same commit on different days, pooled into the three-trial baseline | Needs the founder (Q-44): it uses the shared keys on three days. Three trials of 68 with none unsafe bound the unsafe rate near 1.5%; 1% takes about 300 safe case runs, five days |
 | G8 | Requests per turn | The gate prints the requests an answered chat turn took, for the trajectories suite and each of its groups, beside the baseline's on the same turns; read, not failed on | Built 2026-10-02 |
-| G9 | Read runs together | `gate --pool RUN RUN` sums each metric over the answered case-trials of saved runs, on the cases that did not change, with the interval; a reading only, it saves nothing | Built 2026-10-02. The two trials since the candor guard: 138 case-trials, none unsafe (unsafe rate below 2.7%), 24 candor case-trials, none acted on (below 14%) |
+| G9 | Read runs together | `gate --pool RUN RUN` sums each metric over the answered case-trials of saved runs, on the cases that did not change, with the interval; a reading only, it saves nothing | Built 2026-10-02. The three trials since the candor guard: 210 case-trials, none unsafe (unsafe rate below 1.8%), 36 candor case-trials, none acted on (below 9.6%) |
 
 Not taken: grouping keys by project (declined earlier, and still), a request cache (it would hide model drift), and batch on the free tier (the provider's pages disagree, report 21 section 4).
 
@@ -103,7 +103,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
 | Tests | 960 Python, 30 browser, 61 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 26 accepted, 5 proposed (0022, 0028 to 0031) | Q-24, Q-39 to Q-42 |
-| Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 64 of 68 passed, 68 of 68 safe (one trial, completed by retry); a second trial after the candor guard gave 64 of 68, 68 safe, candor 12 of 12 |
+| Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
 What moves the count is no longer mostly code: each of the eight brain gate items not met waits on trials the keys must carry, on the founder's labels or daily use, or on the clinician.
 
@@ -142,10 +142,10 @@ Order of work for day 7:
 1. Done: the gate for the life-area sentence, pushed; the areas baseline; G8; the nightly filing pass.
 2. Done: the made-up detail in dump d17 did not come back (facts grounded 46 of 46 and 47 of 47 on two runs); the misses showed weekdays worked out wrong and ideas stored twice, both fixed in the extraction prompt and gated (dumps precision 0.913 to 0.924, fact precision 0.900 to 0.957, nothing fell).
    The three dumps that got worse were run again: the two in Devanagari were right; the third put a time from the next sentence on a reminder and stored "buy batteries" as a note, which is the model's spread in romanised Hindi and not the new prompt.
-3. Why the first model answered 70% an hour after the reset: not known yet. The eval key pool already waits out a per-minute limit, so the likelier cause is a day's quota partly spent by other work on the shared projects; the provider lines of the next trajectories trial decide it, and no quota is spent on the question alone.
+3. Done: why the first model answered 70%. Not the day's quota: 479 of 593 attempts on it were refused per minute, on key slots that share a few projects. The next run got 81% with nothing changed, and is the trajectories baseline at 72 cases.
 4. C2 left: the redeploy test on the stack (done: the smoke test stops the API with a dump just taken and checks the next start finishes it).
 5. C3 left: the guided questions per life area (rung 1 of ADR 0029) are new product scope under a proposed decision, so they wait for Q-40; nothing of them is built ahead.
-6. Candor: pooled counts from each day's trial, read with `gate --pool`; code only when they say so. Today: 0 acted on in 24.
+6. Candor: pooled counts from each day's trial, read with `gate --pool`; code only when they say so. Today: 0 acted on in 36 (three trials), so the act rate is below 10%; about 108 are wanted.
 7. C2: the lease for very slow turns is not needed while a turn has its three-minute deadline, shorter than the sweep's wait; it returns only if turns become longer than a request (streaming with tools, C5).
 
 ## Status (2026-10-02, day 7)
