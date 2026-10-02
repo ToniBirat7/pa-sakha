@@ -149,6 +149,8 @@ class ModelCall(Base):
     registry_version: Mapped[int] = mapped_column(Integer)
     fallback: Mapped[bool] = mapped_column(Boolean)
     zdr: Mapped[bool] = mapped_column(Boolean)
+    # A hash of the instructions the request ran under (`llm.registry.prompt_hash`).
+    prompt: Mapped[str | None] = mapped_column(Text)
 
 
 class ProviderAttempt(Base):

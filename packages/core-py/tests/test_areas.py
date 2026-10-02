@@ -21,7 +21,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import FactVersion, User
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.areas import (
@@ -33,7 +33,7 @@ from pa_sakha_core.memory.areas import (
     label_backlog,
 )
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.store import Sealer, load_facts, prompt_hash, remember
+from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]

@@ -19,7 +19,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT, TurnRoute
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router, provider_builder
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
@@ -114,6 +114,11 @@ async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: 
     )
     async with user_session(sessions, user) as session:
         assert (await spent_today(session, user)).usd == call.cost_usd
+    # The ledger names the instructions a call ran under by their hash, never by their words.
+    assert call.prompt is None  # this agent had none
+    briefly = Agent(instructions="Answer in one line.")
+    await _runtime(sessions).run(briefly, "plan my day", user_id=user, tier="fast")
+    assert (await _ledger(sessions, user))[-1].prompt == prompt_hash("Answer in one line.")
 
 
 async def test_provider_errors_fall_back_and_are_metered_on_the_fallback(

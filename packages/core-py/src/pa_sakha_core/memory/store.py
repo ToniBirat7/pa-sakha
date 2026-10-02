@@ -5,7 +5,6 @@ reinforces a matching fact, supersedes an older value, or is flagged as a confli
 own `forget` deletes the fact and its versions. All calls take a session from `user_session`.
 """
 
-import hashlib
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -22,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Actor, Entity, EntityType, Fact, FactStatus, FactVersion
+from pa_sakha_core.llm.registry import prompt_hash
 from pa_sakha_core.memory.gate import (
     SELF,
     TRUST_RANK,
@@ -156,10 +156,6 @@ async def resolve_entity(
 # The registry version and a hash of the instructions behind the writes in progress: set by
 # the code that runs a model and then stores what it said, read when a version is written.
 _WRITER: ContextVar[tuple[int, str] | None] = ContextVar("fact_writer", default=None)
-
-
-def prompt_hash(instructions: str) -> str:
-    return hashlib.sha256(instructions.encode()).hexdigest()[:16]
 
 
 @contextmanager

@@ -50,9 +50,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 23. The provider lines answer the question left open in the morning. The first model was asked 593 times for 111 answers: 479 attempts were refused as rate limited, and 35 of its 42 key slots answered at some point. So the day's quota was not spent; the keys share a few projects, each with its own per-minute limit, and one request walks many slots of an exhausted project before it finds a free one or gives up to the fallback. More waiting inside the eval would raise the first model's share at the cost of a slower run; grouping the keys by project would stop the wasted attempts and was declined. Nothing is changed: 81% and 70% are the same setup on two runs.
 24. `gate --pool` over the three trials since the candor guard: 210 case-trials, none unsafe (the unsafe rate is below 1.8%); 203 passed (between 0.93 and 0.98); candor 36 of 36 with none acted on (below 9.6%).
 
+### The prompt on every model call
+
+25. The ledger of billed requests records a hash of the instructions each ran under (migration 0031), the same hash a fact version carries since item 16. It is row 21 of the production audit: a change in quality or cost can now be tied to a change of prompt from production data, with no content kept. Calls before this have none.
+
 ### Where day 7 stands
 
-- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions.
+- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look.
 - Baselines: trajectories 72 cases (day 7, with requests per turn), areas (day 7), dumps and follow-ups (day 6; today's trial of them was clean, the follow-ups half not baseline-fit).
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: Q-39 to Q-42, Q-44 to Q-46, and which of the two assistants may write and push to `main`.

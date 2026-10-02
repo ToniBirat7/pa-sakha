@@ -12,7 +12,7 @@ from opentelemetry.trace import TracerProvider
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.capabilities import Hooks
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse
 from pydantic_ai.models.decision import DecisionModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
@@ -26,7 +26,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import active_consent
 from pa_sakha_core.debug import capture as debug_capture
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
-from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost
+from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost, prompt_hash
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router
 
 log = logging.getLogger(__name__)
@@ -75,6 +75,7 @@ class MeteredCall:
     cost_usd: Decimal
     fallback: bool
     zdr: bool
+    prompt: str | None = None  # a hash of the instructions the request ran under
 
 
 @dataclass(frozen=True)
@@ -200,8 +201,11 @@ class LlmRuntime:
             def meter(
                 ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
             ) -> ModelResponse:
-                del ctx, request_context
+                del ctx
                 call = self._meter(tier, chain, response)
+                asked = [m for m in request_context.messages if isinstance(m, ModelRequest)]
+                if asked and asked[-1].instructions:
+                    call = dataclasses.replace(call, prompt=prompt_hash(asked[-1].instructions))
                 calls.append(call)
                 # Our price, so `cost_limit` enforces the registry rather than genai-prices.
                 return dataclasses.replace(

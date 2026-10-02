@@ -1,3 +1,4 @@
+import hashlib
 import re
 import tomllib
 from collections.abc import Sequence
@@ -150,3 +151,10 @@ def cost(price: Price, usage: RequestUsage | RunUsage) -> Decimal:
         + usage.output_tokens * price.output
     )
     return total / _MILLION
+
+
+def prompt_hash(instructions: str) -> str:
+    """A short name for a set of instructions: recorded with each model call and with each
+    fact version a model wrote, so a change in quality can be tied to a change of prompt
+    without keeping any content (ADR 0030)."""
+    return hashlib.sha256(instructions.encode()).hexdigest()[:16]

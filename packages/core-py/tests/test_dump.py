@@ -45,11 +45,11 @@ from pa_sakha_core.dump.schema import (
 )
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.store import Sealer, load_entities, prompt_hash, remember
+from pa_sakha_core.memory.store import Sealer, load_entities, remember
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
