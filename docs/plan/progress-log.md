@@ -62,9 +62,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 27. Row 8 of the audit: one run could make fifty model requests, the library's default. It is twelve now; the longest turn in the trajectories suite takes about six and today's baseline none over four. A chat turn that hits it ends with a plain reply ("I could not finish this in one go, so I stopped. Please ask again, one thing at a time.") stored as the answer, so the sweep does not run the same circle again; what its tools already did stays done and is in the trail. A turn whose spend ran out part way is held with the day's-limit reply, where before it was an error.
 
+### What a deleted account leaves in the workflow tables
+
+28. Row 15 of the audit: the record of a finished workflow kept its id and inputs in schema `dbos` for ever. They are ids only, never content, but ids that name a user, and they outlived the account. The daily retention workflow now deletes the records of workflows that finished more than 30 days ago, the horizon backups already set for a deletion to be complete (ADR 0017). Nothing looks back that far for a once-only key. Not done: deleting a person's workflow records at the moment the account goes, which needs the ids to stop carrying the user id.
+
 ### Where day 7 stands
 
-- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory.
+- Pushed: the life-area sentence in chat, requests per turn in the gate, the nightly filing pass, the restart check on the stack, weekdays looked up in extraction, the pooled reading of runs, the writer on fact versions and the prompt hash on model calls, the goal guard and the clients' second look, one writer for a person's memory, a cap on requests per turn, old workflow records purged.
 - Baselines: trajectories 72 cases (day 7, with requests per turn), areas (day 7), dumps and follow-ups (day 6; today's trial of them was clean, the follow-ups half not baseline-fit).
 - Not verified: the waiting note on a real phone or in a browser against a turn that really died (the rule is unit tested, the screens only by their existing tests); the desktop stage of `tools/check.sh` (nothing of its changed); three trials of anything.
 - Founder: Q-39 to Q-42, Q-44 to Q-46, and which of the two assistants may write and push to `main`.

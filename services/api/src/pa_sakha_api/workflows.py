@@ -17,7 +17,7 @@ import contextlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
@@ -445,13 +445,37 @@ async def purge_attempts() -> int:
     return len(gone.all())
 
 
+# A finished workflow's record keeps its id and inputs in schema `dbos`: ids only, but ids
+# that name a user, and they stayed for ever, also after the account was deleted (report 19
+# row 15). Thirty days is the horizon backups already set for a deletion to be complete
+# (ADR 0017), and longer than anything looks back for a once-only key: the unanswered sweep
+# looks back a day, and rituals and nights are also held by constraints in our own tables.
+WORKFLOWS_KEPT = timedelta(days=30)
+PURGE_BATCH = 1000
+
+
+async def purge_workflows() -> int:
+    """Delete the records of workflows that finished more than `WORKFLOWS_KEPT` ago; how
+    many went. Run from a workflow, each call is a step of its own."""
+    before = (datetime.now(UTC) - WORKFLOWS_KEPT).isoformat()
+    old = await DBOS.list_workflows_async(
+        completed_before=before, limit=PURGE_BATCH, load_input=False, load_output=False
+    )
+    if old:
+        await DBOS.delete_workflows_async([w.workflow_id for w in old])
+    return len(old)
+
+
 @DBOS.workflow()
 async def ledger_retention(scheduled_at: datetime, context: object) -> None:
-    """Daily: ledger rows older than 13 months become totals with no user in them (#71), and
-    provider attempts older than 30 days go (migration 0022)."""
+    """Daily: ledger rows older than 13 months become totals with no user in them (#71),
+    provider attempts older than 30 days go (migration 0022), and so do the records of
+    workflows that finished more than 30 days ago."""
     del scheduled_at, context
     await retire_ledger()
     await purge_attempts()
+    if await DBOS.patch_async("purge-old-workflows"):
+        await purge_workflows()
 
 
 @DBOS.step()
