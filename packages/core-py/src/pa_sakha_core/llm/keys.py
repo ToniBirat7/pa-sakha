@@ -19,7 +19,7 @@ import asyncio
 import re
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -33,6 +33,7 @@ from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import RunContext
+from pydantic_ai.usage import RequestUsage
 
 MINUTE = 60.0
 HOUR = 3600.0
@@ -209,26 +210,12 @@ class RotatingModel(WrapperModel):
                         messages, model_settings, model_request_parameters
                     )
                 except ModelHTTPError as exc:
-                    _note(Attempt(self.endpoint, key, exc.status_code, _ms(started)))
-                    self.pool.answered()
-                    seconds = rest_for(exc)
-                    if seconds is None:
-                        raise
-                    self.pool.rest(key, seconds)
+                    self._refused(key, exc, started)
                     last = exc
                 except (httpx2.TransportError, ModelAPIError) as exc:
-                    # No answer at all: a bare transport error from one SDK, the library's
-                    # own error from another.
-                    _note(Attempt(self.endpoint, key, 0, _ms(started)))
-                    self.pool.unanswered()
-                    if isinstance(exc, ModelAPIError):
-                        raise
-                    raise ModelAPIError(self.model_name, f"{type(exc).__name__}") from exc
+                    raise self._silent(key, exc, started) from exc
                 else:
-                    self.pool.answered()
-                    usage = response.usage
-                    _note(Attempt(self.endpoint, key, 200, _ms(started), usage.input_tokens,
-                                  usage.output_tokens))  # fmt: skip
+                    self._answered(key, response.usage, started)
                     return response
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
@@ -244,10 +231,64 @@ class RotatingModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        """A stream takes the next key but never switches keys partway (no turn streams yet)."""
-        keys = self.pool.order()
-        model = self.models[keys[0]] if keys else self.wrapped
-        async with model.request_stream(
-            messages, model_settings, model_request_parameters, run_context
-        ) as stream:
-            yield stream
+        """A stream is opened the way a request is made: on the next key, moving to another
+        when a key is refused, giving the chain the error when none is left. Once it is open
+        it stays on its key, since part of the answer may already be on someone's screen; what
+        goes wrong after that is noted and goes to the caller."""
+        if self.pool.closed():
+            raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        last: ModelHTTPError | None = None
+        for _ in range(WAITS + 1):
+            for key in self.pool.order():
+                started = time.monotonic()
+                async with AsyncExitStack() as stack:
+                    try:
+                        stream = await stack.enter_async_context(
+                            self.models[key].request_stream(
+                                messages, model_settings, model_request_parameters, run_context
+                            )
+                        )
+                    except ModelHTTPError as exc:
+                        self._refused(key, exc, started)
+                        last = exc
+                        continue
+                    except (httpx2.TransportError, ModelAPIError) as exc:
+                        raise self._silent(key, exc, started) from exc
+                    try:
+                        yield stream
+                    except ModelHTTPError as exc:
+                        self._refused(key, exc, started)
+                        raise
+                    except (httpx2.TransportError, ModelAPIError) as exc:
+                        raise self._silent(key, exc, started) from exc
+                    self._answered(key, stream.usage, started)
+                    return
+            wait = self.pool.ready_in()
+            if wait > self.pool.wait_s:
+                break
+            await asyncio.sleep(wait)
+        raise last or ModelHTTPError(429, self.model_name, "every key is resting")
+
+    def _answered(self, key: int, usage: RequestUsage, started: float) -> None:
+        self.pool.answered()
+        _note(Attempt(self.endpoint, key, 200, _ms(started), usage.input_tokens,
+                      usage.output_tokens))  # fmt: skip
+
+    def _refused(self, key: int, exc: ModelHTTPError, started: float) -> None:
+        """The provider answered with an error: the key rests when the error is the key's,
+        and anything else goes to the caller."""
+        _note(Attempt(self.endpoint, key, exc.status_code, _ms(started)))
+        self.pool.answered()
+        seconds = rest_for(exc)
+        if seconds is None:
+            raise exc
+        self.pool.rest(key, seconds)
+
+    def _silent(self, key: int, exc: Exception, started: float) -> ModelAPIError:
+        """No answer at all: a bare transport error from one SDK, the library's own error
+        from another. Returned as the library's, which a fallback chain catches."""
+        _note(Attempt(self.endpoint, key, 0, _ms(started)))
+        self.pool.unanswered()
+        if isinstance(exc, ModelAPIError):
+            return exc
+        return ModelAPIError(self.model_name, f"{type(exc).__name__}")

@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -67,6 +68,30 @@ def _key(name: str, log: list[str], fail: int | None = None, body: object = None
         return ModelResponse(parts=[TextPart(name)], model_name="m")
 
     return FunctionModel(respond, model_name="m")
+
+
+def _stream(
+    name: str, log: list[str], fail: int | None = None, breaks: Exception | None = None
+) -> FunctionModel:
+    """A key that streams its name in two pieces; `fail` refuses the stream before it opens,
+    `breaks` is raised after the first piece."""
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+        del messages, info
+        log.append(name)
+        if fail is not None:
+            raise ModelHTTPError(fail, "m")
+        yield name
+        if breaks is not None:
+            raise breaks
+        yield "!"
+
+    return FunctionModel(stream_function=respond, model_name="m")
+
+
+async def _streamed(model: Model) -> str:
+    async with Agent(model).run_stream("hi") as run:
+        return await run.get_output()
 
 
 def test_keys_are_taken_in_turn() -> None:
@@ -203,6 +228,54 @@ async def test_an_answer_between_two_silences_keeps_the_endpoint_open() -> None:
     for closed in (False, False, False, True):
         await Agent(chain).run("hi")
         assert pool.closed() is closed
+
+
+async def test_a_stream_is_opened_on_the_next_key_when_one_is_refused() -> None:
+    log: list[str] = []
+    pool = KeyPool(2)
+    model = RotatingModel([_stream("a", log, 429), _stream("b", log)], pool, "groq:m")
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        assert await _streamed(model) == "b!"
+        assert await _streamed(model) == "b!"  # a rests
+    finally:
+        ATTEMPTS.reset(collecting)
+    assert log == ["a", "b", "b"]
+    assert [(a.slot, a.status) for a in attempts] == [(0, 429), (1, 200), (1, 200)]
+    assert attempts[1].output_tokens > 0
+
+
+async def test_a_stream_nobody_will_open_goes_to_the_next_endpoint() -> None:
+    log: list[str] = []
+    busy = RotatingModel([_stream("a", log, 503)], KeyPool(1))
+    resting = RotatingModel([_stream("b", log, 429)], KeyPool(1))
+    other = RotatingModel([_stream("c", log)], KeyPool(1))
+    assert await _streamed(FallbackModel(busy, resting, other)) == "c!"
+    assert await _streamed(FallbackModel(busy, resting, other)) == "c!"
+    assert log == ["a", "b", "c", "a", "c"]  # the resting key is not asked again
+
+
+async def test_a_stream_that_breaks_partway_stays_on_its_key_and_counts_as_no_answer() -> None:
+    log: list[str] = []
+    pool = KeyPool(2)
+    lost = httpx2.ReadTimeout("slow")
+    model = RotatingModel([_stream("a", log, breaks=lost), _stream("b", log)], pool, "groq:m")
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        with pytest.raises(ModelAPIError):
+            await _streamed(model)
+    finally:
+        ATTEMPTS.reset(collecting)
+    assert log == ["a"]  # part of the answer may be on a screen: no second key
+    assert [(a.slot, a.status) for a in attempts] == [(0, 0)]
+    for _ in range(SILENT_TRIP - 1):
+        pool.unanswered()
+    assert pool.closed()
+    with pytest.raises(ModelHTTPError):  # a resting endpoint opens no stream
+        await _streamed(model)
+    assert log == ["a"]
 
 
 async def test_an_eval_waits_out_a_per_minute_limit_instead_of_failing() -> None:
