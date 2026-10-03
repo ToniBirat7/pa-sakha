@@ -33,6 +33,8 @@ ALLOWED = [
     # Permissive Python-family licenses, same terms class as ADR 0014's list.
     r"PSF-2\.0|Python Software Foundation License|Python-2\.0|CNRI-Python",
     r"BlueOak-1\.0\.0",
+    # Pillow's licence: MIT terms with a no-endorsement line (founder, A-52).
+    r"MIT-CMU",
 ]
 # Package name -> reason. Every entry needs a reason a reviewer can check.
 EXCEPTIONS: dict[str, str] = {

@@ -13,6 +13,7 @@ pa-sakha is closed source (ADR 0001).
 ## Decision
 
 - Allowed: MIT, Apache-2.0, BSD-2/3, ISC, MPL-2.0 (file-level), Zlib, Unicode, CC0.
+- Also allowed since 2026-10-04: MIT-CMU, the licence of Pillow (founder, A-52 in [open-questions](../plan/open-questions.md)).
 - Needs an ADR: LGPL (dynamic linking only), model licenses with use restrictions, any vendor SDK with telemetry.
 - Banned in shipped code: AGPL, GPL, SSPL, BSL, Elastic, Commons Clause, non-commercial model licenses, and the specific projects above.
 - A license scanner runs in CI for Python, npm and Cargo once code lands.

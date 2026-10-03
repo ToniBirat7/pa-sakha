@@ -602,7 +602,7 @@ My reading, none of it measured:
 2. Small text, with model calls only: read the page a second time at Gemini's low setting. A field present at the default and absent at low was small on the page; mark it for the person. This costs one cheap request and catches nothing that is large and faint.
 3. Faint text has no filter that needs only model calls. What is left is two readers (a field only one returns is not confirmed) and the person confirming amounts and dates.
 4. Limiting upload dimensions needs no library: width and height are in the first bytes of a PNG or JPEG and can be read in plain Python.
-5. Everything else (measuring contrast, one fixed downscale, re-encoding to drop metadata) needs pixels, so it waits on Q-50 or is done on the phone or in the browser before upload.
+5. Everything else (measuring contrast, one fixed downscale, re-encoding to drop metadata) needs pixels, so it waits on Q-50 or is done on the phone or in the browser before upload (Q-50 was answered on 2026-10-04: Pillow is allowed, A-52 in [open-questions](../plan/open-questions.md)).
 
 To measure in S16: how often Flash-Lite and Qwen agree on a wrong digit; how often each reader returns a planted field at the default and at the low setting, for tiny and for faint text; what the low reading costs in digit accuracy.
 
