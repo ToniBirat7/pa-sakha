@@ -135,6 +135,8 @@ What it means for this codebase (my reading, code named):
 1. The turn must run as its own task that the stream only watches, with the stored reply as the fallback when the stream is lost; the client id lookup of ADR 0030 already gives that fallback. Built 2026-10-03: `POST /v1/chat/stream` starts the turn as a task and watches it; a client that leaves does not stop it.
 2. `ChatReply` has `reply` before `risk`, so streamed text would be shown before the crisis flag is known; the order must change, or text is held until the flag has arrived.
 3. Memory handles are rendered at the end of the turn; streamed text would show them raw.
+   Points 2 and 3 built 2026-10-03 (`pa_sakha_core.shown`): the flag is the first field, text waits for it, and a handle is shown as its value.
+   Measured the same day, one question each: Gemini 3.5 Flash-Lite and Groq's Qwen send a tool-call reply whole, so with the reply as a tool call nothing is shown early on them ([progress log](../plan/progress-log.md)).
 4. Groq's strict output can be neither streamed nor combined with tools ([report 19 section 3.5](19-agent-state-and-production.md)), so the intimate route streams plain text or not at all.
 5. `request_stream` needs key rotation and attempt records first (section 3.4); built 2026-10-03.
 
