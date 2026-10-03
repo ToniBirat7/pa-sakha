@@ -5,11 +5,14 @@ here runs to its end whoever is listening, and the stored reply is what a client
 its stream reads (it sends the same message id again, ADR 0030)."""
 
 import asyncio
+import json
 import logging
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 
 from pydantic import BaseModel
+
+from pa_sakha_core.shown import Say
 
 log = logging.getLogger(__name__)
 
@@ -23,17 +26,30 @@ def event(name: str, data: str) -> str:
     return f"event: {name}\ndata: {data}\n\n"
 
 
+type Said = asyncio.Queue[str | type[Ended] | None]
+
+
+class Ended:
+    """Put after the last text of a turn: nothing more will be said."""
+
+
 class Turns:
     """The turns under way in this process."""
 
     def __init__(self) -> None:
         self._running: set[asyncio.Task[Any]] = set()
 
-    def start[T](self, turn: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
-        task = asyncio.create_task(turn)
+    def start[T](
+        self, turn: Callable[[Say], Coroutine[Any, Any, T]]
+    ) -> tuple[Said, asyncio.Task[T]]:
+        """Start a turn given what it says its reply into; returns that and the task. The
+        queue has no bound and is as long as one reply at most."""
+        said: Said = asyncio.Queue()
+        task = asyncio.create_task(turn(said.put_nowait))
         self._running.add(task)  # the loop keeps only a weak reference to a task
         task.add_done_callback(self._ended)
-        return task
+        task.add_done_callback(lambda _: said.put_nowait(Ended))
+        return said, task
 
     def _ended(self, task: asyncio.Task[Any]) -> None:
         self._running.discard(task)
@@ -48,15 +64,20 @@ class Turns:
 
 
 async def watch[T: BaseModel](
-    turn: asyncio.Task[T], every: float = ALIVE_EVERY_S
+    said: Said, turn: asyncio.Task[T], every: float = ALIVE_EVERY_S
 ) -> AsyncIterator[str]:
-    """The turn as server-sent events: `done` with its result, or `failed`. Cancelling this
-    (the client left) leaves the turn running: `asyncio.wait` does not cancel what it waits
-    for, where awaiting the task would."""
-    while not turn.done():
-        done, _ = await asyncio.wait({turn}, timeout=every)
-        if not done:
+    """The turn as server-sent events: `text` as the reply is written, `restart` when what was
+    shown is withdrawn, then `done` with the result, or `failed`. Cancelling this (the client
+    left) leaves the turn running: it only reads the queue and never awaits the task."""
+    while True:
+        try:
+            text = await asyncio.wait_for(said.get(), every)
+        except TimeoutError:
             yield ALIVE
+            continue
+        if text is Ended:
+            break
+        yield event("restart", "{}") if text is None else event("text", json.dumps({"add": text}))
     if turn.cancelled() or turn.exception() is not None:
         yield event("failed", "{}")
     else:

@@ -11,9 +11,9 @@ from uuid import uuid4
 import httpx2
 import pytest
 from api_harness import Api
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
@@ -46,15 +46,18 @@ class Slow:
     broken: bool = False
 
     def model(self, endpoint: Endpoint) -> Model:
-        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        async def respond(
+            messages: list[ModelMessage], info: AgentInfo
+        ) -> AsyncIterator[DeltaToolCalls]:
             del messages
             await self.go.wait()
             if self.broken:
                 raise RuntimeError("the model broke")
-            reply = {"reply": "Start with the report."}
-            return ModelResponse([ToolCallPart(info.output_tools[0].name, reply)])
+            yield {0: DeltaToolCall(name=info.output_tools[0].name, tool_call_id="call")}
+            for piece in ('{"risk": "none", ', '"reply": "Start with ', 'the report."}'):
+                yield {0: DeltaToolCall(json_args=piece)}
 
-        return FunctionModel(respond, model_name=endpoint.model)
+        return FunctionModel(stream_function=respond, model_name=endpoint.model)
 
 
 @pytest.fixture
@@ -146,6 +149,20 @@ async def test_a_turn_whose_client_leaves_still_answers(slow: tuple[Api, Slow]) 
     again = await api.client.post("/v1/chat", headers=headers, json=said)
     assert again.json()["reply"] == "Start with the report."
     assert len((await api.client.get("/v1/chat", headers=headers)).json()) == 2
+
+
+async def test_the_reply_is_streamed_as_it_is_written(slow: tuple[Api, Slow]) -> None:
+    api, model = slow
+    model.go.set()
+    headers = await api.adult("user_who_watches")
+    stream = await api.client.post(
+        "/v1/chat/stream",
+        headers=headers,
+        json={"text": "Plan my morning", "timezone": KTM, "id": str(uuid4())},
+    )
+    *texts, (last, turn) = events(stream.text)
+    assert texts == [("text", {"add": "Start with "}), ("text", {"add": "the report."})]
+    assert last == "done" and turn["reply"] == "Start with the report."
 
 
 async def test_a_turn_that_breaks_says_so_on_its_stream(slow: tuple[Api, Slow]) -> None:

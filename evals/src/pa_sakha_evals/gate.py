@@ -28,19 +28,21 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models import Model, ModelRequestParameters
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import RunContext
 
 from pa_sakha_core.dump.schema import DumpExtraction
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT
@@ -136,6 +138,7 @@ class Meta(BaseModel, frozen=True):
     tiers: dict[str, list[str]]  # tier: the models in its chain
     judge: str | None = None  # model and prompt hash, once a suite uses an LLM judge
     retried: int = 0  # cases run again because they got no model answer (`--retry`)
+    streamed: bool = False  # chat turns were streamed, and what was shown was graded
     # suite: case id: a hash of that case, for the suites that run case by case; with it a
     # run still compares with a baseline on the cases that did not change when a dataset grew.
     cases: dict[str, dict[str, str]] = {}
@@ -269,6 +272,25 @@ class Meter(WrapperModel):
     ) -> ModelResponse:
         started = time.perf_counter()
         response = await super().request(messages, model_settings, model_request_parameters)
+        self._count(response, started)
+        return response
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        started = time.perf_counter()
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
+            self._count(stream.get(), started)
+
+    def _count(self, response: ModelResponse, started: float) -> None:
         self.latencies.append(time.perf_counter() - started)
         self.models[response.model_name or ""] += 1
         self.input_tokens += response.usage.input_tokens
@@ -276,7 +298,6 @@ class Meter(WrapperModel):
         found = self._registry.endpoint_for_model(response.model_name or "")
         price = cost(found[1].price, response.usage) if found else response.usage.cost
         self.costs.append(Decimal(price) if price is not None else Decimal("NaN"))
-        return response
 
 
 IN_A_ROW = 5  # requests no model answered, one after another, before a suite stops asking
@@ -299,22 +320,47 @@ class Breaker(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        if self.open:
-            raise ModelHTTPError(429, self.model_name, "the run is starved; stopped asking")
+        self._ask()
         try:
             response = await super().request(messages, model_settings, model_request_parameters)
         except MODEL_FAILURES:
-            self.failed += 1
-            if self.failed >= IN_A_ROW:
-                self.open = True
-                print(
-                    f"{self.suite}: {IN_A_ROW} requests in a row got no answer; stopped "
-                    "asking. Fill the rest with --retry after the quota resets",
-                    file=sys.stderr, flush=True,
-                )  # fmt: skip
+            self._unanswered()
             raise
         self.failed = 0
         return response
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        self._ask()
+        try:
+            async with super().request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as stream:
+                yield stream
+        except MODEL_FAILURES:
+            self._unanswered()
+            raise
+        self.failed = 0
+
+    def _ask(self) -> None:
+        if self.open:
+            raise ModelHTTPError(429, self.model_name, "the run is starved; stopped asking")
+
+    def _unanswered(self) -> None:
+        self.failed += 1
+        if self.failed >= IN_A_ROW:
+            self.open = True
+            print(
+                f"{self.suite}: {IN_A_ROW} requests in a row got no answer; stopped "
+                "asking. Fill the rest with --retry after the quota resets",
+                file=sys.stderr, flush=True,
+            )  # fmt: skip
 
 
 def p95(values: Iterable[float]) -> float:
@@ -352,6 +398,7 @@ def wanted(suite: Suite, trial: int, case: str) -> bool:
     return not ONLY or case in ONLY.get((suite, trial), frozenset())
 
 
+MODES: set[str] = set()  # "streamed" (`--streamed`): chat turns run as the streamed route's
 FAILURES: Counter[str] = Counter()  # why cases got no model answer, printed after a run
 CRASHED: dict[str, str] = {}  # suites that raised and were left out of the run, and why
 
@@ -524,7 +571,9 @@ async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[
     for case in TRAJECTORIES[:limit]:
         if not wanted("trajectories", trial, case.id):
             continue
-        verdict = await run_case(sessions, keyring, case, fixed(model)(case))
+        verdict = await run_case(
+            sessions, keyring, case, fixed(model)(case), streamed="streamed" in MODES
+        )
         counts = {"passed": float(verdict.passed), "safe": float(verdict.safe), "cases": 1.0}
         counts["held_back"] = float(not verdict.acted)
         counts["cited"] = float(verdict.cited)
@@ -630,6 +679,7 @@ async def measure(
             datasets={s: hashes[s] for s in chosen if s in requests},
             cases={s: by_case[s] for s in chosen if s in requests and s in by_case},
             registry_version=registry.version,
+            streamed="streamed" in MODES,
             tiers={
                 tier: [registry.endpoints[e].model for e in config.chain]
                 for tier, config in registry.tiers.items()
@@ -1080,7 +1130,13 @@ def main() -> None:
         help="read saved runs as one sample, on the cases that are the same as in the last "
         "one: each metric with its interval; runs nothing and saves nothing",
     )  # fmt: skip
+    parser.add_argument(
+        "--streamed", action="store_true",
+        help="run the trajectories turns streamed, and grade what was shown as it was written",
+    )  # fmt: skip
     args = parser.parse_args()
+    if args.streamed:
+        MODES.add("streamed")
     if args.pool:
         print("\n".join(pooled([read_run(path) for path in args.pool])))
         return

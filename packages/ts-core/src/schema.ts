@@ -2251,7 +2251,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Server-sent events: `done` with a TurnOut as its data when the turn has ended, or `failed`. The turn runs to its end when the client leaves. */
+            /** @description Server-sent events. `text` adds to the reply being written and `restart` withdraws what was shown; `done` carries a TurnOut whose reply replaces what was shown; `failed` ends a turn that broke. The turn runs to its end when the client leaves. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -18,6 +18,7 @@ from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import history, take_turn
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.rituals import mark_engaged
+from pa_sakha_core.shown import Say
 
 router = APIRouter(tags=["chat"])
 
@@ -90,11 +91,12 @@ async def run_turn(
     *,
     tainted: bool = False,
     client_id: UUID | None = None,
+    say: Say | None = None,
 ) -> TurnOut:
     """One turn from something the person said, typed or picked on a question card."""
     result = await take_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
-        forwarded=forwarded, tainted=tainted, client_id=client_id,
+        forwarded=forwarded, tainted=tainted, client_id=client_id, say=say,
     )  # fmt: skip
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
@@ -136,8 +138,10 @@ async def chat(
     responses={
         200: {
             "content": {"text/event-stream": {}},
-            "description": "Server-sent events: `done` with a TurnOut as its data when the "
-            "turn has ended, or `failed`. The turn runs to its end when the client leaves.",
+            "description": "Server-sent events. `text` adds to the reply being written and "
+            "`restart` withdraws what was shown; `done` carries a TurnOut whose reply replaces "
+            "what was shown; `failed` ends a turn that broke. The turn runs to its end when "
+            "the client leaves.",
         }
     },
 )
@@ -150,14 +154,14 @@ async def chat_stream(
     runtime: RuntimeDep,
 ) -> StreamingResponse:
     turns: Turns = request.app.state.turns
-    turn = turns.start(
-        run_turn(
+    said, turn = turns.start(
+        lambda say: run_turn(
             principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-            client_id=body.id,
+            client_id=body.id, say=say,
         )
     )  # fmt: skip
     return StreamingResponse(
-        watch(turn),
+        watch(said, turn),
         media_type="text/event-stream",
         # no-transform and the nginx header: a proxy must pass each event on as it comes
         headers={"cache-control": "no-store, no-transform", "x-accel-buffering": "no"},

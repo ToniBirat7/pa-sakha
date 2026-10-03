@@ -10,7 +10,7 @@ from uuid import UUID, uuid7
 from opentelemetry import trace
 from opentelemetry.trace import TracerProvider
 from pydantic_ai import Agent
-from pydantic_ai.agent import AgentRunResult
+from pydantic_ai.agent import AgentRunResult, EventStreamHandler
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse
 from pydantic_ai.models.decision import DecisionModelSettings
@@ -178,9 +178,11 @@ class LlmRuntime:
         plan: str = "free",
         intimate: bool = False,
         capture: Callable[[OutputT], bool] | bool = True,
+        on_events: EventStreamHandler[None] | None = None,
     ) -> AgentRunResult[OutputT]:
         """`capture` says whether this run may be kept for debugging while the user shares
-        (#70): False, or a test on the output, for turns that must never be kept."""
+        (#70): False, or a test on the output, for turns that must never be kept. With
+        `on_events` every model request of the run is streamed and its events passed there."""
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
             spent = await spent_today(session, user_id)
@@ -223,6 +225,7 @@ class LlmRuntime:
                     prompt,
                     model=self.router.model(tier, intimate=intimate),
                     capabilities=[Hooks(after_model_request=meter)],
+                    event_stream_handler=on_events,
                     usage_limits=UsageLimits(
                         request_limit=MAX_REQUESTS,
                         cost_limit=budget.hard_usd - spent.usd,

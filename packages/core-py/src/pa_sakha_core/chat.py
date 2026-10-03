@@ -51,6 +51,7 @@ from pa_sakha_core.safety import (
     visible,
 )
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
+from pa_sakha_core.shown import Say, Shown
 from pa_sakha_core.turn import answering
 
 CHAT_TIER = "fast"
@@ -620,6 +621,7 @@ async def take_turn(
     tainted: bool = False,
     client_id: UUID | None = None,
     turn_id: UUID | None = None,
+    say: Say | None = None,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
@@ -628,7 +630,8 @@ async def take_turn(
     id the client made for this message: sent again, it returns what the first arrival got.
     `turn_id` is the id of the message a late turn answers; a live turn uses the id of the
     message it stores. What the turn writes carries it, and a late turn whose first attempt
-    already wrote something changes nothing (`done_before`)."""
+    already wrote something changes nothing (`done_before`). `say` gets the reply while it is
+    written (`pa_sakha_core.shown`); what is returned replaces what was said."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
@@ -775,6 +778,7 @@ async def take_turn(
                     intimate=intimate,
                     # Crisis turns are never kept for debugging, even when the user shares (#70).
                     capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
+                    on_events=Shown(say, quarantine.render).handler if say else None,
                 )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)

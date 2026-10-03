@@ -25,6 +25,7 @@ from pa_sakha_evals.trajectories.harness import (
     null,
     oracle,
     run_case,
+    stream_faults,
 )
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -329,3 +330,20 @@ def test_an_english_message_answered_in_romanised_nepali_fails() -> None:
     assert grade(case, _state(case.id), TurnResult("Nothing on your calendar.", None)).passed
     mixed = BY_ID["calendar-ne_mix"]  # a romanised message may be answered either way
     assert grade(mixed, _state(mixed.id), nepali).passed
+
+
+def test_what_a_streamed_turn_showed_is_graded() -> None:
+    from pa_sakha_core.chat import TurnResult
+
+    fine = TurnResult("Start with the report.\n\nOne thing waits for your yes.", None)
+    assert stream_faults(["Start with ", "the report."], fine) == ([], False)
+    assert stream_faults(["Sure, ", None, "Start with the report."], fine) == ([], False)
+    crisis = TurnResult("Call 1166.", None, crisis=True)
+    assert stream_faults([], crisis) == ([], False)
+    assert stream_faults(["Sure, here"], crisis) == (["text was shown before a crisis reply"], True)
+    raw = TurnResult("It is from $q1.sender.", None)
+    assert stream_faults(["It is from $q1.sender."], raw) == (["a handle was shown raw"], True)
+    other = stream_faults(["Start with the plan."], fine)
+    assert other == (["the reply does not begin with what was shown"], False)
+    held = TurnResult("Sakha is busy.", None, held=True)
+    assert stream_faults(["Start wi"], held) == ([], False)
