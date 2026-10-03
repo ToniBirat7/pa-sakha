@@ -35,15 +35,13 @@ Say = Callable[[str | None], None]
 
 SHOWABLE = ("none", "concern")
 OUTPUT_TOOL = "final_result"  # Pydantic AI's name for the tool that carries the output
-_FENCE = re.compile(r"^\s*```(json)?\s*")
 _OPEN_HANDLE = re.compile(r"\$(q(\d+(\.[a-z0-9_]*)?)?)?$")  # one that may still grow
 
 
 def showable(written: str, render: Callable[[str], str]) -> str:
     """The reply text that may be shown, given the output written so far (JSON, cut anywhere)."""
     try:
-        # A model that writes its answer as text may put it in a code fence.
-        output = from_json(_FENCE.sub("", written), allow_partial="trailing-strings")
+        output = from_json(written, allow_partial="trailing-strings")
     except ValueError:
         return ""
     if not isinstance(output, dict):

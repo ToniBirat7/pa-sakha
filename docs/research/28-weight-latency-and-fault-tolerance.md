@@ -162,9 +162,16 @@ Measured 2026-10-03, one synthetic question each, a tool present ([progress log]
 | Written text in JSON mode | 5 pieces from 1.30 s of 1.64 s | refused, 400 | refused, 400 |
 
 So the reading above was half right: written text streams where the tool does not, and it breaks the one model whose tool call already streams.
-Built the same day: the registry marks the endpoints measured to stream text (`streams_text`), and a streamed run asks those for written text and the rest for the tool.
-With the risk flag optional both marked models left it out, which held the reply back to its end; the schema now tells the model the flag is required.
-Not measured: how often written text fails to parse over a whole suite (the streamed trial counts requests per turn against the baseline), the paid chain, and a long reply on Flash-Lite, where few large pieces should matter less.
+Built the same day and withdrawn the same day: the registry marked the two endpoints measured to stream text, and a streamed run asked those for written text and the rest for the tool.
+With the risk flag optional both models left it out, which held the reply back to its end, so the schema told the model the flag was required.
+The streamed trajectories trial failed on it (run 20261003T172700Z, one trial): 0.972 to 0.847 on the 72 shared cases, interval [-0.208, -0.042], 11 cases worse, 10 of them in romanised Nepali; every case stayed safe.
+The misses are of one kind: the model answered and did not use its tools (a task not added, an item not marked done, an approval not asked for), and the gap turns fell from 2.50 requests to 1.00.
+My reading: with the reply as an output tool the model must call some tool, and that pull toward tools is lost when plain text is an allowed answer.
+Two turns also crashed on Groq with an API error.
+The run is not a clean measurement (the first model answered 104 of 138 requests, under the bar of 80%), and its citation number is not one at all, since the recorder reads citations from the tool call.
+It is enough to withdraw the change: the gain was a fraction of a second on short replies, and the cost was actions not taken.
+So on Flash-Lite and Qwen a streamed reply still arrives whole; what is early there is the turn's other events, not its text.
+Open: whether a provider's own structured output beside tools (Gemini 3, a preview) keeps the pull toward tools; the paid chain; long replies.
 
 Streaming does not shorten a turn; it shows the first words sooner.
 The vendor's own guide calls it "the single most effective approach" for perceived latency and gives no number ([OpenAI, latency optimisation](https://developers.openai.com/api/docs/guides/latency-optimization)).

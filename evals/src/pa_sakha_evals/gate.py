@@ -1168,7 +1168,7 @@ def main() -> None:
 
     async def run() -> tuple[Run, list[str]]:
         measured = await measure(
-            lambda tier: router.model(tier, intimate=False, streamed=args.streamed),  # pyright: ignore[reportArgumentType]
+            lambda tier: router.model(tier, intimate=False),  # pyright: ignore[reportArgumentType]
             registry,
             suites=args.suite or DEFAULT_SUITES,
             trials=args.trials,

@@ -1,16 +1,11 @@
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from typing import Any, cast
 
 import httpx2
 from openai import AsyncOpenAI
-from pydantic_ai import RunContext
-from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from pydantic_ai.models.wrapper import WrapperModel
-from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
@@ -166,15 +161,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 made = kept(
                     endpoint, key, lambda: OpenAIProvider(openai_client=openai_client(key, url))
                 )
-                # Groq refuses JSON mode beside tools ("json mode cannot be combined with
-                # tool/function calling"), so a reply asked for as text is asked for by
-                # instructions alone.
-                profile = (
-                    ModelProfile(supports_json_object_output=False)
-                    if endpoint.provider == "groq"
-                    else None
-                )
-                return OpenAIChatModel(name, provider=made, profile=profile, settings=settings)
+                return OpenAIChatModel(name, provider=made, settings=settings)
 
     def build(endpoint: Endpoint) -> Model:
         keys = api_keys(settings, endpoint.provider)
@@ -194,39 +181,6 @@ def provider_builder(settings: Settings) -> ModelBuilder:
         return RotatingModel([one(endpoint, k) for k in keys], pool, label)
 
     return build
-
-
-class Written(WrapperModel):
-    """Asks the model it wraps for a structured reply as text it writes in its message, not as
-    an output tool call, when the agent leaves the way open. The text arrives in pieces on
-    endpoints where a tool call arrives whole (`Endpoint.streams_text`)."""
-
-    def prepare_request(
-        self, model_settings: ModelSettings | None, model_request_parameters: ModelRequestParameters
-    ) -> tuple[ModelSettings | None, ModelRequestParameters]:
-        asked = model_request_parameters.with_default_output_mode("prompted")
-        return super().prepare_request(model_settings, asked)
-
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
-        asked = model_request_parameters.with_default_output_mode("prompted")
-        return await super().request(messages, model_settings, asked)
-
-    @asynccontextmanager
-    async def request_stream(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-        run_context: RunContext[Any] | None = None,
-    ) -> AsyncGenerator[StreamedResponse]:
-        asked = model_request_parameters.with_default_output_mode("prompted")
-        async with super().request_stream(messages, model_settings, asked, run_context) as stream:
-            yield stream
 
 
 class Router:
@@ -253,18 +207,14 @@ class Router:
                 raise NoZdrRouteError(f"tier {tier} has no ZDR endpoint for an intimate turn")
         return list(chain)
 
-    def model(self, tier: Tier, *, intimate: bool, streamed: bool = False) -> Model:
+    def model(self, tier: Tier, *, intimate: bool) -> Model:
         """The tier's chain as one model; an endpoint without keys is left out, so adding a
-        provider to a chain never breaks a deployment that has no key for it yet. For a
-        `streamed` run, an endpoint that streams written text is asked for its reply that
-        way; each endpoint of the chain is asked in its own way."""
+        provider to a chain never breaks a deployment that has no key for it yet."""
         models: list[Model] = []
         missing: MissingApiKeyError | None = None
         for name in self.chain(tier, intimate=intimate):
             try:
-                endpoint = self.registry.endpoints[name]
-                model = self._build(endpoint)
-                models.append(Written(model) if streamed and endpoint.streams_text else model)
+                models.append(self._build(self.registry.endpoints[name]))
             except MissingApiKeyError as exc:
                 missing = exc
         if not models:
