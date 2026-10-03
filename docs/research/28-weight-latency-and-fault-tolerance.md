@@ -118,7 +118,7 @@ So its quality on dumps matches the baseline (0.924) and its speed depends on th
 | Shutdown drains for 20 s; a turn may run 180 s | Code; ECS allows a stop timeout up to 120 s ([task definition parameters](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html)) | Fewer turns cut by a deploy; the sweep already answers the rest late. Built 2026-10-03: the drain is 110 s, under the 120 s a platform allows; an idle process still stops at once |
 | The pool waits 30 s when exhausted (SQLAlchemy's default, 5 plus 10 connections); DBOS holds its own pool of up to 20 | Code: `db/session.py` sets only `pool_pre_ping` | Shedding with a 503 after 2 to 3 s instead of queueing. Built 2026-10-03, at the door and not in the pool: a new request waits up to 2 s for a free connection and is then answered 503 with `Retry-After`, before it has done any work; work under way and the workflows keep the pool's 30 s, because a workflow step that fails on a short wait would leave its dump unsorted |
 | Only keys rested; an endpoint that timed out again and again was asked again by every turn, and a timeout from an OpenAI-compatible endpoint was not recorded as an attempt | Code: `llm/keys.py` rested on 429 and 401 to 403 only | Built 2026-10-02: after two requests in a row with no answer the endpoint rests five minutes, the chain passes it at once, and the first request after the rest is the probe; a fast error such as 503 is an answer and does not count |
-| A streamed request never switches keys and records no attempt | Code: `RotatingModel.request_stream` | Must be fixed before C5 |
+| A streamed request never switches keys and records no attempt | Code: `RotatingModel.request_stream` | Must be fixed before C5. Built 2026-10-03: a stream is opened like a request (a refused key rests and the next is tried, a resting endpoint is passed), stays on its key once open, and leaves an attempt record; a break partway counts as a request with no answer |
 
 Not recommended: more than one worker per container ([FastAPI, containers](https://fastapi.tiangolo.com/deployment/docker/)), the free-threaded build (no gain for one I/O loop, and it uses more memory, [Python 3.14 how-to](https://docs.python.org/3.14/howto/free-threading-python.html)), hedged requests (each hedge spends shared quota), HTTP/2 to providers (no measured gain found).
 
@@ -136,7 +136,7 @@ What it means for this codebase (my reading, code named):
 2. `ChatReply` has `reply` before `risk`, so streamed text would be shown before the crisis flag is known; the order must change, or text is held until the flag has arrived.
 3. Memory handles are rendered at the end of the turn; streamed text would show them raw.
 4. Groq's strict output can be neither streamed nor combined with tools ([report 19 section 3.5](19-agent-state-and-production.md)), so the intimate route streams plain text or not at all.
-5. `request_stream` needs key rotation and attempt records first (section 3.4).
+5. `request_stream` needs key rotation and attempt records first (section 3.4); built 2026-10-03.
 
 Streaming does not shorten a turn; it shows the first words sooner.
 The vendor's own guide calls it "the single most effective approach" for perceived latency and gives no number ([OpenAI, latency optimisation](https://developers.openai.com/api/docs/guides/latency-optimization)).

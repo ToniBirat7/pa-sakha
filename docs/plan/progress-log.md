@@ -25,6 +25,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 6. The drain on a stop is 110 s (it was 20), under the 120 s a platform allows; a turn still running after that is cut and answered late by the sweep, as before. An idle process stops at once.
 7. Verified: an API test with a pool of one, held (503 in under 2 s, `/health` 200, and a request let in when the connection comes free inside the wait); the Python gate (1,032 tests); the stack smoke test, where the API still exits cleanly on a stop. Not verified: a request in flight during a stop, which the stack has no slow route to make without model keys.
 
+### The first condition for streamed turns (P8, #125)
+
+8. A streamed model request now opens the way a plain one is made: a refused key rests and the next is tried, an endpoint at rest is passed without a request, and the chain gets the error when no key is left. Once open it stays on its key, because part of the answer may already be shown. Every stream leaves an attempt record with its tokens, and one that breaks partway counts as a request with no answer.
+9. The plain request path was rearranged to share that code and behaves as before (the 23 earlier key tests pass unchanged, three new ones cover the stream). No turn streams yet.
+10. Left for streamed turns, in order: the turn as a task of its own that the stream only watches; the crisis flag known before any text is shown; memory handles rendered in what is streamed; the clients. The second changes what the model is asked for, so it goes through the eval gate.
+11. Gated live on the areas suite, one trial at a time. The first trial failed: 0.799 against 0.924 (run 20261003T154145Z). It was the same model, the same eight requests and the same 7,952 input tokens as the baseline, and one request of the eight came back with 1 of its 18 labels right; the other seven scored 114 of 126 (0.905). The second trial passed: 0.938, romanised Nepali 0.917, no regression (run 20261003T154316Z). So the failure was one answer from the model and not the change, and it is also a finding: a batch of 18 labels can go wrong whole. Pooled, the two trials give 250 of 288 (0.868). What the labeller does with a batch like that is open; nothing checks it today.
+
 ## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
 
 ### Resume and the gate
