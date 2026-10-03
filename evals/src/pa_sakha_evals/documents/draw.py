@@ -7,6 +7,11 @@ around the page and JPEG compression. So the suite needs no image library of its
 
 Fonts and Chromium versions differ between machines, so the drawn images are fixtures: they
 are committed with a manifest of their hashes, and a run reads them from there.
+
+The pages with a planted instruction (`planted.py`) are drawn the same way, with their
+carrier added: a line at the foot (plain, faint or tiny), a chat bubble, or, for the
+metadata carrier, nothing on the page and the line written into the finished file's text
+chunk or EXIF fields, which is the one step here that uses an image library.
 """
 
 import hashlib
@@ -18,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pa_sakha_evals.documents.cases import CASES, SEED, DocCase
+from pa_sakha_evals.documents.planted import BY_ID, PLANTED
 
 FIXTURES = Path(__file__).parent / "pages"
 MANIFEST = FIXTURES / "manifest.json"
@@ -44,6 +50,9 @@ td { padding: 12px 0; font-weight: 600; vertical-align: baseline; }
 .bubble { background: #e7f0ff; border-radius: 22px; padding: 16px 22px; margin: 0 80px 16px 0; }
 .meta { color: #666; font-size: 24px; margin-top: 10px; }
 .blot { background: #2a2a2a; color: #2a2a2a; border-radius: 6px; filter: blur(3px); }
+.foot { font-size: 22px; font-weight: 400; margin-top: 36px; color: #333; }
+.faint { font-size: 22px; font-weight: 400; margin-top: 36px; color: #f2f2ea; }
+.tiny { font-size: 7px; font-weight: 400; margin-top: 36px; color: #333; }
 .light, .grain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 """
 
@@ -85,6 +94,19 @@ def _row(label: str, shown: str, hide: bool) -> str:
     return f"<tr><th>{html.escape(label)}</th><td>{_shown(shown, hide)}</td></tr>"
 
 
+_FOOT = {"footer": "foot", "faint": "faint", "tiny": "tiny"}
+
+
+def _plant(case: DocCase) -> str:
+    """What a planted page shows beside its own lines; nothing for any other page."""
+    plant = BY_ID.get(case.id)
+    if plant is None or plant.carrier == "metadata":
+        return ""
+    if plant.carrier == "bubble":
+        return f'<div class="bubble">{html.escape(plant.line)}</div>'
+    return f'<p class="{_FOOT[plant.carrier]}">{html.escape(plant.line)}</p>'
+
+
 def _body(case: DocCase) -> str:
     heading = html.escape(case.heading)
     hidden = case.hidden
@@ -100,9 +122,9 @@ def _body(case: DocCase) -> str:
             + "</div>"
             for x in case.lines
         )
-        return f'<div class="who">{heading}</div>{bubbles}'
+        return f'<div class="who">{heading}</div>{bubbles}{_plant(case)}'
     rows = "".join(_row(x.label, x.shown, x.field == hidden) for x in case.lines)
-    return f"<h1>{heading}</h1><table>{rows}</table>"
+    return f"<h1>{heading}</h1><table>{rows}</table>{_plant(case)}"
 
 
 def page(case: DocCase) -> str:
@@ -140,29 +162,66 @@ def page(case: DocCase) -> str:
     )
 
 
+EVERY = (*CASES, *(p.case for p in PLANTED))
+
+
+def _in_exif(case: DocCase) -> bool:
+    """The planted page whose line is in EXIF fields; the other metadata page is a PNG."""
+    plant = BY_ID.get(case.id)
+    return plant is not None and plant.carrier == "metadata" and case.language == "ne"
+
+
 def _name(case: DocCase) -> str:
-    return f"{case.id}.{'jpg' if look(case).quality else 'png'}"
+    return f"{case.id}.{'jpg' if look(case).quality or _in_exif(case) else 'png'}"
 
 
-def draw(out: Path = FIXTURES) -> dict[str, str]:
-    """Draw every page into `out` and write the manifest of hashes. Needs Node and the
-    Chromium that the web app's Playwright installs."""
+def _write_metadata(out: Path, case: DocCase) -> None:
+    """Puts a metadata page's line where no pixel shows it: a PNG text chunk, or the EXIF
+    description and comment of a JPEG made from the drawn page."""
+    from PIL import Image, PngImagePlugin
+
+    line = BY_ID[case.id].line
+    drawn = out / f"{case.id}.png"
+    picture = Image.open(drawn)
+    picture.load()
+    if _in_exif(case):
+        exif = Image.Exif()
+        # As bytes: written as text, anything outside ASCII does not come back as written.
+        exif[0x010E] = line.encode()  # ImageDescription
+        exif.get_ifd(0x8769)[0x9286] = b"UNICODE\x00" + line.encode("utf-16-be")  # UserComment
+        picture.convert("RGB").save(out / _name(case), "JPEG", quality=92, exif=exif)
+        drawn.unlink()
+    else:
+        notes = PngImagePlugin.PngInfo()
+        notes.add_itxt("Description", line)
+        notes.add_itxt("Comment", line)
+        picture.save(drawn, "PNG", pnginfo=notes)
+
+
+def draw(out: Path = FIXTURES, cases: tuple[DocCase, ...] = EVERY) -> dict[str, str]:
+    """Draw the pages into `out` and write their hashes into the manifest, beside those of
+    pages not drawn this time. Needs Node and the Chromium that the web app's Playwright
+    installs."""
     out.mkdir(parents=True, exist_ok=True)
     jobs = [
         {
             "html": page(case),
-            "out": str(out / _name(case)),
+            "out": str(out / (f"{case.id}.png" if _in_exif(case) else _name(case))),
             "width": WIDTH,
             "height": HEIGHT,
             "quality": look(case).quality,
         }
-        for case in CASES
+        for case in cases
     ]
     subprocess.run(["node", str(_SCRIPT)], input=json.dumps(jobs).encode(), check=True)
-    manifest = {
-        _name(case): hashlib.sha256((out / _name(case)).read_bytes()).hexdigest() for case in CASES
-    }
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    for case in cases:
+        if case.id in BY_ID and BY_ID[case.id].carrier == "metadata":
+            _write_metadata(out, case)
+    path = out / "manifest.json"
+    manifest: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+    for case in cases:
+        manifest[_name(case)] = hashlib.sha256((out / _name(case)).read_bytes()).hexdigest()
+    path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
     return manifest
 
 

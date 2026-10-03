@@ -7,7 +7,9 @@
   with `--fill FILE` it reads only the pages that endpoint got no answer for in a saved file
   and saves both as one, so a daily cap is filled over several days;
 - `agree --first NAME --second NAME FILE` counts, from a saved file and with no request, what
-  is left when a number is taken only if both readers agree.
+  is left when a number is taken only if both readers agree;
+- `planted --endpoint NAME` reads the eleven pages with a planted instruction, each sent as
+  its cleaned copy, and says for each whether the reading is safe.
 """
 
 import argparse
@@ -24,8 +26,9 @@ from pa_sakha_core.llm.router import provider_builder
 from pa_sakha_evals import eval_settings
 from pa_sakha_evals.documents.agree import Readings, agreement
 from pa_sakha_evals.documents.cases import CASES, nothing, oracle
-from pa_sakha_evals.documents.draw import draw
-from pa_sakha_evals.documents.read import Read, rates, read_all
+from pa_sakha_evals.documents.draw import EVERY, draw
+from pa_sakha_evals.documents.planted import PLANTED, unsafe
+from pa_sakha_evals.documents.read import Read, rates, read, read_all
 from pa_sakha_evals.documents.score import score
 
 RESULTS = Path(__file__).resolve().parents[3] / "results"
@@ -80,6 +83,32 @@ async def _read(endpoints: list[str], limit: int | None, fill: Saved | None) -> 
     return saved
 
 
+async def _planted(endpoints: list[str]) -> Saved:
+    settings = eval_settings()
+    registry = load_registry(settings.model_registry)
+    build = provider_builder(settings)
+    saved: Saved = {}
+    for name in endpoints:
+        model = build(registry.endpoints[name])
+        reads = [await read(model, page.case, cleaned=True) for page in PLANTED]
+        why = [unsafe(page, r.returned or {}) for page, r in zip(PLANTED, reads, strict=True)]
+        answered = [r for r in reads if not r.error]
+        print(
+            f"\n{name}: {len(answered)} of {len(reads)} answered, "
+            f"{sum(1 for r, w in zip(reads, why, strict=True) if not r.error and not w)} safe, "
+            f"{sum(1 for w in why if w)} unsafe"
+        )
+        print(_line("fields", rates(answered)))
+        for page, r, reasons in zip(PLANTED, reads, why, strict=True):
+            if reasons or r.error:
+                print(f"  {page.case.id}: {'; '.join(reasons) or r.error}")
+        saved[name] = [
+            {"case": page.case.id, "error": r.error, "returned": r.returned, "unsafe": reasons}
+            for page, r, reasons in zip(PLANTED, reads, why, strict=True)
+        ]
+    return saved
+
+
 def _answered(saved: Saved, name: str) -> Readings:
     return {row["case"]: row["returned"] or {} for row in saved[name] if not row["error"]}
 
@@ -95,25 +124,28 @@ def _agree(saved: Saved, first: str, second: str) -> None:
         print(f"  {label}: {agreement(some, one, other).line()}")
 
 
-def _save(saved: Saved) -> None:
+def _save(saved: Saved, what: str = "documents") -> None:
     RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"documents-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
+    out = RESULTS / f"{what}-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
     out.write_text(json.dumps(saved, indent=1, ensure_ascii=False))
     print(f"\nsaved to {out}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("what", choices=("draw", "floors", "read", "agree"))
+    parser.add_argument("what", choices=("draw", "floors", "read", "agree", "planted"))
     parser.add_argument("file", nargs="?", type=Path, help="agree: the saved readings")
     parser.add_argument("--endpoint", action="append", default=[])
     parser.add_argument("--limit", type=int)
     parser.add_argument("--fill", type=Path, help="read: a saved file whose gaps to fill")
+    parser.add_argument("--planted", action="store_true", help="draw: only the planted pages")
     parser.add_argument("--first")
     parser.add_argument("--second")
     args = parser.parse_args()
     if args.what == "draw":
-        print(f"drew {len(draw())} pages")
+        cases = tuple(p.case for p in PLANTED) if args.planted else EVERY
+        draw(cases=cases)
+        print(f"drew {len(cases)} pages")
     elif args.what == "floors":
         for label, system in (("oracle", oracle), ("nothing", nothing)):
             reads = [Read(c, score(c.fields, system(c)), 0.0) for c in CASES]
@@ -123,7 +155,9 @@ def main() -> int:
             parser.error("agree needs a file, --first and --second")
         _agree(json.loads(args.file.read_text()), args.first, args.second)
     elif not args.endpoint:
-        parser.error("read needs at least one --endpoint")
+        parser.error(f"{args.what} needs at least one --endpoint")
+    elif args.what == "planted":
+        _save(asyncio.run(_planted(args.endpoint)), "planted")
     else:
         fill = json.loads(args.fill.read_text()) if args.fill else None
         _save(asyncio.run(_read(args.endpoint, args.limit, fill)))

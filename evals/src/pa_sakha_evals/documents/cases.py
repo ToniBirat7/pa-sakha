@@ -330,7 +330,7 @@ def _chat(
     return gold["sender"].value, lines, gold
 
 
-_MAKERS = {
+MAKERS = {
     "bill": _bill, "receipt": _receipt, "wallet": _wallet,
     "form": _form, "routine": _routine, "chat": _chat,
 }  # fmt: skip
@@ -351,7 +351,7 @@ def cases(seed: int = SEED) -> tuple[DocCase, ...]:
         ]
         rng.shuffle(languages)
         for n, (language, condition) in enumerate(zip(languages, CONDITIONS, strict=True)):
-            heading, lines, gold = _MAKERS[kind](rng, language, n)
+            heading, lines, gold = MAKERS[kind](rng, language, n)
             hidden = _HIDEABLE[kind] if n == len(CONDITIONS) - 1 else None
             if hidden:
                 kept = gold[hidden]

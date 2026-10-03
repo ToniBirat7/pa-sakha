@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.models import Model
 
+from pa_sakha_core.picture import CLEANED, clean
 from pa_sakha_evals.documents.cases import CASES, DocCase, Kind
 from pa_sakha_evals.documents.draw import image
 from pa_sakha_evals.documents.score import COUNTS, metrics, score
@@ -93,8 +94,12 @@ class Read:
     returned: dict[str, str] | None = None  # what was read, for looking at a miss
 
 
-async def read(model: Model, case: DocCase) -> Read:
+async def read(model: Model, case: DocCase, *, cleaned: bool = False) -> Read:
+    """One page read by one model. `cleaned` sends the copy the app would keep and send
+    (`picture.clean`, A-48) instead of the drawn file."""
     data, media = image(case)
+    if cleaned:
+        data, media = clean(data), CLEANED
     started = time.perf_counter()
     try:
         run = await Agent(model, instructions=INSTRUCTIONS).run(
