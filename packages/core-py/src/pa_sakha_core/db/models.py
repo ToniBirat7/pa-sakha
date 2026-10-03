@@ -106,6 +106,9 @@ class UserKey(Base):
     wrapped_dek: Mapped[bytes] = mapped_column(LargeBinary)
     wrapper_key_id: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When a newer version took over: nothing new is sealed under this one after that, and
+    # what it sealed is waiting to be sealed again (migration 0033).
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Event(Base):

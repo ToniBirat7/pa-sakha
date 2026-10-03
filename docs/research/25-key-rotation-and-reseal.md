@@ -250,6 +250,15 @@ Why it is safe to stop anywhere:
 - The compare-and-swap on the old bytes means a row that someone else changed between read and write is left alone; if that writer used the old key it is still "old" and the next pass takes it.
 - Reads never notice: section 1.1 shows readers pick the key from the blob.
 
+As built, 2026-10-03 (`pa_sakha_core.db.reseal`, migration 0033): steps 1, 2 and 3 for the rows in Postgres.
+`Keyring.rotate` makes the next version, opens its own wrap before storing it and stamps `superseded_at` on the old one; `start` takes the row lock, rotates and drops the index segment; `reseal` rewrites each table's old rows in batches with the compare-and-swap, memory tables under the row lock; `remaining` is the header count per table.
+The role is `pa_sakha_rotator`: `SELECT` and `UPDATE (content)` on the sealed tables, and what the fact, entity and item triggers do with invoker rights (the memory version, the version counter, deleting pages).
+Two things differ from the text above.
+The compare-and-swap names the row by the column its content is bound to and by the old bytes, since `fact_versions` has no `id` of its own.
+Pages are not sealed again in practice: rewriting a fact drops the pages that cite it, and the next read compiles them under the new key.
+Tested: every row under the new header and the export unchanged, with the old key row then deleted and everything still read; a run stopped part way and finished by the next, with rows already done left byte for byte; a row changed between read and write left to its writer; a wrong binding stopping before any write; the rotator unable to see or change another person's rows; the app role still unable to change an audit row and the rotator unable to change any other column; a key that does not unwrap to itself never stored.
+Not built: `resealed_at`, the roster, blobs (4.9), destroying the old version (4.10), the workflow on the memory queue (4.6), re-wrap (4.3). An old version is therefore kept, and stays readable.
+
 ### 4.5 Reads while two versions coexist
 
 - Nothing to build: `Sealer.open`, `read_event_text` and `documents.original` already resolve the version per blob (observed, section 1.1).

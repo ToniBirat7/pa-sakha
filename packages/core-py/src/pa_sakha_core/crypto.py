@@ -84,6 +84,12 @@ def field_aad(user_id: UUID, table: str, column: str, row_id: UUID) -> bytes:
     return f"{user_id}|{table}.{column}|{row_id}".encode()
 
 
+def header(key_version: int) -> bytes:
+    """The first bytes of everything sealed under `key_version`, in the clear: which rows are
+    still under an older key is a comparison on them (report 25 section 4.4)."""
+    return _HEADER.pack(FORMAT_V1, key_version)
+
+
 def seal(dek: bytes, key_version: int, plaintext: bytes, *, aad: bytes) -> bytes:
     nonce = os.urandom(_NONCE_BYTES)
     header = _HEADER.pack(FORMAT_V1, key_version)

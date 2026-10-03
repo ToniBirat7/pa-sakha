@@ -3,10 +3,10 @@ import time
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core.crypto import KeyShreddedError, KeyWrapper, new_dek
+from pa_sakha_core.crypto import DecryptionError, KeyShreddedError, KeyWrapper, new_dek
 from pa_sakha_core.db.models import UserKey
 
 
@@ -44,6 +44,39 @@ class Keyring:
             )
         )
         await session.flush()
+
+    async def rotate(self, session: AsyncSession, user_id: UUID) -> int:
+        """A new data key for the user, one version above the highest; returns its version.
+        From the commit on, everything new is sealed under it. What the older version sealed
+        stays readable and is sealed again by `db.reseal` (report 25 section 4, A-47).
+
+        The wrapped key is unwrapped and compared before it is stored: a key that cannot be
+        unwrapped again would lose everything sealed under it. Two rotations at once collide
+        on the primary key and one fails. Needs a role that may update `user_keys`."""
+        latest = await session.scalar(
+            select(UserKey)
+            .where(UserKey.user_id == user_id)
+            .order_by(UserKey.version.desc())
+            .limit(1)
+        )
+        if latest is None:
+            raise KeyShreddedError(f"no data key for user {user_id}")
+        version, dek = latest.version + 1, new_dek()
+        aad, key_id = _wrap_aad(user_id, version), self._wrapper.key_id
+        if self._wrapper.remote:
+            wrapped = await asyncio.to_thread(self._wrapper.wrap, dek, aad=aad)
+            again = await asyncio.to_thread(self._wrapper.unwrap, wrapped, aad=aad, key_id=key_id)
+        else:
+            wrapped = self._wrapper.wrap(dek, aad=aad)
+            again = self._wrapper.unwrap(wrapped, aad=aad, key_id=key_id)
+        if again != dek:
+            raise DecryptionError("a new data key did not unwrap to itself")
+        session.add(
+            UserKey(user_id=user_id, version=version, wrapped_dek=wrapped, wrapper_key_id=key_id)
+        )
+        latest.superseded_at = func.now()
+        await session.flush()
+        return version
 
     async def current(self, session: AsyncSession, user_id: UUID) -> tuple[int, bytes]:
         key = await session.scalar(

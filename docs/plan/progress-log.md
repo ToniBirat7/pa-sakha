@@ -83,6 +83,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 46. So the measured answer to "why is nothing early" stands and its fix does not: on Flash-Lite and Qwen a streamed reply arrives whole. The safe path, the clients and the fallback are unchanged by this. What the day's measurement bought is in [report 28 section 4](../research/28-weight-latency-and-fault-tolerance.md): the table of four ways of asking and the reason the obvious one costs actions.
 47. With the revert, what every chat turn's model is shown is again what the pushed baseline was measured on, so no plain trial is owed. The streamed trial of the tool way is owed and runs next.
 
+### Key rotation: a new data key and the rows sealed again (C6, #126)
+
+48. Built while the trial ran, since it asks no model: the re-seal that A-47 freed, as designed in [report 25 section 4](../research/25-key-rotation-and-reseal.md). `Keyring.rotate` gives a person the next key version (the wrap is opened again before it is stored); `db.reseal.start` takes the row lock, rotates and drops the index segment; `reseal` rewrites every row still under an older key, as bytes, in batches of 200, each row replaced only if it still holds what was read; `remaining` counts what is left per table from the rows' own headers. Migration 0033 adds `user_keys.superseded_at` and the role `pa_sakha_rotator`, which may change `content` in the sealed tables and nothing else; the app role's grants are untouched, so the audit log stays append-only for it.
+49. Seven tests, the failure table of report 25 section 5 as far as it applies: all rows under the new key and the export unchanged, then the old key row deleted and everything still read, retrieval included; a stopped run finished by the next with finished rows untouched; a row changed meanwhile left alone; a wrong binding stops before any write; the rotator cannot see or change another person's rows; neither role can do more than it should to the audit log; a key that does not unwrap to itself is never stored. The Python gate passes (1,057 tests).
+50. Not built, so not usable after a real compromise yet: the bytes of uploaded files, destroying the old version, the workflow that runs it for a person, and re-wrap under a new root key. Nothing calls `start` today.
+
 ## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
 : the fourth replan, requests counted, dates looked up
 
