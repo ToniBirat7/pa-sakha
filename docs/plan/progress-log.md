@@ -4,6 +4,27 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-03 - Day 8: a busy API says so, a longer drain
+
+### Resume, and a fourth pasted map
+
+1. Resumed at track P step 5. Postgres had stopped with the machine and was started again.
+2. The founder pasted a map from the other assistant of what is left, what is his and what comes after. Checked against the plan, most of it holds. What does not:
+    1. It lists a two-reader digit check of Flash-Lite with DiffusionGemma as work to build into the reader. DiffusionGemma is served under NVIDIA's trial terms (evaluation only, [report 27](../research/27-nvidia-api-catalog.md)), so it can be measured and never put in the app; the plan's second reading is an OCR system.
+    2. It asks the founder for "4 reference morning plans". The plan asks for 30 reference plans (S6) and four persona sheets (S17).
+    3. It places M0 staging and the M1 pilot after the Android and Windows releases. In the plan they are not ordered behind those; they wait on accounts and counsel.
+    4. It says the connectors need authorising again for the calendar suites. Those are this assistant's own chat connectors; the calendar tests use the fake Google and need none.
+    5. It names a WhatsApp gateway for the pilot. The pilot bot is Telegram only.
+    6. Its three "decisions" (the Store packaging tool, Q-50, the NVIDIA letter) are correctly shown as waiting on the founder; none is recorded as answered.
+
+### The API under load and on a stop (P5, #126)
+
+3. A request that arrives while every database connection is taken waits up to 2 s for one and is then answered 503 with `Retry-After: 5`, before it has done any work (`pa_sakha_api.busy`). `/health` always answers. The phone and the pill already treat 503 as "keep the capture and try later".
+4. The wait is at the door and not in the pool. A short pool wait would also apply to work under way and to the workflows, and a workflow step that fails on it leaves a dump unsorted; those keep the pool's 30 s.
+5. The pool's size (5 and 10 more) is now in settings, since the door has to know it.
+6. The drain on a stop is 110 s (it was 20), under the 120 s a platform allows; a turn still running after that is cut and answered late by the sweep, as before. An idle process stops at once.
+7. Verified: an API test with a pool of one, held (503 in under 2 s, `/health` 200, and a request let in when the connection comes free inside the wait); the Python gate (1,032 tests); the stack smoke test, where the API still exits cleanly on a stop. Not verified: a request in flight during a stop, which the stack has no slow route to make without model keys.
+
 ## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
 
 ### Resume and the gate

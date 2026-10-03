@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
 from pa_sakha_api.auth import AuthProvider, create_provider
+from pa_sakha_api.busy import TurnAwayWhenBusy
 from pa_sakha_api.routes import (
     approvals,
     auth,
@@ -125,6 +126,11 @@ def create_app(
                 tracer_provider.shutdown()  # flush the last spans
 
     app = FastAPI(title="pa-sakha API", version="0.0.0", lifespan=lifespan)
+    app.add_middleware(
+        TurnAwayWhenBusy,
+        most=settings.database_pool_size + settings.database_pool_overflow,
+        wait_s=settings.database_busy_wait_s,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.web_origin],

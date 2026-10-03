@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/pasakha"
     # Role the application runs as; row-level security applies to it (ADR 0017).
     database_app_role: str = "pa_sakha_app"
+    # Connections the app's pool keeps, and how many more it opens under load. The API turns
+    # new requests away with 503 once all of them have been taken for `database_busy_wait_s`.
+    database_pool_size: int = 5
+    database_pool_overflow: int = 10
+    database_busy_wait_s: float = 2.0
     # Base64 32-byte root key for the local key wrapper (dev and test only; KMS elsewhere).
     local_root_key: SecretStr | None = None
     # AWS KMS key that wraps data keys in staging and production: a key id or ARN, not an

@@ -9,8 +9,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reload", action="store_true")
     # Seconds to finish in-flight requests after SIGTERM; DBOS then stops with the lifespan and
-    # resumes unfinished workflows on the next start. Keep it under the platform's stop timeout.
-    parser.add_argument("--graceful-timeout", type=int, default=20)
+    # resumes unfinished workflows on the next start. Keep it under the platform's stop timeout
+    # (ECS allows 120 s at most). A turn may run for 180 s, so one that is still going after
+    # this is cut and answered late by the sweep (ADR 0030); an idle process stops at once.
+    parser.add_argument("--graceful-timeout", type=int, default=110)
     args = parser.parse_args()
     uvicorn.run(
         "pa_sakha_api.app:create_app",

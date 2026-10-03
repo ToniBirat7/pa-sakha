@@ -1,6 +1,7 @@
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import text
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import QueuePool
 
 from pa_sakha_core.settings import Settings
 
@@ -22,8 +24,18 @@ def create_app_engine(settings: Settings) -> AsyncEngine:
     if not _ROLE_NAME.fullmatch(role):
         raise ValueError(f"invalid database role name: {role!r}")
     return create_async_engine(
-        settings.database_url, pool_pre_ping=True, connect_args={"options": f"-c role={role}"}
+        settings.database_url,
+        pool_pre_ping=True,
+        pool_size=settings.database_pool_size,
+        max_overflow=settings.database_pool_overflow,
+        connect_args={"options": f"-c role={role}"},
     )
+
+
+def connections_taken(sessions: async_sessionmaker[AsyncSession]) -> int:
+    """How many of the pool's connections are in use now; 0 for a pool that does not count."""
+    pool = cast(AsyncEngine, sessions.kw["bind"]).pool
+    return pool.checkedout() if isinstance(pool, QueuePool) else 0
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
