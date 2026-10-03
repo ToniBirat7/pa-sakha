@@ -54,7 +54,7 @@ from pa_sakha_evals import eval_settings
 from pa_sakha_evals.areas import CASES as AREA_CASES
 from pa_sakha_evals.areas import ask as ask_areas
 from pa_sakha_evals.areas import batches as area_batches
-from pa_sakha_evals.areas import right as area_right
+from pa_sakha_evals.areas import filed as area_filed
 from pa_sakha_evals.decider.cases import CASES as ROUTE_CASES
 from pa_sakha_evals.decider.route_eval import ModelRoutes
 from pa_sakha_evals.membench.dump_eval import ModelDumps, score_case
@@ -495,15 +495,18 @@ async def run_areas(model: Model, limit: int | None, trial: int) -> list[Outcome
         if not any(wanted("areas", trial, case.id) for case in batch):
             continue
         try:
-            marks, errors = area_right(batch, await ask_areas(model, batch)), 0.0
+            areas, errors = area_filed(batch, await ask_areas(model, batch)), 0.0
         except MODEL_FAILURES as exc:  # the app leaves the facts unfiled and tries again later
-            marks, errors = [False] * len(batch), failed(exc)
+            areas, errors = [None] * len(batch), failed(exc)
+        # A wrong label is kept with the outcome: a batch that goes wrong whole (one did on
+        # 2026-10-03) then shows whether it was skipped, shifted by one, or all one area.
         outcomes += [
             Outcome(
                 suite="areas", case=case.id, cluster=f"b{number}", group=case.style, trial=trial,
-                counts={"right": float(ok), "cases": 1.0, "errors": errors},
+                counts={"right": float(area == case.area), "cases": 1.0, "errors": errors},
+                notes=[] if area == case.area else [f"filed {area or 'nowhere'}, not {case.area}"],
             )
-            for case, ok in zip(batch, marks, strict=True)
+            for case, area in zip(batch, areas, strict=True)
         ]  # fmt: skip
     return outcomes
 

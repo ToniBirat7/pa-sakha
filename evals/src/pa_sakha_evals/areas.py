@@ -252,7 +252,12 @@ async def ask(model: Model, batch: list[AreaCase]) -> Filing:
     return run.output
 
 
+def filed(batch: list[AreaCase], output: Filing) -> list[str | None]:
+    """Per fact: the area it was filed under, or None for one the model skipped."""
+    areas = filed_areas(output, len(batch))
+    return [areas.get(position) for position in range(len(batch))]
+
+
 def right(batch: list[AreaCase], output: Filing) -> list[bool]:
     """Per fact: filed under its area. A fact the model skipped is not filed, so not right."""
-    filed = filed_areas(output, len(batch))
-    return [filed.get(position) == case.area for position, case in enumerate(batch)]
+    return [area == case.area for area, case in zip(filed(batch, output), batch, strict=True)]
