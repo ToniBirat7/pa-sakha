@@ -257,7 +257,8 @@ Two things differ from the text above.
 The compare-and-swap names the row by the column its content is bound to and by the old bytes, since `fact_versions` has no `id` of its own.
 Pages are not sealed again in practice: rewriting a fact drops the pages that cite it, and the next read compiles them under the new key.
 Tested: every row under the new header and the export unchanged, with the old key row then deleted and everything still read; a run stopped part way and finished by the next, with rows already done left byte for byte; a row changed between read and write left to its writer; a wrong binding stopping before any write; the rotator unable to see or change another person's rows; the app role still unable to change an audit row and the rotator unable to change any other column; a key that does not unwrap to itself never stored.
-Not built: `resealed_at`, the roster, blobs (4.9), destroying the old version (4.10), the workflow on the memory queue (4.6), re-wrap (4.3). An old version is therefore kept, and stays readable.
+Blobs (4.9) built the same day: the key of a file's bytes is `{user}/{attachment}.{sha256}` (a dot, not a third path part, so a file stored under the earlier key `{user}/{attachment}` can lie beside it and is still read); `reseal_files` writes the new object, then moves `attachments.blob_sha256` with the compare-and-swap; the old object stays; deleting a document removes every object that starts with its prefix, which the store can now list.
+Not built: `resealed_at`, the roster, the sweep for objects no row names, destroying the old version (4.10), the workflow on the memory queue (4.6), re-wrap (4.3). An old version is therefore kept, and stays readable.
 
 ### 4.5 Reads while two versions coexist
 

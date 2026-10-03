@@ -22,7 +22,7 @@ from pa_sakha_core.documents import (
     PDF,
     DocumentError,
     LocalBlobStore,
-    blob_key,
+    blob_prefix,
     delete_document,
     document_text,
     extract,
@@ -234,7 +234,8 @@ async def test_my_document_is_sealed_kept_and_sorted_like_a_dump(
         assert await document_text(db, keyring, user, stored.attachment_id) == PLAN
         assert await original(db, keyring, blobs, user, stored.attachment_id) == PLAN.encode()
     # At rest: the bytes on disk and the rows in Postgres carry no plaintext.
-    assert b"thesis" not in (tmp_path / blob_key(user, stored.attachment_id)).read_bytes()
+    [kept] = blobs.keys(blob_prefix(user, stored.attachment_id))
+    assert b"thesis" not in (tmp_path / kept).read_bytes()
     async with owner_engine.connect() as raw:
         chunk = await raw.scalar(text("SELECT content FROM document_chunks LIMIT 1"))
         name = await raw.scalar(text("SELECT content FROM attachments LIMIT 1"))
@@ -292,8 +293,8 @@ async def test_documents_are_private_and_deleting_one_removes_its_bytes(
     async with user_session(sessions, owner) as db:
         assert await delete_document(db, blobs, owner, stored.attachment_id)
         assert (await db.scalars(select(DocumentChunk))).all() == []
-    assert not (tmp_path / blob_key(owner, stored.attachment_id)).exists()
-    blobs.put(blob_key(owner, stored.attachment_id), b"sealed")
+    assert blobs.keys(blob_prefix(owner, stored.attachment_id)) == []
+    blobs.put(blob_prefix(owner, stored.attachment_id), b"sealed")
     blobs.delete_user(owner)  # account deletion: every file of the user goes
     assert not (tmp_path / str(owner)).exists()
 

@@ -14,11 +14,16 @@ Safe to stop anywhere and to run again. Which rows are left is read from the row
 and a row is replaced only if it still holds the bytes that were read, so a row a writer
 changed meanwhile is left to that writer.
 
-Not here yet: the bytes of uploaded files in the blob store, destroying the old key version,
-and the queue that runs this for a person. Until then an old version is kept, and stays
-readable.
+An uploaded file's bytes are outside Postgres, so a row and its file cannot change together.
+The file is sealed again into a new object beside the old one, and then the row is moved to
+name it; a stop in between leaves the row naming the old object, which still opens. The old
+object is left in place: a database restored to before the rotation still names it.
+
+Not here yet: destroying the old key version (and the old objects with it), and the queue
+that runs this for a person. Until then an old version is kept, and stays readable.
 """
 
+import hashlib
 from uuid import UUID
 
 from sqlalchemy import text
@@ -38,8 +43,9 @@ from pa_sakha_core.crypto import (
     seal,
 )
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.sealed import SEALED, Sealed
+from pa_sakha_core.db.sealed import BLOB, SEALED, Sealed
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import BlobStore, blob_key, sealed_bytes
 from pa_sakha_core.memory.store import one_writer
 from pa_sakha_core.settings import Settings
 
@@ -136,11 +142,62 @@ async def reseal(sessions: Sessions, keyring: Keyring, user_id: UUID, *, batch: 
     return total
 
 
-async def remaining(sessions: Sessions, keyring: Keyring, user_id: UUID) -> dict[str, int]:
-    """Per table, the rows not yet under the person's current key; empty when none is left."""
+async def _files(db: AsyncSession, user_id: UUID) -> list[tuple[UUID, str]]:
+    rows = await db.execute(
+        text("SELECT id, blob_sha256 FROM attachments WHERE user_id = :user ORDER BY id"),
+        {"user": user_id},
+    )
+    return [(row_id, sha256) for row_id, sha256 in rows]
+
+
+async def reseal_files(
+    sessions: Sessions, keyring: Keyring, blobs: BlobStore, user_id: UUID
+) -> int:
+    """Seals the bytes of every uploaded file still under an older key again under the
+    person's current one; how many files were rewritten. One transaction a file."""
+    async with user_session(sessions, user_id) as db:
+        files = await _files(db, user_id)
+    table, column = BLOB.split(".")
+    done = 0
+    for attachment_id, sha256 in files:
+        async with user_session(sessions, user_id) as db:
+            target, key = await keyring.current(db, user_id)
+            old = sealed_bytes(blobs, user_id, attachment_id, sha256)
+            if key_version_of(old) == target:
+                continue
+            aad = field_aad(user_id, table, column, attachment_id)
+            plain = open_sealed(await keyring.get(db, user_id, key_version_of(old)), old, aad=aad)
+            new = seal(key, target, plain, aad=aad)
+            if open_sealed(key, new, aad=aad) != plain:
+                raise DecryptionError("a file sealed again did not open to what it held")
+            new_sha256 = hashlib.sha256(new).hexdigest()
+            blobs.put(blob_key(user_id, attachment_id, new_sha256), new)
+            moved = await db.scalars(
+                text(
+                    "UPDATE attachments SET blob_sha256 = :new WHERE user_id = :user "
+                    "AND id = :id AND blob_sha256 = :old RETURNING 1"
+                ),
+                {"new": new_sha256, "user": user_id, "id": attachment_id, "old": sha256},
+            )
+            done += len(moved.all())
+    return done
+
+
+async def remaining(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, blobs: BlobStore | None = None
+) -> dict[str, int]:
+    """Per table, the rows not yet under the person's current key, and with `blobs` the
+    uploaded files whose bytes are not (under `attachments.blob`); empty when none is left."""
     left: dict[str, int] = {}
     async with user_session(sessions, user_id) as db:
         target, _ = await keyring.current(db, user_id)
+        if blobs is not None:
+            old = [
+                key_version_of(sealed_bytes(blobs, user_id, attachment_id, sha256)) != target
+                for attachment_id, sha256 in await _files(db, user_id)
+            ]
+            if any(old):
+                left[BLOB] = sum(old)
         for place in SEALED:
             count = await db.scalar(
                 text(

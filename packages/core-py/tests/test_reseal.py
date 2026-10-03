@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import UUID, uuid7
 
 import pytest
@@ -21,11 +22,19 @@ from pa_sakha_core.db.reseal import (
     create_rotator_engine,
     remaining,
     reseal,
+    reseal_files,
     start,
     swap,
 )
 from pa_sakha_core.db.sealed import SEALED, Sealed
 from pa_sakha_core.db.session import create_sessionmaker, user_session
+from pa_sakha_core.documents import (
+    LocalBlobStore,
+    blob_prefix,
+    delete_document,
+    original,
+    store_document,
+)
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.retrieve import retrieve
@@ -274,3 +283,51 @@ async def test_a_key_that_does_not_unwrap_to_itself_is_never_stored(
     async with user_session(sessions, user) as db:
         keys = list(await db.scalars(select(UserKey).where(UserKey.user_id == user)))
     assert [(k.version, k.superseded_at) for k in keys] == [(1, None)]
+
+
+class StopsAfterPut(LocalBlobStore):
+    """A store that keeps the bytes and then fails, as a process stopped there would."""
+
+    def put(self, key: str, data: bytes) -> None:
+        super().put(key, data)
+        raise RuntimeError("stopped")
+
+
+async def test_a_files_bytes_are_sealed_again_beside_the_old_ones(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        stored = await store_document(
+            db, keyring, blobs, user, name="plan.txt", mime="text/plain", data=b"my plan",
+            mine=False,
+        )  # fmt: skip
+    prefix = blob_prefix(user, stored.attachment_id)
+    [first] = blobs.keys(prefix)
+
+    async def read() -> bytes:
+        async with user_session(sessions, user) as db:
+            return await original(db, keyring, blobs, user, stored.attachment_id)
+
+    await start(rotator, keyring, user)
+    await reseal(rotator, keyring, user)
+    assert await remaining(rotator, keyring, user, blobs) == {"attachments.blob": 1}
+    # A stop after the new object is written and before the row names it: the row still
+    # names the old object, which opens.
+    with pytest.raises(RuntimeError, match="stopped"):
+        await reseal_files(rotator, keyring, StopsAfterPut(tmp_path), user)
+    assert await read() == b"my plan" and len(blobs.keys(prefix)) == 2
+    assert await reseal_files(rotator, keyring, blobs, user) == 1
+    assert await remaining(rotator, keyring, user, blobs) == {}
+    assert await read() == b"my plan"
+    assert await reseal_files(rotator, keyring, blobs, user) == 0
+    # The old object is still there for a database restored to before the rotation, and the
+    # one the row names now is under the new key.
+    kept = blobs.keys(prefix)
+    assert first in kept and len(kept) >= 2
+    versions = {key_version_of(blobs.get(key)) for key in kept}
+    assert versions == {1, 2}
+    async with user_session(sessions, user) as db:  # deleting the file removes every copy
+        assert await delete_document(db, blobs, user, stored.attachment_id)
+    assert blobs.keys(prefix) == []

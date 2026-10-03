@@ -66,8 +66,15 @@ class ChunkText(BaseModel):
 
 class BlobStore(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
-    def get(self, key: str) -> bytes: ...
+    def get(self, key: str) -> bytes:
+        """The bytes under `key`; FileNotFoundError when there are none."""
+        ...
+
     def delete(self, key: str) -> None: ...
+    def keys(self, prefix: str) -> list[str]:
+        """Every key that starts with `prefix`."""
+        ...
+
     def delete_user(self, user_id: UUID) -> None:
         """Every blob of one user: account deletion (their keys are already gone)."""
         ...
@@ -92,6 +99,11 @@ class LocalBlobStore:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def keys(self, prefix: str) -> list[str]:
+        start = self._path(prefix)
+        found = start.parent.glob(f"{start.name}*") if start.parent.is_dir() else ()
+        return sorted(str(path.relative_to(self.root)) for path in found)
 
     def delete_user(self, user_id: UUID) -> None:
         shutil.rmtree(self.root / str(user_id), ignore_errors=True)
@@ -238,8 +250,29 @@ async def read_document(mime: str, data: bytes) -> Reading:
     return await asyncio.to_thread(read_file, mime, data)
 
 
-def blob_key(user_id: UUID, attachment_id: UUID) -> str:
+def blob_prefix(user_id: UUID, attachment_id: UUID) -> str:
+    """What every stored copy of one file starts with. It is also the whole key of a file
+    stored before the key carried a hash."""
     return f"{user_id}/{attachment_id}"
+
+
+def blob_key(user_id: UUID, attachment_id: UUID, sha256: str) -> str:
+    """Where a file's sealed bytes are kept: the key names the hash of exactly those bytes,
+    as the row does. Sealing a file again under a new data key writes a new object beside the
+    old one and then moves the row, so the row never names bytes that are not there (report
+    25 section 4.9)."""
+    return f"{blob_prefix(user_id, attachment_id)}.{sha256}"
+
+
+def sealed_bytes(blobs: BlobStore, user_id: UUID, attachment_id: UUID, sha256: str) -> bytes:
+    """The sealed bytes a row names, checked against its hash."""
+    try:
+        sealed = blobs.get(blob_key(user_id, attachment_id, sha256))
+    except FileNotFoundError:  # stored before the key carried the hash
+        sealed = blobs.get(blob_prefix(user_id, attachment_id))
+    if hashlib.sha256(sealed).hexdigest() != sha256:
+        raise ValueError("the stored file does not match its record")
+    return sealed
 
 
 async def store_document(
@@ -263,7 +296,8 @@ async def store_document(
     attachment_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     sealed = seal(dek, version, data, aad=field_aad(user_id, "attachments", "blob", attachment_id))
-    blobs.put(blob_key(user_id, attachment_id), sealed)
+    sha256 = hashlib.sha256(sealed).hexdigest()
+    blobs.put(blob_key(user_id, attachment_id, sha256), sealed)
     sealer = Sealer(session, keyring, user_id)
     event_id = None
     if mine and status == "extracted":
@@ -275,7 +309,7 @@ async def store_document(
         Attachment(
             id=attachment_id, user_id=user_id, event_id=event_id, mime=mime, size=len(data),
             pages=len(pages), trust="user_direct" if mine else "external", status=status,
-            hidden_chars=hidden, blob_sha256=hashlib.sha256(sealed).hexdigest(),
+            hidden_chars=hidden, blob_sha256=sha256,
             content=await sealer.seal("attachments", attachment_id, DocumentName(name=name[:200])),
         )
     )  # fmt: skip
@@ -345,9 +379,7 @@ async def original(
     row = await session.get(Attachment, attachment_id)
     if row is None:
         raise LookupError("no such document")
-    sealed = blobs.get(blob_key(user_id, attachment_id))
-    if hashlib.sha256(sealed).hexdigest() != row.blob_sha256:
-        raise ValueError("the stored file does not match its record")
+    sealed = sealed_bytes(blobs, user_id, attachment_id, row.blob_sha256)
     dek = await keyring.get(session, user_id, key_version_of(sealed))
     return open_sealed(dek, sealed, aad=field_aad(user_id, "attachments", "blob", attachment_id))
 
@@ -355,11 +387,13 @@ async def original(
 async def delete_document(
     session: AsyncSession, blobs: BlobStore, user_id: UUID, attachment_id: UUID
 ) -> bool:
-    """The row, its chunks and its sealed bytes; the event it made stays, like a dump."""
+    """The row, its chunks and every stored copy of its sealed bytes (one sealed again under
+    a new key leaves the older copy beside it); the event it made stays, like a dump."""
     row = await session.get(Attachment, attachment_id)
     if row is None:
         return False
     await session.delete(row)
     await session.flush()
-    blobs.delete(blob_key(user_id, attachment_id))
+    for key in blobs.keys(blob_prefix(user_id, attachment_id)):
+        blobs.delete(key)
     return True

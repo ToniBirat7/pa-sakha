@@ -66,6 +66,8 @@ def upgrade() -> None:
     for table, row_id in SEALED.items():
         op.execute(f"GRANT SELECT (user_id, {row_id}, content) ON {table} TO {ROTATOR}")
         op.execute(f"GRANT UPDATE (content) ON {table} TO {ROTATOR}")
+    # An uploaded file's bytes are in the blob store; its row names them by their hash.
+    op.execute(f"GRANT SELECT (blob_sha256), UPDATE (blob_sha256) ON attachments TO {ROTATOR}")
     # The person's row lock, and what the triggers on facts, entities and items do.
     op.execute(f"GRANT SELECT (id) ON users TO {ROTATOR}")
     op.execute(f"GRANT UPDATE (memory_version) ON users TO {ROTATOR}")
