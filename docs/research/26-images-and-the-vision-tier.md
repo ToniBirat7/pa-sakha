@@ -154,6 +154,8 @@ HEIC stays a client-side conversion: pillow-heif's wheels bundle LGPL and GPL li
   A field the OCR confirms is shown as read; a field it does not confirm is shown to the user as unconfirmed before anything is planned on it.
 - Digits are the right thing to check: they are the fields where a fluent wrong answer costs money, and they are the characters OCR gets right most often (my reading; S16 measures both halves).
 - Do not make the OCR text the grounded source for names and words in Nepali until S16 shows it reads them: one word in four wrong on clean text would remove true fields.
+- Decided otherwise on 2026-10-03 ([A-51](../plan/open-questions.md)): no OCR engine is added, so the check on digits is a second model's reading of the same pixels, and the faint and tiny text filter of section 4 has no OCR boxes to work on.
+  Two models can agree on a wrong digit (the first S16 reading found every endpoint tried misreading Devanagari digits, [progress log 2026-10-02](../plan/progress-log.md)), so the person confirms a number before anything is planned on it, and S16 measures how often two readings agree and are wrong.
 - Self-hosted PaddleOCR-VL or Gemma 4 is the privacy end state (nothing leaves the server), and ADR 0025 already defers it to when volume makes it cheaper; S16 should be able to score it the day someone runs it.
 
 ## 4. Instructions hidden in images

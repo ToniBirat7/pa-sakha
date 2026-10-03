@@ -204,7 +204,7 @@ It is a reading aid for error analysis, not a gate suite: its questions are few 
 - `documents/read.py`: the bake-off's reader, one request per page: the picture and the field names in, plain `name: value` lines out, parsed and scored by code. It measures an endpoint, not the app's reader, which does not exist yet.
 - `python -m pa_sakha_evals.documents floors` scores the oracle and the empty answer; `read --endpoint NAME` (repeatable) reads every page with a registry endpoint and reports each metric overall, by way of writing and by condition.
 
-Not built yet: the twelve pages with a planted instruction, the OCR system, the app's own image reader, and bars in the gate.
+Not built yet: the twelve pages with a planted instruction, the second model reading that takes the place of an OCR system (A-51), the app's own image reader, and bars in the gate.
 
 ## Regression gate (#37, #112)
 

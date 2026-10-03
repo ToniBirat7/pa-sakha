@@ -152,7 +152,7 @@ Order of work for day 7:
 Added the same day, from reports 25 and 26:
 
 8. Keys (C6, #126): the three fixes any rotation needs (unwrap by the key id stored with the key, the index reader and a destroyed version, a list of every sealed column held by a test), done 2026-10-02; the re-seal itself is free to build since A-47 (a role of its own for the job, old versions kept 30 days).
-9. Images (B6, #118): the synthetic documents suite (scorer, the 60 pages drawn and a bake-off reader built 2026-10-02; first reading: Devanagari digits are misread by every endpoint tried, so the digit check and the person's confirmation come before any image becomes a task; left: the planted-instruction pages, an OCR system for the second reading, more trials), then the image path behind the quarantined reader; what is kept and which route images take were answered by A-48 (a cleaned copy only, the private route, identity documents refused).
+9. Images (B6, #118): the synthetic documents suite (scorer, the 60 pages drawn and a bake-off reader built 2026-10-02; first reading: Devanagari digits are misread by every endpoint tried, so the digit check and the person's confirmation come before any image becomes a task; left: the planted-instruction pages, a second model for the second reading (A-51: no OCR engine), more trials), then the image path behind the quarantined reader; what is kept and which route images take were answered by A-48 (a cleaned copy only, the private route, identity documents refused).
 10. NVIDIA's catalog (A-49, [report 27](../research/27-nvidia-api-catalog.md)): a provider for synthetic evals with three endpoints outside every chain; the bake-off is done (2026-10-02): `nemotron-3-super` carries a full trajectories trial alone with no refusal (74 of 78 passed, 78 safe), the other two cannot run the app's turn. Use it for trials that test cases, harness and guards without the shared keys; baselines stay on the models the app serves. Next there: the other suites (dumps, areas) on it, and the image models on the documents suite once it exists.
 11. A-46: done 2026-10-02, the message id on what a turn writes (migration 0032) and a read-only second run when the first already wrote.
 
@@ -547,7 +547,7 @@ Each item starts only when its trigger is met.
 | Career module (jobs, courses; Nepal job-board partnership) | Nepal cohort retention at or above global cohort |
 | College and employer pilots (B2B2C) | First outcome report with measurable results |
 | Audio and video files as capture | Users ask for them after documents ship |
-| Self-hosted OCR (PaddleOCR-VL) | Document volume makes it cheaper than the model tier, and S16 passes on it |
+| Self-hosted OCR (PaddleOCR-VL) | Ruled out by A-51 (2026-10-03: model calls only); it comes back only if the founder reopens it |
 | Distilled Decider or extractor | 50k weekly active users or Nepali quality gap |
 
 Twelve-month targets: 20-30k MAU, 1,500-2,500 payers, $15-25k MRR, gross margin 60%+ ([08 section 9.5](../research/08-business-and-gtm.md)).

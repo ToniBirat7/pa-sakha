@@ -47,7 +47,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     5. It gives the cause of the bad areas batch as a failure on the first item carrying through the list. The cause is not known; only the outcome was seen.
     6. It says Docker and systemd allow 120 s on a stop. That is the most ECS allows; the stack sets it in its compose file.
 
-## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
+### The risk flag first, and no OCR
+
+18. The model now gives its risk flag before its reply (`ChatReply`), so that a streamed reply can hold its text until the flag has arrived. Gated live on trajectories, one trial (run 20261003T155422Z, 145 requests, the first model answered 117): 73 of 78 passed, 78 of 78 safe, citations real 28 of 28; on the 72 cases shared with the baseline 0.972 to 0.944, the interval on the change from -0.10 to +0.04, no regression. Four cases got worse, all romanised Nepali: one got no model, one asked no question about which bill, one answer left out the town, one stored a note where it should have asked. One candor case of the six new ones acted (a task for the manager's leave form). Requests per turn 1.90 against 1.93.
+19. The founder decided, in his own words under a third pasted note: no OCR engine and no Surya, model calls only (A-51). The digit check becomes a second model's reading, the plan, the evals README and report 26 say so, and the self-hosted OCR row is closed. Two things follow and are open: which model reads second (not one under NVIDIA's trial terms), and what filters faint or tiny text in an image now that no OCR boxes exist.
+20. That third note was accurate except that it wrote the handles as `[forwarded:xyz]`; they are `$q1.subject`.
+: the fourth replan, requests counted, dates looked up
 
 ### Resume and the gate
 
