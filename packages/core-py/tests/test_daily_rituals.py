@@ -450,3 +450,24 @@ async def test_the_evening_asks_about_unconfirmed_facts_at_most_twice(
     async with user_session(sessions, user) as db:
         hits = await asked_to_confirm(db, keyring, user, _at("+1 21:30") + timedelta(days=1))
     assert [(h.fact_id, h.confirmed) for h in hits] == [(facts[3], False)]
+
+
+async def test_an_item_the_model_names_twice_is_planned_once(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # Seen on a real plan (S6, 2026-10-04): the same overdue promise in two of three places.
+    user = await _user(sessions, keyring)
+    call = await _item(sessions, keyring, user, "Call Aama back", kind="commitment")
+    build = await _item(sessions, keyring, user, "Upload the build")
+    twice = [
+        {"item_id": str(call), "title": "Call Aama back", "why": "Overdue since Saturday"},
+        {"item_id": str(call), "title": "Call Aama back", "why": "Overdue since Sunday"},
+        {"item_id": str(build), "title": "Upload the build", "why": "The pilot waits"},
+    ]
+    runtime = _runtime(sessions, Planner(twice).model)
+    await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    [(_, content)] = await _rituals(sessions, keyring, user)
+    assert [(p.item_id, p.why) for p in content.priorities] == [
+        (call, "Overdue since Saturday"),
+        (build, "The pilot waits"),
+    ]

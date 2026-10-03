@@ -231,8 +231,10 @@ def fallback_plan(
 def keep_today(
     chosen: list[Priority], ranked: list[tuple[str, Item, ItemContent]]
 ) -> list[Priority]:
-    """The plan's hard constraint, whatever the model chose: everything due today is in the
-    plan, first, up to its three places; the model's other choices fill what is left."""
+    """The plan's hard constraints, whatever the model chose: everything due today is in the
+    plan, first, up to its three places; the model's other choices fill what is left, each
+    item once (a model has named one item twice with two reasons; the first stands)."""
+    chosen = list({p.item_id: p for p in reversed(chosen)}.values())[::-1]
     reasons = {p.item_id: p.why for p in chosen}
     today = [
         Priority(item_id=i.id, title=shown_title(i, c), why=reasons.get(i.id) or why)
