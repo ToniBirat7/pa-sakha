@@ -1,5 +1,5 @@
 import { awaitsReply, keepLooking, type Schemas, STILL_COMING } from '@pa-sakha/ts-core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import type { Session } from './session'
@@ -22,6 +22,28 @@ function useInFront(): boolean {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+function Bubble(props: { mine: boolean; text: string; crisis?: boolean; children?: ReactNode }) {
+  const { color, radius, space } = useTheme()
+  const { mine } = props
+  return (
+    <View
+      accessibilityLabel={`${mine ? 'You' : 'Sakha'}: ${props.text}`}
+      style={{
+        alignSelf: mine ? 'flex-end' : 'flex-start',
+        maxWidth: '88%',
+        backgroundColor: mine ? color.accent : color.surface,
+        borderColor: props.crisis ? color.danger : color.border,
+        borderWidth: 1,
+        borderRadius: radius.lg,
+        padding: space.md,
+        gap: space.xs,
+      }}
+    >
+      {props.children}
+    </View>
+  )
+}
+
 /** Ask Sakha anything: the conversation, actions waiting for approval, and a composer. */
 export function Chat({ session }: { session: ChatSession }) {
   const { color, font, radius, space } = useTheme()
@@ -31,6 +53,10 @@ export function Chat({ session }: { session: ChatSession }) {
   const [loaded, setLoaded] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // The message on its way and the reply as far as it has been written: shown until the
+  // conversation is read again, which has both.
+  const [sent, setSent] = useState('')
+  const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
@@ -96,12 +122,16 @@ export function Chat({ session }: { session: ChatSession }) {
     if (!said || busy) return
     setBusy(true)
     setError('')
+    setSent(said)
+    setText('')
     try {
-      await shown(await session.say(said))
-      setText('')
+      await shown(await session.say(said, setWriting))
     } catch (e) {
       setError(message(e))
+      setText(said)
     } finally {
+      setSent('')
+      setWriting('')
       setBusy(false)
     }
   }
@@ -146,20 +176,7 @@ export function Chat({ session }: { session: ChatSession }) {
         {messages.map((m) => {
           const mine = m.role === 'user'
           return (
-            <View
-              key={m.id}
-              accessibilityLabel={`${mine ? 'You' : 'Sakha'}: ${m.text}`}
-              style={{
-                alignSelf: mine ? 'flex-end' : 'flex-start',
-                maxWidth: '88%',
-                backgroundColor: mine ? color.accent : color.surface,
-                borderColor: m.crisis ? color.danger : color.border,
-                borderWidth: 1,
-                borderRadius: radius.lg,
-                padding: space.md,
-                gap: space.xs,
-              }}
-            >
+            <Bubble key={m.id} mine={mine} text={m.text} crisis={m.crisis}>
               {m.kind === 'chat:late' ? (
                 <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                   Answered later
@@ -174,9 +191,20 @@ export function Chat({ session }: { session: ChatSession }) {
                   {citations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
                 </Text>
               ) : null}
-            </View>
+            </Bubble>
           )
         })}
+        {/* Reading the conversation while the turn runs already brings the message back. */}
+        {sent && !(last?.role === 'user' && last.text === sent) ? (
+          <Bubble mine text={sent}>
+            <Text style={{ color: color.accentText, fontSize: font.size.md }}>{sent}</Text>
+          </Bubble>
+        ) : null}
+        {writing ? (
+          <Bubble mine={false} text={writing}>
+            <Text style={{ color: color.text, fontSize: font.size.md }}>{writing}</Text>
+          </Bubble>
+        ) : null}
         {waiting && last?.role === 'user' ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{STILL_COMING}</Text>
         ) : null}

@@ -1,4 +1,5 @@
 import { DOCUMENT_MIME_TYPES } from '@pa-sakha/ts-core'
+import { fetch as streamingFetch } from 'expo/fetch'
 import * as Crypto from 'expo-crypto'
 import * as DocumentPicker from 'expo-document-picker'
 import * as SecureStore from 'expo-secure-store'
@@ -22,6 +23,7 @@ export const devicePlatform: Platform = {
       await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new TextEncoder().encode(text)),
     ),
   timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  streams: (request) => streamingFetch(request) as unknown as Promise<Response>,
   pickFile: async () => {
     // A copy in the app's cache: the upload reads it without a lasting grant on the original.
     const picked = await DocumentPicker.getDocumentAsync({

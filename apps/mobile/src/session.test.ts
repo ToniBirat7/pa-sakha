@@ -8,6 +8,8 @@ type Call = {
   auth: string | null
 }
 
+const TURN = { reply: 'Pay rent first.', disclosure: null, held: false }
+
 /** A fake API: WorkOS sign-in through our broker, refresh rotation, 18+, dumps. */
 function fakeApi() {
   const calls: Call[] = []
@@ -21,6 +23,7 @@ function fakeApi() {
     refusesFiles: false, // the API answers 415 to a type it does not read
     offline: false, // no answer at all
     refusesDumps: false, // the API answers 422
+    streamCut: false, // a streamed turn's connection drops before the turn ends
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -41,6 +44,15 @@ function fakeApi() {
       state.items = state.items.filter((i) => i.id !== item[1])
       return json(200, { id: item[1], status: item[2] })
     }
+    if (path === '/v1/chat/stream') {
+      if (!bearer) return json(401, {})
+      const text = `event: text\ndata: ${JSON.stringify({ add: 'Pay rent' })}\n\n`
+      const done = `event: done\ndata: ${JSON.stringify(TURN)}\n\n`
+      return new Response(state.streamCut ? text : `${text}${done}`, {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
     if (path === '/v1/audit') return bearer ? json(200, []) : json(401, {})
     if (path === '/v1/documents') {
       if (!bearer) return json(401, {})
@@ -162,7 +174,7 @@ function fakeApi() {
   return { calls, state, fetchImpl, authorizeState: () => authorizeState }
 }
 
-function fakePlatform(browse?: Platform['browse']) {
+function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']) {
   const vault = new Map<string, string>()
   const platform: Platform = {
     vault: {
@@ -178,6 +190,8 @@ function fakePlatform(browse?: Platform['browse']) {
     randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
     sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
     timezone: () => 'Asia/Kathmandu',
+    // Without one given, a device that cannot stream.
+    streams: streams ?? (() => Promise.reject(new TypeError('Network request failed'))),
     pickFile: async () => ({ uri: 'file:///cache/plan.txt', name: 'plan.txt', type: 'text/plain' }),
   }
   return { platform, vault }
@@ -400,6 +414,53 @@ describe('today', () => {
     const dump = await session.capture('pay rent friday')
     if (!dump) throw new Error('the capture was kept instead of sent')
     expect((await session.settle(dump)).message).toBe('Sorted 1 item.')
+  })
+})
+
+describe('chat', () => {
+  async function signedIn(streams: boolean) {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+      streams ? (request) => api.fetchImpl(request) : undefined,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    const shown: string[] = []
+    return { api, session, shown, show: (written: string) => shown.push(written) }
+  }
+  const paths = (api: ReturnType<typeof fakeApi>) =>
+    api.calls.filter((c) => c.path.startsWith('/v1/chat')).map((c) => c.path)
+
+  it('shows a reply while it is written and returns the turn', async () => {
+    const { api, session, shown, show } = await signedIn(true)
+    expect(await session.say('What first?', show)).toEqual(TURN)
+    expect(shown).toEqual(['Pay rent'])
+    expect(paths(api)).toEqual(['/v1/chat/stream'])
+  })
+
+  it('refreshes an expired token and streams again', async () => {
+    const { api, session, show } = await signedIn(true)
+    api.state.expired = true
+    expect(await session.say('What first?', show)).toEqual(TURN)
+    expect(paths(api)).toEqual(['/v1/chat/stream', '/v1/chat/stream'])
+  })
+
+  it('sends the same id on the plain route when the stream drops', async () => {
+    const { api, session, shown, show } = await signedIn(true)
+    api.state.streamCut = true
+    expect(await session.say('What first?', show)).toEqual(TURN)
+    expect(shown).toEqual(['Pay rent', '']) // what was shown is withdrawn
+    const [first, second] = api.calls.filter((c) => c.path.startsWith('/v1/chat'))
+    expect([first?.path, second?.path]).toEqual(['/v1/chat/stream', '/v1/chat'])
+    expect(second?.body?.id).toBe(first?.body?.id)
+  })
+
+  it('uses the plain route on a device that cannot stream', async () => {
+    const { api, session, shown, show } = await signedIn(false)
+    expect(await session.say('What first?', show)).toEqual(TURN)
+    expect(shown).toEqual([])
+    expect(paths(api)).toEqual(['/v1/chat'])
   })
 })
 

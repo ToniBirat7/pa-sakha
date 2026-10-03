@@ -523,7 +523,30 @@ describe('Chat', () => {
     expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
     expect(screen.getByText('What first?')).toBeOnTheScreen()
     expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
-    expect(session.say).toHaveBeenCalledWith('What first?')
+    expect(session.say).toHaveBeenCalledWith('What first?', expect.any(Function))
+  })
+
+  it('shows the message at once and the reply while it is written', async () => {
+    const session = await openChat()
+    let end = () => {}
+    const say = jest.mocked(session.say)
+    const real = say.getMockImplementation()
+    say.mockImplementationOnce(async (text: string, show?: (written: string) => void) => {
+      show?.('Pay rent')
+      await new Promise<void>((resolve) => {
+        end = resolve
+      })
+      return (real as NonNullable<typeof real>)(text)
+    })
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByLabelText('Sakha: Pay rent')).toBeOnTheScreen()
+    expect(screen.getByLabelText('You: What first?')).toBeOnTheScreen()
+    expect(screen.getByLabelText('Message').props.value).toBe('')
+    await act(async () => end())
+    expect(await screen.findByLabelText('Sakha: Pay rent first.')).toBeOnTheScreen()
+    expect(screen.queryByLabelText('Sakha: Pay rent')).toBeNull()
+    expect(screen.getAllByLabelText('You: What first?')).toHaveLength(1)
   })
 
   it('shows a held reply answered later without leaving the screen', async () => {

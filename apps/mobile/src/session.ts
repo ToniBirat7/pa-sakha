@@ -4,9 +4,9 @@ import {
   createApi,
   type DeviceFile,
   type Schemas,
-  sendOnce,
   tomorrowMorning,
   uploadDocument,
+  watchTurn,
 } from '@pa-sakha/ts-core'
 
 // Native sign-in (ADR 0019, RFC 8252): the system browser, PKCE, and our private-use scheme
@@ -28,6 +28,8 @@ export type Platform = {
   randomBytes: (count: number) => Uint8Array
   sha256: (text: string) => Promise<Uint8Array>
   timezone: () => string
+  /** A fetch whose response body can be read while it arrives; React Native's own cannot. */
+  streams: (request: Request) => Promise<Response>
   /** Opens the system's file picker for the types Sakha reads; null if cancelled. */
   pickFile: () => Promise<DeviceFile | null>
 }
@@ -245,15 +247,29 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/chat')))
   }
 
-  /** One chat turn. A reply held while every model is busy comes later as a `chat:late`
-   * message in the conversation. */
-  async say(text: string): Promise<Schemas['TurnOut']> {
-    return need(
-      await sendOnce((id) => {
-        const body = { text, timezone: this.platform.timezone(), id }
-        return this.authed(() => this.api.POST('/v1/chat', { body }))
-      }),
-    )
+  /** One chat turn, streamed: `show` gets the reply as far as it has been written, and the
+   * turn returned replaces it. A reply held while every model is busy comes later as a
+   * `chat:late` message in the conversation, and so does the answer to a turn that broke
+   * (null). When the stream cannot be opened or read to its end, the message goes to the
+   * plain route under the same id, which starts no second turn (ADR 0030). */
+  async say(
+    text: string,
+    show: (written: string) => void = () => {},
+  ): Promise<Schemas['TurnOut'] | null> {
+    const body = { text, timezone: this.platform.timezone(), id: clientId() }
+    const opened = await this.authed(() =>
+      this.api.POST('/v1/chat/stream', { body, parseAs: 'stream', fetch: this.platform.streams }),
+    ).catch(() => null)
+    if (opened && !opened.response.ok) throw new Error(failure(opened.response))
+    if (opened?.data) {
+      try {
+        return await watchTurn(opened.data, show)
+      } catch {
+        show('')
+      }
+    }
+    await this.wait(AGAIN_MS)
+    return need(await this.authed(() => this.api.POST('/v1/chat', { body })))
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */
