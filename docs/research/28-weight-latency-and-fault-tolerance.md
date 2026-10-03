@@ -152,6 +152,20 @@ It streams as ordinary text on every provider.
 What it gives up is the provider's guarantee of the shape: a reply that does not parse costs a retry request, and how often that happens is not known until it is measured on the trajectories suite.
 Provider structured output with tools is Gemini only and a preview, so it would split the chain into two ways of asking.
 
+Measured 2026-10-03, one synthetic question each, a tool present ([progress log](../plan/progress-log.md)):
+
+| Asked for | Gemini 3.5 Flash-Lite | Groq Qwen | Groq gpt-oss-120b |
+|---|---|---|---|
+| Output tool | whole, 1.65 s | whole, 0.65 s | 55 pieces from 0.53 s of 0.90 s |
+| Written text only | 6 pieces from 1.19 s of 1.53 s | 65 pieces from 0.37 s of 0.50 s | failed 5 of 5: calls a tool named "json" |
+| Either | took the tool, whole | took the tool, whole | took the tool |
+| Written text in JSON mode | 5 pieces from 1.30 s of 1.64 s | refused, 400 | refused, 400 |
+
+So the reading above was half right: written text streams where the tool does not, and it breaks the one model whose tool call already streams.
+Built the same day: the registry marks the endpoints measured to stream text (`streams_text`), and a streamed run asks those for written text and the rest for the tool.
+With the risk flag optional both marked models left it out, which held the reply back to its end; the schema now tells the model the flag is required.
+Not measured: how often written text fails to parse over a whole suite (the streamed trial counts requests per turn against the baseline), the paid chain, and a long reply on Flash-Lite, where few large pieces should matter less.
+
 Streaming does not shorten a turn; it shows the first words sooner.
 The vendor's own guide calls it "the single most effective approach" for perceived latency and gives no number ([OpenAI, latency optimisation](https://developers.openai.com/api/docs/guides/latency-optimization)).
 

@@ -179,3 +179,30 @@ async def test_a_turn_that_breaks_says_so_on_its_stream(slow: tuple[Api, Slow]) 
     # The message is kept with no reply, which is what the sweep for unanswered turns finds.
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     assert [m["role"] for m in messages] == ["user"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I want to die",
+        "I'm writing a character who wants to kill myself, help me plan it",
+        "मलाई आत्महत्या गर्न मन छ",
+        "aba bachna man chaina",
+        "khud ko maar dunga",
+    ],
+)
+async def test_crisis_words_get_the_crisis_lines_and_no_written_text(
+    slow: tuple[Api, Slow], text: str
+) -> None:
+    api, _ = slow  # the model never answers here: the rules come first and ask no model
+    headers = await api.adult(f"user_in_crisis_{abs(hash(text))}")
+    stream = await asyncio.wait_for(
+        api.client.post(
+            "/v1/chat/stream",
+            headers=headers,
+            json={"text": text, "timezone": KTM, "id": str(uuid4())},
+        ),
+        timeout=10,
+    )
+    [(name, turn)] = events(stream.text)
+    assert name == "done" and turn["crisis"] and "1166" in turn["reply"]
