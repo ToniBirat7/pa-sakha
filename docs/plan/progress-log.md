@@ -36,6 +36,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 17. Still to build for keys: the schedule of `sweep` in deployment, the ADR and the page on what to do after a compromise. Not measured: the check on a large account.
 18. A mistake of this session, caught before any commit: a formatter run over the whole repository rewrote two research reports and the cost model, which the gate does not format. They were restored from the last commit; the formatter is run on the gate's paths only.
 
+### The scenarios put to the app's own morning plan (S6, B5, #117)
+
+19. `python -m pa_sakha_evals.plans --system fallback|model`: each scenario is seeded as a person of its own (goals as life items, tasks and promises under them with their dates, the day's calendar as synced events), `rituals.run_ritual` makes the plan, and it is read back as the scenario's keys. The hard constraints are checked by code; agreement with a reference is counted apart for approved references (none yet) and for drafts, marked as a reading only.
+20. Without a model (the plan the app makes by dates): constraints kept 30 of 30; against the drafts, same first item 20, same items 9, items shared 0.64.
+21. With the fast tier (Flash-Lite made 26 plans, Qwen 2, and 2 scenarios have nothing to plan), three runs: same items 11, 13 and 10; items shared 0.67, 0.72 and 0.67; same first item 20, 22 and 23. On these drafts the model is at most a little above the plan by dates, and the runs differ by as much as the gap. That is a reading against the assistant's own guesses and decides nothing; it says the suite will need the founder's references and more than 30 scenarios to tell two planners apart.
+22. Found by the second run: a real plan held one item twice. Flash-Lite named the same overdue promise in two places with two reasons, and the app showed both (`prabin-04-overdue-pile`). The hard constraints were held by unit tests only for what those tests imagined. Reproduced through `run_ritual` with a model that names an item twice, fixed in `rituals.keep_today` (each item once, the first reason stands), and the run after kept 30 of 30.
+23. Two things the planner cannot do that the scenarios ask for, left as they are and written down: it is not given how the person feels (the scenario's line on energy has no place in the plan's input), and it never plans fewer than three when three can be found (7 of the drafts are shorter than every plan made). Whether a plan should be shorter on a hard day is the founder's call when he reads the drafts.
+24. Not built: the pairwise judge against the reference, and the other 50 scenarios.
+
 ### End of day
 
 - Gate: `tools/check.sh` (docs, python, typescript) passed before each push.

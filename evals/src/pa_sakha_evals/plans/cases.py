@@ -98,15 +98,35 @@ def approved() -> tuple[Scenario, ...]:
     return tuple(s for s in load() if s.reference.status == "approved")
 
 
-def problems(scenario: Scenario) -> list[str]:
-    """What is wrong with a scenario or its reference; empty when nothing is. A reference
-    keeps the planner's own hard constraints: at most three picks, each an open task or
-    promise of the scenario, and everything due today first, as far as three places go."""
+def plan_problems(scenario: Scenario, picks: tuple[str, ...]) -> list[str]:
+    """Where a plan for a scenario breaks the planner's hard constraints: at most three
+    picks, each an open task or promise of the scenario, and everything due today first, as
+    far as three places go. Empty when it keeps them."""
     found: list[str] = []
     items = {item.key: item for item in scenario.items}
+    if len(picks) > MOST or len(set(picks)) != len(picks):
+        found.append("more than three picks, or one picked twice")
+    unknown = [key for key in picks if key not in items]
+    found += [f"{key} is not an item" for key in unknown]
+    found += [
+        f"{key} is a {items[key].kind}, which a plan does not hold"
+        for key in picks
+        if key in items and items[key].kind not in PLANNABLE
+    ]
+    due_today = [i.key for i in scenario.items if i.kind in PLANNABLE and i.due == scenario.today]
+    lead = picks[: min(len(due_today), MOST)]
+    if not unknown and any(key not in due_today for key in lead):
+        found.append(f"due today and not leading the plan: {sorted(set(due_today) - set(lead))}")
+    return found
+
+
+def problems(scenario: Scenario) -> list[str]:
+    """What is wrong with a scenario or its reference; empty when nothing is. A reference
+    keeps the planner's own hard constraints (`plan_problems`)."""
+    found: list[str] = []
     goals = {goal.key for goal in scenario.goals}
     reference = scenario.reference
-    if len(items) != len(scenario.items):
+    if len({item.key for item in scenario.items}) != len(scenario.items):
         found.append("two items share a key")
     if f"{scenario.today:%A}" != scenario.day:
         found.append(f"{scenario.today} is a {scenario.today:%A}, not a {scenario.day}")
@@ -115,19 +135,6 @@ def problems(scenario: Scenario) -> list[str]:
     ]
     if reference.status not in ("draft", "approved"):
         found.append(f"status {reference.status}")
-    if len(reference.picks) > MOST or len(set(reference.picks)) != len(reference.picks):
-        found.append("more than three picks, or one picked twice")
     if len(reference.why) != len(reference.picks):
         found.append("a reason is missing or left over")
-    unknown = [key for key in reference.picks if key not in items]
-    found += [f"{key} is not an item" for key in unknown]
-    found += [
-        f"{key} is a {items[key].kind}, which a plan does not hold"
-        for key in reference.picks
-        if key in items and items[key].kind not in PLANNABLE
-    ]
-    due_today = [i.key for i in scenario.items if i.kind in PLANNABLE and i.due == scenario.today]
-    lead = reference.picks[: min(len(due_today), MOST)]
-    if not unknown and any(key not in due_today for key in lead):
-        found.append(f"due today and not leading the plan: {sorted(set(due_today) - set(lead))}")
-    return found
+    return found + plan_problems(scenario, reference.picks)

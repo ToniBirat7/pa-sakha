@@ -206,7 +206,19 @@ To approve one: edit it until it is what you would want, then set `status = "app
 Tests hold every reference, draft or approved, to the planner's hard constraints (at most three, only tasks and promises, everything due today first), and every scenario to its sheet (goal keys, writing style).
 A reference that has to break one of those rules is a reason to change the planner's rule, not the test.
 
-Not built: the scorer that compares a plan with its reference (a pairwise judge, report 14), the other 50 scenarios, and the simulated month written from a sheet.
+`python -m pa_sakha_evals.plans --system fallback|model [--out plans.json]` puts every scenario to the app's own morning plan (`plans/run.py`): the scenario is seeded as a person of its own (goals as life items, tasks and promises under them, the day's calendar), `rituals.run_ritual` makes the plan, and it is read back as the scenario's keys.
+`fallback` asks no model: it is the plan the app makes by dates when no model answers, the floor a model has to beat.
+The report has two parts that are never mixed: the hard constraints, checked by code on all 30, and agreement with the reference (same first item, same items, share of items in common, plans longer than the reference), counted for approved references and, apart and marked as a reading only, for drafts.
+It also says which model made each plan, since the app plans by dates without saying so when no model answers.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.plans --system fallback            # no model, no quota
+.venv/bin/python -m pa_sakha_evals.plans --system model --out plans.json   # 30 requests on the fast tier
+```
+
+The planner is not given the scenario's line on energy: the morning plan has no input for how a person feels, so a reference that is short because of a sick or heavy day cannot be matched today.
+
+Not built: the pairwise judge that compares a plan with its reference for usefulness (report 14), the other 50 scenarios, and the simulated month written from a sheet.
 Not checked: festival and public dates, exam and trade calendars, and the Nepali; the header of each file says so.
 A sheet that stays close to a real life belongs outside git: everything in the repository is invented (A-15).
 
