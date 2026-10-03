@@ -109,6 +109,9 @@ class UserKey(Base):
     # When a newer version took over: nothing new is sealed under this one after that, and
     # what it sealed is waiting to be sealed again (migration 0033).
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When a check found nothing left under this version: it is kept 30 days from then and
+    # destroyed (migration 0034, A-47).
+    resealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Event(Base):

@@ -19,11 +19,27 @@ The file is sealed again into a new object beside the old one, and then the row 
 name it; a stop in between leaves the row naming the old object, which still opens. The old
 object is left in place: a database restored to before the rotation still names it.
 
-Not here yet: destroying the old key version (and the old objects with it), and the queue
-that runs this for a person. Until then an old version is kept, and stays readable.
+An old key version is destroyed late (`destroy`): 30 days after `verify` found nothing left
+under it and opened everything with the current key alone (A-47). Report 25 section 4.10
+proposed a lock on the key row, taken by everything that seals, so that the last count waits
+for writers in flight. With 30 days between the check and the destroying, a transaction that
+read the old version as the current one cannot still be open, so nothing that seals pays for
+a lock; `destroy` counts and opens everything again in the transaction that deletes the key,
+and a version with anything left under it is not destroyed and waits its 30 days again.
+
+It runs as a job of its own, not in the API (`python -m pa_sakha_core.db.reseal`): `start`
+for one person, on an event, and `sweep` each day, which finishes what a stop left and
+destroys what has had its days. Report 25 section 4.6 proposed a workflow on the memory
+queue; the job does not need it, since a batch on the memory tables takes the person's row
+lock as every writer does, and this way the API's database login is never a member of the
+rotator role (A-47: a role the re-seal job alone uses).
 """
 
+import argparse
+import asyncio
 import hashlib
+import logging
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import text
@@ -36,6 +52,7 @@ from sqlalchemy.ext.asyncio import (
 
 from pa_sakha_core.crypto import (
     DecryptionError,
+    KeyShreddedError,
     field_aad,
     header,
     key_version_of,
@@ -45,12 +62,21 @@ from pa_sakha_core.crypto import (
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.sealed import BLOB, SEALED, Sealed
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.documents import BlobStore, blob_key, sealed_bytes
+from pa_sakha_core.documents import (
+    BlobStore,
+    LocalBlobStore,
+    blob_key,
+    blob_prefix,
+    sealed_bytes,
+)
 from pa_sakha_core.memory.store import one_writer
 from pa_sakha_core.settings import Settings
 
 ROTATOR_ROLE = "pa_sakha_rotator"
 BATCH = 200  # rows in one transaction; a stop loses one batch at most
+# How long an old key version is kept after everything it sealed was sealed again (A-47).
+# It must stay far longer than any transaction lives: see the note on `destroy` above.
+KEEP = timedelta(days=30)
 # Memory's writers take the person's row lock before they touch these, and a change to them
 # takes it by trigger; a batch here takes it first too, and holds it for that batch only.
 MEMORY = ("entities", "facts", "fact_versions")
@@ -66,6 +92,7 @@ ORDER = (
 )
 
 Sessions = async_sessionmaker[AsyncSession]
+log = logging.getLogger(__name__)
 
 
 def create_rotator_engine(settings: Settings) -> AsyncEngine:
@@ -133,6 +160,17 @@ async def reseal(sessions: Sessions, keyring: Keyring, user_id: UUID, *, batch: 
     many rows were rewritten. A row that does not open under the key and binding it names
     stops the run before that batch writes anything."""
     total = 0
+    async with user_session(sessions, user_id) as db:
+        # A segment written by a build that began before the rotation: dropped, like the one
+        # `start` dropped, and built again by its one writer.
+        target, _ = await keyring.current(db, user_id)
+        await db.execute(
+            text(
+                f"DELETE FROM {REBUILT} WHERE user_id = :user "
+                "AND substring(content from 1 for 5) <> :header"
+            ),
+            {"user": user_id, "header": header(target)},
+        )
     for place in ORDER:
         while True:
             old, done = await _batch(sessions, keyring, user_id, place, batch)
@@ -183,29 +221,210 @@ async def reseal_files(
     return done
 
 
+async def _remaining(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, blobs: BlobStore | None
+) -> dict[str, int]:
+    left: dict[str, int] = {}
+    target, _ = await keyring.current(db, user_id)
+    if blobs is not None:
+        old = [
+            key_version_of(sealed_bytes(blobs, user_id, attachment_id, sha256)) != target
+            for attachment_id, sha256 in await _files(db, user_id)
+        ]
+        if any(old):
+            left[BLOB] = sum(old)
+    for place in SEALED:
+        count = await db.scalar(
+            text(
+                f"SELECT count(*) FROM {place.table} WHERE user_id = :user "
+                f"AND substring({place.column} from 1 for 5) <> :header"
+            ),
+            {"user": user_id, "header": header(target)},
+        )
+        if count:
+            left[place.table] = count
+    return left
+
+
 async def remaining(
     sessions: Sessions, keyring: Keyring, user_id: UUID, blobs: BlobStore | None = None
 ) -> dict[str, int]:
     """Per table, the rows not yet under the person's current key, and with `blobs` the
     uploaded files whose bytes are not (under `attachments.blob`); empty when none is left."""
-    left: dict[str, int] = {}
     async with user_session(sessions, user_id) as db:
-        target, _ = await keyring.current(db, user_id)
-        if blobs is not None:
-            old = [
-                key_version_of(sealed_bytes(blobs, user_id, attachment_id, sha256)) != target
-                for attachment_id, sha256 in await _files(db, user_id)
-            ]
-            if any(old):
-                left[BLOB] = sum(old)
-        for place in SEALED:
-            count = await db.scalar(
+        return await _remaining(db, keyring, user_id, blobs)
+
+
+async def _opens(db: AsyncSession, keyring: Keyring, blobs: BlobStore, user_id: UUID) -> None:
+    """Opens every sealed row and file of the person with their current key and nothing
+    else; raises DecryptionError at the first that does not. A count of headers cannot see a
+    row whose header names the current key and whose bytes that key does not open."""
+    _, key = await keyring.current(db, user_id)
+    for place in SEALED:
+        rows = await db.stream(
+            text(f"SELECT {place.row_id}, {place.column} FROM {place.table} WHERE user_id = :user"),
+            {"user": user_id},
+        )
+        async for row_id, sealed in rows:
+            open_sealed(key, sealed, aad=field_aad(user_id, place.table, place.column, row_id))
+    table, column = BLOB.split(".")
+    for attachment_id, sha256 in await _files(db, user_id):
+        sealed = sealed_bytes(blobs, user_id, attachment_id, sha256)
+        open_sealed(key, sealed, aad=field_aad(user_id, table, column, attachment_id))
+
+
+async def _unmark(db: AsyncSession, user_id: UUID) -> None:
+    await db.execute(
+        text("UPDATE user_keys SET resealed_at = NULL WHERE user_id = :user"), {"user": user_id}
+    )
+
+
+async def verify(
+    sessions: Sessions, keyring: Keyring, blobs: BlobStore, user_id: UUID
+) -> dict[str, int]:
+    """Whether everything of the person is under their current key. What is not, per table,
+    as `remaining` gives it; when nothing is left and every row and file opens with the
+    current key alone, the older versions are marked as sealed again, which starts the days
+    they are kept. Anything left takes the mark away again."""
+    async with user_session(sessions, user_id) as db:
+        left = await _remaining(db, keyring, user_id, blobs)
+        if left:
+            await _unmark(db, user_id)
+            return left
+        await _opens(db, keyring, blobs, user_id)
+        await db.execute(
+            text(
+                "UPDATE user_keys SET resealed_at = now() WHERE user_id = :user "
+                "AND superseded_at IS NOT NULL AND resealed_at IS NULL"
+            ),
+            {"user": user_id},
+        )
+    return {}
+
+
+async def destroy(
+    sessions: Sessions,
+    keyring: Keyring,
+    blobs: BlobStore,
+    user_id: UUID,
+    *,
+    keep: timedelta = KEEP,
+) -> list[int]:
+    """Destroys the person's key versions that were marked as sealed again at least `keep`
+    ago, and the stored files sealed under them; the versions destroyed. Nothing sealed under
+    such a version can be read again, from the database or from a backup of it.
+
+    In one transaction: the key rows are locked, everything is counted and opened once more,
+    the old files are deleted and then the keys. A stop after the files and before the commit
+    leaves keys whose files are gone and that no row names, and the next run deletes them.
+    When something is still under an older key, nothing is destroyed and the mark is taken
+    away, so the days start again once that is sealed again."""
+    async with user_session(sessions, user_id) as db:
+        versions = list(
+            await db.scalars(
                 text(
-                    f"SELECT count(*) FROM {place.table} WHERE user_id = :user "
-                    f"AND substring({place.column} from 1 for 5) <> :header"
+                    "SELECT version FROM user_keys WHERE user_id = :user "
+                    "AND superseded_at IS NOT NULL AND resealed_at <= now() - :keep "
+                    "ORDER BY version FOR UPDATE"
                 ),
-                {"user": user_id, "header": header(target)},
+                {"user": user_id, "keep": keep},
             )
-            if count:
-                left[place.table] = count
-    return left
+        )
+        if not versions:
+            return []
+        if await _remaining(db, keyring, user_id, blobs):
+            await _unmark(db, user_id)
+            return []
+        await _opens(db, keyring, blobs, user_id)
+        for attachment_id, sha256 in await _files(db, user_id):
+            named = blob_key(user_id, attachment_id, sha256)
+            for key in blobs.keys(blob_prefix(user_id, attachment_id)):
+                if key != named and key_version_of(blobs.get(key)) in versions:
+                    blobs.delete(key)
+        await db.execute(
+            text("DELETE FROM user_keys WHERE user_id = :user AND version = ANY(:versions)"),
+            {"user": user_id, "versions": versions},
+        )
+    for version in versions:
+        keyring.forget(user_id, version)
+    return versions
+
+
+async def roster(sessions: Sessions) -> list[UUID]:
+    """The people with a superseded key version: a rotation to finish, or a key to destroy."""
+    async with sessions() as db:
+        return list(await db.scalars(text("SELECT user_id FROM rotation_roster()")))
+
+
+async def finish(
+    sessions: Sessions,
+    keyring: Keyring,
+    blobs: BlobStore,
+    user_id: UUID,
+    *,
+    keep: timedelta = KEEP,
+) -> tuple[dict[str, int], list[int]]:
+    """Everything a started rotation still needs, each part safe to run again: rows, files,
+    the check, and the destroying of what has had its days. What is still left under an older
+    key (a writer was ahead; the next run takes it), and the versions destroyed."""
+    await reseal(sessions, keyring, user_id)
+    await reseal_files(sessions, keyring, blobs, user_id)
+    left = await verify(sessions, keyring, blobs, user_id)
+    return left, await destroy(sessions, keyring, blobs, user_id, keep=keep)
+
+
+async def sweep(
+    sessions: Sessions, keyring: Keyring, blobs: BlobStore, *, keep: timedelta = KEEP
+) -> dict[UUID, str]:
+    """`finish` for everyone on the roster; one person's failure does not stop the others.
+    Per person what happened, with no content: "done", "left", "destroyed" or the name of
+    the error (an account deleted meanwhile has no key, and is not an error)."""
+    outcomes: dict[UUID, str] = {}
+    for user_id in await roster(sessions):
+        try:
+            left, destroyed = await finish(sessions, keyring, blobs, user_id, keep=keep)
+        except KeyShreddedError:
+            outcomes[user_id] = "deleted"
+        except Exception as exc:
+            log.error("a rotation did not finish: %s", type(exc).__name__)
+            outcomes[user_id] = type(exc).__name__
+        else:
+            outcomes[user_id] = "left" if left else "destroyed" if destroyed else "done"
+    return outcomes
+
+
+async def _cli(command: str, user_id: UUID | None) -> None:
+    from pa_sakha_core.keys import create_key_wrapper
+
+    settings = Settings()
+    engine = create_rotator_engine(settings)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    keyring, blobs = Keyring(create_key_wrapper(settings)), LocalBlobStore(settings.blob_dir)
+    try:
+        if command == "sweep":
+            outcomes = await sweep(sessions, keyring, blobs)
+            print({name: list(outcomes.values()).count(name) for name in set(outcomes.values())})
+        elif user_id is not None:
+            if command == "start":
+                print("new key version", await start(sessions, keyring, user_id))
+            left, destroyed = await finish(sessions, keyring, blobs, user_id)
+            print("left under an older key:", left or "nothing", "destroyed:", destroyed)
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m pa_sakha_core.db.reseal")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, about in (
+        ("start", "a new data key for one person, and their content sealed again under it"),
+        ("finish", "what a started rotation of one person still needs"),
+    ):
+        commands.add_parser(name, help=about).add_argument("user_id", type=UUID)
+    commands.add_parser("sweep", help="finish every started rotation; destroy keys after 30 days")
+    args = parser.parse_args()
+    asyncio.run(_cli(args.command, getattr(args, "user_id", None)))
+
+
+if __name__ == "__main__":
+    main()

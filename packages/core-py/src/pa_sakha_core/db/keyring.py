@@ -100,6 +100,10 @@ class Keyring:
         for cached in [k for k in self._cache if k[0] == user_id]:
             del self._cache[cached]
 
+    def forget(self, user_id: UUID, version: int) -> None:
+        """Drops this process's copy of a key version that was destroyed."""
+        self._cache.pop((user_id, version), None)
+
     async def _unwrap(self, key: UserKey) -> bytes:
         aad = _wrap_aad(key.user_id, key.version)
         if not self._wrapper.remote:

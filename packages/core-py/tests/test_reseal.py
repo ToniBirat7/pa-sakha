@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid7
 
@@ -11,8 +12,15 @@ from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import CallContent
-from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper, header, key_version_of
-from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.crypto import (
+    DecryptionError,
+    LocalKeyWrapper,
+    field_aad,
+    header,
+    key_version_of,
+    seal,
+)
+from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import AuditEntry, Item, UserKey
@@ -20,11 +28,15 @@ from pa_sakha_core.db.reseal import (
     ORDER,
     REBUILT,
     create_rotator_engine,
+    destroy,
+    finish,
     remaining,
     reseal,
     reseal_files,
     start,
     swap,
+    sweep,
+    verify,
 )
 from pa_sakha_core.db.sealed import SEALED, Sealed
 from pa_sakha_core.db.session import create_sessionmaker, user_session
@@ -243,7 +255,6 @@ async def test_only_content_can_be_changed_and_only_by_the_rotator(
         (rotator, "UPDATE audit_log SET tool = 'other'"),
         (rotator, "DELETE FROM audit_log"),
         (rotator, "SELECT tool FROM audit_log"),
-        (rotator, "DELETE FROM user_keys"),
         (rotator, "UPDATE user_keys SET wrapped_dek = wrapped_dek"),
     ):
         with pytest.raises(ProgrammingError, match="permission denied"):
@@ -331,3 +342,152 @@ async def test_a_files_bytes_are_sealed_again_beside_the_old_ones(
     async with user_session(sessions, user) as db:  # deleting the file removes every copy
         assert await delete_document(db, blobs, user, stored.attachment_id)
     assert blobs.keys(prefix) == []
+
+
+NOW = timedelta(0)
+
+
+async def _versions(sessions: Sessions, user: UUID) -> dict[int, bool]:
+    """The person's key versions, and whether each is marked as sealed again."""
+    async with user_session(sessions, user) as db:
+        keys = await db.scalars(select(UserKey).where(UserKey.user_id == user))
+        return {k.version: k.resealed_at is not None for k in keys}
+
+
+async def test_an_old_key_is_destroyed_only_after_its_days(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, owner_engine: AsyncEngine,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    blobs = LocalBlobStore(tmp_path)
+    user = await _person(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        stored = await store_document(
+            db, keyring, blobs, user, name="plan.txt", mime="text/plain", data=b"my plan",
+            mine=False,
+        )  # fmt: skip
+        await retrieve(db, keyring, user, "Where does Ram live?")
+    before = await _read(sessions, keyring, user)
+    prefix = blob_prefix(user, stored.attachment_id)
+
+    await start(rotator, keyring, user)
+    await reseal(rotator, keyring, user)
+    # Rows are through and the file is not: nothing is marked, so nothing can be destroyed.
+    assert await verify(rotator, keyring, blobs, user) == {"attachments.blob": 1}
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == []
+    await reseal_files(rotator, keyring, blobs, user)
+    assert await _read(sessions, keyring, user) == before  # compiles the pages again
+    assert await verify(rotator, keyring, blobs, user) == {}
+    assert await _versions(sessions, user) == {1: True, 2: False}
+    assert await destroy(rotator, keyring, blobs, user) == []  # its 30 days are not over
+    assert len(blobs.keys(prefix)) == 2
+
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == [1]
+    assert await _versions(sessions, user) == {2: False}
+    [kept] = blobs.keys(prefix)  # the copy under the old key went with the key
+    assert key_version_of(blobs.get(kept)) == 2
+    assert await _read(sessions, keyring, user) == before
+    async with user_session(sessions, user) as db:
+        assert await original(db, keyring, blobs, user, stored.attachment_id) == b"my plan"
+        hits = await retrieve(db, keyring, user, "Where does Ram live?")
+        assert any(h.content.value == "Pokhara" for h in hits)
+    assert {b[:5] for b in (await _stored(owner_engine, user)).values()} == {header(2)}
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == []
+
+
+async def test_a_row_written_under_the_old_key_after_the_check_keeps_the_key(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    user = await _person(sessions, keyring)
+    await start(rotator, keyring, user)
+    await reseal(rotator, keyring, user)
+    assert await verify(rotator, keyring, blobs, user) == {}
+    # A writer that read version 1 as the current one before the rotation, and commits now.
+    late = uuid7()
+    async with user_session(sessions, user) as db:
+        content = ItemContent(title="Late", quote="late").model_dump_json().encode()
+        sealed = seal(
+            await keyring.get(db, user, 1), 1, content,
+            aad=field_aad(user, "items", "content", late),
+        )  # fmt: skip
+        db.add(Item(id=late, user_id=user, kind="task", content=sealed))
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == []
+    assert await _versions(sessions, user) == {1: False, 2: False}  # the days start again
+    assert await reseal(rotator, keyring, user) == 1
+    assert await verify(rotator, keyring, blobs, user) == {}
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == [1]
+    async with user_session(sessions, user) as db:
+        item = await db.get(Item, late)
+        assert item is not None
+        opened = await Sealer(db, keyring, user).open(ItemContent, "items", late, item.content)
+        assert opened.title == "Late"
+        assert key_version_of(item.content) == 2
+
+
+async def test_a_row_the_current_key_does_not_open_is_never_marked(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, owner_engine: AsyncEngine,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    blobs = LocalBlobStore(tmp_path)
+    user = await _person(sessions, keyring)
+    await start(rotator, keyring, user)
+    await reseal(rotator, keyring, user)
+    async with owner_engine.begin() as db:  # the right header over bytes the key cannot open
+        await db.execute(
+            text("UPDATE items SET content = :bad WHERE user_id = :u"),
+            {"bad": header(2) + bytes(40), "u": user},
+        )
+    assert await remaining(rotator, keyring, user, blobs) == {}  # a count of headers is blind
+    with pytest.raises(DecryptionError):
+        await verify(rotator, keyring, blobs, user)
+    assert await _versions(sessions, user) == {1: False, 2: False}
+    assert await destroy(rotator, keyring, blobs, user, keep=NOW) == []
+
+
+async def test_the_rotator_can_never_delete_a_current_key(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    user = await _person(sessions, keyring)
+
+    async def delete_all() -> None:
+        async with user_session(rotator, user) as db:
+            await db.execute(text("DELETE FROM user_keys"))
+
+    await delete_all()
+    assert await _versions(sessions, user) == {1: False}
+    await start(rotator, keyring, user)
+    await delete_all()  # superseded, and not yet sealed again
+    assert await _versions(sessions, user) == {1: False, 2: False}
+    await reseal(rotator, keyring, user)
+    assert await verify(rotator, keyring, blobs, user) == {}
+    await delete_all()  # only what the policy lets go
+    assert await _versions(sessions, user) == {2: False}
+
+
+async def test_the_sweep_finishes_what_was_started_and_passes_over_the_rest(
+    sessions: Sessions, rotator: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    asha, binod, chandra = [await _person(sessions, keyring) for _ in range(3)]
+    gone = await _person(sessions, keyring)
+    await start(rotator, keyring, asha)
+    await start(rotator, keyring, gone)
+    await start(rotator, keyring, chandra)
+    assert await finish(rotator, keyring, blobs, chandra) == ({}, [])
+    await delete_account(sessions, keyring, gone)  # an account deleted with a rotation open
+    with pytest.raises(ProgrammingError, match="permission denied"):
+        async with user_session(sessions, asha) as db:  # the list is the rotator's alone
+            await db.execute(text("SELECT * FROM rotation_roster()"))
+
+    first = await sweep(rotator, keyring, blobs)
+    assert first[asha] == "done" and first[chandra] == "done"
+    assert binod not in first and gone not in first  # no rotation, and no keys at all
+    assert await remaining(rotator, keyring, asha, blobs) == {}
+    assert await _versions(sessions, asha) == {1: True, 2: False}
+    # Each kept its 30 days; once they are over the next sweep destroys the old versions.
+    # (People other tests left behind, under other root keys, fail and are passed over.)
+    second = await sweep(rotator, keyring, blobs, keep=NOW)
+    assert second[asha] == second[chandra] == "destroyed"
+    assert await _versions(sessions, asha) == await _versions(sessions, chandra) == {2: False}
+    assert not {asha, chandra} & set(await sweep(rotator, keyring, blobs))

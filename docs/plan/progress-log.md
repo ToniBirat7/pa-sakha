@@ -24,9 +24,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 9. The gate failed once on `test_a_turn_whose_client_leaves_still_answers`: on a loaded machine the test read the conversation before the turn, a task of its own, had stored the message. The test now waits until the turn has reached its model, by which point the message is stored. The product did not change.
 
+### An old key destroyed after its 30 days, and the job that runs a rotation (C6, #126)
+
+10. `verify` (in `pa_sakha_core.db.reseal`): counts what is not under the current key, then opens every sealed row and file with the current key alone, and only then marks the older versions (`user_keys.resealed_at`, migration 0034). A row whose header names the current key over bytes that key does not open is invisible to the count and stops the mark (tested).
+11. `destroy`: 30 days after the mark (A-47), in one transaction, it counts and opens everything again, deletes the stored files under the old version that no row names, then the key rows. A row written under the old key after the check keeps the key and starts the 30 days again (tested).
+12. Report 25 proposed a lock on the key row taken by everything that seals. Not built: with 30 days between check and destroying no transaction that read the old version as current can still be open, so the path that seals pays nothing. The report carries the reasoning and the condition it holds under.
+13. The rotator may now delete key versions, and a restrictive policy holds it to versions that are superseded and marked: it cannot delete a current key (tested by letting it try at each stage).
+14. The job is a command, not a workflow in the API: `python -m pa_sakha_core.db.reseal start|finish <user id>` and `sweep`, which reads `rotation_roster()` and finishes or destroys for each person; an account deleted meanwhile is passed over and one failure does not stop the rest. The API's database login stays outside the rotator role. Run once against the local database (no rotation open, empty result).
+15. Q-52 for the founder: whether a rotation is recorded where the person can see it, and who may start one.
+16. Still to build for keys: re-wrap under a new root key, the schedule of `sweep` in deployment, the ADR and the page on what to do after a compromise. Not measured: the check on a large account.
+
 ### End of day
 
-- Gate: `tools/check.sh` (docs, python, typescript) passed before the push.
+- Gate: `tools/check.sh` (docs, python, typescript) passed before each push.
 - Waiting on the founder: read and approve the sheets and reference plans (about two hours for the plans by report 14's estimate, less from drafts); the Windows hour and a phone run of streamed chat; the NVIDIA letter by 2026-11-01; two weeks of daily use.
 - Next: what key rotation still lacks (the old version destroyed after 30 days, the workflow that runs it, the roster, the orphan sweep), the S16 measurement for Q-51 when Groq's tokens are back, and latency read again on a rested quota.
 

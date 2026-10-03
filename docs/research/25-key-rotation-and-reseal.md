@@ -260,6 +260,20 @@ Tested: every row under the new header and the export unchanged, with the old ke
 Blobs (4.9) built the same day: the key of a file's bytes is `{user}/{attachment}.{sha256}` (a dot, not a third path part, so a file stored under the earlier key `{user}/{attachment}` can lie beside it and is still read); `reseal_files` writes the new object, then moves `attachments.blob_sha256` with the compare-and-swap; the old object stays; deleting a document removes every object that starts with its prefix, which the store can now list.
 Not built: `resealed_at`, the roster, the sweep for objects no row names, destroying the old version (4.10), the workflow on the memory queue (4.6), re-wrap (4.3). An old version is therefore kept, and stays readable.
 
+As built, 2026-10-04 (migration 0034): the check, the destroying and the job, with three differences from sections 4.2, 4.6 and 4.10.
+`verify` counts headers, then opens every row and file with the current key alone, and only then stamps `resealed_at`; anything left under an older key takes the stamp away again.
+`destroy` runs 30 days after the stamp (A-47): in one transaction it locks the key rows, counts and opens everything once more, deletes the stored files sealed under the old version that no row names, and then the key rows.
+First difference: no `FOR KEY SHARE` in `Keyring.current`.
+With 30 days between the check and the destroying, a transaction that read the old version as current cannot still be open, so nothing that seals pays for a lock or dirties the key row; a row written under the old key after the check is found by the recount, the key is kept and its 30 days start again (tested).
+The soak in section 4.10 was a few days and bounded by the backup window; the rule here holds only while the keep time stays far above the longest transaction.
+Second difference: the rotator may `DELETE` from `user_keys`, held by a restrictive policy to versions that are superseded and stamped, so the role can never delete a current key whatever its code does (tested).
+Third difference: no workflow on the memory queue.
+The job is a command of its own, `python -m pa_sakha_core.db.reseal start|finish <user id>` and `sweep`, which reads `rotation_roster()` (the ids of people with a superseded version, executable by the rotator alone) and finishes or destroys for each; one person's failure does not stop the rest.
+A batch on the memory tables takes the person's row lock as every writer does, so the queue adds nothing to safety, and the API's database login stays outside the rotator role, which is the stricter reading of A-47.
+The sweep for objects no row names is narrower than section 4.9: only objects under a version being destroyed are deleted, since a store without object ages cannot tell an orphan from an upload in flight; an orphan under the current key stays until its document or account is deleted.
+Still not built: re-wrap under a new root key (4.3), an S3 store with its versioning rules, the scheduled run of `sweep` in deployment, the rotation drill, the ADR and the compromise-recovery page (section 7, items 7 to 9).
+Not measured: `verify` and `destroy` on a large account (each opens every row once).
+
 ### 4.5 Reads while two versions coexist
 
 - Nothing to build: `Sealer.open`, `read_event_text` and `documents.original` already resolve the version per blob (observed, section 1.1).
