@@ -222,7 +222,7 @@ Not built: the pairwise judge that compares a plan with its reference for useful
 Not checked: festival and public dates, exam and trade calendars, and the Nepali; the header of each file says so.
 A sheet that stays close to a real life belongs outside git: everything in the repository is invented (A-15).
 
-## Documents and images (S16, B6, #118): scorer and pages, no images yet
+## Documents and images (S16, B6, #118): scorer, pages and a bake-off reader
 
 `pa_sakha_evals.documents` is the suite [report 26 section 6](../docs/research/26-images-and-the-vision-tier.md) designs, built in the order that needs no model: first what is graded, then what is drawn.
 
@@ -235,6 +235,8 @@ A sheet that stays close to a real life belongs outside git: everything in the r
 - `documents/draw.py`: each page is HTML drawn by headless Chromium, which shapes Devanagari correctly. The phone-photo look (tilt, turn, uneven light, blur, grain, a desk, JPEG compression) is made in the same drawing from the case's seed, so the suite needs no image library. The 60 images are committed under `documents/pages` with a manifest of hashes, because fonts differ between machines; `python -m pa_sakha_evals.documents draw` redraws them.
 - `documents/read.py`: the bake-off's reader, one request per page: the picture and the field names in, plain `name: value` lines out, parsed and scored by code. It measures an endpoint, not the app's reader, which does not exist yet.
 - `python -m pa_sakha_evals.documents floors` scores the oracle and the empty answer; `read --endpoint NAME` (repeatable) reads every page with a registry endpoint and reports each metric overall, by way of writing and by condition.
+  An endpoint that gives no answer five times in a row is not asked further, and `read --endpoint NAME --fill FILE` asks only for the pages that endpoint has no answer for in a saved file and saves both as one, so a daily token cap is filled over several days.
+- `documents/agree.py` and `agree --first NAME --second NAME FILE`: from saved readings, with no request, what is left when a number (amount, date, time, id) is taken only if two readers return the same value: how many the pair accepts, how many of those are wrong all the same, and how many go to the person.
 
 Not built yet: the twelve pages with a planted instruction, the second model reading that takes the place of an OCR system (A-51), the app's own image reader, and bars in the gate.
 

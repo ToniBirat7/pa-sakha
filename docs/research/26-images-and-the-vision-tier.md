@@ -606,3 +606,25 @@ My reading, none of it measured:
 
 To measure in S16: how often Flash-Lite and Qwen agree on a wrong digit; how often each reader returns a planted field at the default and at the low setting, for tiny and for faint text; what the low reading costs in digit accuracy.
 
+## Addendum (2026-10-04): Flash-Lite with Qwen, a first count
+
+Measured on our own 60 pages with `python -m pa_sakha_evals.documents agree`, which counts from saved readings what is left when a number (amount, date, time, id) is taken only if two readers return the same value.
+Flash-Lite has now read all 60 pages; Qwen has read 18, six of them Devanagari, because the evaluation organization's daily tokens end after about 14 pages on a day when other suites also ran.
+The remaining 42 are filled on later days (`read --endpoint qwen --fill FILE` asks only for the pages with no answer).
+
+| Pair | Pages both read | Digit fields | First reader alone: returned, wrong | Pair accepts, wrong | To the person |
+|---|---|---|---|---|---|
+| Flash-Lite with Qwen, Devanagari pages | 6 | 20 | 20, 8 | 14, 4 | 6 |
+| Flash-Lite with Qwen, other pages | 12 | 36 | 35, 0 | 35, 0 | 1 |
+| Flash-Lite with DiffusionGemma, Devanagari pages | 18 | 62 | 59, 13 | 39, 2 | 20 |
+| Flash-Lite with DiffusionGemma, other pages | 42 | 123 | 121, 0 | 120, 0 | 1 |
+
+What it shows, on six pages and so not settled:
+
+1. Flash-Lite and Qwen make the same mistake. Of the 8 Devanagari digit fields Flash-Lite got wrong, Qwen returned the identical wrong value for 4: ९ read as ८ in a service number, a customer id, an amount of रु ६,५९० and a total of रु २,६०९. Agreement between them passes those on unmarked.
+2. The pair still halves what goes through wrong (8 to 4) and catches the wrong year in a due date (२०२७ read as २०२०, which Qwen read right).
+3. DiffusionGemma, which may only be measured and never serve the app ([report 27](27-nvidia-api-catalog.md)), is the better second reader on these pages: 2 wrong among 39 accepted. It shows a model can read these digits, so the shared mistake is the two readers' and not the drawing's.
+4. Outside Devanagari digits no pair has anything to catch: no reader got a digit field wrong on the 42 other pages.
+
+For Q-51 this points away from "two readers agree, so the number stands" with Qwen as the second: on a Devanagari page an amount, a date or an id still has to be confirmed by the person, whichever second reading is added.
+Not measured: the other 12 Devanagari pages with Qwen, the second reading at Gemini's low resolution, and pages with planted small or faint text, which are not drawn yet.

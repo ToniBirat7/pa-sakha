@@ -45,11 +45,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 23. Two things the planner cannot do that the scenarios ask for, left as they are and written down: it is not given how the person feels (the scenario's line on energy has no place in the plan's input), and it never plans fewer than three when three can be found (7 of the drafts are shorter than every plan made). Whether a plan should be shorter on a hard day is the founder's call when he reads the drafts.
 24. Not built: the pairwise judge against the reference, and the other 50 scenarios.
 
+### Flash-Lite with Qwen on our pages, a first count (S16, Q-51)
+
+25. Two additions to the documents suite: `read --fill FILE` asks an endpoint only for the pages it has no answer for and saves both as one (and reading stops asking after five requests in a row with no answer), and `agree` counts from saved readings what is left when a number is taken only if two readers return the same value. Run on the saved readings of 2026-10-02 it gives the same count the log recorded by hand then (36 accepted, 2 wrong, 19 to the person).
+26. Filled today: Flash-Lite's missing 14 pages (it has all 60 now) and 4 more for Qwen before the evaluation organization's daily tokens ended (18 of 60).
+27. The count ([report 26, third addendum](../research/26-images-and-the-vision-tier.md)): on the 6 Devanagari pages both have read, Flash-Lite alone returned 20 digit fields and 8 are wrong; the pair accepts 14 and 4 are wrong, each the same wrong value from both readers (९ read as ८). On the 12 other pages nothing is wrong either way. With DiffusionGemma as the second reader, over all 18 Devanagari pages, 2 wrong among 39 accepted.
+28. What it means for Q-51, on six pages: agreement with Qwen does not make a Devanagari number safe to act on, so the person confirms it whichever second reading is added. The other 12 Devanagari pages are filled as the tokens come back.
+29. Biome no longer walks into the Gradle build link of the local Android module (a warning on every gate while the Windows drive is not mounted).
+
 ### End of day
 
 - Gate: `tools/check.sh` (docs, python, typescript) passed before each push.
 - Waiting on the founder: read and approve the sheets and reference plans (about two hours for the plans by report 14's estimate, less from drafts); the Windows hour and a phone run of streamed chat; the NVIDIA letter by 2026-11-01; two weeks of daily use.
-- Next: what key rotation still lacks (the old version destroyed after 30 days, the workflow that runs it, the roster, the orphan sweep), the S16 measurement for Q-51 when Groq's tokens are back, and latency read again on a rested quota.
+- Next: fill Qwen's remaining 42 pages (`read --endpoint qwen --fill evals/results/documents-20261003T203639Z.json`) as Groq's tokens come back; latency read again on a rested quota (after 13:45 Kathmandu); the cleaned copy of an uploaded image (A-48, Pillow); the ADR for key rotation and the page on what to do after a compromise.
 
 ## 2026-10-03 - Day 8: a busy API says so, a longer drain, a turn of its own
 
