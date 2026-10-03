@@ -211,6 +211,13 @@ Each item is my reading unless a source is given.
 11. A new reader function for images: the same typed fields and handles, an image part instead of the `<untrusted>` string, instructions that say the picture is someone else's data, the `vision` tier, and capture off.
 12. One image per reader call, so a second image cannot carry instructions about the first.
 
+As built, 2026-10-04 (`pa_sakha_core.picture`): items 1 to 6.
+The type comes from the first bytes and only that format's decoder is tried; more than 50 megapixels is refused on the header; the first frame, turned by its orientation tag, flattened onto white, RGB; scaled down with Lanczos to a long side of 2048 pixels and never up; written again as JPEG (quality 90, no chroma subsampling) from a new image that holds the pixels alone.
+It runs in a child process with 10 s of CPU and 1 GB of address space, and the API process never imports Pillow (a test holds that).
+Measured on this machine through the child process: a 12 megapixel JPEG in 0.47 s, a 49 megapixel PNG with transparency in 2.1 s.
+The long side of 2048 is a choice, not a measurement: what the readers lose at smaller sizes is for S16.
+Not built: items 7 to 12; nothing accepts an image yet, so the function has no caller in the app.
+
 What stays open whatever is built:
 
 - A wrong value planted on purpose (a real-looking bill with the attacker's account number) is not an injection the reader can detect; only the approval card and the user's eyes stop it.

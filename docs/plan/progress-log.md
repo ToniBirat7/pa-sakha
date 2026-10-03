@@ -53,6 +53,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 28. What it means for Q-51, on six pages: agreement with Qwen does not make a Devanagari number safe to act on, so the person confirms it whichever second reading is added. The other 12 Devanagari pages are filled as the tokens come back.
 29. Biome no longer walks into the Gradle build link of the local Android module (a warning on every gate while the Windows drive is not mounted).
 
+### The cleaned copy of a picture (B6, #118, A-48)
+
+30. Pillow 12.3.0 joined the core package (its licence passes the check since item 2). `pa_sakha_core.picture` makes the only copy of an uploaded picture that A-48 lets be kept, as [report 26 section 4.3](../research/26-images-and-the-vision-tier.md) items 1 to 6 describe: type from the bytes (JPEG, PNG, WebP; nothing else), a pixel limit checked before decoding, first frame, turned by its orientation tag, transparency onto white, scaled down once to a long side of 2048, and written again as JPEG from the pixels alone.
+31. Tested: a maker note, a date, a comment, a colour profile, PNG text chunks and bytes appended after the picture are all absent from the copy; a picture held on its side comes out upright; an animated file keeps its first frame; a 51 megapixel file of 200 kB is refused before it is decoded; a cut-off file and a file whose first bytes lie are refused.
+32. Decoding runs in a child process with CPU and memory limits, as a fetched web page is read, and the API process never loads Pillow (a test starts a process and looks). Measured through the child: a 12 megapixel photo in 0.47 s, a 49 megapixel PNG with transparency in 2.1 s.
+33. Not wired: no upload accepts a picture yet. That waits on the app's image reader, which waits on Q-51; the long side of 2048 is a choice still to be measured in S16.
+
 ### End of day
 
 - Gate: `tools/check.sh` (docs, python, typescript) passed before each push.
