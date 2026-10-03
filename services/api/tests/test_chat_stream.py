@@ -43,6 +43,7 @@ class Slow:
     """A model that answers when `go` is set, or breaks when told to."""
 
     go: asyncio.Event = field(default_factory=asyncio.Event)
+    asked: asyncio.Event = field(default_factory=asyncio.Event)  # set once a turn reaches it
     broken: bool = False
 
     def model(self, endpoint: Endpoint) -> Model:
@@ -50,6 +51,7 @@ class Slow:
             messages: list[ModelMessage], info: AgentInfo
         ) -> AsyncIterator[DeltaToolCalls]:
             del messages
+            self.asked.set()
             await self.go.wait()
             if self.broken:
                 raise RuntimeError("the model broke")
@@ -137,6 +139,8 @@ async def test_a_turn_whose_client_leaves_still_answers(slow: tuple[Api, Slow]) 
     await asyncio.wait_for(api.app(scope, receive, send), timeout=10)
     assert sent[0]["status"] == 200
     assert not any(b"done" in m.get("body", b"") for m in sent)
+    # The turn runs in its own time: it has stored the message once it asks the model.
+    await asyncio.wait_for(model.asked.wait(), timeout=10)
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     assert [m["role"] for m in messages] == ["user"]  # the turn is still under way
     model.go.set()
