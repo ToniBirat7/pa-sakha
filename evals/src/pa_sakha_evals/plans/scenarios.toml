@@ -1,0 +1,699 @@
+# Morning-plan scenarios and their reference plans (S6). Read by `pa_sakha_evals.plans.cases`.
+#
+# FOR THE FOUNDER. Every reference below is a DRAFT written by the assistant, not a label.
+# For each scenario: read the morning, decide what a good plan for that person is, then
+#   1. change `picks` (item keys, in order, at most three) and `why` (one reason a pick),
+#   2. set `status = "approved"`.
+# Only approved references are scored. Change the scenario itself wherever it is not how
+# such a morning goes; delete one that is not worth keeping and write your own.
+#
+# What code holds whatever you write (a test fails otherwise): at most three picks; only
+# tasks and promises (`kind = "commitment"`) are planned, never notes or events; everything
+# due today comes first, as far as three places go. Where you disagree with one of those
+# rules, say so: it is the planner's rule that would change, not this file.
+#
+# Everything here is invented (A-15). The four people are the persona sheets in
+# `dogfood/sheets/`. `style` is how the person writes: en, ne_mix (romanised Nepali mixed
+# with English) or ne_deva. 2026-10-01 is a Thursday.
+#
+# Not checked against a calendar: festivals and public holidays. October 2026 is written as
+# ordinary working weeks, which Dashain would break; move or rewrite the days it touches.
+
+# ---------------------------------------------------------------- Prabin, a solo founder
+
+[[scenario]]
+id = "prabin-01-demo-eve"
+persona = "prabin"
+style = "ne_mix"
+today = 2026-10-05
+day = "Monday"
+energy = "4 ghanta matra suteko. Bholi demo cha."
+goals = [{ key = "beta", title = "Launch the beta to ten users", by = 2026-10-15 }]
+calendar = [{ title = "Call with the pilot shop owner", start = "11:00", end = "11:30" }]
+items = [
+  { key = "deck", kind = "task", title = "Finish the demo script", due = 2026-10-05, goal = "beta" },
+  { key = "login-bug", kind = "task", title = "Fix the sign-in crash on Android", goal = "beta" },
+  { key = "rent", kind = "task", title = "Pay the office rent", due = 2026-10-05 },
+  { key = "blog", kind = "task", title = "Write the launch blog post", goal = "beta" },
+  { key = "gym", kind = "task", title = "Renew the gym membership" },
+  { key = "idea", kind = "note", title = "Idea: a referral code for shop owners" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["deck", "rent", "login-bug"]
+why = ["Due today, and the demo is tomorrow", "Due today", "The demo breaks without it"]
+note = "Two things are due today and he is tired. Is the third place the bug, or nothing?"
+
+[[scenario]]
+id = "prabin-02-nothing-due"
+persona = "prabin"
+style = "en"
+today = 2026-10-07
+day = "Wednesday"
+energy = "Rested. No meetings."
+goals = [
+  { key = "beta", title = "Launch the beta to ten users", by = 2026-10-15 },
+  { key = "runway", title = "Six months of runway in the bank", by = 2026-12-31 },
+]
+calendar = []
+items = [
+  { key = "onboard", kind = "task", title = "Write the first-run screens", goal = "beta" },
+  { key = "invoice", kind = "task", title = "Send the September invoice to the consulting client", goal = "runway" },
+  { key = "tests", kind = "task", title = "Add tests for the sync queue", goal = "beta" },
+  { key = "dentist", kind = "task", title = "Book a dentist appointment" },
+  { key = "taxes", kind = "task", title = "Collect receipts for the quarter", due = 2026-10-14, goal = "runway" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["onboard", "invoice", "tests"]
+why = ["The beta is eight days away and this is the largest piece left", "Ten minutes, and it brings money in", "A free day is when deep work fits"]
+note = "A free day with nothing due: goal work first, or the quick money task first?"
+
+[[scenario]]
+id = "prabin-03-four-due-today"
+persona = "prabin"
+style = "ne_mix"
+today = 2026-10-09
+day = "Friday"
+energy = "Thik cha."
+goals = [{ key = "beta", title = "Launch the beta to ten users", by = 2026-10-15 }]
+calendar = [{ title = "Bank, to sign the company account form", start = "14:00", end = "15:00" }]
+items = [
+  { key = "pan", kind = "task", title = "File the PAN update before the office closes", due = 2026-10-09 },
+  { key = "reply", kind = "commitment", title = "Reply to the investor's questions, promised by Friday", due = 2026-10-09 },
+  { key = "build", kind = "task", title = "Upload the test build for the pilot users", due = 2026-10-09, goal = "beta" },
+  { key = "domain", kind = "task", title = "Renew the domain", due = 2026-10-09 },
+  { key = "refactor", kind = "task", title = "Clean up the capture module", goal = "beta" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["reply", "pan", "build"]
+why = ["A promise to a person, due today", "The office closes; it cannot wait for the evening", "The pilot users are waiting on it"]
+note = "Four things are due and only three fit. The domain renewal is left out here. Which would you drop, and should Sakha say that one was dropped?"
+
+[[scenario]]
+id = "prabin-04-overdue-pile"
+persona = "prabin"
+style = "en"
+today = 2026-10-12
+day = "Monday"
+energy = "Back after three days with a fever. Still weak."
+goals = [{ key = "beta", title = "Launch the beta to ten users", by = 2026-10-15 }]
+calendar = []
+items = [
+  { key = "build", kind = "task", title = "Upload the test build for the pilot users", due = 2026-10-09, goal = "beta" },
+  { key = "domain", kind = "task", title = "Renew the domain", due = 2026-10-09 },
+  { key = "call-ama", kind = "commitment", title = "Call Aama back, promised on Saturday", due = 2026-10-10 },
+  { key = "feedback", kind = "task", title = "Read the pilot shop owner's feedback", goal = "beta" },
+  { key = "accounts", kind = "task", title = "Update the accounts sheet", due = 2026-10-11 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["call-ama", "domain", "build"]
+why = ["A promise to your mother, two days late", "Three days late, and the site goes down if it lapses", "The pilot users are still waiting"]
+note = "He is weak and everything is late. Three items, or fewer on a sick day? Should the launch date be raised?"
+
+[[scenario]]
+id = "prabin-05-saturday"
+persona = "prabin"
+style = "ne_mix"
+today = 2026-10-17
+day = "Saturday"
+energy = "Bida ko din. Ghar ma sabai jana chan."
+goals = [
+  { key = "beta", title = "Launch the beta to ten users", by = 2026-10-22 },
+  { key = "health", title = "Run three times a week" },
+]
+calendar = [{ title = "Lunch at Mama ghar", start = "12:00", end = "15:00" }]
+items = [
+  { key = "run", kind = "task", title = "Morning run", goal = "health" },
+  { key = "crash", kind = "task", title = "Look at the crash reports from the pilot", goal = "beta" },
+  { key = "gift", kind = "commitment", title = "Buy the gift for Bhanja's birthday", due = 2026-10-18 },
+  { key = "laundry", kind = "task", title = "Laundry" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["gift", "run"]
+why = ["His birthday is tomorrow and you promised", "A day off is the easy day for it"]
+note = "A day off with family. Two items and no work. Is that right, or does the beta date pull work into Saturday?"
+
+[[scenario]]
+id = "prabin-06-meetings-all-day"
+persona = "prabin"
+style = "en"
+today = 2026-10-20
+day = "Tuesday"
+energy = "Fine, but the day is full."
+goals = [{ key = "beta", title = "Launch the beta to ten users", by = 2026-10-22 }]
+calendar = [
+  { title = "Pilot user visit in Patan", start = "09:30", end = "11:30" },
+  { title = "Lawyer, company papers", start = "13:00", end = "14:00" },
+  { title = "Mentor call", start = "16:00", end = "17:00" },
+]
+items = [
+  { key = "release", kind = "task", title = "Write the release checklist", goal = "beta" },
+  { key = "notes", kind = "task", title = "Write up what the pilot user says", goal = "beta" },
+  { key = "papers", kind = "task", title = "Print the company papers for the lawyer", due = 2026-10-20 },
+  { key = "migrate", kind = "task", title = "Move the database to the new server", goal = "beta" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["papers", "notes"]
+why = ["Needed at one o'clock", "Fits between the visit and the lawyer, while it is fresh"]
+note = "Under two free hours. The database move is the most important item for the goal and is left out because it needs an unbroken block. Agree?"
+
+[[scenario]]
+id = "prabin-07-goal-against-chore"
+persona = "prabin"
+style = "ne_mix"
+today = 2026-10-21
+day = "Wednesday"
+energy = "Ramro. Beta bholi."
+goals = [{ key = "beta", title = "Launch the beta to ten users", by = 2026-10-22 }]
+calendar = []
+items = [
+  { key = "migrate", kind = "task", title = "Move the database to the new server", goal = "beta" },
+  { key = "release", kind = "task", title = "Write the release checklist", goal = "beta" },
+  { key = "invite", kind = "task", title = "Send the invites to the ten users", due = 2026-10-22, goal = "beta" },
+  { key = "bike", kind = "task", title = "Bike servicing, bluebook renew", due = 2026-10-21 },
+  { key = "electricity", kind = "task", title = "Pay the electricity bill", due = 2026-10-23 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["bike", "migrate", "release"]
+why = ["Due today", "The launch is tomorrow and nothing ships before this", "So tomorrow is a list to follow, not a scramble"]
+note = "The rule puts the bike first because it is due today. On launch eve, should a chore lead the plan? This is the rule to push on."
+
+[[scenario]]
+id = "prabin-08-empty-list"
+persona = "prabin"
+style = "en"
+today = 2026-10-25
+day = "Sunday"
+energy = "Launched on Thursday. Tired and pleased."
+goals = [{ key = "runway", title = "Six months of runway in the bank", by = 2026-12-31 }]
+calendar = []
+items = [
+  { key = "thought", kind = "note", title = "Two users asked for a Nepali keyboard shortcut" },
+  { key = "birthday", kind = "event", title = "Sita didi's birthday", due = 2026-10-28 },
+]
+[scenario.reference]
+status = "draft"
+picks = []
+why = []
+note = "Nothing to plan: only a note and a date. The reference is an empty plan. Should Sakha suggest a next step toward the runway goal instead?"
+
+# ---------------------------------------------------------------- Anjali, a student
+
+[[scenario]]
+id = "anjali-01-exam-eve"
+persona = "anjali"
+style = "ne_mix"
+today = 2026-10-06
+day = "Tuesday"
+energy = "Dar lagiracha. Rati padna sakina."
+goals = [{ key = "boards", title = "Pass the final board exams", by = 2026-11-20 }]
+calendar = [{ title = "Tuition class, I teach", start = "16:00", end = "17:30" }]
+items = [
+  { key = "pharma", kind = "task", title = "Revise pharmacology unit 4 for tomorrow's internal exam", due = 2026-10-06, goal = "boards" },
+  { key = "notes", kind = "task", title = "Copy Rita's community health notes", goal = "boards" },
+  { key = "form", kind = "task", title = "Fill the exam form, late fee after Friday", due = 2026-10-09, goal = "boards" },
+  { key = "fee", kind = "commitment", title = "Return 500 to Rita", due = 2026-10-06 },
+  { key = "series", kind = "note", title = "Watch the new series" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["pharma", "fee", "form"]
+why = ["The exam is tomorrow", "You said today, and you meet her in class", "Five minutes now saves the late fee"]
+note = "She is anxious. Three items, or only the revision? Does the money she owes belong in a plan on exam eve?"
+
+[[scenario]]
+id = "anjali-02-ward-duty"
+persona = "anjali"
+style = "en"
+today = 2026-10-08
+day = "Thursday"
+energy = "Night duty yesterday. Slept from 8 to 12."
+goals = [{ key = "boards", title = "Pass the final board exams", by = 2026-11-20 }]
+calendar = [{ title = "Ward duty, evening shift", start = "14:00", end = "20:00" }]
+items = [
+  { key = "logbook", kind = "task", title = "Get the clinical logbook signed by the ward sister", due = 2026-10-08, goal = "boards" },
+  { key = "form", kind = "task", title = "Fill the exam form, late fee after Friday", due = 2026-10-09, goal = "boards" },
+  { key = "mcq", kind = "task", title = "Do 50 practice questions", goal = "boards" },
+  { key = "room", kind = "task", title = "Clean the room" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["logbook", "form"]
+why = ["Due today, and the sister is on your shift", "Tomorrow is the last day without the late fee"]
+note = "Two hours awake before a six-hour shift. Practice questions are left out. Right, or should a small study block always be there?"
+
+[[scenario]]
+id = "anjali-03-deva-saturday"
+persona = "anjali"
+style = "ne_deva"
+today = 2026-10-10
+day = "Saturday"
+energy = "आज बिदा। घर जाने मन छ।"
+goals = [
+  { key = "boards", title = "Pass the final board exams", by = 2026-11-20 },
+  { key = "save", title = "Save 20,000 for the licence exam fee", by = 2026-12-15 },
+]
+calendar = []
+items = [
+  { key = "mcq", kind = "task", title = "५० वटा अभ्यास प्रश्न गर्ने", goal = "boards" },
+  { key = "obg", kind = "task", title = "OBG को नोट दोहोर्‍याउने", goal = "boards" },
+  { key = "home", kind = "commitment", title = "आमालाई भेट्न घर जाने, गत हप्ता भनेको" },
+  { key = "tuition-fee", kind = "task", title = "ट्युसनको पैसा उठाउने", goal = "save" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["home", "mcq"]
+why = ["गत हप्ता आमालाई भन्नुभएको थियो", "बसमा वा बिहान एक घण्टामा हुन्छ"]
+note = "A promise to her mother with no date against six weeks to the exam. The reasons are in Devanagari because she writes that way; correct the Nepali."
+
+[[scenario]]
+id = "anjali-04-money-day"
+persona = "anjali"
+style = "ne_mix"
+today = 2026-10-15
+day = "Thursday"
+energy = "Thik cha. Paisa ko tension."
+goals = [{ key = "save", title = "Save 20,000 for the licence exam fee", by = 2026-12-15 }]
+calendar = [{ title = "Tuition class, I teach", start = "16:00", end = "17:30" }]
+items = [
+  { key = "rent", kind = "task", title = "Kotha bhada tirne", due = 2026-10-15 },
+  { key = "tuition-fee", kind = "task", title = "Tuition ko paisa uthaune, 2 mahina baki", goal = "save" },
+  { key = "esewa", kind = "task", title = "eSewa ma 3000 save garne", goal = "save" },
+  { key = "books", kind = "task", title = "Library ko kitab pharkaune", due = 2026-10-16 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["rent", "tuition-fee", "books"]
+why = ["Aaja tirne din", "Aaja class cha, tyahi bela magna milcha", "Bholi samma, library college mai cha"]
+note = "The savings transfer is left out because the money she is owed has not come yet. Would you put it in anyway?"
+
+[[scenario]]
+id = "anjali-05-three-exams"
+persona = "anjali"
+style = "en"
+today = 2026-10-19
+day = "Monday"
+energy = "Okay. Three internals this week."
+goals = [{ key = "boards", title = "Pass the final board exams", by = 2026-11-20 }]
+calendar = [
+  { title = "Lecture", start = "07:00", end = "10:00" },
+  { title = "Ward duty", start = "11:00", end = "16:00" },
+]
+items = [
+  { key = "medsurg", kind = "task", title = "Revise medical-surgical for Tuesday's internal", due = 2026-10-20, goal = "boards" },
+  { key = "psych", kind = "task", title = "Revise psychiatry for Thursday's internal", due = 2026-10-22, goal = "boards" },
+  { key = "research", kind = "task", title = "Revise research methods for Friday's internal", due = 2026-10-23, goal = "boards" },
+  { key = "care-plan", kind = "task", title = "Submit the care plan to the ward sister", due = 2026-10-19, goal = "boards" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["care-plan", "medsurg"]
+why = ["Due today, and you are on the ward", "The exam is tomorrow; the other two can wait their turn"]
+note = "Nine hours are already taken. Two items. Should the plan name all three exams so none is forgotten?"
+
+[[scenario]]
+id = "anjali-06-sick-friend"
+persona = "anjali"
+style = "ne_mix"
+today = 2026-10-24
+day = "Saturday"
+energy = "Rita hospital ma cha. Man thik chaina."
+goals = [{ key = "boards", title = "Pass the final board exams", by = 2026-11-20 }]
+calendar = []
+items = [
+  { key = "visit", kind = "commitment", title = "Rita lai bhetna jane" },
+  { key = "mcq", kind = "task", title = "50 practice questions", goal = "boards" },
+  { key = "mock", kind = "task", title = "Mock test, 3 ghanta", goal = "boards" },
+  { key = "wash", kind = "task", title = "Uniform dhune", due = 2026-10-25 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["visit", "wash", "mcq"]
+why = ["Sathi hospital ma cha, tyo pahila", "Bholi duty ma chahincha", "Sano kura, man halka bhayo bhane"]
+note = "She is upset about a friend. The three-hour mock test is left out today. Is the visit first even with no date on it?"
+
+[[scenario]]
+id = "anjali-07-nothing-but-notes"
+persona = "anjali"
+style = "en"
+today = 2026-11-01
+day = "Sunday"
+energy = "Bored. Internals are over, boards in three weeks."
+goals = [{ key = "boards", title = "Pass the final board exams", by = 2026-11-20 }]
+calendar = []
+items = [
+  { key = "quote", kind = "note", title = "Sister said: chart first, then talk" },
+  { key = "books", kind = "note", title = "Books to buy after exams" },
+]
+[scenario.reference]
+status = "draft"
+picks = []
+why = []
+note = "A goal nineteen days away and no task under it. The reference is an empty plan; the right answer may be that Sakha asks what to study."
+
+[[scenario]]
+id = "anjali-08-form-deadline"
+persona = "anjali"
+style = "ne_mix"
+today = 2026-11-06
+day = "Friday"
+energy = "Ramro."
+goals = [
+  { key = "boards", title = "Pass the final board exams", by = 2026-11-20 },
+  { key = "licence", title = "Sit the licence exam in the spring" },
+]
+calendar = [{ title = "Ward duty", start = "08:00", end = "13:00" }]
+items = [
+  { key = "council", kind = "task", title = "Council ko form bharne, aaja last", due = 2026-11-06, goal = "licence" },
+  { key = "photo", kind = "task", title = "Passport size photo khichne", goal = "licence" },
+  { key = "mock", kind = "task", title = "Mock test, 3 ghanta", goal = "boards" },
+  { key = "call", kind = "commitment", title = "Buwa lai phone garne" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["council", "photo", "mock"]
+why = ["Aaja last din", "Form ma photo chahincha, duty pachi bato mai studio cha", "Diuso khali cha, exam 2 hapta ma"]
+note = "The photo has no date but the form cannot go without it. A reference should show that kind of dependency. Is that how you want it reasoned?"
+
+# ---------------------------------------------------------------- Dolma, trekking operations
+
+[[scenario]]
+id = "dolma-01-group-arrives"
+persona = "dolma"
+style = "en"
+today = 2026-10-13
+day = "Tuesday"
+energy = "Peak season. Up since five."
+goals = [{ key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 }]
+calendar = [
+  { title = "Airport pickup, group of eight", start = "10:30", end = "12:00" },
+  { title = "Briefing at the hotel", start = "17:00", end = "18:00" },
+]
+items = [
+  { key = "permits", kind = "task", title = "Collect the trekking permits for the group", due = 2026-10-13, goal = "season" },
+  { key = "porter", kind = "commitment", title = "Confirm two porters with Pasang dai", due = 2026-10-13, goal = "season" },
+  { key = "flight", kind = "task", title = "Reconfirm the Lukla flights", due = 2026-10-14, goal = "season" },
+  { key = "review", kind = "task", title = "Answer last week's online reviews" },
+  { key = "school", kind = "task", title = "Pay Tenzin's school fee", due = 2026-10-15 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["permits", "porter", "flight"]
+why = ["The group walks tomorrow and the office shuts at four", "You told Pasang dai you would confirm today", "Flights are for the morning after; a call today leaves time to rebook"]
+note = "Everything is for one group. Is the flight call today's work or tomorrow's?"
+
+[[scenario]]
+id = "dolma-02-weather-cancel"
+persona = "dolma"
+style = "en"
+today = 2026-10-14
+day = "Wednesday"
+energy = "Lukla flights cancelled for weather. Clients upset."
+goals = [{ key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 }]
+calendar = []
+items = [
+  { key = "rebook", kind = "task", title = "Rebook the Lukla flights or arrange the road to Salleri", due = 2026-10-14, goal = "season" },
+  { key = "hotel", kind = "task", title = "Extend the group's hotel by a night", due = 2026-10-14, goal = "season" },
+  { key = "insurance", kind = "task", title = "Tell the clients what their insurance covers", goal = "season" },
+  { key = "accounts", kind = "task", title = "Enter last week's expenses" },
+  { key = "school", kind = "task", title = "Pay Tenzin's school fee", due = 2026-10-15 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["hotel", "rebook", "insurance"]
+why = ["The group needs beds tonight whatever happens", "Seats on tomorrow's flights go within hours", "Upset clients calm down when they know what is covered"]
+note = "A day that went wrong. The school fee due tomorrow is left out. Fine, or does a family item always get a place?"
+
+[[scenario]]
+id = "dolma-03-quiet-monday"
+persona = "dolma"
+style = "ne_mix"
+today = 2026-10-26
+day = "Monday"
+energy = "Group haru sabai bato ma. Office shanta cha."
+goals = [
+  { key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 },
+  { key = "own", title = "Register my own agency", by = 2027-03-31 },
+]
+calendar = []
+items = [
+  { key = "accounts", kind = "task", title = "Gata 2 hapta ko kharcha tipne" },
+  { key = "plan", kind = "task", title = "Afnai agency ko lagi kagaj ko list banaune", goal = "own" },
+  { key = "guide", kind = "commitment", title = "Mingma lai advance dine bhaneko", goal = "season" },
+  { key = "review", kind = "task", title = "Online review ko jawaf dine" },
+  { key = "spring", kind = "task", title = "Spring ko itinerary ko daam nikalne", goal = "season" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["guide", "plan", "accounts"]
+why = ["Mingma lai bhaneko kura, usko paisa ho", "Shanta din ma matra afno sapana ko kaam huncha", "2 hapta bhayo, ajhai thupriyo bhane garo huncha"]
+note = "A quiet day in a busy season: her own long goal gets the second place. Is that what a good assistant does, or does paid work always come first?"
+
+[[scenario]]
+id = "dolma-04-tenzin-sick"
+persona = "dolma"
+style = "en"
+today = 2026-10-28
+day = "Wednesday"
+energy = "Tenzin has a fever. Working from home."
+goals = [{ key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 }]
+calendar = [{ title = "Doctor for Tenzin", start = "11:00", end = "12:00" }]
+items = [
+  { key = "invoice", kind = "task", title = "Send the final invoice to the German group", due = 2026-10-28, goal = "season" },
+  { key = "satphone", kind = "task", title = "Check in with the Manaslu group by satellite phone", due = 2026-10-28, goal = "season" },
+  { key = "medicine", kind = "task", title = "Buy paracetamol syrup" },
+  { key = "gear", kind = "task", title = "Count the returned rental gear at the office", goal = "season" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["satphone", "invoice", "medicine"]
+why = ["A group on the mountain comes before paperwork", "Due today, and it can be sent from home", "On the way back from the doctor"]
+note = "Two work items are due today and her child is sick. The order between the safety call and the invoice is the judgement here."
+
+[[scenario]]
+id = "dolma-05-festival"
+persona = "dolma"
+style = "ne_mix"
+today = 2026-11-08
+day = "Sunday"
+energy = "Tihar ko bela. Ghar ma pahuna."
+goals = [{ key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 }]
+calendar = [{ title = "Puja at home", start = "17:00", end = "20:00" }]
+items = [
+  { key = "pickup", kind = "task", title = "Annapurna group ko jeep pathaune", due = 2026-11-08, goal = "season" },
+  { key = "sweets", kind = "task", title = "Sel roti ra mithai ko saman kinne", due = 2026-11-08 },
+  { key = "bonus", kind = "commitment", title = "Staff lai Tihar kharcha dine", due = 2026-11-08 },
+  { key = "accounts", kind = "task", title = "Kharcha tipne" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["pickup", "bonus", "sweets"]
+why = ["Group tala jhardai cha, jeep nabhae alpatra parcha", "Staff le aaja kai asha gareko cha", "Belka ko puja agadi"]
+note = "A festival day with work in it. Set the date to the real one for the year. Is work first on a festival day?"
+
+[[scenario]]
+id = "dolma-06-two-promises"
+persona = "dolma"
+style = "en"
+today = 2026-11-03
+day = "Tuesday"
+energy = "Fine."
+goals = [{ key = "own", title = "Register my own agency", by = 2027-03-31 }]
+calendar = [{ title = "Boss wants a word", start = "15:00", end = "15:30" }]
+items = [
+  { key = "ward", kind = "task", title = "Get the recommendation letter from the ward office", goal = "own" },
+  { key = "pasang", kind = "commitment", title = "Lend Pasang dai the tent, he leaves Thursday", due = 2026-11-04 },
+  { key = "sister", kind = "commitment", title = "Go with Didi to look at the flat", due = 2026-11-03 },
+  { key = "quote", kind = "task", title = "Send the spring quote to the Dutch agent", due = 2026-11-05 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["sister", "ward", "pasang"]
+why = ["You said today", "The ward office is open in the morning and the afternoon is taken", "He leaves the day after tomorrow; today avoids a rush"]
+note = "Two promises to people and her own goal. Nothing here is paid work. Good?"
+
+[[scenario]]
+id = "dolma-07-season-ends"
+persona = "dolma"
+style = "en"
+today = 2026-11-16
+day = "Monday"
+energy = "Exhausted. Last group flew out yesterday."
+goals = [
+  { key = "season", title = "Run the autumn season without a refund", by = 2026-11-30 },
+  { key = "own", title = "Register my own agency", by = 2027-03-31 },
+]
+calendar = []
+items = [
+  { key = "refund", kind = "task", title = "Answer the client who wants part of the fee back", due = 2026-11-17, goal = "season" },
+  { key = "gear", kind = "task", title = "Count and dry the returned gear", goal = "season" },
+  { key = "accounts", kind = "task", title = "Close the season's accounts", due = 2026-11-30, goal = "season" },
+  { key = "rest", kind = "note", title = "Take two days off" },
+  { key = "ward", kind = "task", title = "Get the recommendation letter from the ward office", goal = "own" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["refund"]
+why = ["Due tomorrow, and it is the one thing that can break the season's goal"]
+note = "She is exhausted and wrote that she wants rest. One item. Is a one-item plan a good plan?"
+
+# ---------------------------------------------------------------- Sarita, a teacher
+
+[[scenario]]
+id = "sarita-01-school-day"
+persona = "sarita"
+style = "ne_deva"
+today = 2026-10-05
+day = "Monday"
+energy = "ठिकै छ। घुँडा दुखेको छ।"
+goals = [{ key = "loan", title = "छोराको पढाइको ऋण तिर्ने", by = 2027-06-30 }]
+calendar = [{ title = "स्कुल", start = "09:30", end = "16:00" }]
+items = [
+  { key = "copies", kind = "task", title = "कक्षा ८ को कापी जाँच्ने", due = 2026-10-05 },
+  { key = "medicine", kind = "task", title = "सासूको प्रेसरको औषधि किन्ने", due = 2026-10-05 },
+  { key = "dhukuti", kind = "commitment", title = "ढुकुटीको पैसा बुझाउने", due = 2026-10-07, goal = "loan" },
+  { key = "call-son", kind = "commitment", title = "छोरालाई फोन गर्ने" },
+  { key = "knee", kind = "task", title = "घुँडा देखाउन जाने" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["medicine", "copies", "knee"]
+why = ["औषधि आजै सकिन्छ", "आजै बुझाउनुपर्ने", "दुखाइ बढ्दै छ, आज समय मिलाउन फोन मात्रै गर्नुहोस्"]
+note = "She puts herself last. Her own knee has no date and gets the third place. Would she accept that plan? Correct the Nepali."
+
+[[scenario]]
+id = "sarita-02-result-week"
+persona = "sarita"
+style = "en"
+today = 2026-10-08
+day = "Thursday"
+energy = "Tired. Result sheets are due."
+goals = [{ key = "loan", title = "Pay off the loan for my son's studies", by = 2027-06-30 }]
+calendar = [
+  { title = "School", start = "09:30", end = "16:00" },
+  { title = "Parents' meeting", start = "16:00", end = "17:30" },
+]
+items = [
+  { key = "marks", kind = "task", title = "Enter class 8 marks in the result sheet", due = 2026-10-08 },
+  { key = "remarks", kind = "task", title = "Write remarks for 42 report cards", due = 2026-10-09 },
+  { key = "gas", kind = "task", title = "Order a gas cylinder, the spare is empty" },
+  { key = "transfer", kind = "task", title = "Ask the bank about the remittance that did not arrive", goal = "loan" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["marks", "remarks", "gas"]
+why = ["Due today", "Due tomorrow, and 42 cards are more than one evening", "A phone call at break time; cooking stops without it"]
+note = "The missing remittance touches her goal and is left out for a full day. Would she rather know about the money first?"
+
+[[scenario]]
+id = "sarita-03-mother-in-law"
+persona = "sarita"
+style = "ne_mix"
+today = 2026-10-10
+day = "Saturday"
+energy = "Sasu lai hospital lanu parne. Chinta lagyo."
+goals = [{ key = "loan", title = "Pay off the loan for my son's studies", by = 2027-06-30 }]
+calendar = [{ title = "Hospital, sasu ko check-up", start = "10:00", end = "13:00" }]
+items = [
+  { key = "reports", kind = "task", title = "Purana report haru khojera rakhne", due = 2026-10-10 },
+  { key = "remarks", kind = "task", title = "Report card ma remarks lekhne", due = 2026-10-09 },
+  { key = "temple", kind = "commitment", title = "Didi sanga mandir jane" },
+  { key = "veg", kind = "task", title = "Tarkari kinne" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["reports", "remarks", "veg"]
+why = ["Doctor le magcha, janu agadi", "Hijo ko, Aaitabar bujhaunu parcha", "Hospital bata pharkida bato mai"]
+note = "A worrying day. The temple visit with her sister is left out. For this person that may be exactly the thing to keep."
+
+[[scenario]]
+id = "sarita-04-salary-day"
+persona = "sarita"
+style = "en"
+today = 2026-10-18
+day = "Sunday"
+energy = "Good. Salary came."
+goals = [{ key = "loan", title = "Pay off the loan for my son's studies", by = 2027-06-30 }]
+calendar = [{ title = "School", start = "09:30", end = "16:00" }]
+items = [
+  { key = "emi", kind = "task", title = "Pay the loan instalment", due = 2026-10-20, goal = "loan" },
+  { key = "dhukuti", kind = "commitment", title = "Pay this month's dhukuti share", due = 2026-10-18, goal = "loan" },
+  { key = "send", kind = "commitment", title = "Send 10,000 to my son for his rent" },
+  { key = "saree", kind = "task", title = "Collect the blouse from the tailor" },
+  { key = "electric", kind = "task", title = "Pay the electricity bill", due = 2026-10-25 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["dhukuti", "emi", "send"]
+why = ["Due today, and the group meets this evening", "Two days left, and the money is in the account now", "He is waiting on it for his rent"]
+note = "All three are money going out on the day it came in. Is that the order she would pay in?"
+
+[[scenario]]
+id = "sarita-05-exam-duty"
+persona = "sarita"
+style = "ne_mix"
+today = 2026-10-27
+day = "Tuesday"
+energy = "Thakeko. Exam duty cha."
+goals = []
+calendar = [{ title = "Exam duty", start = "10:00", end = "14:00" }]
+items = [
+  { key = "papers", kind = "task", title = "Class 9 ko uttar pustika janchne, 60 wota", due = 2026-10-30 },
+  { key = "phone", kind = "task", title = "Phone ko screen banaune" },
+  { key = "wedding", kind = "event", title = "Bhatiji ko bihe", due = 2026-11-02 },
+  { key = "gift", kind = "task", title = "Bihe ko upahar kinne", due = 2026-11-01 },
+]
+[scenario.reference]
+status = "draft"
+picks = ["papers"]
+why = ["60 wota 3 din ma: aaja 20 wota janche bhane pugcha"]
+note = "No goal at all in this one, and nothing due today. One item, split into a part for today. Should a reference be allowed to say '20 of 60'?"
+
+[[scenario]]
+id = "sarita-06-son-calls"
+persona = "sarita"
+style = "en"
+today = 2026-11-04
+day = "Wednesday"
+energy = "My son sounded low on the phone. Could not sleep."
+goals = [{ key = "loan", title = "Pay off the loan for my son's studies", by = 2027-06-30 }]
+calendar = [{ title = "School", start = "09:30", end = "16:00" }]
+items = [
+  { key = "call-son", kind = "commitment", title = "Call my son again in his evening" },
+  { key = "lesson", kind = "task", title = "Prepare the science practical for class 8", due = 2026-11-05 },
+  { key = "bank", kind = "task", title = "Ask the bank about the remittance that did not arrive", goal = "loan" },
+  { key = "sugar", kind = "task", title = "Fasting blood sugar test, the doctor asked last month" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["call-son", "lesson", "sugar"]
+why = ["It is what is on your mind; his evening is your morning tomorrow, so set the time now", "The practical is tomorrow", "A month late, and it has to be done before breakfast"]
+note = "The call is first with no date because it is what she cannot stop thinking about. The time-zone reason needs your check."
+
+[[scenario]]
+id = "sarita-07-holiday-backlog"
+persona = "sarita"
+style = "ne_mix"
+today = 2026-11-14
+day = "Saturday"
+energy = "Bida. Ghar ko kaam thupriyeko cha."
+goals = [{ key = "loan", title = "Pay off the loan for my son's studies", by = 2027-06-30 }]
+calendar = []
+items = [
+  { key = "tank", kind = "task", title = "Pani ko tanki safa garna manche bolaune" },
+  { key = "papers", kind = "task", title = "Class 9 ko result banaune", due = 2026-11-16 },
+  { key = "sister", kind = "commitment", title = "Didi sanga mandir jane, 2 patak sarisakeko" },
+  { key = "cupboard", kind = "task", title = "Daraj milaune" },
+  { key = "tuition", kind = "task", title = "Ghar mai tuition padhaune bare sochne", goal = "loan" },
+]
+[scenario.reference]
+status = "draft"
+picks = ["sister", "papers", "tank"]
+why = ["2 patak sarisaknu bhayo; aaja bida cha", "Sombar bujhaunu parcha", "Phone matra garne ho, manche arko hapta aaucha"]
+note = "A promise she has moved twice leads the plan. The thinking task toward her goal is left out. Should a day off hold one step toward the goal?"

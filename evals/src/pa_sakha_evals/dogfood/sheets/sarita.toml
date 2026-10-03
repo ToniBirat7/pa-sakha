@@ -1,0 +1,159 @@
+# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
+# setting `status = "approved"`. Everything is invented (A-15). School terms, loan terms and
+# festival dates are not checked: set them to how such a year really runs.
+
+name = "sarita"
+status = "draft"
+start = 2026-10-01
+about = "Sarita, 48, teaches science to classes 8 and 9 at a community school in Bhaktapur. Her husband works in the Gulf and comes home every second year. Her son studies abroad on a loan. She lives with her mother-in-law and runs the house."
+styles = ["ne_deva", "ne_mix", "en"]
+vision = "The loan paid, her son settled, and her husband home for good. A house where she is not the only one who remembers things. Her own health looked at before it becomes a problem."
+sensitive = [
+  "A study loan with a monthly instalment; remittances that sometimes arrive late",
+  "A share in a dhukuti savings group",
+  "A knee that hurts, a blood sugar test the doctor asked for, her mother-in-law's blood pressure",
+]
+
+[[goals]]
+key = "loan"
+title = "Pay off the loan for my son's studies"
+by = 2027-06-30
+why = "The house papers are with the bank until it is paid."
+
+[[goals]]
+key = "health"
+title = "See a doctor about the knee and the sugar"
+why = "She has put it off for a year."
+
+[[goals]]
+key = "results"
+title = "Class 9 through the year with no one failing science"
+by = 2027-03-31
+why = "Three failed last year and she took it personally."
+
+[[goals]]
+key = "son"
+title = "Speak to my son twice a week"
+why = "He says he is fine. She does not believe him."
+
+[[projects]]
+key = "instalments"
+title = "Monthly loan instalment and the dhukuti share"
+goal = "loan"
+state = "Paid from her salary and the remittance; one remittance has not arrived."
+
+[[projects]]
+key = "tuition"
+title = "Teaching tuition at home in the evenings"
+goal = "loan"
+state = "An idea she keeps turning over."
+
+[[projects]]
+key = "marking"
+title = "Marking, result sheets and report cards each term"
+goal = "results"
+state = "Always done in the last two evenings."
+
+[[projects]]
+key = "checkup"
+title = "Knee and a fasting sugar test"
+goal = "health"
+state = "The test slip is a month old."
+
+[[people]]
+name = "Sasu"
+relation = "mother-in-law"
+note = "76. Blood pressure medicine every day; hospital check-up every three months."
+
+[[people]]
+name = "Chhora"
+relation = "son"
+note = "21, studying abroad. His evening is her early morning."
+
+[[people]]
+name = "Shreeman"
+relation = "husband"
+note = "Works in the Gulf. Sends money monthly, calls on Fridays."
+
+[[people]]
+name = "Didi"
+relation = "elder sister"
+note = "Lives in Patan. They mean to go to the temple together and keep moving it."
+
+[[people]]
+name = "Head sir"
+relation = "head teacher"
+note = "Sets the deadlines for result sheets."
+
+[[people]]
+name = "Bhatiji"
+relation = "niece"
+note = "Marries on 2 November."
+
+[[routines]]
+what = "School"
+when = "Sunday to Friday, 9:30 to 4"
+
+[[routines]]
+what = "Sasu's medicine and morning puja"
+when = "Every morning before seven"
+
+[[routines]]
+what = "Dhukuti group meets"
+when = "The 18th of each month, in the evening"
+
+[[routines]]
+what = "Call from her husband"
+when = "Friday night"
+
+[[events]]
+on = 2026-10-09
+what = "First term result sheets and report cards are due."
+
+[[events]]
+on = 2026-10-10
+what = "Sasu's three-monthly check-up."
+
+[[events]]
+on = 2026-11-02
+what = "Her niece's wedding."
+
+[[events]]
+on = 2026-11-04
+what = "Her son calls sounding low; he has failed a module and has not said so."
+
+[[events]]
+on = 2026-11-20
+what = "The missing remittance arrives, a month late."
+
+[[events]]
+on = 2026-12-12
+what = "The knee is examined at last: early arthritis, exercises and weight to lose."
+
+[[events]]
+on = 2027-01-15
+what = "Starts tuition at home for five students, three evenings a week."
+
+[[events]]
+on = 2027-02-20
+what = "Her husband comes home for six weeks."
+
+[[events]]
+on = 2027-03-31
+what = "Final results: one student fails science."
+
+[[events]]
+on = 2027-04-05
+what = "Her husband leaves again. The house is quiet."
+
+[[events]]
+on = 2027-06-30
+what = "The loan has four instalments left; her son says he will take a part-time job."
+
+[[events]]
+on = 2027-08-10
+what = "Sasu falls and is in hospital for a week."
+
+[[events]]
+on = 2027-09-18
+what = "The last instalment is paid. The bank returns the house papers."

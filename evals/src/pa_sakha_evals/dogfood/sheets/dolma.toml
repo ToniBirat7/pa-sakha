@@ -1,0 +1,155 @@
+# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
+# setting `status = "approved"`. Everything is invented (A-15). Season, permit, flight and
+# festival details are not checked: set them to how the trade really runs.
+
+name = "dolma"
+status = "draft"
+start = 2026-10-01
+about = "Dolma, 34, runs operations for a trekking agency in Thamel: permits, flights, guides, porters and whatever goes wrong. Lives in Boudha with her son Tenzin, 8, and her elder sister. Has done the job for nine years for someone else."
+styles = ["en", "ne_mix"]
+vision = "Her own small agency, with guides who are paid on time and clients who come back. Tenzin in a good school without the fee being a worry each term. Two weeks a year in the mountains for herself, not for work."
+sensitive = [
+  "Salary plus a season bonus that depends on there being no refunds",
+  "Saving toward the deposit and fees for her own agency licence",
+  "Back pain after long days; Tenzin gets fevers in the cold months",
+]
+
+[[goals]]
+key = "season"
+title = "Run the autumn season without a refund"
+by = 2026-11-30
+why = "The bonus, and her name with the guides and agents she will need later."
+
+[[goals]]
+key = "own"
+title = "Register my own agency"
+by = 2027-03-31
+why = "Nine years of doing all of it under someone else's name."
+
+[[goals]]
+key = "school"
+title = "Keep Tenzin's school fee paid a term ahead"
+why = "The one bill she will not be late on."
+
+[[goals]]
+key = "spring"
+title = "Three groups of my own in the spring"
+by = 2027-05-31
+why = "An agency with no groups is a signboard."
+
+[[projects]]
+key = "groups"
+title = "Autumn groups: Everest, Manaslu and Annapurna"
+goal = "season"
+state = "Eleven groups between October and mid November; three overlap."
+
+[[projects]]
+key = "papers"
+title = "Papers for the agency: ward letter, company, licence, bank guarantee"
+goal = "own"
+state = "A list in her head; nothing collected."
+
+[[projects]]
+key = "agents"
+title = "Overseas agents who would send her groups"
+goal = "spring"
+state = "A Dutch agent has asked for a spring quote; she has not told her boss she is leaving."
+
+[[projects]]
+key = "gear"
+title = "Rental gear: count, dry and repair after each group"
+goal = "season"
+state = "Always a week behind."
+
+[[people]]
+name = "Tenzin"
+relation = "son"
+note = "8, in class 3. School fee is due on the 15th of each term's first month."
+
+[[people]]
+name = "Didi"
+relation = "elder sister"
+note = "Lives with them and looks after Tenzin on long days. Looking for a flat of her own."
+
+[[people]]
+name = "Pasang dai"
+relation = "head guide and old friend"
+note = "Finds porters. Would come with her to a new agency."
+
+[[people]]
+name = "Mingma"
+relation = "guide"
+note = "Young, good with clients, always needs an advance."
+
+[[people]]
+name = "The boss"
+relation = "agency owner"
+note = "Fair, slow to pay bonuses. Does not know her plan."
+
+[[routines]]
+what = "Morning call round to guides on the trail"
+when = "Every day in season, before eight"
+
+[[routines]]
+what = "Tenzin to school"
+when = "Weekdays, 8:30"
+
+[[routines]]
+what = "Expenses into the accounts sheet"
+when = "Meant to be weekly; done when it is quiet"
+
+[[routines]]
+what = "Monastery with Didi and Tenzin"
+when = "Saturday morning"
+
+[[events]]
+on = 2026-10-13
+what = "A group of eight arrives; permits, porters and flights in one day."
+
+[[events]]
+on = 2026-10-14
+what = "Flights to Lukla are cancelled for weather; the group goes by road a day late."
+
+[[events]]
+on = 2026-10-28
+what = "Tenzin has a fever for four days."
+
+[[events]]
+on = 2026-11-15
+what = "The last autumn group flies out. One client asks for part of the fee back."
+
+[[events]]
+on = 2026-11-30
+what = "Season closes with one partial refund; the bonus is cut by a third."
+
+[[events]]
+on = 2026-12-20
+what = "Tells the boss she will leave after the spring season. He asks her to stay until June."
+
+[[events]]
+on = 2027-01-18
+what = "Company registered. The licence needs a bank guarantee she does not yet have."
+
+[[events]]
+on = 2027-02-22
+what = "Didi moves to her own flat; Tenzin's afternoons need a new plan."
+
+[[events]]
+on = 2027-03-31
+what = "The licence is not through; the goal moves to the end of May."
+
+[[events]]
+on = 2027-04-20
+what = "Spring season at the old agency; the Dutch agent confirms one group for the autumn."
+
+[[events]]
+on = 2027-05-28
+what = "Licence issued."
+
+[[events]]
+on = 2027-07-10
+what = "Ten days walking in Langtang with Pasang dai's family, the first trek for herself in six years."
+
+[[events]]
+on = 2027-09-20
+what = "Her agency's first group lands: six people, Annapurna."

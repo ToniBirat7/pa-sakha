@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,059 Python, 32 browser, 73 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 1,068 Python, 32 browser, 73 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -194,7 +194,7 @@ Budgets and evidence: [report 28 sections 8 and 9](../research/28-weight-latency
 | P10 (#39) | Android: release settings, chat as a lazy list, a cold-start measure | `bundletool` size; `am start -W` on a 2 GB emulator | Surface work |
 | P11 (#125) | Web: manifest and a shell-caching service worker, fonts named honestly, last-known Today while loading | A browser test offline | Surface work |
 
-## Status (2026-10-03, day 8)
+## Status (2026-10-04, day 9)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
@@ -342,7 +342,7 @@ Founder actions, in order:
 1. Free space on the home partition (it had 502 MB left; `~/.cache/pa-sakha/cargo-target` is 3.5 GB of rebuildable cache).
 2. A-30: billing on one Google AI Studio project, a budget alert, and its key in `.env` under the paid Gemini setting.
 3. Nothing to do for Cerebras (declined, A-30).
-4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git.
+4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git. Since 2026-10-04 four drafts wait in `evals/src/pa_sakha_evals/dogfood/sheets/` to be rewritten and approved, and 30 draft reference plans in `evals/src/pa_sakha_evals/plans/scenarios.toml`.
 5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
 6. Start daily use on the local stack for the two-week verdict.
 7. Done 2026-10-02: ADRs 0028 to 0031 read and Q-39 to Q-42 answered (A-39 to A-42).
@@ -389,7 +389,7 @@ Every open issue, grouped by what unblocks it; the brain stays first, and surfac
 |---|---|---|
 | Write four life personas from your own life and the people around you, fictionalized (names, places and dates changed) | Persona sheets with vision, goals, projects, people, routines and a year of events; kept out of git | About 8 hours |
 | Label judge calibration sets (memory answers, plan usefulness, necessary questions, candor) | 3 to 4 sets of 100 to 150 pass or fail labels with a one-line reason | 5 to 7 hours |
-| Write 30 reference plans for S6 | What "a good day" means for Sakha | About 2 hours |
+| Write 30 reference plans for S6 | What "a good day" means for Sakha. Drafted for correction on 2026-10-04 (`plans/scenarios.toml`); none counts until its status is `approved` | About 2 hours |
 | Label 200 clarify-or-act turns for S7 | Sakha's ask-versus-act policy | About 2 hours |
 | Record speech: the existing prompt sheet, 30 natural code-mixed dumps, noisy takes | `recordings/speech/`, kept out of git | About 3 hours |
 | Collect 30 of your own documents (bills, receipts, routines) or make look-alikes | The S16 founder set, kept out of git | About 3 hours |

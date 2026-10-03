@@ -190,6 +190,26 @@ It is a reading aid for error analysis, not a gate suite: its questions are few 
 .venv/bin/python -m pa_sakha_evals.dogfood --persona sunita --route eval --out run.json
 ```
 
+## Persona sheets and reference plans (S17 and S6, #120 and #117): drafts for the founder
+
+Report 14 asks the founder for two things nobody else can write: four persona sheets from life, and 30 reference morning plans.
+On 2026-10-04 the founder asked for both to be drafted in the repository, to correct and approve instead of starting from a blank page.
+Nothing in either is a label yet.
+
+- `dogfood/sheets/<name>.toml` (`prabin`, `anjali`, `dolma`, `sarita`): who a person is: about, vision, goals, projects, people, routines, a year of events, and what of it is health or money.
+  Loaded by `pa_sakha_evals.dogfood.sheets`.
+- `plans/scenarios.toml`: 30 mornings of those four people (goals, calendar, open items, a line on energy), each with a reference plan: at most three item keys in order, a reason for each, and a note on what to look at.
+  Loaded by `pa_sakha_evals.plans.cases`.
+
+To approve one: edit it until it is what you would want, then set `status = "approved"`.
+`approved()` in each module returns only those, and only those will be scored or simulated; a sheet or plan left as `draft` is ignored.
+Tests hold every reference, draft or approved, to the planner's hard constraints (at most three, only tasks and promises, everything due today first), and every scenario to its sheet (goal keys, writing style).
+A reference that has to break one of those rules is a reason to change the planner's rule, not the test.
+
+Not built: the scorer that compares a plan with its reference (a pairwise judge, report 14), the other 50 scenarios, and the simulated month written from a sheet.
+Not checked: festival and public dates, exam and trade calendars, and the Nepali; the header of each file says so.
+A sheet that stays close to a real life belongs outside git: everything in the repository is invented (A-15).
+
 ## Documents and images (S16, B6, #118): scorer and pages, no images yet
 
 `pa_sakha_evals.documents` is the suite [report 26 section 6](../docs/research/26-images-and-the-vision-tier.md) designs, built in the order that needs no model: first what is graded, then what is drawn.

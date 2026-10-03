@@ -1,0 +1,155 @@
+# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
+# setting `status = "approved"`. Everything is invented (A-15). Festival and public dates are
+# not checked against a calendar: set them to the real ones for the year.
+
+name = "prabin"
+status = "draft"
+start = 2026-10-01
+about = "Prabin, 29, builds a stock and billing app for small shops alone, from a rented room in Baneshwor, Kathmandu. Left an outsourcing job in 2025. Pays his way with one consulting client."
+styles = ["ne_mix", "en"]
+vision = "A product that a hundred shop owners in the valley pay for, built without a boss and without leaving Nepal. Enough money that Aama stops worrying. A body that is not wrecked by the time it works."
+sensitive = [
+  "Savings cover about four months; the consulting client pays late",
+  "Borrowed 2 lakh from Sita didi in 2025, not yet repaid",
+  "Gastritis that flares when he skips meals; three days of fever in October",
+]
+
+[[goals]]
+key = "beta"
+title = "Launch the beta to ten users"
+by = 2026-10-22
+why = "Ten real shops using it is the first proof that it is not a hobby."
+
+[[goals]]
+key = "runway"
+title = "Six months of runway in the bank"
+by = 2026-12-31
+why = "Below three months he starts looking at job posts and stops building."
+
+[[goals]]
+key = "health"
+title = "Run three times a week"
+why = "The year at the outsourcing job ended with a hospital visit."
+
+[[goals]]
+key = "paying"
+title = "Twenty paying shops"
+by = 2027-06-30
+why = "The point at which he can drop the consulting client."
+
+[[projects]]
+key = "android"
+title = "The Android app for shop owners"
+goal = "beta"
+state = "Works on his own phone; sign-in crashes on older ones."
+
+[[projects]]
+key = "pilot"
+title = "Pilot with a hardware shop in Patan"
+goal = "beta"
+state = "The owner uses it most days and sends voice notes with complaints."
+
+[[projects]]
+key = "consulting"
+title = "Monthly consulting for a travel company's website"
+goal = "runway"
+state = "About ten hours a month; invoices go out late because he forgets."
+
+[[projects]]
+key = "company"
+title = "Register the company and open its bank account"
+goal = "paying"
+state = "Papers with a lawyer; PAN details need an update."
+
+[[people]]
+name = "Aama"
+relation = "mother"
+note = "In Chitwan. Calls on Saturdays. Wants him to take a job."
+
+[[people]]
+name = "Sita didi"
+relation = "elder sister"
+note = "In Kathmandu. Lent him money. Her son is Bhanja, whose birthday is 18 October."
+
+[[people]]
+name = "Rajesh dai"
+relation = "pilot shop owner"
+note = "Hardware shop in Patan. Blunt, and usually right."
+
+[[people]]
+name = "Bikash"
+relation = "friend, a designer"
+note = "Helps with screens for free; Prabin owes him a favour."
+
+[[people]]
+name = "Suman sir"
+relation = "mentor"
+note = "Ran a software company. A call about once a month."
+
+[[routines]]
+what = "Deep work on the app"
+when = "Mornings, 7 to 11, before messages"
+
+[[routines]]
+what = "Run at the ring road park"
+when = "Tuesday, Thursday and Saturday mornings, when he keeps to it"
+
+[[routines]]
+what = "Call Aama"
+when = "Saturday evening"
+
+[[routines]]
+what = "Accounts sheet"
+when = "Sunday, and usually skipped"
+
+[[events]]
+on = 2026-10-06
+what = "Demo to the pilot shop owner's two friends, who also run shops."
+
+[[events]]
+on = 2026-10-09
+what = "Three days of fever start; the beta date moves from 15 to 22 October."
+
+[[events]]
+on = 2026-10-22
+what = "Beta goes to ten shops."
+
+[[events]]
+on = 2026-11-15
+what = "Four of the ten shops have stopped opening the app; he visits each."
+
+[[events]]
+on = 2026-12-20
+what = "The consulting client asks to halve the monthly hours."
+
+[[events]]
+on = 2027-01-10
+what = "First shop pays for a year in advance."
+
+[[events]]
+on = 2027-02-14
+what = "Aama is ill; he spends two weeks in Chitwan and works from there."
+
+[[events]]
+on = 2027-03-20
+what = "Company registered; the bank account opens after a third visit."
+
+[[events]]
+on = 2027-04-14
+what = "New year: he repays half of what he owes Sita didi."
+
+[[events]]
+on = 2027-05-25
+what = "A job offer from his old employer, at twice what he makes now. He takes a week to say no."
+
+[[events]]
+on = 2027-06-30
+what = "Fourteen paying shops, not twenty; he moves the goal to September."
+
+[[events]]
+on = 2027-08-08
+what = "Bikash joins for two days a week, paid."
+
+[[events]]
+on = 2027-09-25
+what = "Twenty-one paying shops. He ends the consulting work."

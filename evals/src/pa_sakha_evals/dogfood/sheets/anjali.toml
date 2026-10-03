@@ -1,0 +1,155 @@
+# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
+# setting `status = "approved"`. Everything is invented (A-15). Exam, council and festival
+# dates are not checked: set them to how such a year really runs.
+
+name = "anjali"
+status = "draft"
+start = 2026-10-01
+about = "Anjali, 22, is in the final year of a nursing degree at a college in Lalitpur. Rents a room near the college with ward duty most days, and teaches tuition to two children for pocket money. Family is in Kavre."
+styles = ["ne_mix", "ne_deva", "en"]
+vision = "A nurse with a licence and a job in a good hospital in the valley, sending money home instead of asking for it. Later, perhaps, a master's degree. Not going abroad unless she chooses to."
+sensitive = [
+  "Lives on about 12,000 a month from home plus tuition money that comes late",
+  "Owes and is owed small sums among friends",
+  "Sleeps badly before exams; her father has high blood pressure",
+]
+
+[[goals]]
+key = "boards"
+title = "Pass the final board exams"
+by = 2026-11-20
+why = "Four years of fees from a family that farms."
+
+[[goals]]
+key = "save"
+title = "Save 20,000 for the licence exam fee"
+by = 2026-12-15
+why = "She does not want to ask Buwa for it."
+
+[[goals]]
+key = "licence"
+title = "Sit the licence exam in the spring"
+why = "No hospital hires without it."
+
+[[goals]]
+key = "job"
+title = "A staff nurse job in the valley"
+by = 2027-07-31
+why = "The reason for all of it."
+
+[[projects]]
+key = "revision"
+title = "Revision for the boards, subject by subject"
+goal = "boards"
+state = "Pharmacology and medical-surgical are weak; community health notes are missing."
+
+[[projects]]
+key = "logbook"
+title = "Clinical logbook, signed for every posting"
+goal = "boards"
+state = "Two postings still unsigned."
+
+[[projects]]
+key = "tuition"
+title = "Tuition for two children in the same building"
+goal = "save"
+state = "Paid by the month; the family is two months behind."
+
+[[projects]]
+key = "papers"
+title = "Council form, photos and transcripts for the licence exam"
+goal = "licence"
+state = "Not started."
+
+[[people]]
+name = "Aama"
+relation = "mother"
+note = "In Kavre. Expects a visit every second Saturday."
+
+[[people]]
+name = "Buwa"
+relation = "father"
+note = "Farms. Says little on the phone and worries about fees."
+
+[[people]]
+name = "Rita"
+relation = "classmate and closest friend"
+note = "Shares notes. In hospital for a few days in late October."
+
+[[people]]
+name = "The ward sister"
+relation = "clinical supervisor"
+note = "Signs the logbook. Strict about charting."
+
+[[people]]
+name = "Bishal"
+relation = "younger brother"
+note = "In class 10. She helps with his maths on the phone."
+
+[[routines]]
+what = "Lecture, then ward duty"
+when = "Sunday to Friday, shifts change every week"
+
+[[routines]]
+what = "Tuition class she teaches"
+when = "Sunday to Thursday, 4 to 5:30 in the afternoon"
+
+[[routines]]
+what = "Study"
+when = "After nine at night, when the room is quiet"
+
+[[routines]]
+what = "Home to Kavre"
+when = "Every second Saturday"
+
+[[events]]
+on = 2026-10-07
+what = "Pharmacology internal exam."
+
+[[events]]
+on = 2026-10-24
+what = "Rita is admitted with dengue; Anjali misses two days of study."
+
+[[events]]
+on = 2026-11-06
+what = "Last day for the council form."
+
+[[events]]
+on = 2026-11-20
+what = "Board exams begin and run for two weeks."
+
+[[events]]
+on = 2026-12-15
+what = "She has 14,000 of the 20,000; the tuition family pays half of what it owes."
+
+[[events]]
+on = 2027-01-25
+what = "Board results: passed, second division."
+
+[[events]]
+on = 2027-02-10
+what = "Leaves the rented room and moves home to Kavre to study for the licence exam."
+
+[[events]]
+on = 2027-03-28
+what = "Licence exam."
+
+[[events]]
+on = 2027-05-05
+what = "Licence result: passed. Buwa calls three relatives."
+
+[[events]]
+on = 2027-05-20
+what = "First job interview, at a private hospital; no call back."
+
+[[events]]
+on = 2027-06-18
+what = "A classmate leaves for a job abroad and asks her to apply too."
+
+[[events]]
+on = 2027-07-12
+what = "Offered a staff nurse post on contract in Lalitpur; night shifts for the first three months."
+
+[[events]]
+on = 2027-08-15
+what = "First salary. Sends 5,000 home."

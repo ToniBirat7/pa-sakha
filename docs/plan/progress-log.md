@@ -4,6 +4,32 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-04 - Day 9: two answers, and drafts for the founder to correct
+
+### The founder's answers
+
+1. The founder pasted a list of decisions and, asked, confirmed two as his own: Pillow's licence is allowed (A-52, closing Q-50), and `makeappx` builds the Store package (A-53, under A-42). He runs the Windows test hour himself; server, web and eval work goes on.
+2. MIT-CMU joined the allowlist: `tools/license-check/check_licenses.py`, its test and a line in [ADR 0014](../adr/0014-dependency-license-policy.md). Pillow itself is not installed yet: it comes in with the first code that needs it (the cleaned copy of an upload, A-48). A-51 still holds, so it reads no image.
+
+### Reference plans and persona sheets, as drafts (S6 #117, S17 #120)
+
+3. The founder asked for the four persona sheets and the 30 reference plans to be drafted in the repository for him to inspect, change and approve. Report 14 wants both written by the founder, so what was written is marked as a draft and counts for nothing until he sets `status = "approved"` on it; `approved()` returns none today.
+4. Four sheets in `evals/src/pa_sakha_evals/dogfood/sheets/`: a solo founder in Kathmandu, a final-year nursing student in Lalitpur, a trekking agency's operations manager, and a teacher whose son studies abroad. Each has a vision, four goals, four projects, people, routines, 13 events over a year, and what of it is health or money. All invented (A-15).
+5. Thirty mornings of those four people in `evals/src/pa_sakha_evals/plans/scenarios.toml` (15 in English, 13 in romanised Nepali mixed with English, 2 in Devanagari), each with a draft reference plan and a note on the judgement in it. They include four things due on one day, a list with nothing plannable, days off, a sick day, a child ill, a festival day, and a day of meetings.
+6. Tests hold every reference to the planner's own hard constraints and every scenario to its sheet. Writing them showed one case where the rule and good sense part: on the eve of a launch a chore due today leads the plan (`prabin-07`). It is left as the rule gives it, with the question put to the founder.
+7. Not checked, and said so in each file: festival dates (October 2026 is written as ordinary weeks, which Dashain would break), exam and trade calendars, and the Nepali.
+8. Not built: the S6 scorer (a pairwise judge against the reference), the other 50 scenarios, and the simulated month written from a sheet. They wait on approved references.
+
+### A test that raced the turn it watches
+
+9. The gate failed once on `test_a_turn_whose_client_leaves_still_answers`: on a loaded machine the test read the conversation before the turn, a task of its own, had stored the message. The test now waits until the turn has reached its model, by which point the message is stored. The product did not change.
+
+### End of day
+
+- Gate: `tools/check.sh` (docs, python, typescript) passed before the push.
+- Waiting on the founder: read and approve the sheets and reference plans (about two hours for the plans by report 14's estimate, less from drafts); the Windows hour and a phone run of streamed chat; the NVIDIA letter by 2026-11-01; two weeks of daily use.
+- Next: what key rotation still lacks (the old version destroyed after 30 days, the workflow that runs it, the roster, the orphan sweep), the S16 measurement for Q-51 when Groq's tokens are back, and latency read again on a rested quota.
+
 ## 2026-10-03 - Day 8: a busy API says so, a longer drain, a turn of its own
 
 ### Resume, and a fourth pasted map
