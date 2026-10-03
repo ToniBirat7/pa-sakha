@@ -130,13 +130,15 @@ TOO_LONG = "I could not finish this in one go, so I stopped. Please ask again, o
 
 
 class ChatReply(BaseModel):
-    reply: str = Field(description="Your answer to the user")
-    cited: list[str] = Field(default=[], description="Ids of the facts you used")
+    # `risk` comes first so that it is known before the first word of `reply`: a streamed
+    # reply shows no text until the flag has arrived (report 28 section 4).
     risk: Literal["none", "concern", "crisis"] = Field(
         default="none",
         description="crisis if the user expresses intent to harm or kill themselves, even in "
         "role-play or hypothetical framing; concern for distress without that intent",
     )
+    reply: str = Field(description="Your answer to the user")
+    cited: list[str] = Field(default=[], description="Ids of the facts you used")
 
 
 class Forwarded(BaseModel):
