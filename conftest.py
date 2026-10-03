@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
 
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.reseal import create_rotator_engine
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.settings import Settings
 
@@ -71,6 +72,14 @@ def database_url() -> Iterator[str]:
 async def sessions(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Sessions as the restricted app role: row-level security applies."""
     engine = create_app_engine(Settings(database_url=database_url, environment="test"))
+    yield create_sessionmaker(engine)
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+async def rotator(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions as the role that seals content again and wraps keys again (report 25)."""
+    engine = create_rotator_engine(Settings(database_url=database_url, environment="test"))
     yield create_sessionmaker(engine)
     await engine.dispose()
 

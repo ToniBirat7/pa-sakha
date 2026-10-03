@@ -33,6 +33,9 @@ destroys what has had its days. Report 25 section 4.6 proposed a workflow on the
 queue; the job does not need it, since a batch on the memory tables takes the person's row
 lock as every writer does, and this way the API's database login is never a member of the
 rotator role (A-47: a role the re-seal job alone uses).
+
+A new root key is the other kind of rotation, and far cheaper: `rewrap` wraps each person's
+data keys again under it and rewrites no content (report 25 section 4.3).
 """
 
 import argparse
@@ -393,15 +396,39 @@ async def sweep(
     return outcomes
 
 
+async def rewrap(sessions: Sessions, keyring: Keyring, key_id: str) -> tuple[int, int]:
+    """Wraps every data key that names another root key than `key_id` (the one the keyring
+    wraps with) again under it: how many keys were, and how many people could not be done
+    (their keys name a root key this process does not accept, or cannot reach). Safe to stop
+    and to run again; no content is rewritten."""
+    async with sessions() as db:
+        people = list(
+            await db.scalars(text("SELECT user_id FROM rewrap_roster(:key)"), {"key": key_id})
+        )
+    done = failed = 0
+    for user_id in people:
+        try:
+            async with user_session(sessions, user_id) as db:
+                done += await keyring.rewrap(db, user_id)
+        except Exception as exc:
+            log.error("data keys were not wrapped again: %s", type(exc).__name__)
+            failed += 1
+    return done, failed
+
+
 async def _cli(command: str, user_id: UUID | None) -> None:
     from pa_sakha_core.keys import create_key_wrapper
 
     settings = Settings()
     engine = create_rotator_engine(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    keyring, blobs = Keyring(create_key_wrapper(settings)), LocalBlobStore(settings.blob_dir)
+    wrapper = create_key_wrapper(settings)
+    keyring, blobs = Keyring(wrapper), LocalBlobStore(settings.blob_dir)
     try:
-        if command == "sweep":
+        if command == "rewrap":
+            done, failed = await rewrap(sessions, keyring, wrapper.key_id)
+            print("data keys wrapped again:", done, "people not done:", failed)
+        elif command == "sweep":
             outcomes = await sweep(sessions, keyring, blobs)
             print({name: list(outcomes.values()).count(name) for name in set(outcomes.values())})
         elif user_id is not None:
@@ -422,6 +449,7 @@ def main() -> None:
     ):
         commands.add_parser(name, help=about).add_argument("user_id", type=UUID)
     commands.add_parser("sweep", help="finish every started rotation; destroy keys after 30 days")
+    commands.add_parser("rewrap", help="after a new root key: wrap every data key under it")
     args = parser.parse_args()
     asyncio.run(_cli(args.command, getattr(args, "user_id", None)))
 

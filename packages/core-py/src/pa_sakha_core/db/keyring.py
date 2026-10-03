@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError, KeyWrapper, new_dek
@@ -77,6 +77,47 @@ class Keyring:
         latest.superseded_at = func.now()
         await session.flush()
         return version
+
+    async def rewrap(self, session: AsyncSession, user_id: UUID) -> int:
+        """Wraps the user's data keys that another root key wrapped again under this
+        process's root key; how many were. The data keys stay the same, so nothing they
+        sealed is touched (report 25 section 4.3). The old root key must be one the wrapper
+        still accepts. As in `rotate`, a wrap is opened and compared before it is stored, and
+        a row is replaced only if it still holds what was read. Needs a role that may update
+        `user_keys`."""
+        target, done = self._wrapper.key_id, 0
+        keys = await session.scalars(
+            select(UserKey).where(UserKey.user_id == user_id, UserKey.wrapper_key_id != target)
+        )
+        for key in keys.all():
+            aad = _wrap_aad(user_id, key.version)
+            if self._wrapper.remote:
+                dek = await asyncio.to_thread(
+                    self._wrapper.unwrap, key.wrapped_dek, aad=aad, key_id=key.wrapper_key_id
+                )
+                wrapped = await asyncio.to_thread(self._wrapper.wrap, dek, aad=aad)
+                again = await asyncio.to_thread(
+                    self._wrapper.unwrap, wrapped, aad=aad, key_id=target
+                )
+            else:
+                dek = self._wrapper.unwrap(key.wrapped_dek, aad=aad, key_id=key.wrapper_key_id)
+                wrapped = self._wrapper.wrap(dek, aad=aad)
+                again = self._wrapper.unwrap(wrapped, aad=aad, key_id=target)
+            if again != dek:
+                raise DecryptionError("a data key wrapped again did not unwrap to itself")
+            moved = await session.scalars(
+                update(UserKey)
+                .where(
+                    UserKey.user_id == user_id,
+                    UserKey.version == key.version,
+                    UserKey.wrapped_dek == key.wrapped_dek,
+                )
+                .values(wrapped_dek=wrapped, wrapper_key_id=target)
+                .returning(UserKey.version)
+                .execution_options(synchronize_session=False)
+            )
+            done += len(moved.all())
+        return done
 
     async def current(self, session: AsyncSession, user_id: UUID) -> tuple[int, bytes]:
         key = await session.scalar(

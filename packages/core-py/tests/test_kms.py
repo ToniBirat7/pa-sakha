@@ -5,12 +5,15 @@ import boto3
 import pytest
 from moto import mock_aws
 from mypy_boto3_kms import KMSClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.keyring import CACHE_SECONDS, Keyring
 from pa_sakha_core.db.models import UserKey
+from pa_sakha_core.db.reseal import rewrap, start
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.keys import KmsKeyWrapper, RootKeyNotConfiguredError, create_key_wrapper
 from pa_sakha_core.settings import Settings
@@ -119,3 +122,59 @@ async def test_a_new_root_key_still_reads_what_the_old_one_wrapped(
 def test_old_root_keys_come_from_a_comma_separated_setting() -> None:
     settings = Settings(_env_file=None, kms_old_key_ids="a, b")  # pyright: ignore[reportCallIssue, reportArgumentType]
     assert settings.kms_old_key_ids == ["a", "b"]
+
+
+async def test_data_keys_are_wrapped_again_under_a_new_root_key(
+    kms: tuple[KMSClient, str], sessions: Sessions, rotator: Sessions
+) -> None:
+    client, old = kms
+    new = client.create_key(Description="the next root key")["KeyMetadata"]["KeyId"]
+    before = Keyring(KmsKeyWrapper(client, old))
+    user, other = await create_account(sessions, before), await create_account(sessions, before)
+    await start(rotator, before, user)  # two versions, so two keys to wrap again
+    async with user_session(sessions, user) as db:
+        said = await append_event(db, before, user, source="app", trust="user_direct", text="hi")
+        keys = {v: await before.get(db, user, v) for v in (1, 2)}
+
+    # Told about a root key that wrapped nothing here: the people under the old one are not
+    # done, and their rows are as they were.
+    stranger = client.create_key(Description="another")["KeyMetadata"]["KeyId"]
+    lost = Keyring(KmsKeyWrapper(client, new, frozenset({stranger})))
+    _, failed = await rewrap(rotator, lost, new)
+    assert failed >= 2
+
+    after = Keyring(KmsKeyWrapper(client, new, frozenset({old})))
+    async with user_session(rotator, other) as db:  # one person at a time
+        assert await after.rewrap(db, user) == 0
+    done, _ = await rewrap(rotator, after, new)
+    assert done >= 3  # two versions of one person and one of the other
+    assert (await rewrap(rotator, after, new))[0] == 0
+
+    # A process that knows only the new root key reads everything: same data keys, and the
+    # content they sealed was not touched.
+    only_new = Keyring(KmsKeyWrapper(client, new))
+    async with user_session(sessions, user) as db:
+        assert {v: await only_new.get(db, user, v) for v in (1, 2)} == keys
+        rows = list(await db.scalars(select(UserKey).where(UserKey.user_id == user)))
+        assert {row.wrapper_key_id for row in rows} == {new}
+        assert await read_event_text(db, only_new, said) == "hi"
+
+
+async def test_a_wrap_that_does_not_open_to_the_same_key_is_never_stored(
+    kms: tuple[KMSClient, str], sessions: Sessions, rotator: Sessions
+) -> None:
+    client, old = kms
+    new = client.create_key(Description="the next root key")["KeyMetadata"]["KeyId"]
+    user = await create_account(sessions, Keyring(KmsKeyWrapper(client, old)))
+
+    class Garbled(KmsKeyWrapper):
+        def unwrap(self, wrapped: bytes, *, aad: bytes, key_id: str) -> bytes:
+            opened = super().unwrap(wrapped, aad=aad, key_id=key_id)
+            return bytes(32) if key_id == new else opened
+
+    with pytest.raises(DecryptionError, match="did not unwrap to itself"):
+        async with user_session(rotator, user) as db:
+            await Keyring(Garbled(client, new, frozenset({old}))).rewrap(db, user)
+    async with user_session(sessions, user) as db:
+        row = await db.get(UserKey, (user, 1))
+        assert row is not None and row.wrapper_key_id == old

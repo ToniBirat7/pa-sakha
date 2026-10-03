@@ -271,7 +271,10 @@ Third difference: no workflow on the memory queue.
 The job is a command of its own, `python -m pa_sakha_core.db.reseal start|finish <user id>` and `sweep`, which reads `rotation_roster()` (the ids of people with a superseded version, executable by the rotator alone) and finishes or destroys for each; one person's failure does not stop the rest.
 A batch on the memory tables takes the person's row lock as every writer does, so the queue adds nothing to safety, and the API's database login stays outside the rotator role, which is the stricter reading of A-47.
 The sweep for objects no row names is narrower than section 4.9: only objects under a version being destroyed are deleted, since a store without object ages cannot tell an orphan from an upload in flight; an orphan under the current key stays until its document or account is deleted.
-Still not built: re-wrap under a new root key (4.3), an S3 store with its versioning rules, the scheduled run of `sweep` in deployment, the rotation drill, the ADR and the compromise-recovery page (section 7, items 7 to 9).
+Re-wrap (4.3) was built the same day (migration 0035): `Keyring.rewrap` unwraps each of a person's data keys with the root key its row names and wraps it under the current one, opens the new wrap and compares before storing, and replaces the row only if it still holds what was read; `python -m pa_sakha_core.db.reseal rewrap` does it for everyone `rewrap_roster(key_id)` lists.
+It uses unwrap and wrap, not `ReEncrypt`, so the wrapper keeps its two operations; it acts on rows that name another key id, not on the age of a wrap inside one KMS key.
+The local wrapper was not given a second root key: the tests use two KMS keys in `moto`, which answers the question in section 8 for `Encrypt` and `Decrypt` with two keys (`ReEncrypt` was not tried).
+Still not built: an S3 store with its versioning rules, the scheduled run of `sweep` in deployment, the rotation drill, the ADR and the compromise-recovery page (section 7, items 8 and 9).
 Not measured: `verify` and `destroy` on a large account (each opens every row once).
 
 ### 4.5 Reads while two versions coexist

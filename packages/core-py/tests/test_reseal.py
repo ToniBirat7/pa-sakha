@@ -1,7 +1,6 @@
 """A person's content sealed again under a new data key (report 25 sections 4 and 5)."""
 
 import os
-from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid7
@@ -27,7 +26,6 @@ from pa_sakha_core.db.models import AuditEntry, Item, UserKey
 from pa_sakha_core.db.reseal import (
     ORDER,
     REBUILT,
-    create_rotator_engine,
     destroy,
     finish,
     remaining,
@@ -39,7 +37,7 @@ from pa_sakha_core.db.reseal import (
     verify,
 )
 from pa_sakha_core.db.sealed import SEALED, Sealed
-from pa_sakha_core.db.session import create_sessionmaker, user_session
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import (
     LocalBlobStore,
     blob_prefix,
@@ -52,17 +50,9 @@ from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.rights import export
-from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
 SAID = "Sita didi's birthday is 12 October. Ram lives in Pokhara. Call Ram tomorrow."
-
-
-@pytest.fixture
-async def rotator(database_url: str) -> AsyncIterator[Sessions]:
-    engine = create_rotator_engine(Settings(database_url=database_url, environment="test"))
-    yield create_sessionmaker(engine)
-    await engine.dispose()
 
 
 def _fact(subject: str, predicate: str, value: str, event: UUID) -> Candidate:
@@ -255,7 +245,7 @@ async def test_only_content_can_be_changed_and_only_by_the_rotator(
         (rotator, "UPDATE audit_log SET tool = 'other'"),
         (rotator, "DELETE FROM audit_log"),
         (rotator, "SELECT tool FROM audit_log"),
-        (rotator, "UPDATE user_keys SET wrapped_dek = wrapped_dek"),
+        (rotator, "UPDATE user_keys SET version = 9"),
     ):
         with pytest.raises(ProgrammingError, match="permission denied"):
             async with user_session(role, user) as db:

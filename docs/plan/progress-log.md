@@ -32,7 +32,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 13. The rotator may now delete key versions, and a restrictive policy holds it to versions that are superseded and marked: it cannot delete a current key (tested by letting it try at each stage).
 14. The job is a command, not a workflow in the API: `python -m pa_sakha_core.db.reseal start|finish <user id>` and `sweep`, which reads `rotation_roster()` and finishes or destroys for each person; an account deleted meanwhile is passed over and one failure does not stop the rest. The API's database login stays outside the rotator role. Run once against the local database (no rotation open, empty result).
 15. Q-52 for the founder: whether a rotation is recorded where the person can see it, and who may start one.
-16. Still to build for keys: re-wrap under a new root key, the schedule of `sweep` in deployment, the ADR and the page on what to do after a compromise. Not measured: the check on a large account.
+16. Re-wrap under a new root key (report 25 section 4.3, migration 0035): `Keyring.rewrap` and the `rewrap` command wrap each data key again under the current root key and rewrite no content. Tested with two KMS keys: a process that knows only the new key then reads everything, a process not told of the old key leaves the rows as they were, and a wrap that does not open to the same key is never stored.
+17. Still to build for keys: the schedule of `sweep` in deployment, the ADR and the page on what to do after a compromise. Not measured: the check on a large account.
+18. A mistake of this session, caught before any commit: a formatter run over the whole repository rewrote two research reports and the cost model, which the gate does not format. They were restored from the last commit; the formatter is run on the gate's paths only.
 
 ### End of day
 
