@@ -1709,6 +1709,47 @@
         "title": "StoredOut",
         "type": "object"
       },
+      "StreamedTurnIn": {
+        "properties": {
+          "forwarded": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pasted or forwarded content, untrusted",
+            "title": "Forwarded"
+          },
+          "id": {
+            "description": "Made by the client for this message. When the stream is lost, sending the message again under this id to /v1/chat returns the reply and starts no second turn",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "timezone": {
+            "description": "IANA time zone of the device",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "timezone",
+          "id"
+        ],
+        "title": "StreamedTurnIn",
+        "type": "object"
+      },
       "TokenIn": {
         "properties": {
           "code": {
@@ -2645,6 +2686,61 @@
           }
         },
         "summary": "Chat",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/v1/chat/stream": {
+      "post": {
+        "operationId": "chat_stream_v1_chat_stream_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreamedTurnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Server-sent events: `done` with a TurnOut as its data when the turn has ended, or `failed`. The turn runs to its end when the client leaves."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chat Stream",
         "tags": [
           "chat"
         ]

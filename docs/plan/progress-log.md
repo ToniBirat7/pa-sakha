@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-10-03 - Day 8: a busy API says so, a longer drain
+## 2026-10-03 - Day 8: a busy API says so, a longer drain, a turn of its own
 
 ### Resume, and a fourth pasted map
 
@@ -31,6 +31,21 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 9. The plain request path was rearranged to share that code and behaves as before (the 23 earlier key tests pass unchanged, three new ones cover the stream). No turn streams yet.
 10. Left for streamed turns, in order: the turn as a task of its own that the stream only watches; the crisis flag known before any text is shown; memory handles rendered in what is streamed; the clients. The second changes what the model is asked for, so it goes through the eval gate.
 11. Gated live on the areas suite, one trial at a time. The first trial failed: 0.799 against 0.924 (run 20261003T154145Z). It was the same model, the same eight requests and the same 7,952 input tokens as the baseline, and one request of the eight came back with 1 of its 18 labels right; the other seven scored 114 of 126 (0.905). The second trial passed: 0.938, romanised Nepali 0.917, no regression (run 20261003T154316Z). So the failure was one answer from the model and not the change, and it is also a finding: a batch of 18 labels can go wrong whole. Pooled, the two trials give 250 of 288 (0.868). What the labeller does with a batch like that is open; nothing checks it today.
+
+### The turn as a task the stream watches (P8, #125)
+
+12. `POST /v1/chat/stream` starts the turn as a task of its own and answers with server-sent events (`pa_sakha_api.turns`): `done` carrying what `POST /v1/chat` returns, or `failed`, and a comment line every 15 s so a proxy does not cut a quiet connection. The message id is required there. No text is streamed yet, so nothing is shown before the crisis flag is known.
+13. A client that leaves does not stop the turn: the stream waits with `asyncio.wait`, which does not cancel what it waits for. The reply is stored as always, and the client reads it by sending the same id to `POST /v1/chat` (ADR 0030); while the turn still runs that returns "still answering". A stop waits for the turns under way before it closes the database.
+14. A turn that breaks is logged by its error's type, its stream says `failed`, and the message stays without a reply for the sweep to find.
+15. No sequence numbers and no way to join a stream again: a second connection may reach another process, so the stored reply is the one fallback, and it already exists.
+16. Verified: three API tests (the stream ends with what the plain request returns and the same id starts no second turn; a raw ASGI client that disconnects once the stream is open, after which the model answers and the reply is stored; a broken turn). No client uses the route yet.
+17. The founder pasted the other assistant's account of the day. It matches the log except for these, none of which is recorded as a decision:
+    1. It names Tesseract or Surya as the second reader. The plan names no engine, and any choice goes through the license policy (ADR 0014) first.
+    2. "30 reference plans across 4 persona sheets" joins two separate asks: 30 reference plans (S6) and four persona sheets (S17).
+    3. It says the crisis check must run before the stream. The rules check already runs before any model is asked. What is missing is the model's own flag, which today arrives after the reply text.
+    4. It shows memory handles as fact ids turned into fact text. The handles are those of forwarded content the model may not read (`$q1.subject`); fact ids are citations and are not replaced in the text.
+    5. It gives the cause of the bad areas batch as a failure on the first item carrying through the list. The cause is not known; only the outcome was seen.
+    6. It says Docker and systemd allow 120 s on a stop. That is the most ECS allows; the stack sets it in its compose file.
 
 ## 2026-10-02 - Day 7: the fourth replan, requests counted, dates looked up
 

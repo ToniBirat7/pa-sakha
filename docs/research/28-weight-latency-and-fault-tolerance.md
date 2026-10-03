@@ -132,7 +132,7 @@ Not recommended: more than one worker per container ([FastAPI, containers](https
 
 What it means for this codebase (my reading, code named):
 
-1. The turn must run as its own task that the stream only watches, with the stored reply as the fallback when the stream is lost; the client id lookup of ADR 0030 already gives that fallback.
+1. The turn must run as its own task that the stream only watches, with the stored reply as the fallback when the stream is lost; the client id lookup of ADR 0030 already gives that fallback. Built 2026-10-03: `POST /v1/chat/stream` starts the turn as a task and watches it; a client that leaves does not stop it.
 2. `ChatReply` has `reply` before `risk`, so streamed text would be shown before the crisis flag is known; the order must change, or text is held until the flag has arrived.
 3. Memory handles are rendered at the end of the turn; streamed text would show them raw.
 4. Groq's strict output can be neither streamed nor combined with tools ([report 19 section 3.5](19-agent-state-and-production.md)), so the intimate route streams plain text or not at all.

@@ -30,6 +30,7 @@ from pa_sakha_api.routes import (
     rituals,
     webhooks,
 )
+from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
@@ -104,6 +105,7 @@ def create_app(
             router = Router(registry, settings, provider_builder(settings))
             llm = LlmRuntime(router, app.state.sessions, tracer_provider, app.state.keyring)
         app.state.runtime = llm
+        app.state.turns = Turns()
         if run_workflows:
             deps = workflows.Deps(
                 llm,
@@ -117,6 +119,7 @@ def create_app(
         try:
             yield
         finally:
+            await app.state.turns.finish()  # a turn whose client left still stores its reply
             if run_workflows:
                 workflows.stop()
             await http.aclose()

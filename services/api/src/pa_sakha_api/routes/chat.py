@@ -6,12 +6,14 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
 from pa_sakha_api.routes.approvals import ActionCard
+from pa_sakha_api.turns import Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import history, take_turn
 from pa_sakha_core.db.session import user_session
@@ -40,6 +42,13 @@ class TurnIn(BaseModel):
         except ZoneInfoNotFoundError, ValueError:
             raise ValueError("unknown time zone") from None
         return value
+
+
+class StreamedTurnIn(TurnIn):
+    id: UUID = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        description="Made by the client for this message. When the stream is lost, sending "
+        "the message again under this id to /v1/chat returns the reply and starts no second turn"
+    )
 
 
 class CitationOut(BaseModel):
@@ -119,6 +128,40 @@ async def chat(
         principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
         client_id=body.id,
     )  # fmt: skip
+
+
+@router.post(
+    "/v1/chat/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {}},
+            "description": "Server-sent events: `done` with a TurnOut as its data when the "
+            "turn has ended, or `failed`. The turn runs to its end when the client leaves.",
+        }
+    },
+)
+async def chat_stream(
+    body: StreamedTurnIn,
+    request: Request,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    runtime: RuntimeDep,
+) -> StreamingResponse:
+    turns: Turns = request.app.state.turns
+    turn = turns.start(
+        run_turn(
+            principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+            client_id=body.id,
+        )
+    )  # fmt: skip
+    return StreamingResponse(
+        watch(turn),
+        media_type="text/event-stream",
+        # no-transform and the nginx header: a proxy must pass each event on as it comes
+        headers={"cache-control": "no-store, no-transform", "x-accel-buffering": "no"},
+    )
 
 
 @router.get("/v1/chat")

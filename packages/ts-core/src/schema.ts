@@ -241,6 +241,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat Stream */
+        post: operations["chat_stream_v1_chat_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors": {
         parameters: {
             query?: never;
@@ -1653,6 +1670,27 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** StreamedTurnIn */
+        StreamedTurnIn: {
+            /**
+             * Forwarded
+             * @description Pasted or forwarded content, untrusted
+             */
+            forwarded?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             * @description Made by the client for this message. When the stream is lost, sending the message again under this id to /v1/chat returns the reply and starts no second turn
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * Timezone
+             * @description IANA time zone of the device
+             */
+            timezone: string;
+        };
         /** TokenIn */
         TokenIn: {
             /** Code */
@@ -2185,6 +2223,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_stream_v1_chat_stream_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StreamedTurnIn"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events: `done` with a TurnOut as its data when the turn has ended, or `failed`. The turn runs to its end when the client leaves. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description Validation Error */
