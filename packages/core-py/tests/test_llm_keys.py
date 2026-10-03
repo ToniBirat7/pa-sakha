@@ -37,6 +37,7 @@ from pa_sakha_core.llm.registry import TierConfig, load_registry
 from pa_sakha_core.llm.router import (
     MissingApiKeyError,
     Router,
+    Steady,
     TrainingOnlyError,
     api_keys,
     provider_builder,
@@ -362,8 +363,9 @@ def test_intimate_turns_reach_only_groq_with_zdr_never_a_training_endpoint() -> 
 def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
     settings = _settings(groq_api_keys="g1,g2", gemini_api_keys="k1")  # none for Cerebras
     model = Router(FREE, settings, provider_builder(settings)).model("fast", intimate=False)
-    assert isinstance(model, FallbackModel)
-    assert [m.model_name for m in model.models] == ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+    chain = cast(Steady, model).wrapped
+    assert isinstance(chain, FallbackModel)
+    assert [m.model_name for m in chain.models] == ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
     bare = _settings(groq_api_keys=[])
     with pytest.raises(MissingApiKeyError):
         Router(FREE, bare, provider_builder(bare)).model("fast", intimate=False)

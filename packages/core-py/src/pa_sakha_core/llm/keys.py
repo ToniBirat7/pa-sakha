@@ -18,7 +18,7 @@ rest is the probe that wakes it or sends it back to rest.
 import asyncio
 import re
 import time
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse, ModelResponseStreamEvent
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
@@ -182,6 +182,34 @@ class KeyPool:
         return self._closed_until > self._clock()
 
 
+class Watched:
+    """A stream that remembers the error it broke with. A provider can fail after its stream
+    has opened (Groq reports a tool call it could not make as the stream's last event); the
+    error is raised to whoever reads the stream and never passes back through the model that
+    opened it, so without this the attempt would be recorded as answered."""
+
+    def __init__(self, stream: StreamedResponse) -> None:
+        self._stream = stream
+        self._events: AsyncIterator[ModelResponseStreamEvent] | None = None
+        self.broke: Exception | None = None
+
+    def __aiter__(self) -> AsyncIterator[ModelResponseStreamEvent]:
+        if self._events is None:
+            self._events = self._read()
+        return self._events
+
+    async def _read(self) -> AsyncIterator[ModelResponseStreamEvent]:
+        try:
+            async for event in self._stream:
+                yield event
+        except Exception as exc:
+            self.broke = exc
+            raise
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
 class RotatingModel(WrapperModel):
     """One model per key behind a pool; requests go to the next key that is not resting. The
     router wraps every endpoint in one, even with a single key, so every endpoint fails over
@@ -254,14 +282,18 @@ class RotatingModel(WrapperModel):
                         continue
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
+                    watched = Watched(stream)
                     try:
-                        yield stream
+                        yield cast(StreamedResponse, watched)
                     except ModelHTTPError as exc:
                         self._refused(key, exc, started)
                         raise
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
-                    self._answered(key, stream.usage, started)
+                    if watched.broke is None:
+                        self._answered(key, stream.usage, started)
+                    else:  # it broke while it was read, and its reader went on without it
+                        self._broke(key, watched.broke, started)
                     return
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
@@ -283,6 +315,20 @@ class RotatingModel(WrapperModel):
         if seconds is None:
             raise exc
         self.pool.rest(key, seconds)
+
+    def _broke(self, key: int, exc: Exception, started: float) -> None:
+        """A stream that failed after it opened: an error the provider sent as an event counts
+        as its answer, anything else as no answer at all."""
+        body: object = getattr(exc, "body", None)
+        inside = (
+            cast(dict[str, object], body).get("status_code") if isinstance(body, dict) else None
+        )
+        status = getattr(exc, "status_code", None) or inside
+        if isinstance(status, int):
+            _note(Attempt(self.endpoint, key, status, _ms(started)))
+            self.pool.answered()
+        else:
+            self._silent(key, exc, started)
 
     def _silent(self, key: int, exc: Exception, started: float) -> ModelAPIError:
         """No answer at all: a bare transport error from one SDK, the library's own error

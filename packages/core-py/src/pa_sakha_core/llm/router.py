@@ -1,11 +1,21 @@
-from collections.abc import Callable
+import logging
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import httpx2
 from openai import AsyncOpenAI
-from pydantic_ai.models import Model
+from pydantic_ai import RunContext
+from pydantic_ai.messages import ModelMessage, ModelResponseStreamEvent
+from pydantic_ai.models import (
+    CompletedStreamedResponse,
+    Model,
+    ModelRequestParameters,
+    StreamedResponse,
+)
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
@@ -183,6 +193,69 @@ def provider_builder(settings: Settings) -> ModelBuilder:
     return build
 
 
+log = logging.getLogger(__name__)
+
+
+class Mended:
+    """A stream that, when it breaks while it is read, is replaced by the answer to the same
+    request made again without streaming. What was already passed on is followed by the whole
+    of the new answer from its start, and a listener withdraws what it showed."""
+
+    def __init__(
+        self, stream: StreamedResponse, again: Callable[[], Awaitable[StreamedResponse]]
+    ) -> None:
+        self._stream, self._again = stream, again
+        self._events: AsyncIterator[ModelResponseStreamEvent] | None = None
+
+    def __aiter__(self) -> AsyncIterator[ModelResponseStreamEvent]:
+        if self._events is None:
+            self._events = self._read()
+        return self._events
+
+    async def _read(self) -> AsyncIterator[ModelResponseStreamEvent]:
+        try:
+            async for event in self._stream:
+                yield event
+            return
+        except Exception as exc:
+            if self._stream.cancelled:
+                raise
+            log.warning("a stream broke while it was read: %s", type(exc).__name__)
+        self._stream = await self._again()
+        async for event in self._stream:
+            yield event
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+class Steady(WrapperModel):
+    """A chain whose streamed request survives a stream that breaks after it has opened. A
+    chain moves to its next endpoint only while a stream is being opened; an error that
+    arrives later (a provider that reports a failed tool call at the end of its stream)
+    would end the turn. Here the request is made again without streaming, which has the
+    chain's whole failover, and its answer is passed on as the rest of the stream."""
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        async def again() -> StreamedResponse:
+            whole = await self.wrapped.request(messages, model_settings, model_request_parameters)
+            return CompletedStreamedResponse(
+                whole, model_request_parameters=model_request_parameters, replay_events=True
+            )
+
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield cast(StreamedResponse, Mended(stream, again))
+
+
 class Router:
     """Turns a tier into a model with fallbacks; intimate turns see only ZDR endpoints."""
 
@@ -219,4 +292,4 @@ class Router:
                 missing = exc
         if not models:
             raise missing or MissingApiKeyError(f"tier {tier} has no endpoint")
-        return models[0] if len(models) == 1 else FallbackModel(*models)
+        return Steady(models[0] if len(models) == 1 else FallbackModel(*models))

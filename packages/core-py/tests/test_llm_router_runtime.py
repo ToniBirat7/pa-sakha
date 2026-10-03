@@ -1,14 +1,22 @@
-from collections.abc import Callable
+import json
+from collections.abc import AsyncIterable, AsyncIterator, Callable
 from decimal import Decimal
+from typing import Any, ClassVar, cast
 
 import pytest
-from pydantic import SecretStr
-from pydantic_ai import Agent
+from pydantic import BaseModel, SecretStr
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    ModelMessage,
+    ModelResponse,
+    PartStartEvent,
+    ToolCallPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import select
@@ -19,8 +27,15 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT, TurnRoute
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt, KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
-from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router, provider_builder
+from pa_sakha_core.llm.router import (
+    MissingApiKeyError,
+    NoZdrRouteError,
+    Router,
+    Steady,
+    provider_builder,
+)
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     LlmRuntime,
@@ -61,7 +76,68 @@ async def _ledger(sessions: Sessions, user_id: object) -> list[ModelCall]:
 def test_tiers_build_fallback_chains_in_registry_order() -> None:
     router = Router(REGISTRY, _settings(), _builder())
     assert router.chain("agent", intimate=False) == ["sonnet5", "gpt6_sol"]
-    assert isinstance(router.model("fast", intimate=False), FallbackModel)
+    chain = cast(Steady, router.model("fast", intimate=False)).wrapped
+    assert isinstance(chain, FallbackModel)
+
+
+class Reply(BaseModel):
+    reply: str
+
+
+class SentAsAnEvent(Exception):
+    """What a provider's SDK raises for an error that arrives as an event of the stream."""
+
+    body: ClassVar[dict[str, object]] = {"code": "tool_use_failed", "status_code": 400}
+
+
+async def test_a_stream_that_breaks_after_it_opened_is_answered_by_the_chain() -> None:
+    first, second = (REGISTRY.endpoints[name].model for name in REGISTRY.tiers["fast"].chain[:2])
+    asked: list[tuple[str, str]] = []
+
+    def one(endpoint: Endpoint) -> Model:
+        def whole(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            asked.append((endpoint.model, "whole"))
+            if endpoint.model == first:  # asked whole, the provider says so with a status
+                raise ModelHTTPError(400, first, "tool_use_failed")
+            said = {"reply": f"from {endpoint.model}"}
+            return ModelResponse([ToolCallPart(info.output_tools[0].name, said)])
+
+        async def stream(
+            messages: list[ModelMessage], info: AgentInfo
+        ) -> AsyncIterator[DeltaToolCalls]:
+            del messages
+            asked.append((endpoint.model, "stream"))
+            yield {0: DeltaToolCall(name=info.output_tools[0].name, tool_call_id="call")}
+            yield {0: DeltaToolCall(json_args='{"reply": "from the fi')}
+            raise SentAsAnEvent("Tool choice is required, but model did not call a tool")
+
+        return FunctionModel(whole, stream_function=stream, model_name=endpoint.model)
+
+    def build(endpoint: Endpoint) -> Model:
+        return RotatingModel([one(endpoint)], KeyPool(1), endpoint.model)
+
+    written: list[str] = []
+
+    async def listen(ctx: RunContext[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+        del ctx
+        async for event in events:
+            if isinstance(event, PartStartEvent) and isinstance(event.part, ToolCallPart):
+                written.append(event.part.args_as_json_str())
+
+    model = Router(REGISTRY, _settings(), build).model("fast", intimate=False)
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        run = await Agent(output_type=Reply).run("hi", model=model, event_stream_handler=listen)
+    finally:
+        ATTEMPTS.reset(collecting)
+    assert run.output.reply == f"from {second}"
+    assert asked == [(first, "stream"), (first, "whole"), (second, "whole")]
+    # The listener gets the new answer whole, from its start, after what the broken one sent.
+    assert json.loads(written[-1]) == {"reply": f"from {second}"}
+    # The broken stream is on record as the error it was, not as an answer.
+    assert [(a.endpoint, a.status) for a in attempts] == [(first, 400), (second, 200), (first, 400)]
 
 
 def test_intimate_turns_fail_closed_without_a_zdr_endpoint() -> None:
