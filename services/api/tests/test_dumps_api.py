@@ -347,7 +347,10 @@ async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> N
 async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
     headers = await dumps.api.adult("user_swept")
     local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
-    morning = (local - timedelta(minutes=2)).time().replace(microsecond=0)
+    # Two minutes ago, but not before midnight: in the day's first two minutes that would be
+    # a time late in the evening, and no ritual would be due.
+    start_of_day = local.replace(hour=0, minute=0, second=0)
+    morning = max(local - timedelta(minutes=2), start_of_day).time().replace(microsecond=0)
     evening = (local + timedelta(hours=6)).time().replace(microsecond=0)
     settings = {
         "timezone": KTM,
