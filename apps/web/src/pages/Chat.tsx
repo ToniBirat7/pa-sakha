@@ -1,7 +1,7 @@
-import { awaitsReply, keepLooking, STILL_COMING } from '@pa-sakha/ts-core'
+import { awaitsReply, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { ApiError, api, errorText, must, type Schemas, sendOnce, zone } from '../api'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
@@ -29,6 +29,10 @@ export function Chat() {
   const [asked, setAsked] = useState<Asked[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // The message on its way and the reply as far as it has been written: shown until the
+  // conversation is read again, which has both.
+  const [sent, setSent] = useState('')
+  const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Citation[]>([])
@@ -64,10 +68,10 @@ export function Chat() {
     if (waiting && inFront) return keepLooking(load)
   }, [waiting, inFront, load])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes or the reply grows
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
-  }, [messages])
+  }, [messages, sent, writing])
 
   const shown = async (turn: Turn | null | undefined) => {
     if (turn?.disclosure) setDisclosure(turn.disclosure)
@@ -95,16 +99,24 @@ export function Chat() {
     if (!said || busy) return
     setBusy(true)
     setError('')
+    setSent(said)
+    setText('')
     try {
-      // A dropped connection sends the same id again, so it is still one message.
-      const turn = await sendOnce((id) =>
-        must(api.POST('/v1/chat', { body: { text: said, timezone: zone, id } })),
-      )
+      // A dropped connection sends the same id again, so it is still one message. A turn
+      // that broke returns nothing: its message is kept, and the page looks for the answer.
+      const turn = await sendOnce(async (id) => {
+        const body = { text: said, timezone: zone, id }
+        const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
+        if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
+        return watchTurn(stream, setWriting)
+      })
       await shown(turn)
-      setText('')
     } catch (e) {
       setError(errorText(e))
+      setText(said)
     } finally {
+      setSent('')
+      setWriting('')
       setBusy(false)
     }
   }
@@ -165,6 +177,19 @@ export function Chat() {
             ) : null}
           </li>
         ))}
+        {/* Reading the conversation while the turn runs already brings the message back. */}
+        {sent && !(last?.role === 'user' && last.text === sent) ? (
+          <li className="chat-bubble chat-user">
+            <span className="app-visually-hidden">You: </span>
+            <p>{sent}</p>
+          </li>
+        ) : null}
+        {writing ? (
+          <li className="chat-bubble chat-sakha">
+            <span className="app-visually-hidden">Sakha: </span>
+            <p>{writing}</p>
+          </li>
+        ) : null}
       </ol>
       {waiting && last?.role === 'user' ? (
         <p className="ps-muted ps-small">{STILL_COMING}</p>

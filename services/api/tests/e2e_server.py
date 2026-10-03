@@ -9,6 +9,7 @@ sign-in page that trusts whatever email it is given.
 """
 
 import argparse
+import asyncio
 import html
 import os
 import re
@@ -16,6 +17,7 @@ import signal
 import sys
 import tempfile
 import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -36,7 +38,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from pydantic_ai.models import Model
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from sqlalchemy import create_engine, make_url, text
 from workos_fake import FakeWorkos
 
@@ -66,6 +68,9 @@ REPLY = "Start with the first thing on your list; I will keep the rest in mind."
 BUSY, BUSY_FOR = "(all models busy)", 3.0
 LATE_REPLY = "Sorry for the wait: start with the first thing on your list."
 _busy_since: dict[str, float] = {}
+# A chat message containing SLOWLY gets its reply written up to the "; " in it, then the rest
+# after SLOW_FOR seconds: long enough for a browser test to see the half written reply.
+SLOWLY, SLOW_FOR = "(slowly)", 2.0
 
 
 # A chat message containing UNCLEAR makes the fake model ask instead of answering (ADR 0028);
@@ -140,11 +145,27 @@ def build(endpoint: Endpoint) -> Model:
         if UNCLEAR in said and info.function_tools and not returned:
             return ModelResponse(parts=[ToolCallPart("ask_user", ASKS)], model_name=endpoint.model)
         output = answer(messages, info)
+        if "reply" in output:
+            output = {"risk": "none", **output}  # the flag first: no text is shown before it
         return ModelResponse(
             parts=[ToolCallPart(info.output_tools[0].name, output)], model_name=endpoint.model
         )
 
-    return FunctionModel(respond, model_name=endpoint.model)
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[DeltaToolCalls]:
+        """The same answer in two pieces, as a streamed chat turn gets it."""
+        call = respond(messages, info).parts[0]
+        assert isinstance(call, ToolCallPart)
+        written = call.args_as_json_str()
+        cut = written.find("; ") + 2 or len(written) // 2
+        yield {0: DeltaToolCall(name=call.tool_name, tool_call_id="call")}
+        yield {0: DeltaToolCall(json_args=written[:cut])}
+        if SLOWLY in _prompt(messages).rsplit("The user says:\n", 1)[-1]:
+            await asyncio.sleep(SLOW_FOR)
+        yield {0: DeltaToolCall(json_args=written[cut:])}
+
+    return FunctionModel(respond, stream_function=stream, model_name=endpoint.model)
 
 
 class E2eWorkos(FakeWorkos):

@@ -149,6 +149,24 @@ test('a message held while every model is busy is answered on the page later', a
   await expect(log.getByText(/Sorry for the wait/)).toBeVisible()
 })
 
+test('a reply shows while it is being written', async ({ page }) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Chat' }).click()
+  await page.getByLabel('Message').fill('What should I do first? (slowly)')
+  await page.getByLabel('Message').press('Enter')
+  const log = page.getByRole('list', { name: 'Conversation' })
+  // The person's own message at once, then the reply as far as the model has written it.
+  await expect(log.getByText('What should I do first? (slowly)')).toBeVisible()
+  await expect(page.getByLabel('Message')).toHaveValue('')
+  await expect(
+    log.getByText('Start with the first thing on your list;', { exact: true }),
+  ).toBeVisible()
+  await expect(log.getByText(/I will keep the rest in mind\.$/)).toBeVisible()
+  // The stored conversation has replaced both: the morning greeting, the message, the reply.
+  await expect(log.getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible()
+})
+
 test('a link is kept as the page a visitor reads', async ({ page }) => {
   await newUser(page)
   const link = page.getByLabel('A link to keep')
