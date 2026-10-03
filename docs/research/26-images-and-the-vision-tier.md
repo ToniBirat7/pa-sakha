@@ -570,3 +570,39 @@ A second reader as the digit check, from the same saved readings (no new request
 - So the second reading of section 3.4 need not be classical OCR: a second model is a measured alternative, at the cost of one more request per page and a question to the person for about a third of the digit fields on a Devanagari page.
 - Models do share some misreadings (one customer id came back identically wrong from two of them), so agreement lowers the risk and does not remove it; confirmation by the person stays for money and dates.
 - Small numbers, one trial each; the OCR route of section 3.4 is still unmeasured and Tesseract's Nepali data is not installed on this machine.
+
+## Addendum (2026-10-03): the second reader and the hidden-text filter, with no OCR engine
+
+[A-51](../plan/open-questions.md) left two things open: which model reads second, and what replaces the OCR boxes as the filter for text a person would not notice.
+A research pass read the providers' pages; the claims marked "reread" were opened again by hand the same day, the rest stand on the first reading only.
+
+### The second reader
+
+- Reread: Groq serves one model that takes images, `qwen/qwen3.8-27b`: "Maximum allowed size for a request containing an image URL as input is 20MB", "You can process a maximum of 3 images", "Each image counts as 2048 input tokens" ([Groq, vision](https://console.groq.com/docs/vision)).
+  At 200,000 tokens a day for the organization that is under a hundred pages a day.
+- Not reread: Anthropic's small model takes images up to 8000 by 8000 px and downscales to a 1568 px long edge ([Anthropic, vision](https://platform.claude.com/docs/en/build-with-claude/vision)); OpenAI's small models take images and document a low-detail setting that fits the image within 512 by 512 px ([OpenAI, images and vision](https://developers.openai.com/api/docs/guides/images-vision)); Mistral's free mode trains on what it gets unless opted out ([Mistral help](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training)); Cerebras lists no model with image input ([Cerebras, models](https://inference-docs.cerebras.ai/models/overview)).
+- No source measures any candidate on Devanagari digits, Nepali receipts or Bikram Sambat dates. The only digit evidence is the addendum above, where Groq's model was not one of the readers.
+- NVIDIA's DiffusionGemma, the best measured partner above, cannot serve the app under its trial terms (A-49).
+
+My reading: Groq's Qwen is the second reader to measure first.
+It is the only reader outside Google that is free, does not train, has zero retention switched on, and is already in the registry.
+Its weak points are the daily token cap and that the pair Flash-Lite with Qwen has never been measured; a paid small model from Anthropic is the next candidate if the pair agrees wrongly too often.
+Whether Groq's zero retention covers images is not stated on its data page and is a question for Groq.
+
+### Text a person would not notice
+
+- Reread: "very small fonts (6px) yielding near-zero ASR while mid-range fonts achieve peak effectiveness", "Heavy degradations ... reduce ASR by 34-96%", and "model-specific robustness patterns preclude one-size-fits-all defenses" ([Balakrishnan, Mendapara and Garg, Reading Between the Pixels](https://arxiv.org/abs/2604.12371)). The paper proposes no defence.
+- Not reread, from the body of the same paper: low-contrast text succeeded far more often against the Qwen and Mistral models than against GPT-4o and Claude. If it holds, the reader that follows faint text most is the one this plan would use second.
+- Reread: an image can be made so that scaling it down reveals text the full-size picture does not show. The advice is "we recommend not using image downscaling and simply limiting the upload dimensions", "the end user should always be provided with a preview of the input that the model is actually seeing", and "text within an image, should not be able to initiate sensitive tool calls without explicit user confirmation" ([Trail of Bits](https://blog.trailofbits.com/2025/08/21/weaponizing-image-scaling-against-production-ai-systems/)).
+- Reread: Gemini has a request setting for how finely an image is read, 280, 560, 1120 or 2240 tokens an image, the default being 1120 ([Gemini API, media resolution](https://ai.google.dev/gemini-api/docs/media-resolution)). Groq counts a flat 2,048 tokens and documents no such setting.
+
+My reading, none of it measured:
+
+1. What already holds does most of the work: an image's text is someone else's words, read only by the quarantined reader into typed fields, and nothing it says can start an action without the person's approval (ADR 0010, ADR 0030). The Trail of Bits advice is that design.
+2. Small text, with model calls only: read the page a second time at Gemini's low setting. A field present at the default and absent at low was small on the page; mark it for the person. This costs one cheap request and catches nothing that is large and faint.
+3. Faint text has no filter that needs only model calls. What is left is two readers (a field only one returns is not confirmed) and the person confirming amounts and dates.
+4. Limiting upload dimensions needs no library: width and height are in the first bytes of a PNG or JPEG and can be read in plain Python.
+5. Everything else (measuring contrast, one fixed downscale, re-encoding to drop metadata) needs pixels, so it waits on Q-50 or is done on the phone or in the browser before upload.
+
+To measure in S16: how often Flash-Lite and Qwen agree on a wrong digit; how often each reader returns a planted field at the default and at the low setting, for tiny and for faint text; what the low reading costs in digit accuracy.
+
