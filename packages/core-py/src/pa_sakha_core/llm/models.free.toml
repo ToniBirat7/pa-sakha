@@ -36,6 +36,7 @@ model = "gemini-3.5-flash-lite"
 price = { input = "0", output = "0" }
 context_window = 1_048_576
 timeout_s = 90
+streams_text = true  # 6 pieces from 1.2 s of 1.5 s on 2026-10-03; a tool-call reply came whole
 zdr = false
 trains = true
 retention_days = 55
@@ -64,6 +65,7 @@ model = "qwen/qwen3.8-27b"
 price = { input = "0", output = "0" }
 context_window = 131_072
 timeout_s = 60
+streams_text = true  # 65 pieces from 0.4 s of 0.5 s on 2026-10-03; a tool-call reply came whole
 zdr = true
 retention_days = 0
 limits = { rpm = 30, rpd = 1000, tpm = 8000, tpd = 200000 }

@@ -223,7 +223,9 @@ class LlmRuntime:
             try:
                 result = await agent.run(
                     prompt,
-                    model=self.router.model(tier, intimate=intimate),
+                    model=self.router.model(
+                        tier, intimate=intimate, streamed=on_events is not None
+                    ),
                     capabilities=[Hooks(after_model_request=meter)],
                     event_stream_handler=on_events,
                     usage_limits=UsageLimits(

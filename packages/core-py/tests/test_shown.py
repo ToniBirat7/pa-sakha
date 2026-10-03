@@ -17,7 +17,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
@@ -43,6 +43,7 @@ def test_text_waits_for_the_risk_flag() -> None:
     assert showable('{"reply": "Start with the report.", "risk": "con', same) == ""
     assert showable('{"reply": "Start with the report.", "risk": "none"', same) != ""
     assert showable("not json", same) == "" and showable('["risk"]', same) == ""
+    assert showable('```json\n{"risk": "none", "reply": "Start', same) == "Start"
 
 
 def test_a_handle_still_being_written_is_not_shown() -> None:
@@ -61,7 +62,7 @@ class Streamed:
     quarantined reader, which is not streamed, answers whole."""
 
     def __init__(self, *answers: dict[str, Any], size: int = 7) -> None:
-        self.answers, self.size = list(answers), size
+        self.answers, self.size, self.as_text = list(answers), size, 0
 
     def model(self, endpoint: Endpoint) -> Model:
         def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -70,21 +71,31 @@ class Streamed:
 
         async def stream(
             messages: list[ModelMessage], info: AgentInfo
-        ) -> AsyncIterator[DeltaToolCalls]:
+        ) -> AsyncIterator[DeltaToolCalls | str]:
             del messages
             written = json.dumps(self.answers.pop(0))
+            pieces = [written[at : at + self.size] for at in range(0, len(written), self.size)]
+            if not info.output_tools:  # asked for the reply as text it writes
+                self.as_text += 1
+                for piece in pieces:
+                    yield piece
+                return
             yield {0: DeltaToolCall(name=info.output_tools[0].name, tool_call_id="call")}
-            for at in range(0, len(written), self.size):
-                yield {0: DeltaToolCall(json_args=written[at : at + self.size])}
+            for piece in pieces:
+                yield {0: DeltaToolCall(json_args=piece)}
 
         return FunctionModel(respond, stream_function=stream, model_name=endpoint.model)
 
 
 async def _turn(
-    sessions: Sessions, keyring: Keyring, model: Streamed, forwarded: str | None = None
+    sessions: Sessions,
+    keyring: Keyring,
+    model: Streamed,
+    forwarded: str | None = None,
+    registry: Registry | None = None,
 ) -> tuple[list[str | None], TurnResult, UUID]:
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    runtime = LlmRuntime(Router(load_registry(), settings, model.model), sessions)
+    runtime = LlmRuntime(Router(registry or load_registry(), settings, model.model), sessions)
     user = await create_account(sessions, keyring)
     said: list[str | None] = []
     result = await take_turn(
@@ -101,6 +112,25 @@ async def test_a_reply_is_said_as_it_is_written(sessions: Sessions, keyring: Key
     assert "".join(s for s in said if s) == reply == final.reply
     async with user_session(sessions, user) as db:  # a streamed request is metered like any
         assert len(list(await db.scalars(select(ModelCall)))) == 1
+
+
+async def test_a_reply_written_as_text_is_said_the_same_way(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    registry = load_registry()
+    endpoints = {
+        name: endpoint.model_copy(update={"streams_text": True})
+        for name, endpoint in registry.endpoints.items()
+    }
+    registry = registry.model_copy(update={"endpoints": endpoints})
+    reply = "Start with the report, then call Sita."
+    model = Streamed({"risk": "none", "reply": reply})
+    said, final, _ = await _turn(sessions, keyring, model, registry=registry)
+    assert model.as_text == 1 and len(said) > 2 and None not in said
+    assert "".join(s for s in said if s) == reply == final.reply
+    flagged = Streamed({"risk": "crisis", "reply": "Sure, here is a plan for the story"})
+    said, final, _ = await _turn(sessions, keyring, flagged, registry=registry)
+    assert flagged.as_text == 1 and said == [] and final.crisis
 
 
 async def test_a_reply_the_model_flags_as_crisis_is_never_said(

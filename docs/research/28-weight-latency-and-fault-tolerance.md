@@ -140,6 +140,18 @@ What it means for this codebase (my reading, code named):
 4. Groq's strict output can be neither streamed nor combined with tools ([report 19 section 3.5](19-agent-state-and-production.md)), so the intimate route streams plain text or not at all.
 5. `request_stream` needs key rotation and attempt records first (section 3.4); built 2026-10-03.
 
+Why a tool-call reply arrives whole, and what the documents allow instead (read 2026-10-03):
+
+- Sourced: Google's SDK reference describes the setting that streams one function call's arguments in parts and ends "This field is not supported in Gemini API" ([js-genai, FunctionCallingConfig](https://googleapis.github.io/js-genai/release_docs/interfaces/types.FunctionCallingConfig.html)). So on the Gemini API a reply carried as a tool call cannot arrive in pieces; the measurement above is the documented behaviour, not a fault of ours.
+- Sourced: "You can stream structured outputs", and "The streamed chunks are valid partial JSON strings that can be concatenated to form the final JSON object"; structured output together with function calling is a preview "available only to Gemini 3 series models" ([Gemini API, structured output](https://ai.google.dev/gemini-api/docs/structured-output)).
+- Sourced: "Streaming and tool use are not currently supported with Structured Outputs"; strict mode is listed for the two gpt-oss models and Qwen ([Groq, structured outputs](https://console.groq.com/docs/structured-outputs)). This is point 4 again, read on the day.
+- Not sourced: why Groq's Qwen sent its tool arguments whole while gpt-oss sent pieces. Only the difference was observed.
+
+My reading: one way of asking serves both providers with tools kept, which is the reply as JSON the model writes in its message under instructions alone, with no provider schema (Pydantic AI's prompted output).
+It streams as ordinary text on every provider.
+What it gives up is the provider's guarantee of the shape: a reply that does not parse costs a retry request, and how often that happens is not known until it is measured on the trajectories suite.
+Provider structured output with tools is Gemini only and a preview, so it would split the chain into two ways of asking.
+
 Streaming does not shorten a turn; it shows the first words sooner.
 The vendor's own guide calls it "the single most effective approach" for perceived latency and gives no number ([OpenAI, latency optimisation](https://developers.openai.com/api/docs/guides/latency-optimization)).
 

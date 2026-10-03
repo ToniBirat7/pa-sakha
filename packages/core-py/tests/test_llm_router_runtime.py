@@ -2,10 +2,10 @@ from collections.abc import Callable
 from decimal import Decimal
 
 import pytest
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -62,6 +62,42 @@ def test_tiers_build_fallback_chains_in_registry_order() -> None:
     router = Router(REGISTRY, _settings(), _builder())
     assert router.chain("agent", intimate=False) == ["sonnet5", "gpt6_sol"]
     assert isinstance(router.model("fast", intimate=False), FallbackModel)
+
+
+async def test_a_streamed_run_asks_for_text_only_where_text_streams() -> None:
+    first, second = REGISTRY.tiers["fast"].chain[:2]
+    writes = REGISTRY.endpoints[first].model_copy(update={"streams_text": True})
+    registry = REGISTRY.model_copy(update={"endpoints": {**REGISTRY.endpoints, first: writes}})
+    asked: list[tuple[str, bool]] = []
+    busy: set[str] = set()
+
+    def build(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            if endpoint.model in busy:
+                raise ModelHTTPError(429, endpoint.model, "busy")
+            asked.append((endpoint.model, bool(info.output_tools)))
+            if info.output_tools:
+                return ModelResponse([ToolCallPart(info.output_tools[0].name, {"reply": "hi"})])
+            return ModelResponse([TextPart('{"reply": "hi"}')])
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    class Reply(BaseModel):
+        reply: str
+
+    router = Router(registry, _settings(), build)
+    agent = Agent(output_type=Reply)
+    by_tool, as_text = (writes.model, True), (writes.model, False)
+    streamed = router.model("fast", intimate=False, streamed=True)
+    assert (await agent.run("hi", model=streamed)).output.reply == "hi"
+    assert asked == [as_text]
+    # A run that is not streamed asks as before, and so does an endpoint without the mark.
+    await agent.run("hi", model=router.model("fast", intimate=False))
+    assert asked == [as_text, by_tool]
+    busy.add(writes.model)
+    await agent.run("hi", model=streamed)
+    assert asked[2:] == [(REGISTRY.endpoints[second].model, True)]
 
 
 def test_intimate_turns_fail_closed_without_a_zdr_endpoint() -> None:

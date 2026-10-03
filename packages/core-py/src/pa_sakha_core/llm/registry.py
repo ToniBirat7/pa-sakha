@@ -61,6 +61,10 @@ class Endpoint(BaseModel, frozen=True):
     # (free tiers). Such an endpoint serves synthetic eval data only (settings.py).
     trains: bool = False
     retention_days: NonNegativeInt
+    # A structured reply written as text in the message arrives in pieces here, where one
+    # carried by the output tool arrives whole (report 28 section 4). A streamed run asks
+    # such an endpoint for the text; set it only for an endpoint measured to do both.
+    streams_text: bool = False
     limits: Limits | None = None  # per key; the ops health report measures headroom against it
     checked: date
     source: HttpUrl

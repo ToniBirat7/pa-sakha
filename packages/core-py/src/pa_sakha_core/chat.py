@@ -16,7 +16,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
@@ -130,9 +130,17 @@ UNAVAILABLE = {
 TOO_LONG = "I could not finish this in one go, so I stopped. Please ask again, one thing at a time."
 
 
+def _risk_is_asked_for(schema: dict[str, Any]) -> None:
+    schema["required"] = ["risk", *schema.get("required", [])]
+
+
 class ChatReply(BaseModel):
     # `risk` comes first so that it is known before the first word of `reply`: a streamed
-    # reply shows no text until the flag has arrived (report 28 section 4).
+    # reply shows no text until the flag has arrived (report 28 section 4). The model is told
+    # the flag is required, since one left out holds the whole reply back until the end; a
+    # reply without it still reads as "none".
+    model_config = ConfigDict(json_schema_extra=_risk_is_asked_for)
+
     risk: Literal["none", "concern", "crisis"] = Field(
         default="none",
         description="crisis if the user expresses intent to harm or kill themselves, even in "
