@@ -60,6 +60,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 32. Decoding runs in a child process with CPU and memory limits, as a fetched web page is read, and the API process never loads Pillow (a test starts a process and looks). Measured through the child: a 12 megapixel photo in 0.47 s, a 49 megapixel PNG with transparency in 2.1 s.
 33. Not wired: no upload accepts a picture yet. That waits on the app's image reader, which waits on Q-51; the long side of 2048 is a choice still to be measured in S16.
 
+### Rotation measured, its ADR and the page for after a compromise (C6, #126)
+
+34. Measured on a person with 20,000 facts: 20,300 rows sealed again in 22.8 s (about 1.1 ms a row; the row lock is held about 0.2 s a batch), the check 0.47 s, the destroying 0.48 s, the first retrieval after it 1.9 s with the index dropped ([report 25](../research/25-key-rotation-and-reseal.md)).
+35. [ADR 0032](../adr/0032-key-rotation.md), Proposed: rotation as three kinds, sealing again by a role of its own, the old version destroyed 30 days after a check. It records A-47 and what was built on it; Q-53 asks the founder to accept it.
+36. [After a key compromise](../architecture/after-a-key-compromise.md): which key opens what, and the commands for a person's data key, for the root key and for the daily sweep. Written before staging: every command was run locally, none in production, and what people are told is not in it (Q-52).
+
 ### End of day
 
 - Gate: `tools/check.sh` (docs, python, typescript) passed before each push.

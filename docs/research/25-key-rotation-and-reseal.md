@@ -274,8 +274,9 @@ The sweep for objects no row names is narrower than section 4.9: only objects un
 Re-wrap (4.3) was built the same day (migration 0035): `Keyring.rewrap` unwraps each of a person's data keys with the root key its row names and wraps it under the current one, opens the new wrap and compares before storing, and replaces the row only if it still holds what was read; `python -m pa_sakha_core.db.reseal rewrap` does it for everyone `rewrap_roster(key_id)` lists.
 It uses unwrap and wrap, not `ReEncrypt`, so the wrapper keeps its two operations; it acts on rows that name another key id, not on the age of a wrap inside one KMS key.
 The local wrapper was not given a second root key: the tests use two KMS keys in `moto`, which answers the question in section 8 for `Encrypt` and `Decrypt` with two keys (`ReEncrypt` was not tried).
-Still not built: an S3 store with its versioning rules, the scheduled run of `sweep` in deployment, the rotation drill, the ADR and the compromise-recovery page (section 7, items 8 and 9).
-Not measured: `verify` and `destroy` on a large account (each opens every row once).
+Still not built: an S3 store with its versioning rules, the scheduled run of `sweep` in deployment, and the rotation drill (section 7, item 8).
+Measured on 2026-10-04 on a local machine, one person with 20,000 facts and 300 entities: the re-seal of 20,300 rows took 22.8 s (about 1.1 ms a row, so the person's row lock is held about 0.2 s for a batch of 200), `verify` 0.47 s and `destroy` 0.48 s; the first retrieval afterwards, with the index segment dropped, took 1.9 s. At 2,000 facts: 2.5 s, 0.08 s, 0.08 s and 0.16 s.
+The ADR is [0032](../adr/0032-key-rotation.md) (Proposed) and the page for after a compromise is [after-a-key-compromise.md](../architecture/after-a-key-compromise.md).
 
 ### 4.5 Reads while two versions coexist
 
