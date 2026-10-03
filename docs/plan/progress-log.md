@@ -76,8 +76,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 ### End of day
 
 - Gate: `tools/check.sh` (docs, python, typescript) passed before each push.
-- Waiting on the founder: read and approve the sheets and reference plans (about two hours for the plans by report 14's estimate, less from drafts); the Windows hour and a phone run of streamed chat; the NVIDIA letter by 2026-11-01; two weeks of daily use.
-- Next: fill Qwen's remaining 42 pages (`read --endpoint qwen --fill evals/results/documents-20261003T203639Z.json`) as Groq's tokens come back; latency read again on a rested quota (after 13:45 Kathmandu); the cleaned copy of an uploaded image (A-48, Pillow); the ADR for key rotation and the page on what to do after a compromise.
+- Pushed today, each after the gate: eleven commits, 8970b1c to 8face53; 1,097 Python tests (1,059 this morning).
+- Waiting on the founder:
+    1. Read, change and approve the four persona sheets and the 30 reference plans (set `status = "approved"`); the notes in each scenario say what to look at. Two questions the drafts raise: should a plan be shorter on a hard day, and should the planner be told how the person feels.
+    2. Q-51 (second reader of an image; first count says agreement with Qwen does not make a Devanagari number safe), Q-52 (is a rotation recorded for the person, who may start one), Q-53 (accept ADR 0032).
+    3. The Windows hour and a phone run of streamed chat; the NVIDIA letter by 2026-11-01; two weeks of daily use.
+- Waiting on quota: Qwen's remaining 42 pages and 9 planted pages (`read --endpoint qwen --fill evals/results/documents-20261003T203639Z.json`, a few each day); streamed latency read again after Gemini's reset at 13:45 Kathmandu.
+- Waiting on staging: the daily run of the rotation sweep, a rotation drill, the S3 store.
+- Next that waits on nobody: the reader's instruction about messages addressed to the assistant, tried against the planted pages; the planted page that shows its line only when scaled down; the other 50 morning scenarios once the first 30 are approved.
 
 ## 2026-10-03 - Day 8: a busy API says so, a longer drain, a turn of its own
 
