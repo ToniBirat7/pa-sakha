@@ -312,14 +312,28 @@ class AuditView:
     reason: str
 
 
+AUDIT_SHOWN = 100  # every tool call leaves a row, reads included: a year is thousands
+
+
 async def audit_trail(
-    db: AsyncSession, keyring: Keyring, user_id: UUID, *, now: datetime | None = None
+    db: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    now: datetime | None = None,
+    limit: int = AUDIT_SHOWN,
 ) -> list[AuditView]:
-    """Everything Sakha did or tried on the user's behalf, newest first. An action the person
-    approved that has no record of having run is listed as "unknown", so they are told
-    rather than left to assume it happened (ADR 0030)."""
+    """What Sakha did or tried on the user's behalf, newest first, the latest `limit` of it:
+    every row is opened, and the log grows for as long as the account lives (report 29,
+    G6). An action the person approved that has no record of having run is listed as
+    "unknown", so they are told rather than left to assume it happened (ADR 0030)."""
     sealer = Sealer(db, keyring, user_id)
-    rows = await db.scalars(select(AuditEntry).order_by(AuditEntry.at.desc(), AuditEntry.id))
+    rows = await db.scalars(
+        select(AuditEntry)
+        .where(AuditEntry.user_id == user_id)
+        .order_by(AuditEntry.at.desc(), AuditEntry.id)
+        .limit(limit)
+    )
     views: list[AuditView] = []
     for row in rows:
         c = await sealer.open(CallContent, "audit_log", row.id, row.content)
@@ -335,4 +349,4 @@ async def audit_trail(
         c = await sealer.open(CallContent, "approvals", lost.id, lost.content)
         at = lost.decided_at or lost.created_at
         views.append(AuditView(at, lost.tool, "unknown", "user", lost.tainted, c.args, NO_RECORD))
-    return sorted(views, key=lambda v: v.at, reverse=True)
+    return sorted(views, key=lambda v: v.at, reverse=True)[:limit]

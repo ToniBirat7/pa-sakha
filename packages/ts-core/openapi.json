@@ -2241,8 +2241,21 @@
     },
     "/v1/audit": {
       "get": {
+        "description": "The latest `limit` things Sakha did or tried, newest first.",
         "operationId": "what_sakha_did_v1_audit_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

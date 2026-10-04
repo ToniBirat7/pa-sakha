@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,125 Python, 44 browser, 73 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
+| Tests | 1,128 Python, 44 browser, 73 Android, plus the TypeScript and Rust suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -221,7 +221,7 @@ What changed and why:
 | R7 (#125) | Clients: a failed capture keeps its words; one id per message until it is answered; an error status is sent once; timeouts on every request and an idle limit on a stream; busy and unreachable are not "signed out" | L6, L8, L9, D8, C1, C2, C4 | Browser tests with routes failed or held; fake-timer tests in the shared core; jest for the phone | In progress: done on the web and in the shared core; the phone's cold start offline and its refused refresh (C2) are left |
 | R8 (#125) | Clients: Today loads in parts with a retry, buttons that disable while they work, the result of an approval shown, polls that end by saying so; accessibility of the web app | C5 to C8 | Browser tests; focus and title asserted | In progress: Today loads in parts with a retry (2026-10-04); the rest is left |
 | R9 (#44) | The pill's Rust side: a credential store error is not "nothing stored", a file that does not open is set aside, offline after a restart still takes a capture, sign-in can be cancelled | L7, D9, C3 | `cargo test` with a listener that never answers and a damaged file | |
-| R10 (#115) | Reads that decrypt everything: limits and cursors on audit, memory, items and the conversation; one pass per transaction in `remember`; pages compiled after a dump, off the request path; export in one pass | G5 to G7, G9 | `pa_sakha_evals.latency` at 20,000 facts before and after; statement counts held by tests | |
+| R10 (#115) | Reads that decrypt everything: limits and cursors on audit, memory, items and the conversation; one pass per transaction in `remember`; pages compiled after a dump, off the request path; export in one pass | G5 to G7, G9 | `pa_sakha_evals.latency` at 20,000 facts before and after; statement counts held by tests | In progress: a memory write opens only its subject's facts; the audit log has a limit and an index (2026-10-04); not timed; the rest is left |
 | R11 (#118) | Word files read in a limited child process; a file sealed off the event loop | G8 | A test with a zip that expands to more than the limit | |
 | R12 (#125) | What the server has and nobody can reach: nudge feedback and muting, a message's time, the audit row's reason; account deletion on Android | C9, C10 | Browser and jest tests | Surface work inside A-29 |
 

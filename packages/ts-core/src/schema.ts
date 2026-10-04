@@ -85,7 +85,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What Sakha Did */
+        /**
+         * What Sakha Did
+         * @description The latest `limit` things Sakha did or tried, newest first.
+         */
         get: operations["what_sakha_did_v1_audit_get"];
         put?: never;
         post?: never;
@@ -1953,7 +1956,9 @@ export interface operations {
     };
     what_sakha_did_v1_audit_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+            };
             header?: {
                 authorization?: string | null;
             };

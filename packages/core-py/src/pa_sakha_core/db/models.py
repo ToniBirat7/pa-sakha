@@ -538,7 +538,10 @@ class AuditEntry(Base):
     """Append-only: the app role may insert and read, never change or remove a row."""
 
     __tablename__ = "audit_log"
-    __table_args__ = (_check("outcome", AUDIT_OUTCOMES),)
+    __table_args__ = (
+        _check("outcome", AUDIT_OUTCOMES),
+        Index("ix_audit_log_user_id_at", "user_id", "at"),  # the newest rows of one person
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

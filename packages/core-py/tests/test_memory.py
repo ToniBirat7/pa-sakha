@@ -480,3 +480,38 @@ async def test_two_writers_at_once_do_not_store_the_same_fact_twice(
     assert sorted(actions) == ["added", "reinforced"]
     async with user_session(sessions, user) as db:
         assert len(list(await db.scalars(select(Fact)))) == 1
+
+
+async def test_a_write_about_one_person_opens_only_what_is_known_about_them(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each new fact used to open every fact of the person to find the ones about its own
+    subject: a dump with ten facts on a memory of 5,000 was 50,000 opens, under the writer's
+    lock (report 29, G5). The subject is a plain column, so the database narrows it."""
+    user = await _user(sessions, keyring)
+
+    def about(subject: str, predicate: str, value: str) -> Candidate:
+        return Candidate(
+            kind="biographical",
+            content=FactContent(subject=subject, predicate=predicate, value=value),
+            trust="user_direct",
+            confidence=1.0,
+            subject_type="person",
+        )
+
+    for n in range(12):
+        await _remember(sessions, keyring, user, about("Sita", f"likes {n}", "tea"))
+    await _remember(sessions, keyring, user, about("Ram", "lives in", "Pokhara"))
+    opened: list[str] = []
+    real = Sealer.open
+
+    async def counting(self: Sealer, model: Any, table: str, *rest: Any) -> Any:
+        opened.append(table)
+        return await real(self, model, table, *rest)
+
+    monkeypatch.setattr(Sealer, "open", counting)
+    outcome = await _remember(sessions, keyring, user, about("Ram", "lives in", "Butwal"))
+    assert outcome.action == "superseded"  # the old value was found, so nothing was missed
+    assert opened.count("facts") == 1
+    again = await _remember(sessions, keyring, user, about("me", "works at", "a bank"))
+    assert again.action == "added"

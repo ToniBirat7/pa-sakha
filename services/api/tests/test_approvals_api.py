@@ -51,3 +51,8 @@ async def test_an_approval_card_shows_the_exact_call_and_runs_only_on_approval(
         ("pending", "policy"),
     ]
     assert (await api.client.get("/v1/audit", headers=stranger)).json() == []
+    # The log grows for as long as the account lives: it is read newest first, with a limit.
+    newest = (await api.client.get("/v1/audit?limit=1", headers=headers)).json()
+    assert [a["outcome"] for a in newest] == ["executed"]
+    assert (await api.client.get("/v1/audit?limit=0", headers=headers)).status_code == 422
+    assert (await api.client.get("/v1/audit?limit=501", headers=headers)).status_code == 422

@@ -35,6 +35,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 15b. A-55 built: `GET /v1/me/security` lists each change of the person's data key (when, and whether everything is sealed again yet), read from their own key rows, with nothing of a key in it; a "Security log" card in the web app's settings shows it. Tested through a real rotation as the rotator role. Not on Android yet.
 15c. R8, part: Today on the web loads its five parts each by itself, so a calendar or an inbox that fails no longer hides the open items; what failed is said once with a "Load again" button, and a load that works takes the message away.
 
+15d. R10, first two: a memory write opens only the facts about its own subject (the subject is a plain column; a test counts one open where there were thirteen), and the audit log is read newest first with a limit of 100 and an index for it (migration 0037). Neither was timed.
+15e. R6, more: `later_text` has a test for a tainted message with and without a clean form, and a count of the places `chat.py` reads a stored message's text, so a new read is looked at.
+
 ### Not done, and said so
 
 15. Left open in what was fixed: goals from a dump are lost if the process dies between two transactions (L4); a sealed file no row names can remain after a failed commit, until the account is deleted (L5).

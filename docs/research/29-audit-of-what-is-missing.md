@@ -134,9 +134,12 @@ Each line was checked in the code or reproduced before it was changed.
 | G1 | Fixed | The catalog test found 11 foreign keys without an index, not 9: `debug_reads.capture_id` and `document_chunks.user_id` as well |
 | G2 | Fixed in part | The indexes are added. One part did not hold: `due_reminders()` already leaves out a reminder that was delivered. Failed extractions past their limit are still returned to the sweep for ever |
 | G3, G4 | Fixed | |
-| G5 to G9 | Open | Track R10 and R11 |
+| G5 | Narrowed | A write opens only the facts about its own subject. Facts about the person themselves are still all opened for each new one |
+| G6 | Fixed for the audit log | Newest first, 100 at most, with an index. Items, entities for the inbox, the export and superseded facts are still read whole |
+| G7 to G9 | Open | Track R10 and R11 |
 | T1, T3, T4 (Pillow), T6, T7, T8 | Held now | `test_invariants.py` and `test_every_route.py`. T8 goes over every route that names a row by id, with a real row of someone else's |
-| T2, T5, T9, HTML in a child | Open | |
+| T2 | Held now | `later_text` tested with and without a clean form, and the reads of a stored message's text in `chat.py` are counted |
+| T5, T9, HTML in a child | Open | |
 | A model that answers out of shape | Fixed for chat | Reproduced: `UnexpectedModelBehavior` passed through the turn as a crash. It is now held like a busy model. Extraction already handled it: the workflow records the failure and the sweep replays it |
 | Two approvals at once, a tool that raises, a file over the limit | Held now | Each passed as written: the code was right and had no test |
 | The same message id while its turn runs, a tool that outlives the deadline, two turns at the spending cap, the operator commands | Open | |

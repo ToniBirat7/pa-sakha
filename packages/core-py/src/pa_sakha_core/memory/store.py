@@ -100,12 +100,26 @@ async def load_entities(
     return [(e, await sealer.open(EntityContent, "entities", e.id, e.content)) for e in rows]
 
 
+ANYONE = object()  # `load_facts(about=...)`: facts about every subject
+
+
 async def load_facts(
-    sealer: Sealer, session: AsyncSession, statuses: tuple[FactStatus, ...] = LIVE
+    sealer: Sealer,
+    session: AsyncSession,
+    statuses: tuple[FactStatus, ...] = LIVE,
+    *,
+    about: object = ANYONE,
 ) -> list[StoredFact]:
-    rows = await session.scalars(
-        select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
-    )
+    """The person's facts in these statuses, opened. `about` narrows them in the database to
+    one subject: an entity's id, or None for the person themselves. The subject is a plain
+    column, so a write about one person does not have to open what is known about everyone
+    else (report 29, G5)."""
+    query = select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+    if about is not ANYONE:
+        query = query.where(
+            Fact.subject_entity_id.is_(None) if about is None else Fact.subject_entity_id == about
+        )
+    rows = await session.scalars(query)
     return [StoredFact(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
 
 
@@ -239,9 +253,8 @@ async def remember(
     )
     same_slot = [
         f
-        for f in await load_facts(sealer, session)
-        if f.row.subject_entity_id == subject_id
-        and normalize(f.content.predicate) == normalize(c.predicate)
+        for f in await load_facts(sealer, session, about=subject_id)
+        if normalize(f.content.predicate) == normalize(c.predicate)
     ]
     for existing in same_slot:
         if normalize(existing.content.value) == normalize(c.value):

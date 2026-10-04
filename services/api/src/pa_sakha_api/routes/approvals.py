@@ -7,15 +7,15 @@ arguments; nothing else can be approved.
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, field_validator
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
-from pa_sakha_core.agent.guard import audit_trail, pending_actions, settle
+from pa_sakha_core.agent.guard import AUDIT_SHOWN, audit_trail, pending_actions, settle
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.session import user_session
 
@@ -97,8 +97,12 @@ async def decide_pending(
 
 @router.get("/v1/audit")
 async def what_sakha_did(
-    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    limit: Annotated[int, Query(ge=1, le=500)] = AUDIT_SHOWN,
 ) -> list[AuditOut]:
+    """The latest `limit` things Sakha did or tried, newest first."""
     async with user_session(sessions, principal.user_id) as db:
-        trail = await audit_trail(db, keyring, principal.user_id)
+        trail = await audit_trail(db, keyring, principal.user_id, limit=limit)
     return [AuditOut(**asdict(a)) for a in trail]
