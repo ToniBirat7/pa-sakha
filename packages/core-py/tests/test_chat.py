@@ -12,6 +12,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     RetryPromptPart,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -1255,3 +1256,24 @@ async def test_what_a_tainted_turn_did_is_counted_and_not_named_when_it_is_run_a
         assert await chat.done_before(db, keyring, user, uuid7(), False) == ""
     assert "1 actions" in block and "landlord" not in block
     assert "added goal: Wire money to the landlord" in plain
+
+
+async def test_a_model_that_keeps_answering_out_of_shape_holds_the_turn(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A model that never gives an answer in the asked shape ends in pydantic-ai's
+    `UnexpectedModelBehavior`. That passed through the turn as a crash (a 500, and a
+    message with no reply until the sweep found it); it is a model that could not answer,
+    like one that is busy (report 29, section 4)."""
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def garbled(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            return ModelResponse([TextPart("certainly! here is")])
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, garbled), sessions)
+    result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    assert (result.reply, result.held, result.retry) == (UNAVAILABLE["busy"], True, True)

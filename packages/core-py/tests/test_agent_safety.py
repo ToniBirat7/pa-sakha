@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -469,3 +470,37 @@ async def test_an_approved_action_with_no_record_of_running_is_reported(
     (lost,) = [v for v in later if v.outcome == "unknown"]
     assert (lost.tool, lost.approver, lost.args["title"]) == ("suggest_step", "user", "Outline")
     assert lost.reason == "you approved this, but Sakha has no record that it ran"
+
+
+async def test_an_action_approved_twice_at_once_runs_once(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Two taps on Approve, or the phone and the browser at the same moment: one of them
+    claims the card and the other finds nothing pending."""
+    user, mailbox = await create_account(sessions, keyring), Mailbox()
+    tools = _tools(sessions, keyring, user, mailbox)
+    guard = Guard(tools, sessions, keyring, user, Session(tools=ALL))
+    pending = await guard.call("send_message", {"to": "sita@example.com", "body": "On my way"})
+    assert pending.status == "pending" and pending.approval_id
+    both = await asyncio.gather(
+        *(settle(tools, sessions, keyring, user, pending.approval_id, approve=True) for _ in "12")
+    )
+    assert sorted(o.status for o in both) == ["denied", "executed"]
+    assert len(mailbox.sent) == 1
+
+
+async def test_a_tool_that_raises_is_recorded_as_failed_and_says_nothing_of_why(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The audit log is the person's record of what Sakha did: a tool that broke is in it as
+    failed, and the model is told the kind of error and none of its words."""
+    user = await create_account(sessions, keyring)
+
+    async def breaks(args: SendMessage) -> str:
+        raise RuntimeError(f"could not reach {args.to}")
+
+    broken = Tool("own", "", "write_own", frozenset({"user_data"}), SendMessage, breaks)
+    guard = Guard([broken], sessions, keyring, user, Session(tools=frozenset({"own"})))
+    outcome = await guard.call("own", {"to": "sita@example.com", "body": "On my way"})
+    assert outcome.status == "failed" and "sita@example.com" not in (outcome.result or "")
+    assert [(t, o) for t, _, _, o in await _audit(sessions, user)] == [("own", "failed")]

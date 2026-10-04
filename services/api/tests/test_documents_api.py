@@ -11,7 +11,7 @@ from pa_sakha_api.routes import documents as documents_route
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.documents import document_text
+from pa_sakha_core.documents import MAX_BYTES, document_text
 from pa_sakha_core.dump.extract import RETRY_QUEUED_AFTER, due_for_replay, replayable
 from pa_sakha_core.links import Fetched, Throttle
 
@@ -228,3 +228,20 @@ async def test_one_account_cannot_make_the_server_fetch_without_end(
         for n in range(5)
     ]
     assert answers == [422, 422, 422, 429, 429]
+
+
+async def test_a_file_over_the_limit_is_refused_and_nothing_is_kept(api: Api) -> None:
+    headers = await api.adult("user_with_a_big_file")
+    sent = await api.client.post(
+        "/v1/documents",
+        headers=headers,
+        data={"timezone": KTM, "mine": "false"},
+        files={"file": ("big.txt", b"a" * (MAX_BYTES + 1), "text/plain")},
+    )
+    assert sent.status_code == 413
+    assert (await api.client.get("/v1/documents", headers=headers)).json() == []
+    assert api.app is not None and _files(api.app.state.blobs.root) == []
+    # Words past what a capture or a message may hold are refused before anything runs.
+    long = {"text": "a" * 50_001, "timezone": KTM}
+    assert (await api.client.post("/v1/dumps", headers=headers, json=long)).status_code == 422
+    assert (await api.client.post("/v1/chat", headers=headers, json=long)).status_code == 422

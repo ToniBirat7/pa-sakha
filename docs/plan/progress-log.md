@@ -4,6 +4,39 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-04 - Day 10: four answers, an audit of what is missing, and track R
+
+### The founder's answers
+
+1. The founder pasted four approvals and, asked, confirmed all four as their own: Qwen is the second image reader and every amount and date from a Devanagari page goes to the person (A-54); a key rotation is shown to the person in a security log (A-55); [ADR 0032](../adr/0032-key-rotation.md) is accepted (A-56); the four persona sheets and the 30 reference plans are the baseline as drafted (A-57).
+2. Asked separately, since the paste did not settle it: only the operator starts a rotation, through the rotation job's own database role (in A-55).
+3. The sheets and references now say `approved`. Recorded with what that means: they are an assistant's drafts that one person accepted, not plans written from the founder's own mornings, and festival dates in them are still unchecked.
+4. With labels, the plan the app makes by dates alone (no model) has the same items as the reference on 9 of 30 mornings and the same first item on 20; that is the floor a model has to beat. The model run waits on quota.
+
+### An audit of what is missing ([report 29](../research/29-audit-of-what-is-missing.md))
+
+5. The founder asked, with no Windows machine at hand, for a pass over everything missing or left. Three read-only audits of `main` (tests, the server, the clients) gave about 80 findings; none breaks a safety bar, the worst lose something quietly.
+6. The sixth replan orders the fixes as track R in the [implementation plan](implementation-plan.md). Every finding is checked in the code or reproduced before it is changed; what the checking corrected is in the report's section 7.
+
+### Track R, done today
+
+7. R1: a ritual or reminder that failed is queued again under an id that changes every 15 minutes, and the sweep leaves out rituals already made. One id for the day meant a short database fault at seven lost that morning's plan (reproduced in a test). A KMS throttle or fault is no longer read as "this person's keys are gone".
+8. R2: the app role connects with lock (5 s), statement (30 s), idle-in-transaction (120 s) and connect (5 s) timeouts, and a request ended by one is answered 503 with `Retry-After`. KMS has 2 s and 3 s limits. Signing keys are fetched within 3 s and kept an hour, and keys that cannot be fetched answer 503, not "invalid token". A stop waits at most 100 s for running turns.
+9. R3: the memory writer's lock no longer blocks inserts that refer to the person (reproduced: a capture waited for the whole write). The three workflows that sleep have a queue of their own. The daily purge of old workflow records runs until it is through.
+10. R4, migration 0036: indexes for 11 foreign keys that had none (the audit said 9; a catalog test found the rest and now holds the rule) and for three sweeps that read across everyone.
+11. R5: a dump or an own document is recorded as owed its sorting in the capture's own transaction, so a queueing that fails after the commit no longer leaves it unsorted; the capture is kept and said to be. A file's bytes are removed when its record fails and deleted only after the row's deletion commits; a stored file that is gone or changed is a 404. Account deletion queues the WorkOS deletion whatever the disk says.
+12. R6, part: tests that read the source now hold four rules that were only written down (an agent gets tools only in the chat and a tool runs only in the guard; an HTTP client is built in four named places; the API process never loads Pillow; the five banned words appear only where counted), one test goes over every route with no credentials, and one asks every route that names a row for a row that is not the caller's.
+13. A crash found and fixed on the way: a model that never answers in the asked shape ended a chat turn with a 500. It is now held like a busy model and answered later.
+14. R7, part: the web capture box keeps its words when a capture fails; an error status is no longer sent twice; a chat message sent again after a lost connection goes under the id it had; every request has a limit (30 s, 200 s for a turn, a file or a link) and a silent stream is let go after 45 s; a busy or unreachable API is shown as that, with a button, not as signed out or as a new account.
+
+### Not done, and said so
+
+15. Left open in what was fixed: goals from a dump are lost if the process dies between two transactions (L4); a sealed file no row names can remain after a failed commit, until the account is deleted (L5).
+16. Not started: R8 (Today in parts, buttons that disable, approval results, accessibility), R9 (the pill's Rust side), R10 (reads that decrypt everything), R11 (Word files in a child process), R12, and of R6 the taint marker, the trigger column lists, the workflow record scan and the clock-dependent tests. Of R7: the phone's cold start offline.
+17. Nothing was measured under load: the times and sizes in report 29 are estimates from reading.
+18. One browser test failed once with `net::ERR_NETWORK_CHANGED`: the laptop's network changed during the run. The same stage passed when run again.
+19. Waiting on quota (Gemini resets at 13:45 Kathmandu): the streamed latency re-read, Qwen's remaining 42 pages, the S6 model run against the labels.
+
 ## 2026-10-04 - Day 9: two answers, and drafts for the founder to correct
 
 ### The founder's answers

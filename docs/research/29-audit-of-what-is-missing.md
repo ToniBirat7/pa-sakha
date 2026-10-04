@@ -107,3 +107,42 @@ Tests that fail by construction at some hour: five API tests depend on the wall 
 - Infrastructure code (there is none for staging yet, ADR 0022).
 - Anything on Windows or on a device: the pill's hidden-window fault, cold start on a phone.
 - Load: nothing was run, so no number here is measured.
+
+## 7. What was done about it, and what the checking corrected (2026-10-04)
+
+Each line was checked in the code or reproduced before it was changed.
+"Fixed" means there is a test that fails without the change.
+
+| Finding | State | Notes from checking |
+|---|---|---|
+| L1 | Fixed | The workflow id now changes every 15 minutes, and the sweep leaves out rituals already made (a new lookup, `made_rituals`). Reproduced: a ritual that failed once was not made by a second sweep in the same slot and was made by the next |
+| L2 | Fixed | Only five KMS error codes mean the key will never open; anything else is passed on. The fake KMS answers a wrong key with a plain denial where AWS says `IncorrectKeyException`, so that one case is checked against AWS's documented code and not against the fake |
+| L3 | Fixed | A capture is written with a record that it is owed a sorting, in its own transaction; the replay sweep queues it under the first attempt's workflow id, so one that was queued after all is not queued twice. The route no longer fails when the queueing does |
+| L4 | Narrowed | Each goal card is tried three times. A process that dies between the two transactions still loses the goals of that dump; closing that needs the cards written by the guard in the extraction's transaction, which was not done |
+| L5 | Fixed, one case left | Bytes are removed when the record fails inside the transaction and deleted only after the row's deletion commits; a missing or changed file is a 404. Left: a commit that fails after the bytes were written leaves a sealed file no row names, until the account is deleted. Account deletion queues the WorkOS deletion whatever the disk says; a process that dies between the commit and the queueing still leaves the WorkOS user |
+| L6, L8, L9 | Fixed | Browser tests with the route failed and aborted |
+| L7 | Open | Track R9 |
+| D1 | Fixed | Lock 5 s, statement 30 s, idle in transaction 120 s, connect 5 s, for the app role. A request ended by one is answered 503 with `Retry-After`. The rotation job's own login has no such limits, on purpose: it is a batch job |
+| D2 | Fixed | The defaults were read again in botocore: 60 s to connect and to read |
+| D3 | Fixed | The defaults were read in the installed PyJWT: 30 s a fetch, keys kept 300 s, and it already waits 30 s between forced fetches for an unknown key id, so the "fetch per request" part of the finding did not hold |
+| D4 | Fixed | Reproduced: with the old lock a capture waited for the whole of a memory write. The lock is now the one an update takes, which still excludes a second writer and an account deletion |
+| D5 | Open | |
+| D6 | Fixed | A stop waits 100 s at most |
+| D7 | Fixed | A queue of their own for the three workflows that sleep. That a sleeping workflow holds its place was not measured here; the change is safe either way |
+| D8 | Fixed | 30 s a request, 200 s for a turn, a file or a link, 45 s of silence on a stream |
+| D9 | Open | Track R9 |
+| G1 | Fixed | The catalog test found 11 foreign keys without an index, not 9: `debug_reads.capture_id` and `document_chunks.user_id` as well |
+| G2 | Fixed in part | The indexes are added. One part did not hold: `due_reminders()` already leaves out a reminder that was delivered. Failed extractions past their limit are still returned to the sweep for ever |
+| G3, G4 | Fixed | |
+| G5 to G9 | Open | Track R10 and R11 |
+| T1, T3, T4 (Pillow), T6, T7, T8 | Held now | `test_invariants.py` and `test_every_route.py`. T8 goes over every route that names a row by id, with a real row of someone else's |
+| T2, T5, T9, HTML in a child | Open | |
+| A model that answers out of shape | Fixed for chat | Reproduced: `UnexpectedModelBehavior` passed through the turn as a crash. It is now held like a busy model. Extraction already handled it: the workflow records the failure and the sweep replays it |
+| Two approvals at once, a tool that raises, a file over the limit | Held now | Each passed as written: the code was right and had no test |
+| The same message id while its turn runs, a tool that outlives the deadline, two turns at the spending cap, the operator commands | Open | |
+| Tests that depend on the clock | Open | |
+| C1, C4 | Fixed | |
+| C2, C3, C5 to C10 | Open | Track R8, R9, R12 |
+
+One more thing the work showed: a browser test failed once with `net::ERR_NETWORK_CHANGED` while the page's own modules were loading.
+That was the laptop's network changing during the run, not the code; the same stage passed when run again.

@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
-from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
 from sqlalchemy import select, tuple_
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
@@ -797,6 +797,10 @@ async def take_turn(
     except (ModelHTTPError, ExceptionGroup) as exc:
         if not out_of_capacity(exc):
             raise
+        return await answer(UNAVAILABLE["busy"], held=True, retry=True)
+    except UnexpectedModelBehavior:
+        # The model never answered in the asked shape. Held like a busy one and tried again
+        # later; what its tools already did is found by the second run (`done_before`).
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)
     if run.output.risk == "crisis":  # the model's flag is the second layer after the rules
         async with user_session(sessions, user_id) as db:
