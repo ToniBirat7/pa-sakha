@@ -12,8 +12,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
-from pa_sakha_api.auth import AuthProvider, create_provider
-from pa_sakha_api.busy import TurnAwayWhenBusy
+from pa_sakha_api.auth import AuthProvider, KeysUnreachableError, create_provider
+from pa_sakha_api.busy import TurnAwayWhenBusy, answer_what_passes
 from pa_sakha_api.routes import (
     approvals,
     auth,
@@ -134,6 +134,7 @@ def create_app(
         most=settings.database_pool_size + settings.database_pool_overflow,
         wait_s=settings.database_busy_wait_s,
     )
+    answer_what_passes(app, KeysUnreachableError)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.web_origin],

@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.utils import base64url_encode
 from workos_fake import ISSUER, KEY, LocalKeys, access_token
 
-from pa_sakha_api.auth import JwtVerifier, TokenError
+from pa_sakha_api.auth import JwtVerifier, KeysUnreachableError, TokenError
 
 VERIFIER = JwtVerifier(LocalKeys(), ISSUER)
 
@@ -71,3 +71,15 @@ async def test_tampered_payload_is_rejected() -> None:
     forged_payload = base64url_encode(b'{"sub":"user_b","sid":"s","iss":"x"}').decode()
     with pytest.raises(TokenError):
         await VERIFIER.verify(f"{header}.{forged_payload}.{signature}")
+
+
+async def test_keys_that_cannot_be_fetched_are_not_an_invalid_token() -> None:
+    """ "Invalid token" tells a client its session ended, and it signs the person out. An
+    outage at the identity provider says nothing about the token (report 29, D3)."""
+
+    class Unreachable:
+        def get_signing_key_from_jwt(self, token: str) -> object:
+            raise jwt.PyJWKClientConnectionError("timed out")
+
+    with pytest.raises(KeysUnreachableError):
+        await JwtVerifier(Unreachable(), ISSUER).verify(access_token("user_a"))

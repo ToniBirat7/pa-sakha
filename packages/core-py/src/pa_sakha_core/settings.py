@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     database_pool_size: int = 5
     database_pool_overflow: int = 10
     database_busy_wait_s: float = 2.0
+    # Deadlines of our own on the database (report 29, D1). Without them a lock wait or an
+    # unreachable host holds a pooled connection for as long as it lasts. A statement of ours
+    # takes milliseconds; a transaction is never left open across a model call.
+    database_connect_timeout_s: int = 5
+    database_lock_timeout_s: float = 5.0
+    database_statement_timeout_s: float = 30.0
+    database_idle_in_transaction_s: float = 120.0
     # Base64 32-byte root key for the local key wrapper (dev and test only; KMS elsewhere).
     local_root_key: SecretStr | None = None
     # AWS KMS key that wraps data keys in staging and production: a key id or ARN, not an

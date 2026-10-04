@@ -357,7 +357,7 @@ async def store_index(
     # flight has either moved the version on, and nothing is stored, or it waits and then
     # drops what is stored here.
     current = await session.scalar(
-        select(User.memory_version).where(User.id == user_id).with_for_update()
+        select(User.memory_version).where(User.id == user_id).with_for_update(key_share=True)
     )
     if current != memory.version:
         return False

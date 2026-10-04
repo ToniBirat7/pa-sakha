@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID, uuid7
 
 import pytest
@@ -10,7 +11,8 @@ from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, User, UserKey
-from pa_sakha_core.db.session import user_session
+from pa_sakha_core.db.session import timed_out, user_session
+from pa_sakha_core.memory.store import one_writer
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -189,3 +191,44 @@ async def test_every_table_with_a_person_in_it_is_isolated(owner_engine: AsyncEn
     assert open_tables == SHARED_TABLES
     assert not any(tables[name][3] for name in SHARED_TABLES), "a shared table names a user"
     assert {name for name, (on, forced, _, _) in tables.items() if on and not forced} == UNFORCED
+
+
+async def test_every_foreign_key_has_an_index_to_be_checked_by(owner_engine: AsyncEngine) -> None:
+    """Deleting or re-keying a parent row makes Postgres look for its children once per row.
+    Without an index that leads with the referencing columns, each look reads the whole child
+    table, everyone's rows included (report 29, G1): an account deletion with a few thousand
+    facts was a few thousand scans in one transaction."""
+    async with owner_engine.connect() as connection:
+        rows = await connection.execute(
+            text(
+                """
+                SELECT c.conrelid::regclass::text, c.conname
+                  FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+                 WHERE c.contype = 'f' AND n.nspname = 'public'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM pg_index i
+                      WHERE i.indrelid = c.conrelid
+                        AND (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey)
+                 ORDER BY 1, 2
+                """
+            )
+        )
+        missing = [f"{table}: {name}" for table, name in rows]
+    assert not missing, "\n".join(missing)
+
+
+async def test_a_memory_write_under_way_does_not_hold_up_a_capture(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The writer's lock on the person's row stops a second writer and nothing else: an
+    insert that refers to the person goes through while it is held (report 29, D4)."""
+    alice = await create_account(sessions, keyring)
+    async with user_session(sessions, alice) as writer:
+        await one_writer(writer, alice)
+        await asyncio.wait_for(_event_for(sessions, keyring, alice, "while it writes"), 3)
+        async with user_session(sessions, alice) as second:
+            await second.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            with pytest.raises(DBAPIError) as refused:
+                await one_writer(second, alice)
+            assert timed_out(refused.value)
+            await second.rollback()

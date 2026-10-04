@@ -21,6 +21,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
+from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.workflows import (
@@ -30,7 +31,7 @@ from pa_sakha_api.workflows import (
     replay_extractions,
     ritual_sweep,
 )
-from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import IndexSegment, User
@@ -39,6 +40,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.retrieve import CACHE
+from pa_sakha_core.rituals import run_ritual
 from pa_sakha_core.settings import Settings
 
 KTM = "Asia/Kathmandu"
@@ -371,6 +373,61 @@ async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
     assert [r["kind"] for r in rituals] == ["morning"]
     kinds = [m["kind"] for m in (await dumps.api.client.get("/v1/chat", headers=headers)).json()]
     assert kinds == ["ritual:morning"]
+
+
+async def test_a_ritual_that_failed_is_made_by_a_later_sweep(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One workflow id for the whole day meant a ritual that failed at seven was never tried
+    again: every later sweep was told it was done (report 29, L1). A later slot is a new id,
+    and the roster names only what is not made yet."""
+    headers = await dumps.api.adult("user_fault_at_seven")
+    local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    morning = (local - timedelta(minutes=2)).time().replace(microsecond=0)
+    settings = {"timezone": KTM, "morning_at": morning.isoformat(), "evening_at": "23:59:00"}
+    if morning > local.time():  # the day's first two minutes: yesterday's evening is not due
+        pytest.skip("no morning is due in the first two minutes of the day")
+    assert (
+        await dumps.api.client.put("/v1/me/settings", headers=headers, json=settings)
+    ).is_success
+    user = await find_identity(dumps.sessions, PROVIDER, "user_fault_at_seven")
+    real, tries = run_ritual, list[str]()
+
+    async def faulty(*args: Any, **kwargs: Any) -> Any:
+        if args[3] == user:
+            tries.append("fault")
+            raise DecryptionError("the key service was busy")
+        return await real(*args, **kwargs)
+
+    async def today() -> list[str]:
+        rituals = (await dumps.api.client.get("/v1/rituals/today", headers=headers)).json()
+        return [r["kind"] for r in rituals]
+
+    async def ran(workflow_id: str) -> None:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            status = await DBOS.get_workflow_status_async(workflow_id)
+            if status is not None and status.status in ("SUCCESS", "ERROR"):
+                return
+            await asyncio.sleep(0.1)
+        raise AssertionError(f"{workflow_id} did not finish")
+
+    at = datetime.now(UTC)
+    slot, day = int(at.timestamp() // workflows.RETRY_SLOT), local.date().isoformat()
+    monkeypatch.setattr(workflows, "run_ritual", faulty)
+    await ritual_sweep(at, None)
+    await ran(f"ritual-{user}-morning-{day}-{slot}")
+    assert tries == ["fault"] and await today() == []
+    monkeypatch.setattr(workflows, "run_ritual", real)
+    await ritual_sweep(at, None)  # the same slot: the same id, so nothing new is queued
+    await asyncio.sleep(0.5)
+    assert await today() == []
+    await ritual_sweep(at + timedelta(seconds=workflows.RETRY_SLOT), None)
+    await ran(f"ritual-{user}-morning-{day}-{slot + 1}")
+    assert await today() == ["morning"]
+    # Made now, so the roster leaves it out and later sweeps queue nothing for it.
+    rituals, _ = await workflows.find_due()
+    assert (str(user), "morning", day) not in rituals
 
 
 async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(

@@ -57,6 +57,7 @@ from pa_sakha_core.rituals import (
     deliver_reminder,
     due_reminders,
     due_rituals,
+    made_rituals,
     roster,
     run_ritual,
 )
@@ -65,6 +66,11 @@ from pa_sakha_core.settings import Settings
 log = logging.getLogger(__name__)
 QUEUE = "extract"
 MEMORY_QUEUE = "memory"  # one partition per user, one workflow at a time in each
+# Workflows that mostly sleep: a chat message held while every model was busy, a turn to
+# finish, a deletion at WorkOS that is tried again for hours. A sleeping workflow keeps its
+# place in its queue, so on `QUEUE` eight of them stopped every ritual, reminder and
+# calendar sync until they were through (report 29, D7).
+WAIT_QUEUE = "waiting"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -214,10 +220,12 @@ async def find_due() -> tuple[list[tuple[str, str, str]], list[tuple[str, str, s
     """Ids, kinds, days and times only: DBOS stores step outputs unsealed."""
     now = datetime.now(UTC)
     sessions = _get().sessions
+    made = await made_rituals(sessions, now.date() - timedelta(days=2))
     rituals = [
         (str(row.user_id), kind, day.isoformat())
         for row in await roster(sessions)
         for kind, day in due_rituals(row, now)
+        if (row.user_id, kind, day) not in made
     ]
     reminders = [
         (str(r.user_id), str(r.item_id), r.remind_at.isoformat(), r.timezone)
@@ -267,17 +275,26 @@ async def reminder(user_id: str, item_id: str, remind_at: str, timezone: str) ->
     return await remind(user_id, item_id, remind_at, timezone)
 
 
+# A ritual or reminder that failed is queued again under a new id once this much time has
+# passed, for as long as the roster still names it. One id for the whole day meant that a
+# short database fault at seven lost that morning's plan: every later sweep was told the
+# work was already done (report 29, L1). Within one slot the id still keeps a second sweep,
+# as after a redeploy, from queueing the same work twice.
+RETRY_SLOT = 900
+
+
 @DBOS.workflow()
 async def ritual_sweep(scheduled_at: datetime, context: object) -> None:
-    """Every 5 minutes: queue due rituals and reminders, each under an id that is its own
-    once-only key (the database constraints are the second guard)."""
-    del scheduled_at, context
+    """Every 5 minutes: queue the rituals not made yet and the reminders not delivered yet.
+    The database constraints are what make either impossible to send twice."""
+    del context
+    slot = int(scheduled_at.timestamp() // RETRY_SLOT)
     rituals, reminders = await find_due()
     for user_id, kind, day in rituals:
-        with SetWorkflowID(f"ritual-{user_id}-{kind}-{day}"):
+        with SetWorkflowID(f"ritual-{user_id}-{kind}-{day}-{slot}"):
             await DBOS.enqueue_workflow_async(QUEUE, ritual, user_id, kind, day)
     for user_id, item_id, remind_at, timezone in reminders:
-        with SetWorkflowID(f"reminder-{item_id}-{remind_at}"):
+        with SetWorkflowID(f"reminder-{item_id}-{remind_at}-{slot}"):
             await DBOS.enqueue_workflow_async(
                 QUEUE, reminder, user_id, item_id, remind_at, timezone
             )
@@ -452,6 +469,7 @@ async def purge_attempts() -> int:
 # looks back a day, and rituals and nights are also held by constraints in our own tables.
 WORKFLOWS_KEPT = timedelta(days=30)
 PURGE_BATCH = 1000
+PURGE_BATCHES = 100  # a day's most; the schedules alone finish about 900 workflows a day
 
 
 async def purge_workflows() -> int:
@@ -475,7 +493,14 @@ async def ledger_retention(scheduled_at: datetime, context: object) -> None:
     await retire_ledger()
     await purge_attempts()
     if await DBOS.patch_async("purge-old-workflows"):
-        await purge_workflows()
+        gone = await purge_workflows()
+        # One batch a day fell behind as soon as a day finished more than a batch: the
+        # records then grew without end, the ids of deleted accounts among them.
+        if await DBOS.patch_async("purge-until-through"):
+            for _ in range(PURGE_BATCHES - 1):
+                if gone < PURGE_BATCH:
+                    break
+                gone = await purge_workflows()
 
 
 @DBOS.step()
@@ -568,19 +593,19 @@ async def unanswered_sweep(scheduled_at: datetime, context: object) -> None:
     del scheduled_at, context
     for user_id, message_id, timezone in await find_unanswered():
         with SetWorkflowID(f"turn-{message_id}"):
-            await DBOS.enqueue_workflow_async(QUEUE, finish_turn, user_id, timezone)
+            await DBOS.enqueue_workflow_async(WAIT_QUEUE, finish_turn, user_id, timezone)
 
 
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
     with SetWorkflowID(f"late-{user_id}-{key}"):
-        await DBOS.enqueue_workflow_async(QUEUE, late_answer, str(user_id), timezone)
+        await DBOS.enqueue_workflow_async(WAIT_QUEUE, late_answer, str(user_id), timezone)
 
 
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
     """Once per WorkOS user: the workflow id is derived from the subject."""
     with SetWorkflowID(f"workos-delete-{subject}"):
-        await DBOS.enqueue_workflow_async(QUEUE, forget_in_workos, subject, session_id)
+        await DBOS.enqueue_workflow_async(WAIT_QUEUE, forget_in_workos, subject, session_id)
 
 
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
@@ -603,6 +628,9 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     DBOS.launch()
     await DBOS.register_queue_async(
         QUEUE, worker_concurrency=8, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.register_queue_async(
+        WAIT_QUEUE, worker_concurrency=200, polling_interval_sec=polling_interval_sec
     )
     await DBOS.register_queue_async(
         MEMORY_QUEUE,

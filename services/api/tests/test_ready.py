@@ -3,13 +3,19 @@ import os
 
 import httpx2
 from api_harness import Api
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
+from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.settings import Settings
+
+Sessions = async_sessionmaker[AsyncSession]
 
 
 async def test_ready_when_the_database_answers(api: Api) -> None:
@@ -81,3 +87,56 @@ async def test_a_request_is_turned_away_while_every_connection_is_taken(database
             assert (await waiting).status_code == 401
     finally:
         await engine.dispose()
+
+
+async def test_a_request_waiting_on_a_lock_is_told_to_come_back(
+    database_url: str, owner_engine: AsyncEngine
+) -> None:
+    """Without a deadline of ours, a request that waits on a row someone else holds keeps its
+    connection for as long as the other takes (report 29, D1)."""
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=database_url,
+        database_lock_timeout_s=0.3,
+    )
+    engine = create_app_engine(settings)
+    sessions = create_sessionmaker(engine)
+    app = create_app(
+        settings,
+        sessions=sessions,
+        keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        provider=FakeWorkos(),
+        run_workflows=False,
+    )
+    transport = httpx2.ASGITransport(app=app)
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            api = Api(client, app.state.provider)
+            headers = await api.adult("user_behind_a_lock")
+            user = await find_identity(sessions, PROVIDER, "user_behind_a_lock")
+            async with owner_engine.connect() as holder:
+                await holder.execute(
+                    text("SELECT 1 FROM users WHERE id = :u FOR UPDATE"), {"u": user}
+                )
+                started = asyncio.get_running_loop().time()
+                waited = await client.delete("/v1/me", headers=headers)
+                assert waited.status_code == 503 and waited.headers["retry-after"] == "5"
+                assert asyncio.get_running_loop().time() - started < 3
+                await holder.rollback()
+            # Nothing was half done: the account is whole.
+            assert (await client.get("/v1/me", headers=headers)).status_code == 200
+    finally:
+        await engine.dispose()
+
+
+async def test_the_app_role_connects_with_deadlines(sessions: Sessions) -> None:
+    async with sessions() as db:
+        shown = [
+            await db.scalar(text(f"SHOW {name}"))
+            for name in ("lock_timeout", "statement_timeout", "idle_in_transaction_session_timeout")
+        ]
+    assert shown == ["5s", "30s", "2min"]

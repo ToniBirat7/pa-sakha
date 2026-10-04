@@ -1,7 +1,10 @@
 import asyncio
 
+import pytest
 from api_harness import VERIFIER, Api
 from workos_fake import access_token
+
+from pa_sakha_api.auth import Claims, KeysUnreachableError
 
 
 async def test_health(api: Api) -> None:
@@ -107,3 +110,18 @@ async def test_logout_revokes_the_session(api: Api) -> None:
     headers = await api.adult("user_logout")
     assert (await api.client.post("/v1/auth/logout", headers=headers)).status_code == 204
     assert api.workos.revoked == ["session_user_logout"]
+
+
+async def test_a_request_is_told_to_come_back_when_the_signing_keys_cannot_be_fetched(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await api.adult("user_during_an_outage")
+
+    async def unreachable(access_token: str) -> Claims:
+        raise KeysUnreachableError("PyJWKClientConnectionError")
+
+    monkeypatch.setattr(api.workos, "verify", unreachable)
+    response = await api.client.get("/v1/me", headers=headers)
+    assert response.status_code == 503 and response.headers["retry-after"] == "5"
+    monkeypatch.undo()
+    assert (await api.client.get("/v1/me", headers=headers)).status_code == 200

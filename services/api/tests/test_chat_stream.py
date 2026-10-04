@@ -11,6 +11,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 from api_harness import Api
+from pydantic import BaseModel
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
+from pa_sakha_api.turns import Turns
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -210,3 +212,19 @@ async def test_crisis_words_get_the_crisis_lines_and_no_written_text(
     )
     [(name, turn)] = events(stream.text)
     assert name == "done" and turn["crisis"] and "1166" in turn["reply"]
+
+
+async def test_a_stop_does_not_wait_for_a_turn_past_its_limit() -> None:
+    """Waiting without a limit ran past the platform's kill, so the workflows were never
+    stopped and the last spans never sent (report 29, D6)."""
+    turns, never = Turns(), asyncio.Event()
+
+    async def long(say: object) -> BaseModel:
+        del say
+        await never.wait()
+        return BaseModel()
+
+    _, task = turns.start(long)
+    assert await turns.finish(within=0.05) == 1 and not task.done()
+    never.set()
+    assert await turns.finish(within=5) == 0 and task.done()

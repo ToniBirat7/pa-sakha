@@ -205,8 +205,13 @@ async def one_writer(session: AsyncSession, user_id: UUID) -> None:
     devices or from chat beside an extraction, each saw no such fact and each added it. The
     same lock the index writer takes (`retrieve.store_index`). Every writer takes it before
     it touches a fact: a fact's triggers lock this row too, so taking it afterwards in one
-    place and first in another would let two writers wait on each other."""
-    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    place and first in another would let two writers wait on each other.
+
+    The lock is the one an update of the row takes (`FOR NO KEY UPDATE`), not `FOR UPDATE`:
+    that one also stops every insert into a table that refers to the person, so a chat
+    message, an audit row or a new capture waited for the whole of a memory write (report
+    29, D4). Writers still exclude each other, and an account deletion still waits."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
 
 
 async def remember(

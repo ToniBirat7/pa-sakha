@@ -43,3 +43,22 @@ async def test_old_workflow_records_go_and_recent_ones_stay(
         monkeypatch.setattr(workflows, "WORKFLOWS_KEPT", timedelta(seconds=-60))
         await workflows.ledger_retention(datetime.now(UTC), None)
         assert await named() == []
+
+        # More old records than one batch holds: the purge goes on until it is through.
+        monkeypatch.setattr(workflows, "WORKFLOWS_KEPT", timedelta(days=30))
+        records = [f"night-{user}-2026-09-{day:02d}" for day in range(1, 6)]
+        for name in records:
+            with SetWorkflowID(name):
+                await workflows.night(str(user), name[-10:])
+        monkeypatch.setattr(workflows, "WORKFLOWS_KEPT", timedelta(seconds=-60))
+        monkeypatch.setattr(workflows, "PURGE_BATCH", 2)
+        await workflows.ledger_retention(datetime.now(UTC), None)
+        left = await DBOS.list_workflows_async(
+            workflow_ids=records, load_input=False, load_output=False
+        )
+        assert left == []
+
+        # What sleeps does not take a place from rituals and reminders.
+        await workflows.enqueue_late_answer(user, "Asia/Kathmandu", "a-held-message")
+        [held] = await DBOS.list_workflows_async(workflow_ids=[f"late-{user}-a-held-message"])
+        assert held.queue_name == workflows.WAIT_QUEUE != workflows.QUEUE

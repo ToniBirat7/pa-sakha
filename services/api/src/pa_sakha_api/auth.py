@@ -29,6 +29,17 @@ class TokenError(Exception):
     """The access token is missing, malformed, expired, or not ours."""
 
 
+class KeysUnreachableError(Exception):
+    """The provider's signing keys could not be fetched: nothing is known about the token."""
+
+
+# The signing keys are fetched with PyJWT's client, whose defaults are 30 seconds a fetch and
+# a new fetch every 300 seconds. Keys change rarely, and a token signed by a key not seen
+# yet makes the client fetch again by itself (report 29, D3).
+JWKS_TIMEOUT_S = 3
+JWKS_KEPT_S = 3600
+
+
 class GrantError(Exception):
     """The authorization code or refresh token was rejected by the provider."""
 
@@ -118,6 +129,9 @@ class JwtVerifier:
                 options={"require": ["exp", "iat", "sub", "sid"], "verify_aud": False},
                 leeway=10,
             )
+        except jwt.PyJWKClientConnectionError as exc:
+            # Not "invalid token": that would tell every client its session had ended.
+            raise KeysUnreachableError(type(exc).__name__) from exc
         except jwt.PyJWTError as exc:
             raise TokenError(str(exc)) from exc
         return Claims(
@@ -136,7 +150,11 @@ class WorkosProvider:
             client_id=settings.workos_client_id,
             request_timeout=10,
         )
-        jwks = keys or jwt.PyJWKClient(self._client.user_management.get_jwks_url())
+        jwks = keys or jwt.PyJWKClient(
+            self._client.user_management.get_jwks_url(),
+            timeout=JWKS_TIMEOUT_S,
+            lifespan=JWKS_KEPT_S,
+        )
         self._verifier = JwtVerifier(jwks, settings.workos_issuer)
 
     def authorization_url(self, *, redirect_uri: str, code_challenge: str, state: str) -> str:

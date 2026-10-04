@@ -2,6 +2,7 @@ import base64
 from typing import TYPE_CHECKING
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from pa_sakha_core.crypto import KEY_BYTES, DecryptionError, KeyWrapper, LocalKeyWrapper
@@ -15,6 +16,27 @@ class RootKeyNotConfiguredError(RuntimeError):
     pass
 
 
+# KMS answers in well under a second. botocore's own defaults are a minute to connect, a
+# minute to read and several tries, all of it inside a request that holds a database
+# connection (report 29, D2).
+KMS_CONFIG = Config(
+    connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 3, "mode": "standard"}
+)
+# What KMS says when no later try can open the key: the ciphertext or its context is wrong,
+# or the key is disabled, gone, or waiting to be deleted. Anything else (throttling, a fault
+# on their side, a lost connection, a missing permission) says nothing about the key, and is
+# raised as it came so that the caller tries again later (report 29, L2).
+KEY_IS_GONE = frozenset(
+    {
+        "InvalidCiphertextException",
+        "IncorrectKeyException",
+        "DisabledException",
+        "NotFoundException",
+        "KMSInvalidStateException",
+    }
+)
+
+
 def create_key_wrapper(settings: Settings) -> KeyWrapper:
     """Root key wrapper for data keys: local key in dev and test, AWS KMS elsewhere."""
     if settings.environment in ("staging", "production"):
@@ -24,7 +46,9 @@ def create_key_wrapper(settings: Settings) -> KeyWrapper:
                 "key is only for local and test environments"
             )
         # Region and credentials come from the standard AWS chain (the task role on ECS).
-        client: KMSClient = boto3.client("kms")  # pyright: ignore[reportUnknownMemberType]
+        client: KMSClient = boto3.client(  # pyright: ignore[reportUnknownMemberType]
+            "kms", config=KMS_CONFIG
+        )
         return KmsKeyWrapper(client, settings.kms_key_id, frozenset(settings.kms_old_key_ids))
     if settings.local_root_key is None:
         raise RootKeyNotConfiguredError(
@@ -78,6 +102,8 @@ class KmsKeyWrapper:
                 KeyId=key_id, CiphertextBlob=wrapped, EncryptionContext=_context(aad)
             )
         except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in KEY_IS_GONE:
+                raise
             raise DecryptionError("cannot unwrap data key") from exc
         return response["Plaintext"]
 

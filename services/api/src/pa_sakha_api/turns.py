@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 # connections leaves this one alone.
 ALIVE_EVERY_S = 15.0
 ALIVE = ": \n\n"
+# How long a stop waits for turns under way: inside the server's 110 seconds of grace
+# (`pa_sakha_api.__main__`), with time left to stop the workflows and send the last spans.
+FINISH_WITHIN_S = 100.0
 
 
 def event(name: str, data: str) -> str:
@@ -57,10 +60,17 @@ class Turns:
             # The message is stored with no reply: the sweep answers it (ADR 0030).
             log.error("a turn failed: %s", type(exc).__name__)
 
-    async def finish(self) -> None:
-        """Wait for every turn under way: a stop lets them end (each has its own deadline)."""
-        if self._running:
-            await asyncio.wait(self._running)
+    async def finish(self, within: float = FINISH_WITHIN_S) -> int:
+        """Wait for the turns under way, at most `within` seconds; how many were still
+        running. A turn may take longer than the stop allows, and waiting for it past the
+        kill would leave the workflows unstopped and the last spans unsent (report 29, D6).
+        One left running has its message stored with no reply: the sweep answers it."""
+        if not self._running:
+            return 0
+        _, left = await asyncio.wait(self._running, timeout=within)
+        if left:
+            log.warning("%d turns were still running at the stop", len(left))
+        return len(left)
 
 
 async def watch[T: BaseModel](

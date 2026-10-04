@@ -1,8 +1,10 @@
 from collections.abc import Iterator
+from typing import Any
 from uuid import uuid4
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
 from mypy_boto3_kms import KMSClient
 from sqlalchemy import select
@@ -66,6 +68,24 @@ def test_staging_needs_a_kms_key(kms: tuple[KMSClient, str]) -> None:
         create_key_wrapper(settings())
     wrapper = create_key_wrapper(settings(kms_key_id=kms[1]))
     assert isinstance(wrapper, KmsKeyWrapper) and wrapper.key_id == kms[1]
+    # Not botocore's minute to connect and minute to read, inside a database session.
+    config: Any = wrapper._client.meta.config  # pyright: ignore[reportPrivateUsage]
+    assert (config.connect_timeout, config.read_timeout) == (2, 3)
+    assert config.retries == {"total_max_attempts": 3, "mode": "standard"}
+
+
+@pytest.mark.parametrize("code", ["ThrottlingException", "KMSInternalException", "AccessDenied"])
+def test_a_fault_at_kms_is_not_read_as_a_key_that_is_gone(code: str) -> None:
+    """A workflow stops for good on `DecryptionError` (the person's keys are shredded). KMS
+    being busy for a moment must not look like that (report 29, L2)."""
+
+    class Busy:
+        def decrypt(self, **_: object) -> dict[str, bytes]:
+            raise ClientError({"Error": {"Code": code, "Message": "later"}}, "Decrypt")
+
+    wrapper = KmsKeyWrapper(Busy(), "key")  # pyright: ignore[reportArgumentType]
+    with pytest.raises(ClientError):
+        wrapper.unwrap(b"wrapped", aad=b"user_keys|alice|1", key_id="key")
 
 
 async def test_the_keyring_caches_kms_unwraps_briefly_and_forgets_on_shred(
@@ -113,7 +133,9 @@ async def test_a_new_root_key_still_reads_what_the_old_one_wrapped(
     async with user_session(sessions, user) as db:
         with pytest.raises(DecryptionError, match="does not accept"):
             await Keyring(KmsKeyWrapper(client, new)).current(db, user)
-    with pytest.raises(DecryptionError):  # and KMS itself refuses the wrong key for it
+    # And KMS itself refuses the wrong key for it: IncorrectKeyException at AWS, which is a
+    # key that will never open; the fake answers with a plain denial, which is passed on.
+    with pytest.raises((DecryptionError, ClientError)):
         KmsKeyWrapper(client, new, frozenset({old})).unwrap(
             row.wrapped_dek, aad=f"user_keys|{newcomer}|1".encode(), key_id=old
         )

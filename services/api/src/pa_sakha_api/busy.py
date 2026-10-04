@@ -1,13 +1,41 @@
 import asyncio
 import time
 
+from sqlalchemy.exc import DBAPIError
+from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from pa_sakha_core.db.session import connections_taken
+from pa_sakha_core.db.session import connections_taken, timed_out
 
 LOOK_EVERY_S = 0.05
 RETRY_AFTER_S = 5
+
+
+def _come_back() -> JSONResponse:
+    return JSONResponse({"detail": "busy"}, 503, headers={"retry-after": str(RETRY_AFTER_S)})
+
+
+def answer_what_passes(app: Starlette, *passing: type[Exception]) -> None:
+    """A request ended by one of our database deadlines (a lock that did not come free, a
+    statement that ran too long) is told to come back, like one turned away at the door;
+    its transaction is rolled back by the session. Any other database error stays a 500.
+    So is one that met an error of a type in `passing`: something outside was unreachable."""
+
+    async def answer(request: Request, error: Exception) -> JSONResponse:
+        del request
+        if timed_out(error):
+            return _come_back()
+        raise error
+
+    async def later(request: Request, error: Exception) -> JSONResponse:
+        del request, error
+        return _come_back()
+
+    app.add_exception_handler(DBAPIError, answer)
+    for kind in passing:
+        app.add_exception_handler(kind, later)
 
 
 class TurnAwayWhenBusy:
@@ -27,10 +55,7 @@ class TurnAwayWhenBusy:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["path"] != "/health" and await self._busy(scope):
-            response = JSONResponse(
-                {"detail": "busy"}, 503, headers={"retry-after": str(RETRY_AFTER_S)}
-            )
-            await response(scope, receive, send)
+            await _come_back()(scope, receive, send)
             return
         await self.app(scope, receive, send)
 

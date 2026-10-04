@@ -28,7 +28,35 @@ def create_app_engine(settings: Settings) -> AsyncEngine:
         pool_pre_ping=True,
         pool_size=settings.database_pool_size,
         max_overflow=settings.database_pool_overflow,
-        connect_args={"options": f"-c role={role}"},
+        connect_args={
+            "connect_timeout": settings.database_connect_timeout_s,
+            "options": " ".join(
+                (
+                    f"-c role={role}",
+                    f"-c lock_timeout={_ms(settings.database_lock_timeout_s)}",
+                    f"-c statement_timeout={_ms(settings.database_statement_timeout_s)}",
+                    "-c idle_in_transaction_session_timeout="
+                    + _ms(settings.database_idle_in_transaction_s),
+                )
+            ),
+        },
+    )
+
+
+def _ms(seconds: float) -> str:
+    return f"{round(seconds * 1000)}ms"
+
+
+# What Postgres says when one of those deadlines ends a statement: a lock that did not come
+# free, and a statement that ran too long.
+LOCK_NOT_AVAILABLE, QUERY_CANCELED = "55P03", "57014"
+
+
+def timed_out(error: BaseException) -> bool:
+    """Whether a database error is one of our own deadlines, so the caller may come back."""
+    return getattr(getattr(error, "orig", None), "sqlstate", None) in (
+        LOCK_NOT_AVAILABLE,
+        QUERY_CANCELED,
     )
 
 

@@ -162,6 +162,16 @@ async def roster(sessions: async_sessionmaker[AsyncSession]) -> list[RosterRow]:
         return [RosterRow(*row) for row in rows]
 
 
+async def made_rituals(
+    sessions: async_sessionmaker[AsyncSession], since: date
+) -> set[tuple[UUID, str, date]]:
+    """Whose ritual of which kind exists for a local day from `since` on, for the sweep to
+    leave out: ids, kinds and days only."""
+    async with sessions() as db:
+        rows = await db.execute(sql("SELECT * FROM made_rituals(:since)"), {"since": since})
+        return {(row.user_id, row.kind, row.local_day) for row in rows}
+
+
 def due_rituals(row: RosterRow, now: datetime) -> list[tuple[RitualKind, date]]:
     """Rituals whose time has come and whose catch-up window is still open, by local day."""
     zone = ZoneInfo(row.timezone)

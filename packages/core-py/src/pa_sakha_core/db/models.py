@@ -123,6 +123,8 @@ class Event(Base):
             "trust IN (" + ", ".join(f"'{t}'" for t in TRUST_LEVELS) + ")", name="trust_level"
         ),
         _once_per_client("events"),
+        # For the consolidation roster's newest event per person (report 29, G2).
+        Index("ix_events_user_id_occurred_at", "user_id", "occurred_at"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -298,6 +300,8 @@ class Fact(Base):
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
         Index("ix_facts_user_id_status", "user_id", "status"),
         Index("ix_facts_user_id_changed_version", "user_id", "changed_version"),
+        # For the consolidation roster's newest fact per person (report 29, G2).
+        Index("ix_facts_user_id_updated_at", "user_id", "updated_at"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -308,14 +312,16 @@ class Fact(Base):
     scope: Mapped[str] = mapped_column(Text, server_default="global")
     confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3))
     subject_entity_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("entities.id", ondelete="SET NULL")
+        ForeignKey("entities.id", ondelete="SET NULL"), index=True
     )
     object_entity_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("entities.id", ondelete="SET NULL")
+        ForeignKey("entities.id", ondelete="SET NULL"), index=True
     )
     valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    superseded_by: Mapped[UUID | None] = mapped_column(ForeignKey("facts.id", ondelete="SET NULL"))
+    superseded_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("facts.id", ondelete="SET NULL"), index=True
+    )
     evidence_event_ids: Mapped[list[UUID]] = mapped_column(
         ARRAY(Uuid()), server_default=text("'{}'")
     )
@@ -402,6 +408,12 @@ class Item(Base):
             name="direction",
         ),
         Index("ix_items_user_id_status", "user_id", "status"),
+        # For the sweep that finds reminders due, across everyone.
+        Index(
+            "ix_items_remind_at",
+            "remind_at",
+            postgresql_where=text("status = 'open' AND remind_at IS NOT NULL"),
+        ),
         CheckConstraint("progress IS NULL OR (progress >= 0 AND progress <= 100)", name="progress"),
     )
 
@@ -420,7 +432,7 @@ class Item(Base):
     remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     direction: Mapped[str | None] = mapped_column(Text)
     person_entity_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("entities.id", ondelete="SET NULL")
+        ForeignKey("entities.id", ondelete="SET NULL"), index=True
     )
     source_event_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("events.id", ondelete="SET NULL"), index=True
@@ -436,7 +448,15 @@ class Extraction(Base):
     """One per captured event: what the warm path made of it. Counts only, no content."""
 
     __tablename__ = "extractions"
-    __table_args__ = (_check("status", EXTRACTION_STATUSES),)
+    __table_args__ = (
+        _check("status", EXTRACTION_STATUSES),
+        # For the sweep that replays what was held or failed, across everyone.
+        Index(
+            "ix_extractions_to_replay",
+            "finished_at",
+            postgresql_where=text("status IN ('held', 'failed')"),
+        ),
+    )
 
     event_id: Mapped[UUID] = mapped_column(
         ForeignKey("events.id", ondelete="CASCADE"), primary_key=True
@@ -531,7 +551,7 @@ class AuditEntry(Base):
     tainted: Mapped[bool] = mapped_column()
     outcome: Mapped[str] = mapped_column(Text)
     approval_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("approvals.id", ondelete="SET NULL")
+        ForeignKey("approvals.id", ondelete="SET NULL"), index=True
     )
     content: Mapped[bytes] = mapped_column(LargeBinary)
     # The chat turn that wrote the row: the id of the message it answers (migration 0032).
@@ -597,6 +617,7 @@ class DailyRitual(Base):
         _check("kind", RITUAL_KINDS),
         _check("status", RITUAL_STATUSES),
         UniqueConstraint("user_id", "kind", "local_day", name="uq_rituals_once_a_day"),
+        Index("ix_rituals_local_day", "local_day"),  # for `made_rituals()`, across everyone
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -668,8 +689,12 @@ class Page(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(Text)
-    anchor: Mapped[UUID | None] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
-    goal_id: Mapped[UUID | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"))
+    anchor: Mapped[UUID | None] = mapped_column(
+        ForeignKey("entities.id", ondelete="CASCADE"), index=True
+    )
+    goal_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), index=True
+    )
     cites: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid()), server_default=text("'{}'"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     compiled_at: Mapped[datetime] = mapped_column(
@@ -717,7 +742,9 @@ class DebugCapture(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    consent_id: Mapped[UUID] = mapped_column(ForeignKey("debug_consents.id", ondelete="CASCADE"))
+    consent_id: Mapped[UUID] = mapped_column(
+        ForeignKey("debug_consents.id", ondelete="CASCADE"), index=True
+    )
     tier: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -733,7 +760,7 @@ class DebugRead(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     capture_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("debug_captures.id", ondelete="SET NULL")
+        ForeignKey("debug_captures.id", ondelete="SET NULL"), index=True
     )
     operator: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
@@ -815,7 +842,9 @@ class Attachment(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    event_id: Mapped[UUID | None] = mapped_column(ForeignKey("events.id", ondelete="SET NULL"))
+    event_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("events.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     mime: Mapped[str] = mapped_column(Text)
     size: Mapped[int] = mapped_column(Integer)
@@ -831,7 +860,7 @@ class DocumentChunk(Base):
     __tablename__ = "document_chunks"
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     attachment_id: Mapped[UUID] = mapped_column(
         ForeignKey("attachments.id", ondelete="CASCADE"), index=True
     )
