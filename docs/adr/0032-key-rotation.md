@@ -1,6 +1,6 @@
 # 0032. Key rotation: three kinds, a role of its own, old versions destroyed after 30 days
 
-- Status: Proposed (2026-10-04; the founder's answers in [A-47](../plan/open-questions.md) are recorded below, acceptance of the whole is [Q-53](../plan/open-questions.md))
+- Status: Accepted (2026-10-04, [A-56](../plan/open-questions.md); it records the founder's answers in A-47, and A-55 adds that a rotation is shown to the person and only the operator starts one)
 - Date: 2026-10-04
 - Deciders: founder
 - Refines: [0017](0017-envelope-encryption-and-crypto-shred-scope.md), [0026](0026-sealed-per-user-retrieval-index.md)
@@ -48,7 +48,7 @@ Option 3.
 - A new sealed table costs two extra lines in its migration (the registry and the rotator's grants); tests hold both.
 - For 30 days after a re-seal, backups and the live database still hold the old key and, in backups, the old ciphertext. Deleting backups early to shorten that is a separate decision (report 25 section 6, item 4), not taken here.
 - Measured on a local machine: 20,300 rows sealed again in 23 s, the person's memory locked about 0.2 s at a time; the check and the destroying under half a second each (report 25).
-- Not decided here: whether a rotation is recorded where the person can see it and who may start one ([Q-52](../plan/open-questions.md)); what people are told after a compromise (A-47 left it open; the legal duty was not researched).
+- Decided after this was written ([A-55](../plan/open-questions.md)): a rotation is recorded as a row the person can read in their security log, and only the operator starts one. Not decided: what people are told after a compromise (A-47 left it open; the legal duty was not researched).
 - Not built: the schedule that runs the daily sweep in deployment, an S3 store with its versioning rules, and a rotation drill beside the restore drill of ADR 0022.
 
 ## Founder decisions

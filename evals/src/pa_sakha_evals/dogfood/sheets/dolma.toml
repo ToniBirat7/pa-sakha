@@ -1,9 +1,9 @@
-# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
-# setting `status = "approved"`. Everything is invented (A-15). Season, permit, flight and
-# festival details are not checked: set them to how the trade really runs.
+# Persona sheet (S17). Drafted by the assistant and approved by the founder on 2026-10-04 as
+# written. Everything is invented (A-15). Festival and public dates are still not checked
+# against a calendar.
 
 name = "dolma"
-status = "draft"
+status = "approved"
 start = 2026-10-01
 about = "Dolma, 34, runs operations for a trekking agency in Thamel: permits, flights, guides, porters and whatever goes wrong. Lives in Boudha with her son Tenzin, 8, and her elder sister. Has done the job for nine years for someone else."
 styles = ["en", "ne_mix"]

@@ -38,4 +38,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0029](0029-context-sources-and-coverage-map.md) | Where context comes from: a source ladder, guided imports, a coverage map (refines 0012, 0025) | Accepted |
 | [0030](0030-turn-state-that-survives.md) | State that survives: taint, exactly-once messages and actions, durable turns (refines 0005, 0010, 0021) | Accepted |
 | [0031](0031-client-software-one-inbox.md) | Client software: one inbox, our own card types, push that only wakes (refines 0003, 0008) | Accepted |
-| [0032](0032-key-rotation.md) | Key rotation: three kinds, a role of its own, old versions destroyed after 30 days (refines 0017, 0026) | Proposed |
+| [0032](0032-key-rotation.md) | Key rotation: three kinds, a role of its own, old versions destroyed after 30 days (refines 0017, 0026) | Accepted |

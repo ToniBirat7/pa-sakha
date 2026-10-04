@@ -194,6 +194,37 @@ Budgets and evidence: [report 28 sections 8 and 9](../research/28-weight-latency
 | P10 (#39) | Android: release settings, chat as a lazy list, a cold-start measure | `bundletool` size; `am start -W` on a 2 GB emulator | Surface work |
 | P11 (#125) | Web: manifest and a shell-caching service worker, fonts named honestly, last-known Today while loading | A browser test offline | Surface work |
 
+## The sixth replan (2026-10-04): what is missing, before more is built
+
+The founder asked, with no Windows machine at hand, for a pass over everything missing or left, from tests to fault tolerance to speed.
+Three read-only audits of `main` gave about 80 findings: [report 29](../research/29-audit-of-what-is-missing.md).
+None breaks a safety bar; the worst lose something quietly.
+The same day the founder answered Q-51 to Q-53 and approved the persona sheets and the 30 reference plans (A-54 to A-57), so the image path and the plan's score are free to build.
+
+What changed and why:
+
+- Track R below goes first: a morning plan lost to a 20 second fault is worse than a feature that is a week late, and every step of it is provable on Linux.
+- Each finding is checked in the code, or reproduced, before it is fixed; a finding that does not hold is struck in the report with the reason.
+- Surface work stays where A-29 put it, with one addition: what a person sees when a request fails is part of daily use, so the client steps R7 and R8 are inside A-29.
+- The image path (B6) follows R1 to R4: Flash-Lite reads, Qwen reads second, and every amount and date from a Devanagari page goes to the person (A-54).
+
+### Track R: nothing lost quietly, a deadline on everything (order of work)
+
+| # | Step | From report 29 | Proven by | State |
+|---|---|---|---|---|
+| R1 (#126) | A ritual or reminder that failed is tried again by the next sweep; a KMS fault is not read as keys gone | L1, L2 | A workflow test with a database fault at the first try; a unit test on the KMS error mapping | |
+| R2 (#126) | Deadlines of our own: statement, lock, idle-in-transaction and connect timeouts on the engine; KMS and the signing-key client with short timeouts; shutdown that stops waiting | D1 to D3, D6 | A test that a lock wait ends with a 503 inside the limit; unit tests on the clients' settings | |
+| R3 (#126) | The memory writer's lock no longer blocks the person's inserts; sleeping workflows on a queue of their own; the purge runs until it is through | D4, D7, G4 | A test with a writer holding the lock while a message is stored; a test of the purge over 2,500 rows | |
+| R4 (#115) | Indexes for the nine foreign keys and the three sweeps; a ritual roster that leaves out who is done | G1 to G3 | A catalog test: every foreign key column has an index; `EXPLAIN` on the three sweeps in a test | |
+| R5 (#118) | A capture is never left unsorted: queueing before or with the commit for dumps and documents, goals proposed in the extraction's own transaction; bytes and rows of a file kept in step; account deletion that finishes after a fault | L3 to L5 | Tests that fail the queue, the blob store and the commit at each point | |
+| R6 (#113) | The rules with no test (T1 to T9) and the failure paths of section 4; the clock-dependent tests fixed | Section 4 | The tests themselves; the suite run with the clock set to 23:55 and 18:30 in Kathmandu | |
+| R7 (#125) | Clients: a failed capture keeps its words; one id per message until it is answered; an error status is sent once; timeouts on every request and an idle limit on a stream; busy and unreachable are not "signed out" | L6, L8, L9, D8, C1, C2, C4 | Browser tests with routes failed or held; fake-timer tests in the shared core; jest for the phone | |
+| R8 (#125) | Clients: Today loads in parts with a retry, buttons that disable while they work, the result of an approval shown, polls that end by saying so; accessibility of the web app | C5 to C8 | Browser tests; focus and title asserted | |
+| R9 (#44) | The pill's Rust side: a credential store error is not "nothing stored", a file that does not open is set aside, offline after a restart still takes a capture, sign-in can be cancelled | L7, D9, C3 | `cargo test` with a listener that never answers and a damaged file | |
+| R10 (#115) | Reads that decrypt everything: limits and cursors on audit, memory, items and the conversation; one pass per transaction in `remember`; pages compiled after a dump, off the request path; export in one pass | G5 to G7, G9 | `pa_sakha_evals.latency` at 20,000 facts before and after; statement counts held by tests | |
+| R11 (#118) | Word files read in a limited child process; a file sealed off the event loop | G8 | A test with a zip that expands to more than the limit | |
+| R12 (#125) | What the server has and nobody can reach: nudge feedback and muting, a message's time, the audit row's reason; account deletion on Android | C9, C10 | Browser and jest tests | Surface work inside A-29 |
+
 ## Status (2026-10-04, day 9)
 
 | Milestone | State | Closed / total | Target | Notes |

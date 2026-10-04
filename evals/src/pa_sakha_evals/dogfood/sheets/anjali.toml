@@ -1,9 +1,9 @@
-# Persona sheet (S17). A DRAFT by the assistant for the founder to rewrite, then approve by
-# setting `status = "approved"`. Everything is invented (A-15). Exam, council and festival
-# dates are not checked: set them to how such a year really runs.
+# Persona sheet (S17). Drafted by the assistant and approved by the founder on 2026-10-04 as
+# written. Everything is invented (A-15). Festival and public dates are still not checked
+# against a calendar.
 
 name = "anjali"
-status = "draft"
+status = "approved"
 start = 2026-10-01
 about = "Anjali, 22, is in the final year of a nursing degree at a college in Lalitpur. Rents a room near the college with ward duty most days, and teaches tuition to two children for pocket money. Family is in Kavre."
 styles = ["ne_mix", "ne_deva", "en"]

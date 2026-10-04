@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import Any
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
@@ -90,7 +91,8 @@ async def test_a_scenario_reaches_the_planner_as_the_person_holds_it(
 def test_the_report_keeps_labels_and_drafts_apart() -> None:
     scenario: Scenario = SCENARIOS["dolma-07-season-ends"]
     good = Planned(scenario, scenario.reference.picks, ("why",))
-    long = Planned(scenario, ("refund", "gear", "ward"), ("a", "b", "c"))
+    draft = replace(scenario, reference=replace(scenario.reference, status="draft"))
+    long = Planned(draft, ("refund", "gear", "ward"), ("a", "b", "c"))
     bad = Planned(scenario, ("rest",), ("a",))
     assert good.same and good.first and not good.longer and good.shared == 1.0
     assert long.first and not long.same and long.longer and round(long.shared, 2) == 0.33
@@ -98,5 +100,9 @@ def test_the_report_keeps_labels_and_drafts_apart() -> None:
     report = lines([good, long, bad])
     assert report[0].startswith("planned by: no model") and report[0].endswith(" 3")
     assert report[1] == "hard constraints kept: 2 of 3"
-    assert any(line.startswith("against approved references (labels): none") for line in report)
-    assert any("drafts, a reading only" in line and "same items 1" in line for line in report)
+    assert any("(labels), 2 scenarios" in line and "same items 1" in line for line in report)
+    assert any("drafts, a reading only), 1 scenarios" in line for line in report)
+    assert any(
+        line.startswith("against draft references") and line.endswith(": none")
+        for line in lines([good])
+    )

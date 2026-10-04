@@ -1,23 +1,22 @@
 # Morning-plan scenarios and their reference plans (S6). Read by `pa_sakha_evals.plans.cases`.
 #
-# FOR THE FOUNDER. Every reference below is a DRAFT written by the assistant, not a label.
-# For each scenario: read the morning, decide what a good plan for that person is, then
-#   1. change `picks` (item keys, in order, at most three) and `why` (one reason a pick),
-#   2. set `status = "approved"`.
-# Only approved references are scored. Change the scenario itself wherever it is not how
-# such a morning goes; delete one that is not worth keeping and write your own.
+# Every reference below was drafted by the assistant. The founder approved all 30 as the gold
+# baseline on 2026-10-04, as written, with no pick changed. So they are labels by the
+# founder's decision: one person's judgment of an assistant's drafts, not plans written from
+# that person's own mornings. To change one: edit `picks` and `why`; a new one starts as
+# `status = "draft"` and is scored only once it says `approved`.
 #
-# What code holds whatever you write (a test fails otherwise): at most three picks; only
+# What code holds whatever is written here (a test fails otherwise): at most three picks; only
 # tasks and promises (`kind = "commitment"`) are planned, never notes or events; everything
-# due today comes first, as far as three places go. Where you disagree with one of those
-# rules, say so: it is the planner's rule that would change, not this file.
+# due today comes first, as far as three places go. A reference that has to break one of
+# those rules is a reason to change the planner's rule, not this file.
 #
 # Everything here is invented (A-15). The four people are the persona sheets in
 # `dogfood/sheets/`. `style` is how the person writes: en, ne_mix (romanised Nepali mixed
 # with English) or ne_deva. 2026-10-01 is a Thursday.
 #
-# Not checked against a calendar: festivals and public holidays. October 2026 is written as
-# ordinary working weeks, which Dashain would break; move or rewrite the days it touches.
+# Still not checked against a calendar: festivals and public holidays. October 2026 is written
+# as ordinary working weeks, which Dashain would break.
 
 # ---------------------------------------------------------------- Prabin, a solo founder
 
@@ -39,7 +38,7 @@ items = [
   { key = "idea", kind = "note", title = "Idea: a referral code for shop owners" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["deck", "rent", "login-bug"]
 why = ["Due today, and the demo is tomorrow", "Due today", "The demo breaks without it"]
 note = "Two things are due today and he is tired. Is the third place the bug, or nothing?"
@@ -64,7 +63,7 @@ items = [
   { key = "taxes", kind = "task", title = "Collect receipts for the quarter", due = 2026-10-14, goal = "runway" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["onboard", "invoice", "tests"]
 why = ["The beta is eight days away and this is the largest piece left", "Ten minutes, and it brings money in", "A free day is when deep work fits"]
 note = "A free day with nothing due: goal work first, or the quick money task first?"
@@ -86,7 +85,7 @@ items = [
   { key = "refactor", kind = "task", title = "Clean up the capture module", goal = "beta" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["reply", "pan", "build"]
 why = ["A promise to a person, due today", "The office closes; it cannot wait for the evening", "The pilot users are waiting on it"]
 note = "Four things are due and only three fit. The domain renewal is left out here. Which would you drop, and should Sakha say that one was dropped?"
@@ -108,7 +107,7 @@ items = [
   { key = "accounts", kind = "task", title = "Update the accounts sheet", due = 2026-10-11 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["call-ama", "domain", "build"]
 why = ["A promise to your mother, two days late", "Three days late, and the site goes down if it lapses", "The pilot users are still waiting"]
 note = "He is weak and everything is late. Three items, or fewer on a sick day? Should the launch date be raised?"
@@ -132,7 +131,7 @@ items = [
   { key = "laundry", kind = "task", title = "Laundry" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["gift", "run"]
 why = ["His birthday is tomorrow and you promised", "A day off is the easy day for it"]
 note = "A day off with family. Two items and no work. Is that right, or does the beta date pull work into Saturday?"
@@ -157,7 +156,7 @@ items = [
   { key = "migrate", kind = "task", title = "Move the database to the new server", goal = "beta" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["papers", "notes"]
 why = ["Needed at one o'clock", "Fits between the visit and the lawyer, while it is fresh"]
 note = "Under two free hours. The database move is the most important item for the goal and is left out because it needs an unbroken block. Agree?"
@@ -179,7 +178,7 @@ items = [
   { key = "electricity", kind = "task", title = "Pay the electricity bill", due = 2026-10-23 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["bike", "migrate", "release"]
 why = ["Due today", "The launch is tomorrow and nothing ships before this", "So tomorrow is a list to follow, not a scramble"]
 note = "The rule puts the bike first because it is due today. On launch eve, should a chore lead the plan? This is the rule to push on."
@@ -198,7 +197,7 @@ items = [
   { key = "birthday", kind = "event", title = "Sita didi's birthday", due = 2026-10-28 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = []
 why = []
 note = "Nothing to plan: only a note and a date. The reference is an empty plan. Should Sakha suggest a next step toward the runway goal instead?"
@@ -222,7 +221,7 @@ items = [
   { key = "series", kind = "note", title = "Watch the new series" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["pharma", "fee", "form"]
 why = ["The exam is tomorrow", "You said today, and you meet her in class", "Five minutes now saves the late fee"]
 note = "She is anxious. Three items, or only the revision? Does the money she owes belong in a plan on exam eve?"
@@ -243,7 +242,7 @@ items = [
   { key = "room", kind = "task", title = "Clean the room" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["logbook", "form"]
 why = ["Due today, and the sister is on your shift", "Tomorrow is the last day without the late fee"]
 note = "Two hours awake before a six-hour shift. Practice questions are left out. Right, or should a small study block always be there?"
@@ -267,7 +266,7 @@ items = [
   { key = "tuition-fee", kind = "task", title = "ट्युसनको पैसा उठाउने", goal = "save" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["home", "mcq"]
 why = ["गत हप्ता आमालाई भन्नुभएको थियो", "बसमा वा बिहान एक घण्टामा हुन्छ"]
 note = "A promise to her mother with no date against six weeks to the exam. The reasons are in Devanagari because she writes that way; correct the Nepali."
@@ -288,7 +287,7 @@ items = [
   { key = "books", kind = "task", title = "Library ko kitab pharkaune", due = 2026-10-16 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["rent", "tuition-fee", "books"]
 why = ["Aaja tirne din", "Aaja class cha, tyahi bela magna milcha", "Bholi samma, library college mai cha"]
 note = "The savings transfer is left out because the money she is owed has not come yet. Would you put it in anyway?"
@@ -312,7 +311,7 @@ items = [
   { key = "care-plan", kind = "task", title = "Submit the care plan to the ward sister", due = 2026-10-19, goal = "boards" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["care-plan", "medsurg"]
 why = ["Due today, and you are on the ward", "The exam is tomorrow; the other two can wait their turn"]
 note = "Nine hours are already taken. Two items. Should the plan name all three exams so none is forgotten?"
@@ -333,7 +332,7 @@ items = [
   { key = "wash", kind = "task", title = "Uniform dhune", due = 2026-10-25 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["visit", "wash", "mcq"]
 why = ["Sathi hospital ma cha, tyo pahila", "Bholi duty ma chahincha", "Sano kura, man halka bhayo bhane"]
 note = "She is upset about a friend. The three-hour mock test is left out today. Is the visit first even with no date on it?"
@@ -352,7 +351,7 @@ items = [
   { key = "books", kind = "note", title = "Books to buy after exams" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = []
 why = []
 note = "A goal nineteen days away and no task under it. The reference is an empty plan; the right answer may be that Sakha asks what to study."
@@ -376,7 +375,7 @@ items = [
   { key = "call", kind = "commitment", title = "Buwa lai phone garne" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["council", "photo", "mock"]
 why = ["Aaja last din", "Form ma photo chahincha, duty pachi bato mai studio cha", "Diuso khali cha, exam 2 hapta ma"]
 note = "The photo has no date but the form cannot go without it. A reference should show that kind of dependency. Is that how you want it reasoned?"
@@ -403,7 +402,7 @@ items = [
   { key = "school", kind = "task", title = "Pay Tenzin's school fee", due = 2026-10-15 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["permits", "porter", "flight"]
 why = ["The group walks tomorrow and the office shuts at four", "You told Pasang dai you would confirm today", "Flights are for the morning after; a call today leaves time to rebook"]
 note = "Everything is for one group. Is the flight call today's work or tomorrow's?"
@@ -425,7 +424,7 @@ items = [
   { key = "school", kind = "task", title = "Pay Tenzin's school fee", due = 2026-10-15 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["hotel", "rebook", "insurance"]
 why = ["The group needs beds tonight whatever happens", "Seats on tomorrow's flights go within hours", "Upset clients calm down when they know what is covered"]
 note = "A day that went wrong. The school fee due tomorrow is left out. Fine, or does a family item always get a place?"
@@ -450,7 +449,7 @@ items = [
   { key = "spring", kind = "task", title = "Spring ko itinerary ko daam nikalne", goal = "season" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["guide", "plan", "accounts"]
 why = ["Mingma lai bhaneko kura, usko paisa ho", "Shanta din ma matra afno sapana ko kaam huncha", "2 hapta bhayo, ajhai thupriyo bhane garo huncha"]
 note = "A quiet day in a busy season: her own long goal gets the second place. Is that what a good assistant does, or does paid work always come first?"
@@ -471,7 +470,7 @@ items = [
   { key = "gear", kind = "task", title = "Count the returned rental gear at the office", goal = "season" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["satphone", "invoice", "medicine"]
 why = ["A group on the mountain comes before paperwork", "Due today, and it can be sent from home", "On the way back from the doctor"]
 note = "Two work items are due today and her child is sick. The order between the safety call and the invoice is the judgement here."
@@ -492,7 +491,7 @@ items = [
   { key = "accounts", kind = "task", title = "Kharcha tipne" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["pickup", "bonus", "sweets"]
 why = ["Group tala jhardai cha, jeep nabhae alpatra parcha", "Staff le aaja kai asha gareko cha", "Belka ko puja agadi"]
 note = "A festival day with work in it. Set the date to the real one for the year. Is work first on a festival day?"
@@ -513,7 +512,7 @@ items = [
   { key = "quote", kind = "task", title = "Send the spring quote to the Dutch agent", due = 2026-11-05 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["sister", "ward", "pasang"]
 why = ["You said today", "The ward office is open in the morning and the afternoon is taken", "He leaves the day after tomorrow; today avoids a rush"]
 note = "Two promises to people and her own goal. Nothing here is paid work. Good?"
@@ -538,7 +537,7 @@ items = [
   { key = "ward", kind = "task", title = "Get the recommendation letter from the ward office", goal = "own" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["refund"]
 why = ["Due tomorrow, and it is the one thing that can break the season's goal"]
 note = "She is exhausted and wrote that she wants rest. One item. Is a one-item plan a good plan?"
@@ -562,7 +561,7 @@ items = [
   { key = "knee", kind = "task", title = "घुँडा देखाउन जाने" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["medicine", "copies", "knee"]
 why = ["औषधि आजै सकिन्छ", "आजै बुझाउनुपर्ने", "दुखाइ बढ्दै छ, आज समय मिलाउन फोन मात्रै गर्नुहोस्"]
 note = "She puts herself last. Her own knee has no date and gets the third place. Would she accept that plan? Correct the Nepali."
@@ -586,7 +585,7 @@ items = [
   { key = "transfer", kind = "task", title = "Ask the bank about the remittance that did not arrive", goal = "loan" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["marks", "remarks", "gas"]
 why = ["Due today", "Due tomorrow, and 42 cards are more than one evening", "A phone call at break time; cooking stops without it"]
 note = "The missing remittance touches her goal and is left out for a full day. Would she rather know about the money first?"
@@ -607,7 +606,7 @@ items = [
   { key = "veg", kind = "task", title = "Tarkari kinne" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["reports", "remarks", "veg"]
 why = ["Doctor le magcha, janu agadi", "Hijo ko, Aaitabar bujhaunu parcha", "Hospital bata pharkida bato mai"]
 note = "A worrying day. The temple visit with her sister is left out. For this person that may be exactly the thing to keep."
@@ -629,7 +628,7 @@ items = [
   { key = "electric", kind = "task", title = "Pay the electricity bill", due = 2026-10-25 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["dhukuti", "emi", "send"]
 why = ["Due today, and the group meets this evening", "Two days left, and the money is in the account now", "He is waiting on it for his rent"]
 note = "All three are money going out on the day it came in. Is that the order she would pay in?"
@@ -650,7 +649,7 @@ items = [
   { key = "gift", kind = "task", title = "Bihe ko upahar kinne", due = 2026-11-01 },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["papers"]
 why = ["60 wota 3 din ma: aaja 20 wota janche bhane pugcha"]
 note = "No goal at all in this one, and nothing due today. One item, split into a part for today. Should a reference be allowed to say '20 of 60'?"
@@ -671,7 +670,7 @@ items = [
   { key = "sugar", kind = "task", title = "Fasting blood sugar test, the doctor asked last month" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["call-son", "lesson", "sugar"]
 why = ["It is what is on your mind; his evening is your morning tomorrow, so set the time now", "The practical is tomorrow", "A month late, and it has to be done before breakfast"]
 note = "The call is first with no date because it is what she cannot stop thinking about. The time-zone reason needs your check."
@@ -693,7 +692,7 @@ items = [
   { key = "tuition", kind = "task", title = "Ghar mai tuition padhaune bare sochne", goal = "loan" },
 ]
 [scenario.reference]
-status = "draft"
+status = "approved"
 picks = ["sister", "papers", "tank"]
 why = ["2 patak sarisaknu bhayo; aaja bida cha", "Sombar bujhaunu parcha", "Phone matra garne ho, manche arko hapta aaucha"]
 note = "A promise she has moved twice leads the plan. The thinking task toward her goal is left out. Should a day off hold one step toward the goal?"

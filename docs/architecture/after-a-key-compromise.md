@@ -2,11 +2,11 @@
 
 What to do when a key may have been seen by someone who should not have it.
 This page is a procedure, written before staging exists: every command below was run locally and none in production.
-The decisions behind it are in [ADR 0032](../adr/0032-key-rotation.md) (Proposed) and [report 25](../research/25-key-rotation-and-reseal.md).
+The decisions behind it are in [ADR 0032](../adr/0032-key-rotation.md) and [report 25](../research/25-key-rotation-and-reseal.md).
 
 Who does what: today there is one operator, the founder.
 Every step here is the operator's unless it says otherwise.
-Who may start a rotation in production, and whether the person is shown that it happened, is not decided ([Q-52](../plan/open-questions.md)).
+Only the operator starts a rotation, through the rotation job's own database login, and the person is to see a row for it in their security log ([A-55](../plan/open-questions.md)); that row is not built yet.
 
 ## First: which key
 
@@ -78,6 +78,6 @@ How long it takes, measured locally: about 1.1 ms a row (20,300 rows in 23 s), w
 
 ## What this page does not cover
 
-- What people are told, and whether the law requires telling them or a regulator: not decided and not researched (A-47, Q-52).
+- What people are told, and whether the law requires telling them or a regulator: not decided and not researched (A-47).
 - Backups: no restore drill has been run, and a rotation drill beside it is planned with staging (ADR 0022).
 - Uploaded files in S3: the store is local today; versioning and lifecycle rules are to be set when the S3 store is written.
