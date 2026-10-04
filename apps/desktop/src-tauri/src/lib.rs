@@ -81,6 +81,25 @@ fn remembered(name: &str) -> Option<String> {
     vault(name).and_then(|entry| entry.get_password().ok())
 }
 
+/// What the credential store says about an entry. "Nothing there" and "could not be read"
+/// are different answers: a locked keyring or a store that fails for a moment used to read
+/// as nothing stored, and the pill then made a new outbox key (after which the kept captures
+/// never opened) or took the person for signed out and cleared what was kept.
+#[derive(Debug, PartialEq, Eq)]
+enum InStore {
+    Value(String),
+    Nothing,
+    Unreadable,
+}
+
+fn stored(name: &str) -> InStore {
+    match vault(name).map(|entry| entry.get_password()) {
+        Some(Ok(value)) => InStore::Value(value),
+        Some(Err(keyring::Error::NoEntry)) => InStore::Nothing,
+        _ => InStore::Unreadable,
+    }
+}
+
 fn remember(name: &str, value: &str) {
     if let Some(entry) = vault(name) {
         let _ = entry.set_password(value);
@@ -97,14 +116,29 @@ fn forget(name: &str) {
 /// Only a key that reads back is used; one the store did not keep would seal captures that
 /// nothing could open after a restart.
 fn outbox_key() -> Option<[u8; KEY_BYTES]> {
-    let decode = |stored: String| <[u8; KEY_BYTES]>::try_from(STANDARD.decode(stored).ok()?).ok();
-    if let Some(key) = remembered("outbox").and_then(decode) {
-        return Some(key);
+    key_from(stored("outbox"), || {
+        let mut key = [0u8; KEY_BYTES];
+        rand::rng().fill_bytes(&mut key);
+        remember("outbox", &STANDARD.encode(key));
+        (remembered("outbox").and_then(decode_key)? == key).then_some(key)
+    })
+}
+
+fn decode_key(stored: String) -> Option<[u8; KEY_BYTES]> {
+    <[u8; KEY_BYTES]>::try_from(STANDARD.decode(stored).ok()?).ok()
+}
+
+/// The stored key, or a new one only when the store says there is none. A store that could
+/// not be read gives no key for this run: nothing is kept, and nothing kept is lost.
+fn key_from(
+    read: InStore,
+    make: impl FnOnce() -> Option<[u8; KEY_BYTES]>,
+) -> Option<[u8; KEY_BYTES]> {
+    match read {
+        InStore::Value(value) => decode_key(value).or_else(make),
+        InStore::Nothing => make(),
+        InStore::Unreadable => None,
     }
-    let mut key = [0u8; KEY_BYTES];
-    rand::rng().fill_bytes(&mut key);
-    remember("outbox", &STANDARD.encode(key));
-    (remembered("outbox").and_then(decode)? == key).then_some(key)
 }
 
 fn message(error: ApiError) -> String {
@@ -119,13 +153,23 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     if let Some(token) = &session.access {
         return Ok(token.clone());
     }
-    let refresh = remembered("refresh").ok_or(ApiError::Unauthorized)?;
+    let refresh = match stored("refresh") {
+        InStore::Value(refresh) => refresh,
+        InStore::Nothing => return Err(ApiError::Unauthorized),
+        // Not "signed out": that would clear what is kept. Tried again later.
+        InStore::Unreadable => {
+            return Err(ApiError::Network(
+                "the credential store could not be read".into(),
+            ));
+        }
+    };
     let tokens = match state.api.refresh(&refresh).await {
         Ok(tokens) => tokens,
         Err(ApiError::Unauthorized) => {
             // The session is over, and the next person to sign in may be someone else: what
             // was kept unsent goes with it rather than into their account.
             forget("refresh");
+            forget("adult");
             if let Some(outbox) = &state.outbox {
                 let _ = outbox.clear();
             }
@@ -136,18 +180,39 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     remember("refresh", &tokens.refresh_token);
     session.access = Some(tokens.access_token.clone());
     session.adult = state.api.adult(&tokens.access_token).await.unwrap_or(false);
+    if session.adult {
+        remember("adult", "1"); // so a start with no connection still takes a capture
+    }
     Ok(tokens.access_token)
 }
 
 async fn current(app: &AppHandle, state: &AppState) -> Status {
     let mut session = state.session.lock().await;
-    let signed_in = access(state, &mut session).await.is_ok();
+    let asked = access(state, &mut session).await;
+    let (signed_in, adult) = standing(&asked, session.adult, || remembered("adult").is_some());
     Status {
         signed_in,
-        adult: signed_in && session.adult,
+        adult,
         muted: state.muted.load(Ordering::Relaxed),
         hotkey: state.hotkey.lock().expect("hotkey lock").label.clone(),
         starts_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+    }
+}
+
+/// Whether the pill takes a capture now: (signed in, 18 or older confirmed). A start with no
+/// connection cannot refresh the session, which used to read as signed out, so the pill
+/// asked for a sign-in it could not do instead of keeping the capture for later. Someone
+/// with a stored session whose API cannot be reached is still that person; whether they
+/// confirmed their age is what the last reachable start remembered.
+fn standing(
+    asked: &Result<String, ApiError>,
+    adult: bool,
+    confirmed_before: impl FnOnce() -> bool,
+) -> (bool, bool) {
+    match asked {
+        Ok(_) => (true, adult),
+        Err(error) if later(error) => (true, confirmed_before()),
+        Err(_) => (false, false),
     }
 }
 
@@ -401,6 +466,7 @@ async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, 
             state.api.sign_out(&token).await;
         }
         forget("refresh");
+        forget("adult");
         if let Some(outbox) = &state.outbox {
             let _ = outbox.clear();
         }
@@ -693,5 +759,47 @@ mod tests {
         assert!(keep(&state, "again").await.is_err());
         assert!(outbox.load().is_empty());
         assert_eq!(keep(&state, "   ").await.unwrap_err(), "Nothing to send.");
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_gives_no_key_and_makes_none() {
+        let made = [9u8; KEY_BYTES];
+        let kept = STANDARD.encode([5u8; KEY_BYTES]);
+        assert_eq!(
+            key_from(InStore::Value(kept), || panic!("a stored key is used")),
+            Some([5u8; KEY_BYTES])
+        );
+        assert_eq!(key_from(InStore::Nothing, || Some(made)), Some(made));
+        // A new key here would leave the kept captures under one that is never read again.
+        assert_eq!(
+            key_from(InStore::Unreadable, || panic!("no key is made")),
+            None
+        );
+        // A stored value that is not a key is replaced: nothing can be under it.
+        assert_eq!(
+            key_from(InStore::Value("not a key".into()), || Some(made)),
+            Some(made)
+        );
+    }
+
+    #[test]
+    fn a_start_with_no_connection_is_not_a_sign_out() {
+        let reached: Result<String, ApiError> = Ok("token".into());
+        assert_eq!(
+            standing(&reached, true, || panic!("not asked")),
+            (true, true)
+        );
+        assert_eq!(
+            standing(&reached, false, || panic!("not asked")),
+            (true, false)
+        );
+        for unreachable in [ApiError::Network("no route".into()), ApiError::Status(503)] {
+            assert_eq!(standing(&Err(unreachable), false, || true), (true, true));
+        }
+        let never_confirmed = Err(ApiError::Network("no route".into()));
+        assert_eq!(standing(&never_confirmed, false, || false), (true, false));
+        // Refused for good: signed out, whatever was remembered.
+        let refused = Err(ApiError::Unauthorized);
+        assert_eq!(standing(&refused, true, || true), (false, false));
     }
 }

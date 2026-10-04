@@ -38,6 +38,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 15d. R10, first two: a memory write opens only the facts about its own subject (the subject is a plain column; a test counts one open where there were thirteen), and the audit log is read newest first with a limit of 100 and an index for it (migration 0037). Neither was timed.
 15e. R6, more: `later_text` has a test for a tainted message with and without a clean form, and a count of the places `chat.py` reads a stored message's text, so a new read is looked at.
 
+15f. R9, part, in the pill's Rust side: a credential store that cannot be read is no longer taken for "nothing stored" (it made a new outbox key, after which the kept captures never opened, or read as signed out and cleared them); a kept-captures file that does not open is moved aside before anything is written in its place, and the file is on the disk before it takes the old one's name; a start with no connection is no longer a sign-out, so the pill takes the capture and keeps it. Proven by `cargo test` on Linux; not run on Windows. Left: the 20 second limit that also covers uploads, and a sign-in that cannot be cancelled.
+
 ### Not done, and said so
 
 15. Left open in what was fixed: goals from a dump are lost if the process dies between two transactions (L4); a sealed file no row names can remain after a failed commit, until the account is deleted (L5).

@@ -121,7 +121,7 @@ Each line was checked in the code or reproduced before it was changed.
 | L4 | Narrowed | Each goal card is tried three times. A process that dies between the two transactions still loses the goals of that dump; closing that needs the cards written by the guard in the extraction's transaction, which was not done |
 | L5 | Fixed, one case left | Bytes are removed when the record fails inside the transaction and deleted only after the row's deletion commits; a missing or changed file is a 404. Left: a commit that fails after the bytes were written leaves a sealed file no row names, until the account is deleted. Account deletion queues the WorkOS deletion whatever the disk says; a process that dies between the commit and the queueing still leaves the WorkOS user |
 | L6, L8, L9 | Fixed | Browser tests with the route failed and aborted |
-| L7 | Open | Track R9 |
+| L7 | Fixed, not run on Windows | A store that cannot be read gives no key and makes none, and is not a sign-out; a file that does not open is moved aside; the file is synced before the rename |
 | D1 | Fixed | Lock 5 s, statement 30 s, idle in transaction 120 s, connect 5 s, for the app role. A request ended by one is answered 503 with `Retry-After`. The rotation job's own login has no such limits, on purpose: it is a batch job |
 | D2 | Fixed | The defaults were read again in botocore: 60 s to connect and to read |
 | D3 | Fixed | The defaults were read in the installed PyJWT: 30 s a fetch, keys kept 300 s, and it already waits 30 s between forced fetches for an unknown key id, so the "fetch per request" part of the finding did not hold |
@@ -145,7 +145,9 @@ Each line was checked in the code or reproduced before it was changed.
 | The same message id while its turn runs, a tool that outlives the deadline, two turns at the spending cap, the operator commands | Open | |
 | Tests that depend on the clock | Open | |
 | C1, C4 | Fixed | |
-| C2, C3, C5 to C10 | Open | Track R8, R9, R12 |
+| C3 | Fixed, not run on Windows | A start with no connection is not a sign-out |
+| C5 | Fixed in part | Today loads in parts with a button to load again; buttons that disable while they work are left |
+| C2, C6 to C10 | Open | Track R7, R8, R12 |
 
 One more thing the work showed: a browser test failed once with `net::ERR_NETWORK_CHANGED` while the page's own modules were loading.
 That was the laptop's network changing during the run, not the code; the same stage passed when run again.

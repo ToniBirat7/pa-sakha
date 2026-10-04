@@ -7,6 +7,7 @@
 //! Without that key nothing is kept and the pill behaves as it did: an unsent capture stays in
 //! the box.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
@@ -43,14 +44,37 @@ impl Outbox {
     }
 
     pub fn add(&self, kept: Kept) -> std::io::Result<()> {
+        self.set_aside_what_does_not_open()?;
         let mut all = self.load();
         all.push(kept);
         self.save(&all)
     }
 
     pub fn remove(&self, id: &str) -> std::io::Result<()> {
+        self.set_aside_what_does_not_open()?;
         let all: Vec<Kept> = self.load().into_iter().filter(|k| k.id != id).collect();
         self.save(&all)
+    }
+
+    /// Where a file that did not open is moved to before anything is written in its place.
+    pub fn aside(&self) -> PathBuf {
+        PathBuf::from(format!("{}.damaged", self.path.display()))
+    }
+
+    /// A file that is there and does not open holds captures sealed under another key, or is
+    /// damaged. Writing over it destroyed them for good; moved aside, they are still on the
+    /// disk if the key comes back. One file is kept aside: a later one replaces it.
+    fn set_aside_what_does_not_open(&self) -> std::io::Result<()> {
+        let Ok(sealed) = std::fs::read(&self.path) else {
+            return Ok(());
+        };
+        let opens = self
+            .open(&sealed)
+            .is_some_and(|plain| serde_json::from_slice::<Vec<Kept>>(&plain).is_ok());
+        if opens {
+            return Ok(());
+        }
+        std::fs::rename(&self.path, self.aside())
     }
 
     pub fn clear(&self) -> std::io::Result<()> {
@@ -73,7 +97,9 @@ impl Outbox {
             .seal(&serde_json::to_vec(all)?)
             .ok_or_else(|| std::io::Error::other("the kept captures could not be sealed"))?;
         let partial = PathBuf::from(format!("{}.partial", self.path.display()));
-        std::fs::write(&partial, sealed)?;
+        let mut file = std::fs::File::create(&partial)?;
+        file.write_all(&sealed)?;
+        file.sync_all()?; // on the disk before it takes the old file's name
         std::fs::rename(partial, &self.path)
     }
 
@@ -151,5 +177,26 @@ mod tests {
         assert!(outbox.load().is_empty());
         outbox.clear().unwrap();
         assert!(!outbox.path().exists());
+    }
+
+    #[test]
+    fn a_file_that_does_not_open_is_moved_aside_not_written_over() {
+        // The credential store gave another key this time (or none, and a new one was made):
+        // the captures kept under the first key must not be destroyed by the next capture.
+        let first = outbox("aside", 3);
+        first.add(kept("a", "call the bank")).unwrap();
+        let other = Outbox::new(first.path().to_path_buf(), [4; KEY_BYTES]);
+        other.add(kept("b", "buy milk")).unwrap();
+        assert_eq!(other.load(), vec![kept("b", "buy milk")]);
+        let aside = Outbox::new(other.aside(), [3; KEY_BYTES]);
+        assert_eq!(aside.load(), vec![kept("a", "call the bank")]);
+        // A file that opens is left where it is.
+        other.add(kept("c", "pay rent")).unwrap();
+        assert_eq!(aside.load(), vec![kept("a", "call the bank")]);
+        assert_eq!(other.load().len(), 2);
+        // Removing the last one from a file that opens does not set anything aside either.
+        other.remove("b").unwrap();
+        other.remove("c").unwrap();
+        assert!(!other.path().exists() && other.aside().exists());
     }
 }
