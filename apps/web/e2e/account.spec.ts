@@ -72,6 +72,16 @@ test('sharing for debugging keeps turns until the user stops it', async ({ page 
   await expect(card.getByRole('button', { name: 'Share for 7 days' })).toBeVisible()
 })
 
+test('the security log says no key was changed, for someone whose key was not', async ({
+  page,
+}) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const card = page.getByRole('region', { name: 'Security log' })
+  await expect(card).toContainText('If that key is ever changed, it is listed here.')
+  await expect(card.getByRole('listitem')).toHaveCount(0)
+})
+
 test('connecting Google Calendar puts the day on Today', async ({ page }) => {
   await newUser(page)
   await page.getByRole('link', { name: 'Settings' }).click()

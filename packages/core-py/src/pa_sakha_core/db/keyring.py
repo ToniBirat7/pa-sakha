@@ -1,6 +1,8 @@
 import asyncio
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
@@ -162,3 +164,31 @@ class Keyring:
                 self._cache.clear()
         self._cache[(key.user_id, key.version)] = (now + CACHE_SECONDS, dek)
         return dek
+
+
+@dataclass(frozen=True)
+class Rotation:
+    """One change of a person's data key, as that person may see it (A-55)."""
+
+    at: datetime  # when the new key was made; everything new is sealed under it from then
+    finished: bool  # everything older has been sealed again under it
+
+
+async def rotations(session: AsyncSession, user_id: UUID) -> list[Rotation]:
+    """The person's key rotations, newest first, read from their own key rows: a key with a
+    version above 1 was made by a rotation. It is finished once no older version is still
+    waiting for its content to be sealed again; an older version that is gone was destroyed
+    after that check. Nothing of a key itself is returned."""
+    rows = (
+        await session.execute(
+            select(UserKey.version, UserKey.created_at, UserKey.resealed_at)
+            .where(UserKey.user_id == user_id)
+            .order_by(UserKey.version)
+        )
+    ).all()
+    waiting = [version for version, _, resealed_at in rows[:-1] if resealed_at is None]
+    return [
+        Rotation(created_at, finished=not any(older < version for older in waiting))
+        for version, created_at, _ in reversed(rows)
+        if version > 1
+    ]

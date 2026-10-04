@@ -1481,6 +1481,42 @@
         "title": "RitualOut",
         "type": "object"
       },
+      "RotationOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "finished"
+        ],
+        "title": "RotationOut",
+        "type": "object"
+      },
+      "SecurityOut": {
+        "description": "What was done to the person's keys (A-55): each time their content was sealed again\nunder a new key. Only the operator starts one; the person sees that it happened.",
+        "properties": {
+          "rotations": {
+            "items": {
+              "$ref": "#/components/schemas/RotationOut"
+            },
+            "title": "Rotations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rotations"
+        ],
+        "title": "SecurityOut",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "access_token": {
@@ -4157,6 +4193,55 @@
           }
         },
         "summary": "Share For Debugging",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/security": {
+      "get": {
+        "operationId": "security_log_v1_me_security_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Security Log",
         "tags": [
           "me"
         ]

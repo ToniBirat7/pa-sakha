@@ -81,3 +81,31 @@ test('a busy or unreachable API is not shown as signed out or as a new account',
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
 })
+
+test('Today shows what it could load, and asks again for what it could not', async ({ page }) => {
+  await newUser(page)
+  await page.getByLabel('Capture').fill(DUMP)
+  await page.getByLabel('Capture').press('Enter')
+  const open = page.getByRole('region', { name: 'Open items' })
+  await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
+
+  // The calendar and the inbox fail: the open items are still there.
+  const broken = (route: import('@playwright/test').Route) =>
+    route.fulfill({ status: 500, json: { detail: 'Internal Server Error' } })
+  await page.route('**/v1/calendar/today', broken)
+  await page.route('**/v1/inbox', broken)
+  await page.reload()
+  await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Something went wrong. Try again.')
+
+  // The items fail too: it says so, not "Loading" for good, and asking again works.
+  await page.route('**/v1/items', broken)
+  await page.reload()
+  await expect(open.getByText('Not loaded.')).toBeVisible()
+  await page.unroute('**/v1/items')
+  await page.unroute('**/v1/calendar/today')
+  await page.unroute('**/v1/inbox')
+  await page.getByRole('button', { name: 'Load again' }).click()
+  await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})

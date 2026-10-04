@@ -643,6 +643,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security Log */
+        get: operations["security_log_v1_me_security_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/settings": {
         parameters: {
             query?: never;
@@ -1544,6 +1561,25 @@ export interface components {
             status: string;
             /** Text */
             text: string;
+        };
+        /** RotationOut */
+        RotationOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Finished */
+            finished: boolean;
+        };
+        /**
+         * SecurityOut
+         * @description What was done to the person's keys (A-55): each time their content was sealed again
+         *     under a new key. Only the operator starts one; the person sees that it happened.
+         */
+        SecurityOut: {
+            /** Rotations */
+            rotations: components["schemas"]["RotationOut"][];
         };
         /** SessionOut */
         SessionOut: {
@@ -3115,6 +3151,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SharingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    security_log_v1_me_security_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityOut"];
                 };
             };
             /** @description Validation Error */

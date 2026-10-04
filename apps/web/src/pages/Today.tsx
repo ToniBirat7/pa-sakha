@@ -34,6 +34,7 @@ export function Today() {
   const [dump, setDump] = useState<Dump | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [unloaded, setUnloaded] = useState('') // what a load could not get
   const [undone, setUndone] = useState('')
   const [docs, setDocs] = useState<Doc[]>([])
   const [mine, setMine] = useState(false)
@@ -41,24 +42,27 @@ export function Today() {
   const [link, setLink] = useState('')
   const [inbox, setInbox] = useState<Inbox | null>(null)
 
+  // Each part by itself: a calendar or a file list that fails must not keep the open items
+  // from showing. What failed is said once, with a way to ask again, and a later load that
+  // works takes the message away.
   const load = useCallback(async () => {
-    try {
-      const [today, open, calendar, files, waiting] = await Promise.all([
-        must(api.GET('/v1/rituals/today')),
-        must(api.GET('/v1/items')),
-        must(api.GET('/v1/calendar/today')),
-        must(api.GET('/v1/documents')),
-        must(api.GET('/v1/inbox')),
-      ])
-      setInbox(waiting)
-      setRituals(today)
-      setDocs(files)
-      setItems(open)
-      setEvents(calendar)
-      setLoaded(true)
-    } catch (e) {
-      setError(errorText(e))
-    }
+    const [today, open, calendar, files, waiting] = await Promise.allSettled([
+      must(api.GET('/v1/rituals/today')),
+      must(api.GET('/v1/items')),
+      must(api.GET('/v1/calendar/today')),
+      must(api.GET('/v1/documents')),
+      must(api.GET('/v1/inbox')),
+    ])
+    if (today.status === 'fulfilled') setRituals(today.value)
+    if (open.status === 'fulfilled') setItems(open.value)
+    if (calendar.status === 'fulfilled') setEvents(calendar.value)
+    if (files.status === 'fulfilled') setDocs(files.value)
+    if (waiting.status === 'fulfilled') setInbox(waiting.value)
+    if (open.status === 'fulfilled') setLoaded(true)
+    const failed = [today, open, calendar, files, waiting].find(
+      (part) => part.status === 'rejected',
+    )
+    setUnloaded(failed?.status === 'rejected' ? errorText(failed.reason) : '')
   }, [])
 
   useEffect(() => {
@@ -250,6 +254,11 @@ export function Today() {
           {error}
         </p>
       ) : null}
+      {unloaded && !error ? (
+        <p role="alert" className="app-error">
+          {unloaded} <Button onClick={() => void load()}>Load again</Button>
+        </p>
+      ) : null}
       {undone ? <p role="status">{undone}</p> : null}
       {dump ? (
         <Card
@@ -342,7 +351,11 @@ export function Today() {
           </ul>
         ) : (
           <p className="ps-muted">
-            {loaded ? "Nothing open. Say what's on your mind above." : 'Loading'}
+            {loaded
+              ? "Nothing open. Say what's on your mind above."
+              : unloaded
+                ? 'Not loaded.'
+                : 'Loading'}
           </p>
         )}
       </Card>

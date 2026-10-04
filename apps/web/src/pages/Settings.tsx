@@ -4,6 +4,7 @@ import { api, errorText, must, type Schemas } from '../api'
 import { applyTheme, savedTheme, type ThemeChoice } from '../theme'
 import { Connections } from './Connections'
 import { DebugSharing } from './DebugSharing'
+import { SecurityLog } from './SecurityLog'
 
 type Prefs = Schemas['SettingsIn']
 
@@ -187,6 +188,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
       </Card>
       <Connections />
       <DebugSharing />
+      <SecurityLog />
       <Card
         title="Account"
         label="Account"

@@ -29,6 +29,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 13. A crash found and fixed on the way: a model that never answers in the asked shape ended a chat turn with a 500. It is now held like a busy model and answered later.
 14. R7, part: the web capture box keeps its words when a capture fails; an error status is no longer sent twice; a chat message sent again after a lost connection goes under the id it had; every request has a limit (30 s, 200 s for a turn, a file or a link) and a silent stream is let go after 45 s; a busy or unreachable API is shown as that, with a button, not as signed out or as a new account.
 
+### After the release
+
+15a. Release [v0.9.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.9.0): days 7 to 10 since v0.8.0.
+15b. A-55 built: `GET /v1/me/security` lists each change of the person's data key (when, and whether everything is sealed again yet), read from their own key rows, with nothing of a key in it; a "Security log" card in the web app's settings shows it. Tested through a real rotation as the rotator role. Not on Android yet.
+15c. R8, part: Today on the web loads its five parts each by itself, so a calendar or an inbox that fails no longer hides the open items; what failed is said once with a "Load again" button, and a load that works takes the message away.
+
 ### Not done, and said so
 
 15. Left open in what was fixed: goals from a dump are lost if the process dies between two transactions (L4); a sealed file no row names can remain after a failed commit, until the account is deleted (L5).

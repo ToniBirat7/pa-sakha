@@ -6,7 +6,7 @@ The decisions behind it are in [ADR 0032](../adr/0032-key-rotation.md) and [repo
 
 Who does what: today there is one operator, the founder.
 Every step here is the operator's unless it says otherwise.
-Only the operator starts a rotation, through the rotation job's own database login, and the person is to see a row for it in their security log ([A-55](../plan/open-questions.md)); that row is not built yet.
+Only the operator starts a rotation, through the rotation job's own database login, and the person sees it in their security log ([A-55](../plan/open-questions.md)): `GET /v1/me/security`, shown in the web app's settings, says when their key was changed and whether everything is sealed again yet.
 
 ## First: which key
 
