@@ -1,5 +1,6 @@
 """The signed-in user: status, 18+ confirmation, account deletion and debug sharing."""
 
+import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -45,8 +46,10 @@ async def delete_me(
     the queued workflow retries until WorkOS confirms (#65).
     """
     await delete_account(sessions, keyring, principal.user_id)
-    blobs.delete_user(principal.user_id)  # unreadable already; now gone from disk too
-    await workflows.enqueue_workos_deletion(principal.subject, principal.session_id)
+    try:  # unreadable already; now gone from disk too
+        await asyncio.to_thread(blobs.delete_user, principal.user_id)
+    finally:  # whatever the disk says: a second try would find no account to act for
+        await workflows.enqueue_workos_deletion(principal.subject, principal.session_id)
 
 
 class ReadOut(BaseModel):

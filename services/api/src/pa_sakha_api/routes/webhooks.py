@@ -6,6 +6,7 @@ an HMAC-SHA256 of `<t>.<body>` under the endpoint secret, at most three minutes 
 webhooks guide). Every verified event gets a 200, so WorkOS stops retrying it.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -66,7 +67,7 @@ async def workos_webhook(
         user_id = await find_identity(sessions, PROVIDER, subject)
         if user_id is not None:  # None: already deleted, here or through DELETE /v1/me
             await delete_account(sessions, keyring, user_id)
-            blobs.delete_user(user_id)
+            await asyncio.to_thread(blobs.delete_user, user_id)
     return Received(received=True)
 
 

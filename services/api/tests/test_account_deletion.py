@@ -10,6 +10,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -27,6 +28,7 @@ from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.settings import Settings
 
 SECRET = "whsec_test"
@@ -165,3 +167,35 @@ def test_our_signature_check_agrees_with_the_sdk() -> None:
     with pytest.raises(ValueError, match="Signature hash"):
         verify_header(event_body=tampered, event_signature=header, secret=SECRET)
     assert verified_event(tampered, header, SECRET, time.time()) is None
+
+
+def _under(root: Path) -> list[Path]:
+    return list(root.rglob("*"))
+
+
+async def test_deleting_the_account_removes_its_files_and_a_failing_disk_does_not_stop_the_rest(
+    deleting: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert deleting.app is not None
+    blobs = LocalBlobStore(tmp_path)
+    monkeypatch.setattr(deleting.app.state, "blobs", blobs)
+    file = {"file": ("notes.txt", b"A page of notes.", "text/plain")}
+    form = {"timezone": "Asia/Kathmandu", "mine": "false"}
+
+    headers = await deleting.adult("user_leaving_with_files")
+    sent = await deleting.client.post("/v1/documents", headers=headers, data=form, files=file)
+    assert sent.status_code == 200 and _under(tmp_path)
+    assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert _under(tmp_path) == []
+
+    # The account is gone when the files are removed, so a second request could not act for
+    # it: a disk that fails there must not keep the WorkOS user from being deleted.
+    headers = await deleting.adult("user_leaving_on_a_bad_disk")
+
+    def broken(user_id: object) -> None:
+        raise OSError("the disk is read-only")
+
+    monkeypatch.setattr(blobs, "delete_user", broken)
+    with pytest.raises(OSError, match="read-only"):
+        await deleting.client.delete("/v1/me", headers=headers)
+    await _until(lambda: "user_leaving_on_a_bad_disk" in deleting.workos.deleted)

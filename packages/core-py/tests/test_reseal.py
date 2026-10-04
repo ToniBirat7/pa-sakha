@@ -330,8 +330,7 @@ async def test_a_files_bytes_are_sealed_again_beside_the_old_ones(
     versions = {key_version_of(blobs.get(key)) for key in kept}
     assert versions == {1, 2}
     async with user_session(sessions, user) as db:  # deleting the file removes every copy
-        assert await delete_document(db, blobs, user, stored.attachment_id)
-    assert blobs.keys(prefix) == []
+        assert await delete_document(db, blobs, user, stored.attachment_id) == kept
 
 
 NOW = timedelta(0)

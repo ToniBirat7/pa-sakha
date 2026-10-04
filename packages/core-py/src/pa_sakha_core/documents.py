@@ -292,12 +292,27 @@ async def store_document(
     session does not wait for it; without one the file is read here. Raises DocumentError
     before anything is stored."""
     reading = reading or await read_document(mime, data)
-    pages, status, hidden = reading.pages, reading.status, reading.hidden
     attachment_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     sealed = seal(dek, version, data, aad=field_aad(user_id, "attachments", "blob", attachment_id))
     sha256 = hashlib.sha256(sealed).hexdigest()
-    blobs.put(blob_key(user_id, attachment_id, sha256), sealed)
+    key = blob_key(user_id, attachment_id, sha256)
+    blobs.put(key, sealed)
+    try:
+        return await _record(
+            session, keyring, user_id, attachment_id, sha256,
+            name=name, mime=mime, size=len(data), mine=mine, reading=reading,
+        )  # fmt: skip
+    except BaseException:
+        blobs.delete(key)  # no row names these bytes: not left behind (report 29, L5)
+        raise
+
+
+async def _record(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, attachment_id: UUID, sha256: str,
+    *, name: str, mime: str, size: int, mine: bool, reading: Reading,
+) -> Stored:  # fmt: skip
+    pages, status, hidden = reading.pages, reading.status, reading.hidden
     sealer = Sealer(session, keyring, user_id)
     event_id = None
     if mine and status == "extracted":
@@ -307,7 +322,7 @@ async def store_document(
         )
     session.add(
         Attachment(
-            id=attachment_id, user_id=user_id, event_id=event_id, mime=mime, size=len(data),
+            id=attachment_id, user_id=user_id, event_id=event_id, mime=mime, size=size,
             pages=len(pages), trust="user_direct" if mine else "external", status=status,
             hidden_chars=hidden, blob_sha256=sha256,
             content=await sealer.seal("attachments", attachment_id, DocumentName(name=name[:200])),
@@ -386,14 +401,15 @@ async def original(
 
 async def delete_document(
     session: AsyncSession, blobs: BlobStore, user_id: UUID, attachment_id: UUID
-) -> bool:
-    """The row, its chunks and every stored copy of its sealed bytes (one sealed again under
-    a new key leaves the older copy beside it); the event it made stays, like a dump."""
+) -> list[str] | None:
+    """Deletes the row and its chunks; the event it made stays, like a dump. Returns where
+    its sealed bytes are kept, every stored copy (one sealed again under a new key leaves the
+    older copy beside it), for the caller to delete once the transaction has committed: bytes
+    deleted first and a commit that then fails left a row naming a file that was gone
+    (report 29, L5). None when there is no such document."""
     row = await session.get(Attachment, attachment_id)
     if row is None:
-        return False
+        return None
     await session.delete(row)
     await session.flush()
-    for key in blobs.keys(blob_prefix(user_id, attachment_id)):
-        blobs.delete(key)
-    return True
+    return blobs.keys(blob_prefix(user_id, attachment_id))

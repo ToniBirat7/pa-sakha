@@ -10,7 +10,7 @@ from docx.shared import Pt, RGBColor
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core import pdftext
+from pa_sakha_core import documents, pdftext
 from pa_sakha_core.agent.tools import ReadDocuments, user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import read_event_text
@@ -291,12 +291,40 @@ async def test_documents_are_private_and_deleting_one_removes_its_bytes(
         assert await document_text(db, keyring, other, stored.attachment_id) is None
         assert not await delete_document(db, blobs, other, stored.attachment_id)
     async with user_session(sessions, owner) as db:
-        assert await delete_document(db, blobs, owner, stored.attachment_id)
+        kept = await delete_document(db, blobs, owner, stored.attachment_id)
         assert (await db.scalars(select(DocumentChunk))).all() == []
-    assert blobs.keys(blob_prefix(owner, stored.attachment_id)) == []
-    blobs.put(blob_prefix(owner, stored.attachment_id), b"sealed")
+    # The bytes are the caller's to delete once the row's deletion is committed: until then
+    # they are still there, so a commit that fails leaves a file that opens.
+    assert (
+        kept == blobs.keys(blob_prefix(owner, stored.attachment_id))
+        and kept is not None
+        and len(kept) == 1
+    )
     blobs.delete_user(owner)  # account deletion: every file of the user goes
     assert not (tmp_path / str(owner)).exists()
+
+
+def _files(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()]
+
+
+async def test_a_file_whose_record_fails_leaves_no_bytes_behind(
+    sessions: Sessions, keyring: Keyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    owner = await create_account(sessions, keyring)
+
+    async def fails(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(documents, "append_event", fails)
+    with pytest.raises(RuntimeError):
+        async with user_session(sessions, owner) as db:
+            await store_document(
+                db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine",
+                mine=True,
+            )  # fmt: skip
+    assert _files(tmp_path) == []
 
 
 async def test_chat_lists_and_reads_documents_as_untrusted(

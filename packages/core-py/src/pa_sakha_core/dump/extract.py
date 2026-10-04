@@ -7,6 +7,8 @@ facts go through the memory write gate at `inferred` trust. Items, facts and the
 record are written in one transaction, so a retry either finds the record or starts clean.
 """
 
+import asyncio
+import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -50,9 +52,12 @@ from pa_sakha_core.memory.store import Sealer, remember, resolve_entity, written
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
+log = logging.getLogger(__name__)
+
 EXTRACT_TIER = "fast"
 # Held (no route, no key, budget, busy) and failed extractions run again; the rest are final.
 REPLAYABLE: tuple[ExtractionStatus, ...] = ("held", "failed")
+PROPOSE_PAUSES = (0.5, 2.0)  # seconds before the second and third try at a goal card
 MAX_FAILED_ATTEMPTS = 3
 RETRY_FAILED_AFTER = timedelta(minutes=10)
 # Every model rate limited or overloaded: a daily token cap can take hours to free up, so a
@@ -249,6 +254,8 @@ def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], b
             return can_route(False)
         case "busy":
             return now - row.finished_at >= RETRY_BUSY_AFTER
+        case "queued":
+            return now - row.finished_at >= RETRY_QUEUED_AFTER
         case _:
             return False
 
@@ -292,6 +299,31 @@ async def record_paused(
 ) -> None:
     """Stopped on the hot path (crisis language, or a minor signal): nothing is sorted."""
     session.add(Extraction(event_id=event_id, user_id=user_id, status="paused", reason=reason))
+    await session.flush()
+
+
+QUEUED = "queued"
+RETRY_QUEUED_AFTER = timedelta(minutes=2)
+
+
+async def record_queued(
+    session: AsyncSession, user_id: UUID, event_id: UUID, timezone: str
+) -> None:
+    """Written with the capture, in its transaction: this event is to be sorted. The capture
+    is committed before its sorting is queued, and when the queueing failed there was no
+    record that anything was owed, so the capture was never sorted (report 29, L3). The
+    replay sweep now finds it; it queues under the first attempt's workflow id, so a sort
+    that was queued after all is not queued twice."""
+    session.add(
+        Extraction(
+            event_id=event_id,
+            user_id=user_id,
+            status="held",
+            reason=QUEUED,
+            timezone=timezone,
+            attempts=0,
+        )
+    )
     await session.flush()
 
 
@@ -617,6 +649,16 @@ async def propose_goals(
     )
     for goal in goals:
         args = {"kind": "goal", "title": goal.title, "why": goal.why, "target": goal.target}
-        await guard.propose(
-            "add_goal", {k: v for k, v in args.items() if v}, "a goal from your brain dump"
-        )
+        # The dump is already stored as sorted, so nothing runs this again: a fault here
+        # lost the goal without a word (report 29, L4). Each card is tried three times.
+        for pause in (*PROPOSE_PAUSES, None):
+            try:
+                await guard.propose(
+                    "add_goal", {k: v for k, v in args.items() if v}, "a goal from your brain dump"
+                )
+                break
+            except Exception as exc:
+                if pause is None:
+                    log.error("a goal from a dump was not proposed: %s", type(exc).__name__)
+                else:
+                    await asyncio.sleep(pause)

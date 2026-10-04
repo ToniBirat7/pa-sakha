@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -10,6 +12,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import document_text
+from pa_sakha_core.dump.extract import RETRY_QUEUED_AFTER, due_for_replay, replayable
 from pa_sakha_core.links import Fetched, Throttle
 
 KTM = "Asia/Kathmandu"
@@ -39,6 +42,56 @@ async def test_upload_list_download_and_delete_a_document(api: Api) -> None:
     gone = await api.client.delete(f"/v1/documents/{body['id']}", headers=headers)
     assert gone.status_code == 204
     assert (await api.client.get("/v1/documents", headers=headers)).json() == []
+    assert api.app is not None
+    assert _files(api.app.state.blobs.root) == []
+
+
+def _files(root: Path, named: str = "*") -> list[Path]:
+    return [path for path in root.rglob(named) if path.is_file()]
+
+
+async def test_a_file_whose_bytes_are_gone_or_changed_is_a_404_not_a_crash(api: Api) -> None:
+    headers = await api.adult("user_with_a_damaged_file")
+    assert api.app is not None
+    root = api.app.state.blobs.root
+    for damage in ("changed", "gone"):
+        sent = await api.client.post(
+            "/v1/documents",
+            headers=headers,
+            data={"timezone": KTM, "mine": "false"},
+            files={"file": (f"{damage}.txt", b"A page of notes.", "text/plain")},
+        )
+        [stored] = _files(root, f"{sent.json()['id']}*")
+        if damage == "changed":
+            stored.write_bytes(stored.read_bytes()[:-1] + b"!")
+        else:
+            stored.unlink()
+        got = await api.client.get(f"/v1/documents/{sent.json()['id']}/file", headers=headers)
+        assert (got.status_code, got.json()["detail"]) == (404, "the stored file is missing")
+
+
+async def test_an_own_document_is_recorded_as_owed_a_sorting_with_the_upload(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """The upload commits and its sorting is queued after it. With no record that a sorting
+    is owed, one whose queueing failed was never sorted (report 29, L3). No workflows run
+    here, so the record is all there is, and the replay sweep is what finds it."""
+    headers = await api.adult("user_with_an_own_file")
+    sent = await api.client.post(
+        "/v1/documents",
+        headers=headers,
+        data={"timezone": KTM, "mine": "true"},
+        files={"file": ("notes.txt", b"Call the bank on Monday.", "text/plain")},
+    )
+    event_id = sent.json()["event_id"]
+    assert sent.json()["queued"] is True and event_id
+    state = (await api.client.get(f"/v1/dumps/{event_id}", headers=headers)).json()
+    assert state["status"] == "queued"  # what the person sees is unchanged
+    [owed] = [r for r in await replayable(sessions) if str(r.event_id) == event_id]
+    assert (owed.status, owed.reason, owed.attempts, owed.timezone) == ("held", "queued", 0, KTM)
+    now = datetime.now(UTC)
+    assert not due_for_replay(owed, now, lambda intimate: True)  # the first try has its time
+    assert due_for_replay(owed, now + RETRY_QUEUED_AFTER, lambda intimate: True)
 
 
 async def test_a_type_v1_cannot_read_is_refused(api: Api) -> None:

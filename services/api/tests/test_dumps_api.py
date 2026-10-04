@@ -36,6 +36,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import IndexSegment, User
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump import extract
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -338,6 +339,35 @@ async def test_the_sweep_is_scheduled_every_ten_minutes(dumps: DumpApi) -> None:
     del dumps
     schedule = await DBOS.get_schedule_async("replay-extractions")
     assert schedule is not None and schedule["schedule"] == "0 */10 * * * *"
+
+
+async def test_a_capture_whose_queueing_failed_is_sorted_by_the_replay_sweep(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The capture is committed, then its sorting is queued. When that failed, nothing knew a
+    sorting was owed (report 29, L3)."""
+    headers = await dumps.api.adult("user_whose_queueing_failed")
+    real = workflows.enqueue_extraction
+
+    async def fails(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("the queue was unreachable")
+
+    monkeypatch.setattr(workflows, "enqueue_extraction", fails)
+    kept = await _post(dumps.api, headers, DUMP)  # kept all the same, and said so
+    assert kept["status"] == "queued"
+    monkeypatch.setattr(workflows, "enqueue_extraction", real)
+    monkeypatch.setattr(extract, "RETRY_QUEUED_AFTER", timedelta(0))
+    user = await find_identity(dumps.sessions, PROVIDER, "user_whose_queueing_failed")
+    [(owner, event_id, _, attempt)] = [r for r in await find_replays() if r[0] == str(user)]
+    # The first try's own workflow id, so a sort that was queued after all is not queued twice.
+    assert event_id == kept["id"] and attempt == 1
+    await replay_extractions(datetime.now(UTC), None)
+    done = await _settled(dumps.api, headers, event_id)
+    assert (owner, done["status"], done["message"]) == (
+        str(user),
+        "done",
+        "Got it: 1 task, 1 note.",
+    )
 
 
 async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> None:

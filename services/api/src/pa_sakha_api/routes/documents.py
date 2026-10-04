@@ -6,6 +6,7 @@ like a dump, and anyone else's is kept for the quarantined reader in chat. A lin
 by the server into a snapshot of the page, which is always someone else's words.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
@@ -35,10 +36,12 @@ from pa_sakha_core.documents import (
     read_document,
     store_document,
 )
+from pa_sakha_core.dump.extract import record_queued
 from pa_sakha_core.links import MAX_URL, LinkError
 from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.safety import visible
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"])
 
 
@@ -92,8 +95,13 @@ async def upload(
             mime=mime, data=data, mine=mine, reading=reading,
         )  # fmt: skip
         await mark_engaged(db, principal.user_id, datetime.now(UTC))
+        if stored.event_id is not None:
+            await record_queued(db, principal.user_id, stored.event_id, timezone)
     if stored.event_id is not None and workflows.running():
-        await workflows.enqueue_extraction(principal.user_id, stored.event_id, timezone)
+        try:
+            await workflows.enqueue_extraction(principal.user_id, stored.event_id, timezone)
+        except Exception as exc:  # stored, and recorded as owed a sorting: the sweep queues it
+            log.error("a document's sorting was not queued: %s", type(exc).__name__)
     return StoredOut(
         id=stored.attachment_id, pages=stored.pages, status=stored.status,
         hidden_chars=stored.hidden_chars, queued=stored.event_id is not None,
@@ -177,6 +185,10 @@ async def download(
             data = await original(db, keyring, blobs, principal.user_id, document_id)
         except LookupError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such document") from None
+        except (FileNotFoundError, ValueError) as exc:
+            # The row is there and its bytes are not, or are not the ones it names.
+            log.error("a stored file could not be read: %s", type(exc).__name__)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "the stored file is missing") from None
         views = {v.id: v for v in await list_documents(db, keyring, principal.user_id)}
     view = views[document_id]
     # An attachment, never rendered inline: someone else's file must not run in our origin.
@@ -196,5 +208,8 @@ async def delete(
     blobs: BlobsDep,
 ) -> None:
     async with user_session(sessions, principal.user_id) as db:
-        if not await delete_document(db, blobs, principal.user_id, document_id):
+        stored = await delete_document(db, blobs, principal.user_id, document_id)
+        if stored is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such document")
+    for key in stored:  # after the commit, so a row never names bytes that are gone
+        blobs.delete(key)

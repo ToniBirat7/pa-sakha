@@ -4,6 +4,7 @@ The hot path seals the event and queues the extraction; crisis language is caugh
 any model call, and answered with the fixed crisis message instead of a queued extraction.
 """
 
+import logging
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -22,9 +23,11 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Direction, Event, Extraction, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
+    QUEUED,
     ItemContent,
     load_items,
     record_paused,
+    record_queued,
     result_of,
     summary,
 )
@@ -32,6 +35,7 @@ from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.safety import crisis_message, is_crisis, is_minor_signal
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["dumps"])
 DumpStatus = Literal["queued", "done", "held", "paused", "skipped", "failed"]
 
@@ -115,6 +119,7 @@ async def create_dump(
                 await record_paused(session, principal.user_id, event_id, "minor")
                 await restrict_minor(session, principal.user_id)
             if not crisis and not minor:
+                await record_queued(session, principal.user_id, event_id, body.timezone)
                 await mark_engaged(session, principal.user_id, datetime.now(UTC))
     except IntegrityError:  # the same id arrived twice at once: the other arrival stored it
         async with user_session(sessions, principal.user_id) as session:
@@ -126,7 +131,11 @@ async def create_dump(
         return DumpOut(id=event_id, status="paused", message=crisis_message(None))
     if minor:
         return DumpOut(id=event_id, status="paused", message=MINOR_REPLY)
-    await workflows.enqueue_extraction(principal.user_id, event_id, body.timezone)
+    try:
+        await workflows.enqueue_extraction(principal.user_id, event_id, body.timezone)
+    except Exception as exc:
+        # Kept, and recorded as owed a sorting: the replay sweep queues it (report 29, L3).
+        log.error("a capture's sorting was not queued: %s", type(exc).__name__)
     return DumpOut(id=event_id, status="queued", message="Got it.")
 
 
@@ -160,7 +169,7 @@ async def _again(
 async def _state(session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID) -> DumpOut:
     row = await session.get(Extraction, event_id)
     items = await load_items(session, keyring, user_id, event_id=event_id)
-    if row is None:
+    if row is None or (row.status, row.reason) == ("held", QUEUED):
         return DumpOut(id=event_id, status="queued", message="Got it.")
     result = result_of(row)
     if result.status == "paused":
