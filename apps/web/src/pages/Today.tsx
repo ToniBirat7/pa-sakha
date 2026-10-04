@@ -90,6 +90,7 @@ export function Today() {
       await load()
     } catch (e) {
       setError(errorText(e))
+      throw e // the capture box keeps the words when its handler fails
     } finally {
       setBusy(false)
     }

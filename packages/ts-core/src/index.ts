@@ -1,4 +1,14 @@
-export { type ApiClient, type ApiOptions, CSRF_HEADER, createApi, type Schemas } from './api'
+export {
+  ANSWER_WITHIN_MS,
+  type ApiClient,
+  type ApiOptions,
+  answerWithin,
+  CSRF_HEADER,
+  createApi,
+  type Schemas,
+  SLOW_ANSWER_WITHIN_MS,
+  withinLimit,
+} from './api'
 export { awaitsReply, keepLooking, LOOK_FIRST_MS, lookAgainIn, STILL_COMING } from './chat'
 export {
   type DeviceFile,
@@ -11,6 +21,7 @@ export {
   linkName,
   uploadDocument,
 } from './documents'
+export { BUSY, failureText, statusText, UNREACHABLE } from './failures'
 export { fetchHealth, type Health } from './health'
 export { seenLabel, waitingLines } from './inbox'
 export {
@@ -22,5 +33,5 @@ export {
   tomorrowMorning,
 } from './items'
 export { dayLabel, domainTitle, historyLine, sourceLine } from './memory'
-export { clientId, sendOnce } from './once'
-export { watchTurn } from './stream'
+export { answered, clientId, sendOnce } from './once'
+export { SILENT_FOR_MS, watchTurn } from './stream'

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import { CSRF_HEADER, createApi } from './api'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  ANSWER_WITHIN_MS,
+  answerWithin,
+  CSRF_HEADER,
+  createApi,
+  SLOW_ANSWER_WITHIN_MS,
+  withinLimit,
+} from './api'
 
 function recorder(body: unknown, status = 200) {
   const seen: Request[] = []
@@ -49,5 +56,31 @@ describe('createApi', () => {
     const { error, response } = await api.GET('/v1/items')
     expect(response.status).toBe(403)
     expect(error).toEqual({ detail: 'adult_confirmation_required' })
+  })
+})
+
+describe('withinLimit', () => {
+  it('gives a turn and a file longer than a plain read, and a stream no limit', () => {
+    expect(answerWithin('http://api.test/v1/items')).toBe(ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/chat')).toBe(SLOW_ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/documents?x=1')).toBe(SLOW_ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/documents/abc/file')).toBe(SLOW_ANSWER_WITHIN_MS)
+    expect(answerWithin('http://api.test/v1/chat/stream')).toBeNull()
+  })
+
+  it('gives up on a request that gets no answer, with an error that has no status', async () => {
+    vi.useFakeTimers()
+    try {
+      const never: typeof fetch = (_, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+      const asked = withinLimit(never)('http://api.test/v1/items')
+      const failed = expect(asked).rejects.toMatchObject({ name: 'TimeoutError' })
+      await vi.advanceTimersByTimeAsync(ANSWER_WITHIN_MS)
+      await failed
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

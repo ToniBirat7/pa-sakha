@@ -1,7 +1,14 @@
-import { createApi, type Schemas, sendOnce } from '@pa-sakha/ts-core'
+import {
+  clientId,
+  createApi,
+  failureText,
+  type Schemas,
+  sendOnce,
+  statusText,
+} from '@pa-sakha/ts-core'
 
 export type { Schemas }
-export { sendOnce }
+export { clientId, sendOnce }
 
 // Same origin as the page (Vite proxies /v1), so the session cookie does the signing in.
 export const api = createApi({ baseUrl: '' })
@@ -41,11 +48,11 @@ export async function must<T>(
 ): Promise<T> {
   const { data, error, response } = await call
   if (!response.ok) {
-    throw new ApiError(response.status, detail(error) ?? 'Something went wrong. Try again.')
+    throw new ApiError(response.status, statusText(response.status, detail(error)))
   }
   return data as T
 }
 
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.'
+  return failureText(error)
 }

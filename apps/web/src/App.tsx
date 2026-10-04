@@ -1,3 +1,5 @@
+import { BUSY, UNREACHABLE } from '@pa-sakha/ts-core'
+import { Button } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, SIGNED_OUT } from './api'
 import { AdultGate } from './pages/AdultGate'
@@ -9,7 +11,7 @@ import { SignIn } from './pages/SignIn'
 import { Today } from './pages/Today'
 import { Link, navigate, usePath } from './router'
 
-type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready'
+type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready' | 'unreachable'
 
 const PAGES = [
   { path: '/today', label: 'Today' },
@@ -21,14 +23,30 @@ const PAGES = [
 export function App() {
   const [stage, setStage] = useState<Stage>('loading')
   const [notice, setNotice] = useState('')
+  const [why, setWhy] = useState('')
   const path = usePath()
 
+  // Only a 401 means signed out. A busy API (503, 429) or no answer at all is neither that
+  // nor a new account: it used to show the sign-in page, or the first-run questions to
+  // someone who had answered them, or "Loading" for good.
   const refresh = useCallback(async () => {
-    const me = await api.GET('/v1/me')
-    if (!me.data) return setStage('signed-out')
-    if (!me.data.adult_confirmed) return setStage('adult')
-    const interview = await api.GET('/v1/onboarding')
-    setStage(interview.data?.done ? 'ready' : 'onboarding')
+    const away = (reason: string) => {
+      setWhy(reason)
+      setStage('unreachable')
+    }
+    setStage('loading')
+    try {
+      const me = await api.GET('/v1/me')
+      if (me.response.status === 401) return setStage('signed-out')
+      if (!me.data) return away(BUSY)
+      if (!me.data.adult_confirmed) return setStage('adult')
+      const interview = await api.GET('/v1/onboarding')
+      if (interview.response.status === 401) return setStage('signed-out')
+      if (!interview.data) return away(BUSY)
+      setStage(interview.data.done ? 'ready' : 'onboarding')
+    } catch {
+      away(UNREACHABLE)
+    }
   }, [])
 
   useEffect(() => {
@@ -65,6 +83,12 @@ export function App() {
       </header>
       <main className="app-main">
         {stage === 'loading' ? <p className="ps-muted">Loading</p> : null}
+        {stage === 'unreachable' ? (
+          <div role="alert">
+            <p>{why}</p>
+            <Button onClick={() => void refresh()}>Try again</Button>
+          </div>
+        ) : null}
         {stage === 'signed-out' ? <SignIn notice={notice} /> : null}
         {stage === 'adult' ? <AdultGate onDone={refresh} /> : null}
         {stage === 'onboarding' ? <Onboarding onDone={refresh} /> : null}

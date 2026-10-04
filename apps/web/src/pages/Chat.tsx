@@ -1,7 +1,7 @@
 import { awaitsReply, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
@@ -37,6 +37,7 @@ export function Chat() {
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Citation[]>([])
   const end = useRef<HTMLDivElement>(null)
+  const unsent = useRef<{ said: string; id: string } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -101,19 +102,29 @@ export function Chat() {
     setError('')
     setSent(said)
     setText('')
+    // Words sent again after a failure go under the id they had: the first send may have
+    // arrived and its turn may still be running, and a new id would store the message twice.
+    const id = unsent.current?.said === said ? unsent.current.id : clientId()
     try {
       // A dropped connection sends the same id again, so it is still one message. A turn
       // that broke returns nothing: its message is kept, and the page looks for the answer.
-      const turn = await sendOnce(async (id) => {
-        const body = { text: said, timezone: zone, id }
-        const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
-        if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
-        return watchTurn(stream, setWriting)
-      })
+      const turn = await sendOnce(
+        async (id) => {
+          const body = { text: said, timezone: zone, id }
+          const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
+          if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
+          return watchTurn(stream, setWriting)
+        },
+        800,
+        id,
+      )
+      unsent.current = null
       await shown(turn)
     } catch (e) {
       setError(errorText(e))
-      setText(said)
+      unsent.current = { said, id }
+      setText((now) => now || said) // what was typed meanwhile is not written over
+      void load() // the message may have been stored, and may be answered already
     } finally {
       setSent('')
       setWriting('')

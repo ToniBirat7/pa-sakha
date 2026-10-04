@@ -1,0 +1,25 @@
+// What a person is told when a request fails, the same on every client. The API's own word
+// for a full house is "busy" and a browser's for no connection is "Failed to fetch"; neither
+// is something to show.
+
+export const BUSY = 'Sakha is busy. Try again in a moment.'
+export const UNREACHABLE = 'Sakha is unreachable. Check your connection and try again.'
+const OTHER = 'Something went wrong. Try again.'
+
+/** What to say for an answer with this error status, given the API's own reason if it had
+ * one. A 429 or 503 is the API asking to come back; anything from 500 up says nothing a
+ * person can act on. */
+export function statusText(status: number, reason?: string): string {
+  if (status === 429 || status === 503) return BUSY
+  if (status >= 500) return OTHER
+  return reason ?? OTHER
+}
+
+/** What to say for something thrown while asking: no answer at all (a failed fetch is a
+ * TypeError, a request past its limit a TimeoutError) or an error that has its own words. */
+export function failureText(error: unknown): string {
+  if (!(error instanceof Error)) return OTHER
+  if (error instanceof TypeError || error.name === 'TimeoutError' || error.name === 'AbortError')
+    return UNREACHABLE
+  return error.message || OTHER
+}

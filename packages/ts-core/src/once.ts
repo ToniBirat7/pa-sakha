@@ -13,14 +13,29 @@ export function clientId(): string {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Sends with a fresh id. When the request gets no answer at all (the connection dropped,
- * so nobody knows whether it arrived), sends once more with the same id. An answer of any
- * kind, an error status included, is final. */
-export async function sendOnce<T>(send: (id: string) => Promise<T>, pauseMs = 800): Promise<T> {
-  const id = clientId()
+/** Whether an error says the API answered: it carries the status of that answer. */
+export function answered(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof error.status === 'number'
+  )
+}
+
+/** Sends with a fresh id, or with `id` when the same words are being sent again. When the
+ * request gets no answer at all (the connection dropped, so nobody knows whether it arrived),
+ * sends once more with the same id. An answer of any kind, an error status included, is
+ * final: an error thrown for one (`answered`) is passed on and nothing is sent again. */
+export async function sendOnce<T>(
+  send: (id: string) => Promise<T>,
+  pauseMs = 800,
+  id: string = clientId(),
+): Promise<T> {
   try {
     return await send(id)
-  } catch {
+  } catch (error) {
+    if (answered(error)) throw error
     await wait(pauseMs)
     return send(id)
   }

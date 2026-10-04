@@ -51,4 +51,29 @@ describe('sendOnce', () => {
     ).rejects.toThrow('Failed to fetch')
     expect(tries).toBe(2)
   })
+
+  it('does not send again when the API answered with an error', async () => {
+    // A refusal is an answer. Sending it again doubled every 422, 429 and 503.
+    let tries = 0
+    const refused = Object.assign(new Error('Please check what you entered.'), { status: 422 })
+    await expect(
+      sendOnce(async () => {
+        tries += 1
+        throw refused
+      }, 0),
+    ).rejects.toBe(refused)
+    expect(tries).toBe(1)
+  })
+
+  it('uses the id it is given, for words that are being sent again', async () => {
+    const ids: string[] = []
+    await sendOnce(
+      async (id) => {
+        ids.push(id)
+      },
+      0,
+      'the-first-id',
+    )
+    expect(ids).toEqual(['the-first-id'])
+  })
 })

@@ -54,4 +54,22 @@ describe('watchTurn', () => {
   it('throws when the stream stops before the turn ends', async () => {
     await expect(watch(text('Start'))).rejects.toThrow('The connection dropped')
   })
+
+  it('gives up on a stream that has gone silent, and lets go of it', async () => {
+    let cancelled = false
+    const silent = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text('Start')))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const shown: string[] = []
+    await expect(watchTurn(silent, (written) => shown.push(written), 20)).rejects.toThrow(
+      'The connection dropped',
+    )
+    expect(shown).toEqual(['Start'])
+    expect(cancelled).toBe(true)
+  })
 })
