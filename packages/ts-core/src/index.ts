@@ -9,7 +9,14 @@ export {
   SLOW_ANSWER_WITHIN_MS,
   withinLimit,
 } from './api'
-export { awaitsReply, keepLooking, LOOK_FIRST_MS, lookAgainIn, STILL_COMING } from './chat'
+export {
+  awaitsReply,
+  keepLooking,
+  LOOK_FIRST_MS,
+  lookAgainIn,
+  NOT_COMING,
+  STILL_COMING,
+} from './chat'
 export {
   type DeviceFile,
   DOCUMENT_MIME_TYPES,

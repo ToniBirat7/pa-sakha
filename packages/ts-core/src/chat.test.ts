@@ -33,7 +33,8 @@ describe('keepLooking', () => {
   it('looks a few dozen times in the half hour, then gives up', () => {
     vi.useFakeTimers()
     const look = vi.fn()
-    keepLooking(look)
+    const gaveUp = vi.fn()
+    keepLooking(look, gaveUp)
     vi.advanceTimersByTime(4_999)
     expect(look).toHaveBeenCalledTimes(0)
     vi.advanceTimersByTime(1)
@@ -46,6 +47,7 @@ describe('keepLooking', () => {
     expect(looks).toBeLessThan(45)
     vi.advanceTimersByTime(LOOK_FOR_MS)
     expect(look).toHaveBeenCalledTimes(looks)
+    expect(gaveUp).toHaveBeenCalledTimes(1) // said once, so the screen stops promising
   })
 
   it('stops when told to', () => {

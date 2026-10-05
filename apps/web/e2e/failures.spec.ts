@@ -174,3 +174,30 @@ test('Enter that picks a word while composing does not send, and a page says its
   await expect(log.locator('p[lang="und-Deva"]', { hasText: 'नमस्ते' })).toBeVisible()
   expect(sent).toBe(1)
 })
+
+test('a capture still unsorted after a minute stops saying "Sorting", and is not sent twice', async ({
+  page,
+}) => {
+  await newUser(page)
+  await page.clock.install()
+  let kept = 0
+  const unsorted = async (route: import('@playwright/test').Route) => {
+    if (route.request().method() === 'POST') kept += 1
+    if (route.request().method() === 'DELETE') return route.continue()
+    const answer = await route.fetch()
+    await route.fulfill({ json: { ...(await answer.json()), status: 'queued', items: [] } })
+  }
+  await page.route('**/v1/dumps', unsorted)
+  await page.route('**/v1/dumps/*', unsorted)
+  await page.getByLabel('Capture').fill(DUMP)
+  await page.getByLabel('Capture').press('Enter')
+  const last = page.getByRole('region', { name: 'Last capture' })
+  await expect(last.getByText('Sorting', { exact: true })).toBeVisible()
+  // A minute at once: the watch ends by its deadline, or by a request that ran out of time.
+  // Either way the capture is stored, so the box is empty and the card stops promising.
+  await page.clock.runFor(62_000)
+  await expect(last.getByText('Kept, not sorted yet')).toBeVisible()
+  await expect(last.getByText(/Nothing is lost/)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
+  expect(kept).toBe(1)
+})

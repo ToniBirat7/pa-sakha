@@ -32,6 +32,7 @@ export function Today() {
   const [items, setItems] = useState<Item[]>([])
   const [loaded, setLoaded] = useState(false)
   const [dump, setDump] = useState<Dump | null>(null)
+  const [slow, setSlow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [unloaded, setUnloaded] = useState('') // what a load could not get
@@ -69,17 +70,24 @@ export function Today() {
     void load()
   }, [load])
 
-  /** Shows a capture and waits while it is sorted, up to a minute. */
+  /** Shows a capture and waits while it is sorted, up to a minute. However the watch ends,
+   * by the minute passing or by a request failing, a capture still unsorted stops saying
+   * "Sorting": nobody is looking any more. */
   const follow = async (first: Dump) => {
     let result = first
     setDump(result)
+    setSlow(false)
     const deadline = Date.now() + 60_000
-    while (result.status === 'queued' && Date.now() < deadline) {
-      await pause(600)
-      const params = { path: { event_id: result.id } }
-      result = await must(api.GET('/v1/dumps/{event_id}', { params }))
+    try {
+      while (result.status === 'queued' && Date.now() < deadline) {
+        await pause(600)
+        const params = { path: { event_id: result.id } }
+        result = await must(api.GET('/v1/dumps/{event_id}', { params }))
+      }
+    } finally {
+      setDump(result)
+      setSlow(result.status === 'queued')
     }
-    setDump(result)
   }
 
   const capture = async (text: string) => {
@@ -88,10 +96,17 @@ export function Today() {
     setUndone('')
     try {
       // A dropped connection sends the same id again, so it is still one capture.
-      await follow(
-        await sendOnce((id) => must(api.POST('/v1/dumps', { body: { text, timezone: zone, id } }))),
+      const kept = await sendOnce((id) =>
+        must(api.POST('/v1/dumps', { body: { text, timezone: zone, id } })),
       )
-      await load()
+      // From here it is stored. A failure while watching it be sorted is not a failed
+      // capture: the box must not keep the words, or sending them again makes a second one.
+      try {
+        await follow(kept)
+        await load()
+      } catch (e) {
+        setError(errorText(e))
+      }
     } catch (e) {
       setError(errorText(e))
       throw e // the capture box keeps the words when its handler fails
@@ -264,7 +279,7 @@ export function Today() {
         <Card
           label="Last capture"
           tone={dump.status === 'paused' ? 'danger' : 'neutral'}
-          title={dump.status === 'queued' ? 'Sorting' : undefined}
+          title={dump.status !== 'queued' ? undefined : slow ? 'Kept, not sorted yet' : 'Sorting'}
           actions={
             dump.status === 'queued' ? null : (
               <Button variant="secondary" onClick={() => void forgetDump(dump.id)}>
@@ -274,6 +289,12 @@ export function Today() {
           }
         >
           <p>{dump.message}</p>
+          {slow ? (
+            <p className="ps-muted">
+              Sorting is taking longer than usual. Nothing is lost: it will be sorted, and what it
+              becomes will be under Open items.
+            </p>
+          ) : null}
           {dump.items?.length ? (
             <ul className="app-sorted">
               {dump.items.map((item) => (

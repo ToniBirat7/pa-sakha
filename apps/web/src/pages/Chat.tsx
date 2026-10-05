@@ -1,4 +1,11 @@
-import { awaitsReply, decisionText, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
+import {
+  awaitsReply,
+  decisionText,
+  keepLooking,
+  NOT_COMING,
+  STILL_COMING,
+  watchTurn,
+} from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
@@ -73,8 +80,10 @@ export function Chat() {
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
   // page looks again until then, less often as time passes and not at all while hidden.
   const waiting = !busy && awaitsReply(messages)
+  const [gaveUp, setGaveUp] = useState(false)
   useEffect(() => {
-    if (waiting && inFront) return keepLooking(load)
+    setGaveUp(false)
+    if (waiting && inFront) return keepLooking(load, () => setGaveUp(true))
   }, [waiting, inFront, load])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes or the reply grows
@@ -224,7 +233,7 @@ export function Chat() {
         ) : null}
       </ol>
       {waiting && last?.role === 'user' ? (
-        <p className="ps-muted ps-small">{STILL_COMING}</p>
+        <p className="ps-muted ps-small">{gaveUp ? NOT_COMING : STILL_COMING}</p>
       ) : null}
       {asked.map((card) => (
         <QuestionCard
