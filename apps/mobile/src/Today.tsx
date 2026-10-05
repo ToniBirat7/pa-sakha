@@ -6,6 +6,8 @@ import {
   keptNote,
   kindLabel,
   type Schemas,
+  UNSORTED,
+  UNSORTED_NOTE,
   waitingLines,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -334,7 +336,8 @@ export function Today({
       ) : null}
       {dump ? (
         <Card
-          title={dump.status === 'queued' ? 'Sorting' : 'Last capture'}
+          // Still queued once the screen has stopped looking is not "Sorting" for good.
+          title={dump.status !== 'queued' ? 'Last capture' : busy ? 'Sorting' : UNSORTED}
           actions={
             dump.status === 'queued' ? null : (
               <Button
@@ -354,6 +357,9 @@ export function Today({
           >
             {dump.message}
           </Text>
+          {dump.status === 'queued' && !busy ? (
+            <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{UNSORTED_NOTE}</Text>
+          ) : null}
           {dump.items?.map((item) => (
             <Text key={item.id} style={{ color: color.text, fontSize: font.size.md }}>
               <Text style={{ color: color.accent, fontWeight: '600' }}>{kindLabel(item.kind)}</Text>{' '}

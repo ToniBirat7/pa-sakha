@@ -531,6 +531,46 @@ async def test_a_message_sent_again_with_its_id_is_one_turn(
     assert after.reply == "Tomorrow: the dentist." and not after.held
 
 
+async def test_the_same_message_id_while_its_turn_still_runs_is_told_to_wait(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A client that gives up waiting sends the id again while the first arrival is still
+    with the model: it is told so, no second turn runs, and the one reply is what both get."""
+    user = await create_account(sessions, keyring)
+    sent, asked = uuid7(), 0
+    started, answer = asyncio.Event(), asyncio.Event()
+
+    def slow(endpoint: Endpoint) -> Model:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal asked
+            asked += 1
+            started.set()
+            await answer.wait()
+            parts = [ToolCallPart(info.output_tools[0].name, {"reply": "Rent first."})]
+            return ModelResponse(parts=parts, model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, slow), sessions)
+
+    def turn() -> Any:
+        return take_turn(
+            runtime, sessions, keyring, user, "What first?", KTM, now=NOW, client_id=sent
+        )
+
+    first = asyncio.create_task(turn())
+    await asyncio.wait_for(started.wait(), 10)
+    again = await turn()
+    assert again.held and again.reply == chat.STILL_ANSWERING
+    answer.set()
+    assert (await first).reply == "Rent first."
+    assert (await turn()).reply == "Rent first."
+    assert asked == 1
+    async with user_session(sessions, user) as db:
+        assert [m.role for m in await history(db, keyring, user, 10)] == ["user", "assistant"]
+
+
 async def test_forwarded_instructions_never_fire_a_tool(
     sessions: Sessions, keyring: Keyring
 ) -> None:

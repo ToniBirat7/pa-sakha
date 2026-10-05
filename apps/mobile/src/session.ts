@@ -46,6 +46,7 @@ const SORTING_FOR_MS = 60_000
 const POLL_MS = 600
 const AGAIN_MS = 800
 const OUTBOX = 'outbox'
+const ADULT = 'adult' // that the person confirmed 18+, for a start with no connection
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -80,6 +81,11 @@ export class Session {
   readonly api: ApiClient
   private access: string | null = null
   private adult = false
+  /** A sign-in is stored and Sakha could not be asked whether it still holds: the app opens
+   * on it, so what is typed is kept until Sakha is reached (report 29, C2). */
+  private unconfirmed = false
+  /** Called when the API refuses the stored sign-in, so the screen can go to sign-in. */
+  onSignedOut: (() => void) | null = null
   private refreshing: Promise<boolean> | null = null
   private outbox: Promise<unknown> = Promise.resolve()
 
@@ -97,14 +103,24 @@ export class Session {
   }
 
   status(): Status {
-    return { signedIn: this.access !== null, adult: this.access !== null && this.adult }
+    const signedIn = this.access !== null || this.unconfirmed
+    return { signedIn, adult: signedIn && this.adult }
   }
 
-  /** On launch: trade the stored refresh token for an access token, if there is one. */
+  /** On launch: trade the stored refresh token for an access token, if there is one. With
+   * no connection that cannot be done, and a stored sign-in still opens the app. */
   async restore(): Promise<Status> {
-    if (await this.refresh()) {
-      const { data } = await this.api.GET('/v1/me')
-      this.adult = data?.adult_confirmed ?? false
+    try {
+      if (await this.refresh()) {
+        const { data } = await this.api.GET('/v1/me')
+        this.adult = data?.adult_confirmed ?? false
+        if (this.adult) await this.platform.vault.set(ADULT, '1')
+      }
+    } catch {
+      if (await this.platform.vault.get('refresh')) {
+        this.unconfirmed = true
+        this.adult = (await this.platform.vault.get(ADULT)) === '1'
+      }
     }
     return this.status()
   }
@@ -134,12 +150,16 @@ export class Session {
     await this.platform.vault.set('device', data.device_id)
     this.access = data.access_token
     this.adult = data.adult_confirmed
+    if (this.adult) await this.platform.vault.set(ADULT, '1')
     return this.status()
   }
 
   async confirmAdult(): Promise<Status> {
     const { response } = await this.authed(() => this.api.POST('/v1/me/adult-confirmation'))
-    if (response.ok) this.adult = true
+    if (response.ok) {
+      this.adult = true
+      await this.platform.vault.set(ADULT, '1')
+    }
     return this.status()
   }
 
@@ -424,11 +444,12 @@ export class Session {
   }
 
   async signOut(): Promise<Status> {
-    if (this.access) await this.api.POST('/v1/auth/logout')
-    this.access = null
-    this.adult = false
-    await this.platform.vault.remove('refresh')
-    await this.platform.vault.remove(OUTBOX)
+    try {
+      if (this.access) await this.api.POST('/v1/auth/logout')
+    } catch {
+      // No connection: this phone still lets go of the sign-in and of what it kept.
+    }
+    await this.letGo()
     return this.status()
   }
 
@@ -438,11 +459,18 @@ export class Session {
   async deleteAccount(): Promise<Status> {
     const result = await this.authed(() => this.api.DELETE('/v1/me'))
     if (!result.response.ok) throw new Error(failure(result.response))
+    await this.letGo()
+    return this.status()
+  }
+
+  /** Lets go of the sign-in and of everything this phone kept under it. */
+  private async letGo(): Promise<void> {
     this.access = null
     this.adult = false
+    this.unconfirmed = false
     await this.platform.vault.remove('refresh')
+    await this.platform.vault.remove(ADULT)
     await this.platform.vault.remove(OUTBOX)
-    return this.status()
   }
 
   /** Runs a call; if the access token expired while the app slept, refreshes once and retries.
@@ -474,13 +502,14 @@ export class Session {
       if (response.status === 401) {
         // The session is over, and the next person to sign in may be someone else: what
         // was kept unsent goes with it rather than into their account.
-        await this.platform.vault.remove('refresh')
-        await this.platform.vault.remove(OUTBOX)
+        await this.letGo()
+        this.onSignedOut?.()
       }
       return false
     }
     await this.platform.vault.set('refresh', data.refresh_token)
     this.access = data.access_token
+    this.unconfirmed = false
     return true
   }
 }

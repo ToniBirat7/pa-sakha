@@ -112,6 +112,38 @@ def test_the_api_process_never_loads_the_picture_library() -> None:
     assert done.stdout.strip() == "[]"
 
 
+# A reader of someone else's bytes, and the one door to it: the call that runs it in a child
+# process with a CPU and memory limit. The reader itself is called only in its own module.
+READERS = {"webpage": "read", "wordtext": "read", "picture": "clean"}
+
+
+def test_a_page_a_word_file_and_a_picture_are_read_only_through_their_child_process() -> None:
+    """Fetched HTML, a Word file and a picture are parsed in a limited child (`read_safely`,
+    `clean_safely`): a file made to cost minutes or gigabytes must not do so in the API
+    process (report 29, T4 and G8)."""
+    direct: list[str] = []
+    for name, tree in _modules():
+        own = Path(name).stem
+        imported = {
+            alias.asname or alias.name: node.module.rsplit(".", 1)[-1]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module
+            for alias in node.names
+            if node.module.rsplit(".", 1)[-1] in READERS
+        }
+        for call in _calls(tree):
+            func = call.func
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                module, called = func.value.id, func.attr
+            elif isinstance(func, ast.Name) and func.id in imported:
+                module, called = imported[func.id], func.id
+            else:
+                continue
+            if module != own and READERS.get(module) == called:
+                direct.append(f"{name}:{call.lineno} {module}.{called}")
+    assert direct == []
+
+
 BANNED = re.compile(
     r"therap|counsel+ing|counsel+or|\btreatment|zero[- ]knowledge|digital clone", re.IGNORECASE
 )

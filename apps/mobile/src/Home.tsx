@@ -14,7 +14,7 @@ export type SessionLike = TodaySession &
   ChatSession &
   MemorySession &
   OnboardingSession &
-  Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount'>
+  Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut'>
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
 export type Inbox = {
@@ -79,8 +79,22 @@ export function Home({
     session
       .interview()
       .then((interview) => setOnboarded(interview.done))
-      .catch((e: unknown) => setNote(e instanceof Error ? e.message : String(e)))
+      // Sakha could not be asked (no connection): Today opens, so what is typed can be kept.
+      // Someone who has not done the interview is asked at the next start instead.
+      .catch(() => setOnboarded(true))
   }, [view, session])
+
+  // The API refused the stored sign-in while a screen was open: back to signing in, where
+  // the tabs used to stay up over an error line (report 29, C2).
+  useEffect(() => {
+    session.onSignedOut = () => {
+      setStatus({ signedIn: false, adult: false })
+      setNote('Signed out. Sign in again.')
+    }
+    return () => {
+      session.onSignedOut = null
+    }
+  }, [session])
 
   useEffect(() => inbox?.listen(() => setArrivals((n) => n + 1)), [inbox])
 

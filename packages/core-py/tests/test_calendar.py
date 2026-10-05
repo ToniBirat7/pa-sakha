@@ -27,7 +27,9 @@ from pa_sakha_core.connectors.calendar import (
     sync,
 )
 from pa_sakha_core.connectors.google import (
+    MAX_PAGES,
     SCOPE,
+    GoogleError,
     GoogleEvent,
     GrantRevoked,
     HttpGoogleCalendar,
@@ -168,6 +170,68 @@ async def test_push_channels_open_renew_a_day_ahead_and_prove_their_owner(
     assert await channel_owner(sessions, keyring, channel, vault_token) == user
     assert await channel_owner(sessions, keyring, channel, "forged") is None
     assert await channel_owner(sessions, keyring, google.watched[0], vault_token) is None
+
+
+class _Watched(FakeGoogleCalendar):
+    """Notes how many database connections are out whenever Google is asked, and can
+    disconnect the person while Google is still answering."""
+
+    def __init__(self, sessions: Sessions) -> None:
+        super().__init__()
+        self.pool: Any = sessions.kw["bind"].pool
+        self.out: list[int] = []
+        self.meanwhile: Callable[[], Any] | None = None
+
+    async def access_token(self, refresh_token: str) -> str:
+        self.out.append(self.pool.checkedout())
+        return await super().access_token(refresh_token)
+
+    async def changes(self, access_token: str, *, sync_token: str | None, since: datetime) -> Any:
+        self.out.append(self.pool.checkedout())
+        return await super().changes(access_token, sync_token=sync_token, since=since)
+
+    async def watch(self, access_token: str, **kw: Any) -> Any:
+        self.out.append(self.pool.checkedout())
+        if self.meanwhile:
+            await self.meanwhile()
+        return await super().watch(access_token, **kw)
+
+
+async def test_google_is_asked_with_no_transaction_open(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A sync held one transaction, and its connection, across every call to Google: up to
+    five of ten seconds each (report 29, D5)."""
+    google = _Watched(sessions)
+    for event in _day().events.values():
+        google.put(event)
+    user = await _connected(sessions, keyring, google)
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert len(google.out) == 3 and set(google.out) == {0}
+    assert len(await _today(sessions, keyring, user)) == 3
+    google.tokens_gone = True
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "synced"
+    assert set(google.out) == {0}
+
+
+async def test_a_calendar_disconnected_during_a_sync_leaves_no_channel_open(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    google = _Watched(sessions)
+    google.put(_event("standup", "Standup with Ram", _at(9), _at(9, 30)))
+    user = await _connected(sessions, keyring, google)
+
+    async def gone() -> None:
+        async with user_session(sessions, user) as db:
+            assert await disconnect(db, keyring, google, user)
+
+    google.meanwhile = gone
+    assert await sync(sessions, keyring, google, user, webhook=HOOK, now=NOW) == "missing"
+    # The channel made at Google while the row was going is closed again, and nothing of
+    # the calendar was written back.
+    assert google.stopped == google.watched and len(google.watched) == 1
+    async with user_session(sessions, user) as db:
+        assert await db.scalar(select(func.count()).select_from(CalendarEvent)) == 0
 
 
 async def _vault(sessions: Sessions, keyring: Keyring, user: UUID) -> Vault:
@@ -313,6 +377,16 @@ async def test_changes_follow_pages_and_keep_the_same_parameters() -> None:
     first, second = seen.requests[0][2], seen.requests[1][2]
     assert first["syncToken"] == second["syncToken"] == ["s-old"] and "timeMin" not in first
     assert first["singleEvents"] == second["singleEvents"] == ["true"]
+
+
+async def test_a_calendar_that_never_stops_paging_is_not_read_for_ever() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"items": [], "nextPageToken": "again"})
+
+    google, seen = _google(handler)
+    with pytest.raises(GoogleError, match="pages"):
+        await google.changes("access", sync_token="s-old", since=NOW)
+    assert len(seen.requests) == MAX_PAGES
 
 
 async def test_a_410_means_start_over() -> None:

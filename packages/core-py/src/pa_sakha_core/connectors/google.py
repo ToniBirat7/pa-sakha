@@ -168,7 +168,7 @@ class HttpGoogleCalendar:
             base["timeMin"] = since.astimezone(UTC).isoformat().replace("+00:00", "Z")
         events: list[GoogleEvent] = []
         page: str | None = None
-        while True:
+        for _ in range(MAX_PAGES):
             params = {**base, **({"pageToken": page} if page else {})}
             response = await self._http.get(
                 f"{API}/calendars/primary/events",
@@ -184,6 +184,7 @@ class HttpGoogleCalendar:
             page = body.get("nextPageToken")
             if not page:
                 return Delta(events, body.get("nextSyncToken"))
+        raise GoogleError(f"events.list: more than {MAX_PAGES} pages")
 
     async def watch(
         self, access_token: str, *, channel_id: str, address: str, token: str, until: datetime
@@ -221,3 +222,6 @@ class HttpGoogleCalendar:
 
 
 CHANNEL_LIFETIME = timedelta(days=7)  # we ask for a week and renew a day ahead
+# One read of changes follows at most this many pages of 250 events. A calendar that
+# answers with more is not synced, where it used to be read for as long as it kept answering.
+MAX_PAGES = 40

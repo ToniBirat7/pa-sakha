@@ -9,6 +9,8 @@ import {
   kindLabel,
   linkName,
   tomorrowMorning,
+  UNSORTED,
+  UNSORTED_NOTE,
   uploadDocument,
   waitingLines,
 } from '@pa-sakha/ts-core'
@@ -279,7 +281,7 @@ export function Today() {
         <Card
           label="Last capture"
           tone={dump.status === 'paused' ? 'danger' : 'neutral'}
-          title={dump.status !== 'queued' ? undefined : slow ? 'Kept, not sorted yet' : 'Sorting'}
+          title={dump.status !== 'queued' ? undefined : slow ? UNSORTED : 'Sorting'}
           actions={
             dump.status === 'queued' ? null : (
               <Button variant="secondary" onClick={() => void forgetDump(dump.id)}>
@@ -289,12 +291,7 @@ export function Today() {
           }
         >
           <p>{dump.message}</p>
-          {slow ? (
-            <p className="ps-muted">
-              Sorting is taking longer than usual. Nothing is lost: it will be sorted, and what it
-              becomes will be under Open items.
-            </p>
-          ) : null}
+          {slow ? <p className="ps-muted">{UNSORTED_NOTE}</p> : null}
           {dump.items?.length ? (
             <ul className="app-sorted">
               {dump.items.map((item) => (

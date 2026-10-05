@@ -3,6 +3,7 @@ import {
   CHAT_PAGE,
   decisionText,
   keepLooking,
+  NOT_COMING,
   type Schemas,
   STILL_COMING,
   sentAt,
@@ -115,8 +116,10 @@ export function Chat({ session }: { session: ChatSession }) {
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
   // screen looks again until then, less often as time passes and not at all in the background.
   const waiting = !busy && awaitsReply(messages)
+  const [gaveUp, setGaveUp] = useState(false)
   useEffect(() => {
-    if (waiting && inFront) return keepLooking(load)
+    setGaveUp(false)
+    if (waiting && inFront) return keepLooking(load, () => setGaveUp(true))
   }, [waiting, inFront, load])
 
   const shown = async (turn: Schemas['TurnOut'] | null) => {
@@ -261,7 +264,9 @@ export function Chat({ session }: { session: ChatSession }) {
           </Bubble>
         ) : null}
         {waiting && last?.role === 'user' ? (
-          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{STILL_COMING}</Text>
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+            {gaveUp ? NOT_COMING : STILL_COMING}
+          </Text>
         ) : null}
         {asked.map((card) => (
           <QuestionCard

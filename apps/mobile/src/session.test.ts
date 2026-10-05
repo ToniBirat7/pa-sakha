@@ -352,6 +352,45 @@ describe('a signed-in session', () => {
     expect(await next.restore()).toEqual({ signedIn: true, adult: true })
   })
 
+  it('opens on the stored sign-in when there is no connection, and keeps what is typed', async () => {
+    const { api, platform } = await signedIn()
+    api.state.adult = true
+    await new Session('http://api.test', platform, api.fetchImpl).restore() // remembers 18+
+    api.state.offline = true
+    const next = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    expect(await next.restore()).toEqual({ signedIn: true, adult: true })
+    expect(await next.capture('buy milk')).toBeNull()
+    expect((await next.waiting()).map((kept) => kept.text)).toEqual(['buy milk'])
+    api.state.offline = false
+    expect(await next.flush()).toEqual({ waiting: 0, refused: [] })
+  })
+
+  it('with no sign-in stored, no connection is still signed out', async () => {
+    const api = fakeApi()
+    api.state.offline = true
+    const { platform } = fakePlatform()
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    expect(await session.restore()).toEqual({ signedIn: false, adult: false })
+  })
+
+  it('signs out on the phone even when Sakha cannot be told', async () => {
+    const { api, session, vault } = await signedIn()
+    api.state.offline = true
+    expect(await session.signOut()).toEqual({ signedIn: false, adult: false })
+    expect(vault.has('refresh')).toBe(false)
+  })
+
+  it('says so when the API refuses the stored sign-in while the app is open', async () => {
+    const { api, session, vault } = await signedIn()
+    const told = jest.fn()
+    session.onSignedOut = told
+    api.state.expired = true
+    vault.set('refresh', 'revoked')
+    await expect(session.conversation()).rejects.toThrow('Signed out')
+    expect(told).toHaveBeenCalledTimes(1)
+    expect(session.status()).toEqual({ signedIn: false, adult: false })
+  })
+
   it('forgets a refresh token the API refuses, and signs out', async () => {
     const { api, platform, vault, session } = await signedIn()
     vault.set('refresh', 'revoked')

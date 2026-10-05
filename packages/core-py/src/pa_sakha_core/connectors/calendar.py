@@ -168,54 +168,81 @@ async def sync(
     webhook: str | None,
     now: datetime | None = None,
 ) -> SyncResult:
-    """Bring the cache up to date, and keep a push channel open when a webhook is set."""
+    """Bring the cache up to date, and keep a push channel open when a webhook is set.
+
+    Google is asked with no transaction open. One transaction used to stay open, with its
+    connection, across up to five calls of ten seconds each (report 29, D5): now the vault
+    is read in one, Google is asked, and what came back is written in a second."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as session:
         row = await session.scalar(select(Connection).where(Connection.provider == PROVIDER))
         if row is None:
             return "missing"
-        sealer = Sealer(session, keyring, user_id)
-        vault = await _vault(sealer, row)
-        try:
-            access = await google.access_token(vault.refresh_token)
-        except GrantRevoked:
-            row.status = "broken"
-            return "broken"
-        try:
-            delta = await google.changes(
-                access, sync_token=vault.sync_token, since=now - FIRST_SYNC_FROM
-            )
-        except SyncTokenGone:
-            await session.execute(
-                delete(CalendarEvent).where(CalendarEvent.connection_id == row.id)
-            )
-            await session.flush()
-            delta = await google.changes(access, sync_token=None, since=now - FIRST_SYNC_FROM)
-        await _apply(session, sealer, user_id, row, delta.events)
-        if delta.sync_token:
-            vault.sync_token = delta.sync_token
+        vault = await _vault(Sealer(session, keyring, user_id), row)
+        connection_id, old_channel = row.id, (row.channel_id, row.channel_resource_id)
         expiring = row.channel_expires_at is None or row.channel_expires_at < now + RENEW_BEFORE
-        if webhook and expiring:
-            if row.channel_id and row.channel_resource_id:
-                try:
-                    await google.stop(
-                        access, channel_id=row.channel_id, resource_id=row.channel_resource_id
-                    )
-                except GoogleError:
-                    pass  # it expires on its own
-            token = secrets.token_urlsafe(32)
-            channel = await google.watch(
-                access,
-                channel_id=str(uuid4()),
-                address=webhook,
-                token=token,
-                until=now + CHANNEL_LIFETIME,
+    try:
+        access = await google.access_token(vault.refresh_token)
+    except GrantRevoked:
+        async with user_session(sessions, user_id) as session:
+            row = await session.get(Connection, connection_id)
+            if row is not None:
+                row.status = "broken"
+        return "broken"
+    start_over = False
+    try:
+        delta = await google.changes(
+            access, sync_token=vault.sync_token, since=now - FIRST_SYNC_FROM
+        )
+    except SyncTokenGone:
+        start_over = True
+        delta = await google.changes(access, sync_token=None, since=now - FIRST_SYNC_FROM)
+    channel, token = None, secrets.token_urlsafe(32)
+    if webhook and expiring:
+        if old_channel[0] and old_channel[1]:
+            try:
+                await google.stop(access, channel_id=old_channel[0], resource_id=old_channel[1])
+            except GoogleError:
+                pass  # it expires on its own
+        channel = await google.watch(
+            access,
+            channel_id=str(uuid4()),
+            address=webhook,
+            token=token,
+            until=now + CHANNEL_LIFETIME,
+        )
+    stored = False
+    try:
+        async with user_session(sessions, user_id) as session:
+            row = await session.scalar(
+                select(Connection).where(Connection.id == connection_id).with_for_update()
             )
-            row.channel_id, row.channel_resource_id = channel.id, channel.resource_id
-            row.channel_expires_at, vault.channel_token = channel.expires_at, token
-        row.status, row.synced_at = "active", now
-        row.content = await sealer.seal("connections", row.id, vault)
-    return "synced"
+            if row is not None:  # None: disconnected while Google was being asked
+                sealer = Sealer(session, keyring, user_id)
+                vault = await _vault(sealer, row)
+                if start_over:
+                    await session.execute(
+                        delete(CalendarEvent).where(CalendarEvent.connection_id == row.id)
+                    )
+                    await session.flush()
+                await _apply(session, sealer, user_id, row, delta.events)
+                if delta.sync_token:
+                    vault.sync_token = delta.sync_token
+                if channel is not None:
+                    row.channel_id, row.channel_resource_id = channel.id, channel.resource_id
+                    row.channel_expires_at, vault.channel_token = channel.expires_at, token
+                row.status, row.synced_at = "active", now
+                row.content = await sealer.seal("connections", row.id, vault)
+                stored = True
+    finally:
+        # A channel Google holds and nothing here records would send notifications nobody
+        # can match to a person until it expires: it is closed again, as well as can be.
+        if channel is not None and not stored:
+            try:
+                await google.stop(access, channel_id=channel.id, resource_id=channel.resource_id)
+            except GoogleError:
+                pass
+    return "synced" if stored else "missing"
 
 
 async def events_on(

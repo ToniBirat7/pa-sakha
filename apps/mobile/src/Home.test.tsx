@@ -1,4 +1,13 @@
-import { type DeviceFile, LOOK_FIRST_MS, type Schemas, sentAt } from '@pa-sakha/ts-core'
+import {
+  type DeviceFile,
+  LOOK_FIRST_MS,
+  NOT_COMING,
+  type Schemas,
+  STILL_COMING,
+  sentAt,
+  UNSORTED,
+  UNSORTED_NOTE,
+} from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
@@ -49,6 +58,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     restore: jest.fn(() => Promise.resolve(status)),
     signIn: jest.fn(() => set({ signedIn: true })),
     confirmAdult: jest.fn(() => set({ adult: true })),
+    onSignedOut: null as (() => void) | null,
     signOut: jest.fn(() => set({ signedIn: false, adult: false })),
     deleteAccount: jest.fn(() =>
       refusesDeletion
@@ -381,6 +391,20 @@ describe('Today', () => {
     expect(session.today).toHaveBeenCalledTimes(2)
   })
 
+  it('stops saying "Sorting" for a capture still unsorted when it stops looking', async () => {
+    const session = fakeSession(signedIn)
+    jest
+      .mocked(session.settle)
+      .mockResolvedValueOnce({ id: 'd1', status: 'queued', message: 'Got it.', items: [] })
+    render(<Home session={session} />)
+    fireEvent.changeText(await screen.findByLabelText('Capture'), 'call Sita about rent')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText(UNSORTED)).toBeOnTheScreen()
+    expect(screen.getByText(UNSORTED_NOTE)).toBeOnTheScreen()
+    expect(screen.queryByText('Sorting')).toBeNull()
+    expect(screen.getByLabelText('Capture').props.value).toBe('') // stored: not sent twice
+  })
+
   it('keeps a file someone else wrote without sorting it', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
@@ -604,6 +628,26 @@ describe('Chat', () => {
     }
   })
 
+  it('says a message will not be answered once it has stopped looking', async () => {
+    jest.useFakeTimers()
+    try {
+      const session = fakeSession(signedIn)
+      jest
+        .mocked(session.conversation)
+        .mockResolvedValue([message('u1', 'user', 'chat', 'What first?')])
+      render(<Home session={session} />)
+      fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+      expect(await screen.findByText(STILL_COMING)).toBeOnTheScreen()
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(36 * 60_000) // past the 35 minutes it looks for
+      })
+      expect(await screen.findByText(NOT_COMING)).toBeOnTheScreen()
+      expect(screen.queryByText(STILL_COMING)).toBeNull()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('asks nothing about a held reply in the background, and looks at once when back', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = []
     jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
@@ -769,6 +813,20 @@ describe('Memory', () => {
     ).toBeOnTheScreen()
     expect(session.deleteAccount).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen()
+  })
+
+  it('goes back to signing in when the API refuses the stored sign-in', async () => {
+    const session = await openMemory()
+    act(() => session.onSignedOut?.())
+    expect(await screen.findByText('Signed out. Sign in again.')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen()
+  })
+
+  it('opens Today when Sakha cannot be asked whether the interview was done', async () => {
+    const session = fakeSession(signedIn)
+    jest.mocked(session.interview).mockRejectedValueOnce(new TypeError('Network request failed'))
+    render(<Home session={session} />)
+    expect(await screen.findByRole('tab', { name: 'Today' })).toBeOnTheScreen()
   })
 
   it('lists facts by domain and asks about guesses', async () => {

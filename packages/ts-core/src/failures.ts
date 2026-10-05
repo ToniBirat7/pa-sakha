@@ -24,6 +24,12 @@ export function failureText(error: unknown): string {
   return error.message || OTHER
 }
 
+/** Over a capture that is stored and still not sorted after a minute, and under it: the
+ * screen has stopped looking, so "Sorting" would be said for good (report 29, C7). */
+export const UNSORTED = 'Kept, not sorted yet'
+export const UNSORTED_NOTE =
+  'Sorting is taking longer than usual. Nothing is lost: it will be sorted, and what it becomes will be under Open items.'
+
 /** What to say once the person has approved or rejected a card (ADR 0010): the action may
  * have run, failed, or no longer be the one that was asked for. `status` is the API's. */
 export function decisionText(status: string, approved: boolean): string {
