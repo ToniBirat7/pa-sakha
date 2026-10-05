@@ -136,7 +136,8 @@ Each line was checked in the code or reproduced before it was changed.
 | G3, G4 | Fixed | |
 | G5 | Narrowed | A write opens only the facts about its own subject. Facts about the person themselves are still all opened for each new one |
 | G6 | Fixed for the audit log | Newest first, 100 at most, with an index. Items, entities for the inbox, the export and superseded facts are still read whole |
-| G7 to G9 | Open | Track R10 and R11 |
+| G7, G9 | Open | Track R10 |
+| G8 | Fixed for Word files (2026-10-05) | Reproduced: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes in the API process, and was stopped unfinished. A Word file is now read in a child process with 10 s of CPU and 1 GiB, and one that costs more is kept without text. The seal and hash of a 10 MB file are still done on the event loop |
 | T1, T3, T4 (Pillow), T6, T7, T8 | Held now | `test_invariants.py` and `test_every_route.py`. T8 goes over every route that names a row by id, with a real row of someone else's |
 | T2 | Held now | `later_text` tested with and without a clean form, and the reads of a stored message's text in `chat.py` are counted |
 | T5, T9, HTML in a child | Open | |
@@ -147,7 +148,8 @@ Each line was checked in the code or reproduced before it was changed.
 | C1, C4 | Fixed | |
 | C3 | Fixed, not run on Windows | A start with no connection is not a sign-out |
 | C5 | Fixed in part | Today loads in parts with a button to load again; buttons that disable while they work are left |
-| C2, C6 to C10 | Open | Track R7, R8, R12 |
+| C6 | Fixed on the web (2026-10-05) | Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired. The phone still drops the result |
+| C2, C7 to C10 | Open | Track R7, R8, R12 |
 
 One more thing the work showed: a browser test failed once with `net::ERR_NETWORK_CHANGED` while the page's own modules were loading.
 That was the laptop's network changing during the run, not the code; the same stage passed when run again.

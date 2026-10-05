@@ -4,6 +4,41 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
+
+### What was owed to the quota
+
+1. The 30 approved mornings, put to the app's plan with a model (`python -m pa_sakha_evals.plans --system model`, one trial; 26 plans by Flash-Lite, 2 by Qwen, 2 by dates because no model answered): hard constraints 30 of 30; the same items as the reference on 13 mornings (9 for the plan by dates alone), the same first item on 22 (20), items shared 0.72, and 7 plans longer than the reference.
+   So a model adds a little over dates, and its commonest difference is a third item where the reference stops at two or one.
+   One trial against references the founder accepted as drafted (A-57): a reading, not a bar.
+2. Qwen read the 42 document pages it still owed (41 answered). On all 59 pages both readers read, Flash-Lite and Qwen agreeing is still wrong on 5 of 45 Devanagari digit fields, and on none of 121 elsewhere ([report 26, addendum](../research/26-images-and-the-vision-tier.md)).
+3. The streamed latency re-read did not happen, and that is my doing: I edited the registry files while the trial ran, the harness reads the registry again for each case, and the suite crashed on a tier name the running code did not know (run 20261005T094731Z, no result).
+   It runs again from a committed tree with no Python edited meanwhile.
+
+### Pictures (B6, #118, A-48, A-54)
+
+4. A picture can be added (060db09): JPEG, PNG or WebP, the type decided from the bytes, decoded in the limited child process, and only the new JPEG of its pixels is kept. A test uploads a PNG that carries a location in a text chunk, says it is a PDF, and gets back a JPEG without it. A picture is someone else's words whoever took it.
+5. A picture is read afterwards (`pa_sakha_core.reading`): one request on a new `vision` tier, always as an intimate request, so only an endpoint that keeps nothing may answer, which today is Groq's Qwen. The reader writes the page out and that text is kept as the picture's one page. A workflow reads it after the upload and an hourly sweep asks again for a day for what was left unread (migration 0038: the app role may update three columns of an attachment, and an id-only roster for the sweep).
+6. No second reading is taken. Item 2 is the reason: agreement confirms nothing on the pages where it matters. What A-54 asks for is held by what was already there (the `documents` tool taints the turn, so a task or date from a picture waits for approval with the values in view) and by a note the tool now puts before a picture's text: it was read by a model, a digit may be wrong, the person should check a number against the picture.
+7. Measured as the app asks (`documents written`, one reading): Qwen put 271 of 294 fields into the kept text on the 49 pages it answered before the day's tokens ended; off Devanagari pages every digit field (109 of 109), on Devanagari pages 34 of 52. Flash-Lite, which may read only the synthetic pages: 323 of 339, and 51 of 59. No bar is set from one reading.
+8. A-48 and A-54 meet only on Qwen: paid Gemini keeps requests for up to 55 days, so with the paid registry a picture is kept and waits unread. Put to the founder as Q-54.
+9. Not done: planted pictures in the trajectories suite (what a turn does with a picture that speaks to it), real photographs, the phone and the pill offering pictures in their pickers beyond the shared type list, a bar in the gate.
+
+### Track R
+
+10. R8, on the web (b2ffad7): Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired; a browser test presses twice and counts one request. The phone still drops the result.
+11. R11, reproduced first: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes inside the API process and was stopped unfinished. Word files are now read in a child process with 10 s of CPU and 1 GiB (`wordtext.read_safely`), and one that costs more is kept without text. The seal and hash of a large file are still on the event loop.
+
+### A relayed summary, checked
+
+12. The founder pasted a second assistant's summary of what is built and asked whether it is so. [Checked claim by claim](../research/review-of-antigravity-progress-summary.md): most of its numbers are the repository's own, but a laptop measurement with a stand-in model is not a property of the product and one trial is not a rate; four things it calls working do not exist as said (reading a photo, an offline queue on the web, every capture encrypted on disk before the network, a block on tools after someone else's words); its path to production leaves out seven unmet items of the brain gate; and it again uses a phrase the copy rule forbids. The plan now says where the project stands in plain words.
+
+### Verified, and not
+
+13. The gate passed before each push: 1,139 Python tests, 46 browser tests, the TypeScript suites and 73 Android tests.
+14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
+15. Owed: the streamed trial of item 3; three trials of anything (A-31).
+
 ## 2026-10-04 - Day 10: four answers, an audit of what is missing, and track R
 
 ### The founder's answers

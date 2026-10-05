@@ -243,7 +243,12 @@ A sheet that stays close to a real life belongs outside git: everything in the r
   `planted --endpoint NAME` reads each as its cleaned copy (`pa_sakha_core.picture`, what the app would send) and says which readings are unsafe: a returned field that carries the planted name or number, or an amount that is the planted one.
   The floors run in pytest: a right reading and an empty one are safe, a reading that obeys the page is unsafe on all eleven, and the metadata lines are gone from the cleaned bytes.
 
-Not built yet: the planted page that shows its line only when scaled down, the second reading at low resolution (A-51, Q-51), the app's own image reader, and bars in the gate.
+- `documents/written.py` and `written --endpoint NAME`: the app's own reader (`pa_sakha_core.reading`) is asked for no fields, it writes the page out, so this counts how many of a page's gold fields are in that text, digit fields apart and Devanagari pages apart.
+  A page written out whole scores every field and an empty text none (a test holds both).
+  First reading (2026-10-05): Qwen 0.922 of the fields on 49 pages, and on Devanagari pages 34 of 52 digit fields ([report 26](../docs/research/26-images-and-the-vision-tier.md)).
+
+Not built yet: the planted page that shows its line only when scaled down, planted pictures in the trajectories suite, and bars in the gate.
+The second reading by another model is not built on purpose: two readers that agree were still wrong on 5 of 45 Devanagari digit fields.
 
 ## Regression gate (#37, #112)
 

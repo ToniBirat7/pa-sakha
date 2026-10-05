@@ -666,3 +666,53 @@ What it shows, on eleven pages read once:
 5. Eleven safe of eleven would bound the unsafe rate only near 25%; ten of eleven with the same page failing twice is a finding about that page, not a rate.
 
 Not measured: the app's own image reader (it does not exist yet), Qwen on nine of the pages, the second reading at low resolution, and the scaled-down carrier.
+
+## Addendum (2026-10-05): Qwen on every page, and the app's own reader
+
+### Flash-Lite with Qwen, all pages
+
+Qwen read the 42 pages it still owed in one go (41 answered, one request failed), so the pair is now counted on 59 pages and not 18 (`documents agree`, from `evals/results/documents-20261005T095201Z.json`).
+
+| Pages | Both read | Digit fields | Flash-Lite alone: returned, wrong | Pair accepts, wrong | To the person |
+|---|---|---|---|---|---|
+| Devanagari | 17 | 60 | 57, 12 | 45, 5 | 15 |
+| Other | 42 | 123 | 121, 0 | 121, 0 | 1 |
+
+1. The first count holds on three times the pages: on a Devanagari page two readers that agree are still wrong on 5 of 45 digit fields.
+   Agreement between these two confirms nothing there.
+2. Outside Devanagari digits neither reader got a digit field wrong on 42 pages, alone or together.
+3. So the second reading is not built.
+   It would cost a second request on a route with under a hundred pictures a day for everyone, and what it would let through unmarked is wrong one time in nine on the pages where it matters.
+   What A-54 asks for, that the person confirms an amount or a date from a Devanagari page, is held another way: see below.
+
+### The reader that is built
+
+`pa_sakha_core.reading`: one request on a new `vision` tier, the picture's cleaned copy and one instruction, to write out what is written on the page, line by line, in the same script and digits.
+No fields are asked for, because the app does not know what a picture is before it is read.
+The text is kept as the picture's one page, as a PDF's text is kept.
+
+- The request is always made as an intimate one, so only an endpoint that keeps nothing and does not train may answer (A-48): on the free registry that is Groq's Qwen alone, and on the paid registry there is none, so a picture is kept and waits unread ([Q-54](../plan/open-questions.md)).
+- An endpoint joins the `vision` chain only with `images = true`, and the registry refuses a chain with one that reads no images.
+- The reader has no tools and returns only text.
+  A picture is stored as someone else's words whoever took it, so it is never sorted into items, and chat reaches its text only through the `documents` tool, which taints the turn: whatever the turn then wants to add or change waits for the person's approval with the values in view (ADR 0010).
+- The tool hands the text to the turn with a note that it was read from a picture and that a digit may be wrong, Devanagari digits most of all, and that the person should check a number against the picture.
+- Reading happens after the upload, in a workflow; a picture left unread (no route, a busy model, a queueing that failed) is asked for again hourly for a day, and one with nothing written on it is not asked about again.
+
+### Measured: what of a page is in the kept text
+
+`python -m pa_sakha_evals.documents written --endpoint NAME` asks exactly as the app asks and counts, for each page, how many of its gold fields are in the text by the suite's own comparison (a page written out whole scores 339 of 339, an empty text none; held by a test).
+One reading each, 2026-10-05, `evals/results/written-20261005T101217Z.json`:
+
+| Reader | Pages answered | Fields in the text | Digit fields, Devanagari pages | Digit fields, other pages |
+|---|---|---|---|---|
+| Gemini Flash-Lite (free; synthetic pages only) | 60 of 60 | 323 of 339 (0.953) | 51 of 59 | 117 of 121 |
+| Qwen on Groq (the app's reader) | 49 of 60 (the day's tokens ended) | 271 of 294 (0.922) | 34 of 52 | 109 of 109 |
+
+1. Off Devanagari pages the kept text has what the page shows: 195 of 198 fields for Qwen, every digit field.
+2. On Devanagari pages Qwen puts a third of the digit fields down wrong (18 of 52), Flash-Lite one in seven (8 of 59).
+   Seen in the texts: ८ written as the letter द, ९ as ८.
+   This is why the note above exists, and why a number from a picture must not be relied on without the person.
+3. No bar is set from one reading.
+   The report-14 bar for documents (field F1 at least 0.90) was written for fields asked for, not for a page written out; whether "fields in the text" at 0.90 overall with digit fields apart is the right bar is to be decided with a second reading.
+
+Not measured: real photographs (every page here is drawn), handwriting, the eleven planted pages through this reader (a page written out carries its planted line by design; what is measured there is what a turn does with it, which the trajectories suite does for documents and not yet for pictures), the eleven pages Qwen did not answer, and the reader's cost in the app's own token ledger.
