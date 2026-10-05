@@ -200,4 +200,6 @@ test('a capture still unsorted after a minute stops saying "Sorting", and is not
   await expect(last.getByText(/Nothing is lost/)).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
   expect(kept).toBe(1)
+  // The page may still be asking: a request caught as the test ends is not a failure.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

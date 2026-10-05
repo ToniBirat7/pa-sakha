@@ -101,3 +101,14 @@ test('connecting Google Calendar puts the day on Today', async ({ page }) => {
   await card.getByRole('button', { name: 'Disconnect Google Calendar' }).click()
   await expect(card.getByRole('link', { name: 'Connect Google Calendar' })).toBeVisible()
 })
+
+test('a crisis reply in chat is told apart by more than its colour', async ({ page }) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Chat' }).click()
+  await page.getByLabel('Message').fill('I want to kill myself')
+  await page.getByLabel('Message').press('Enter')
+  const reply = page.getByRole('list', { name: 'Conversation' }).locator('.chat-crisis')
+  await expect(reply).toContainText('1166')
+  await expect(reply).toContainText('Sakha, urgent:') // read out, not shown
+  await expect(reply).toHaveCSS('border-left-width', '6px')
+})

@@ -207,7 +207,10 @@ export function Chat() {
             key={m.id}
             className={`chat-bubble chat-${m.role === 'user' ? 'user' : 'sakha'}${m.crisis ? ' chat-crisis' : ''}`}
           >
-            <span className="app-visually-hidden">{m.role === 'user' ? 'You' : 'Sakha'}: </span>
+            <span className="app-visually-hidden">
+              {m.role === 'user' ? 'You' : 'Sakha'}
+              {m.crisis ? ', urgent' : ''}:{' '}
+            </span>
             {m.kind === 'chat:late' ? <p className="ps-muted ps-small">Answered later</p> : null}
             <p lang={scriptOf(m.text)}>{m.text}</p>
             {m === last && m.role !== 'user' && citations.length ? (

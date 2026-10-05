@@ -187,9 +187,11 @@ html {
   border-bottom-left-radius: var(--ps-radius-sm);
 }
 
+/* Told apart by its shape as well as its colour: a heavy edge on the left (report 29, C8). */
 .chat-crisis {
   background: var(--ps-danger-soft);
   border-color: var(--ps-danger);
+  border-left-width: 6px;
 }
 
 .chat-composer {

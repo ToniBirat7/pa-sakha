@@ -30,6 +30,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Also on the web: Enter no longer sends while an input method is composing a word (typing Devanagari from a Latin keyboard picks a word with Enter), a page change sets the tab's title and moves focus to the page, and Devanagari text in a conversation names its script for a screen reader. A browser test holds all three.
     And the two polls say when they stop: a capture still unsorted after a minute reads "Kept, not sorted yet", and a message nobody answered in the half hour reads "Sakha did not answer this".
     The browser test for the first found a fault of its own: when a request failed while the page watched a stored capture be sorted, the box kept the words, and sending them again made a second capture. A stored capture now always empties the box.
+    A crisis reply in chat has a heavy left edge and is read out as urgent, so it is not told apart by colour alone.
+    The poll's browser test, as first pushed, could fail the whole run when a request was still in flight as the test ended (seen once, exit 1 with every test passing); it now stops its routes first, and the web stage passed three times in a row.
 11. R11, reproduced first: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes inside the API process and was stopped unfinished. Word files are now read in a child process with 10 s of CPU and 1 GiB (`wordtext.read_safely`), and one that costs more is kept without text. The seal and hash of a large file are still on the event loop.
 
 ### A relayed summary, checked
@@ -38,7 +40,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### Verified, and not
 
-13. The gate passed before each push: 1,139 Python tests, 50 browser tests, the TypeScript suites and 74 Android tests.
+13. The gate passed before each push: 1,139 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed trial of item 3; three trials of anything (A-31).
 
