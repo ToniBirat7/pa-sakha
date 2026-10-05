@@ -155,8 +155,8 @@ class ChatReply(BaseModel):
 class Forwarded(BaseModel):
     """What the quarantined reader may take from forwarded content: short typed fields."""
 
-    sender: str = ""
-    subject: str = ""
+    sender: str = Field(default="", description="Who wrote it, as it says")
+    subject: str = Field(default="", description="Its subject line or title, if it has one")
     dates: str = Field(default="", description="Dates and times it mentions")
     people: str = Field(default="", description="Names it mentions")
     amounts: str = Field(default="", description="Money amounts it mentions")

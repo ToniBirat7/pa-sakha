@@ -145,8 +145,8 @@ class Pick(BaseModel):
     under (`agent.refs`), never by its row id."""
 
     item_id: str | None = Field(default=None, description=HOW)
-    title: str
-    why: str = ""
+    title: str = Field(description="The item's title as the list shows it")
+    why: str = Field(default="", description="One short reason, in the user's language")
 
 
 class PlanOut(BaseModel):

@@ -103,8 +103,13 @@ class GoalOut(BaseModel):
 class FactOut(BaseModel):
     person: str | None = Field(default=None, description="Whom it is about; empty for the user")
     predicate: str = Field(description='For example "birthday", "lives in", "likes"')
-    value: str
-    kind: FactKindOut
+    value: str = Field(description='What is true, short: "6 December", "Pokhara", "black tea"')
+    kind: FactKindOut = Field(
+        description="biographical: who they are (birthday, home, job); stated_pref: what "
+        "they said they like or want; relationship: how two people are tied; routine: what "
+        "they do regularly; goal_context: background to something they are working toward; "
+        "world: a fact about a place or thing, not a person"
+    )
     many: bool = Field(
         default=False,
         description="True when a person has several at once (likes, ideas, projects, "
