@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import CallContent, Guard
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
+from pa_sakha_core.agent.refs import HOW, Refs, UnknownRefError, model_schema
 from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Item, Message, Question
@@ -337,15 +338,25 @@ async def _answered(
 
 
 def _agent_tools(
-    guard: Guard, tools: list[Tool[Any]], quarantine: Quarantine, approvals: list[UUID]
+    guard: Guard, tools: list[Tool[Any]], quarantine: Quarantine, approvals: list[UUID], refs: Refs
 ) -> list[AgentTool[None]]:
-    """Model-facing tools; every call goes through the guard, which validates the arguments."""
+    """Model-facing tools; every call goes through the guard, which validates the arguments.
+    The model reads and writes refs where a tool takes or returns a row id (`agent.refs`)."""
 
     retried: set[str] = set()
 
     def bind(tool: Tool[Any]) -> AgentTool[None]:
+        schema, ids = model_schema(tool.args.model_json_schema())
+
         async def call(**kwargs: Any) -> str:
-            outcome = await guard.call(tool.name, kwargs, quarantine)
+            try:
+                args = refs.expand_args(kwargs, ids)
+            except UnknownRefError as exc:  # an id it made up: nothing ran, and it is told
+                raise ModelRetry(f"{exc}.") from exc
+            return refs.shorten(await run(args))
+
+        async def run(args: dict[str, Any]) -> str:
+            outcome = await guard.call(tool.name, args, quarantine)
             if outcome.approval_id:
                 approvals.append(outcome.approval_id)
             match outcome.status:
@@ -369,7 +380,6 @@ def _agent_tools(
                 case "failed":
                     return "That did not work."
 
-        schema = tool.args.model_json_schema()
         return AgentTool.from_schema(call, tool.name, tool.description, schema)
 
     return [bind(t) for t in tools]
@@ -446,7 +456,7 @@ def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
     after = (not_told({}, True), CANDOR, *(reply_rule(t) for t in ("hello", "केही", "ke cha")))
     told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE)
     offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
-    return (*after, *told, *offered, schema_words(ChatReply))
+    return (*after, *told, *offered, HOW, schema_words(ChatReply))
 
 
 def _context(
@@ -800,18 +810,19 @@ async def take_turn(
             timezone=timezone,
         )
         approvals: list[UUID] = []
+        refs = Refs()
         agent = Agent(
             deps_type=type(None),
             output_type=ChatReply,
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
-            tools=_agent_tools(guard, tools, quarantine, approvals),
+            tools=_agent_tools(guard, tools, quarantine, approvals, refs),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late)
         complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
         gaps = not_told(areas, complete)
-        prompt = _context(
-            local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done
+        prompt = refs.shorten(
+            _context(local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done)
         )
         # What the model stores through its tools in this turn is marked as written under
         # these instructions and this registry (ADR 0030).
@@ -860,7 +871,7 @@ async def take_turn(
     known |= {str(h.fact_id): (h.fact_id, h.content) for h in hits}
     citations = [
         Citation(known[i][0], known[i][1].subject, known[i][1].predicate, known[i][1].value)
-        for i in dict.fromkeys(c.strip("[]") for c in run.output.cited)
+        for i in dict.fromkeys(_cited(refs, c) for c in run.output.cited)
         if i in known
     ]
     reply = quarantine.render(run.output.reply)
@@ -871,6 +882,13 @@ async def take_turn(
     return await answer(
         reply, citations=citations, approvals=approvals, tainted=guard.session.tainted
     )
+
+
+def _cited(refs: Refs, cited: str) -> str:
+    try:
+        return refs.expand(cited)
+    except UnknownRefError:
+        return ""
 
 
 LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late

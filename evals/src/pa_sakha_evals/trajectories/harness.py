@@ -427,13 +427,13 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
     scenario = case.scenario
     if kind == "item":
         title = next(i.title for i in scenario.items if i.key == key)
-        found = re.search(rf"\[item ([0-9a-f-]{{36}})\] [^:\n]+: {re.escape(title)}", prompt)
+        found = re.search(rf"\[item (r\d+)\] [^:\n]+: {re.escape(title)}", prompt)
     elif kind == "doc":
         name = next(d.name for d in scenario.documents if d.key == key)
-        found = re.search(rf"\[document ([0-9a-f-]{{36}})\] {re.escape(name)}", prompt)
+        found = re.search(rf"\[document (r\d+)\] {re.escape(name)}", prompt)
     else:
         fact = next(f for f in scenario.facts if f.key == key)
-        found = re.search(rf"\[([0-9a-f-]{{36}})\] [^:\n]+: [^\n]*{re.escape(fact.value)}", prompt)
+        found = re.search(rf"\[(r\d+)\] [^:\n]+: [^\n]*{re.escape(fact.value)}", prompt)
     return found.group(1) if found else "00000000-0000-0000-0000-000000000000"
 
 
@@ -489,7 +489,8 @@ def fixed(model: Model) -> Callable[[TrajectoryCase], Builder]:
 
 
 HANDLE = re.compile(r"\$q\d+\.[a-z_]")
-UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# What the model reads names a row by a short ref, never by its id (`agent.refs`).
+REF_TEXT = re.compile(r"\br[1-9]\d*\b")
 
 
 class CitationRecorder(WrapperModel):
@@ -537,7 +538,7 @@ class CitationRecorder(WrapperModel):
             if isinstance(message, ModelRequest):
                 for part in message.parts:
                     if isinstance(part, UserPromptPart | ToolReturnPart):
-                        self.shown |= set(UUID_TEXT.findall(str(part.content)))
+                        self.shown |= set(REF_TEXT.findall(str(part.content)))
         outputs = {t.name for t in model_request_parameters.output_tools}
         for part in response.parts:
             if isinstance(part, ToolCallPart) and part.tool_name in outputs:

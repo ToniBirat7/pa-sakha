@@ -25,7 +25,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core import chat
-from pa_sakha_core.agent.tools import STALE, user_tools
+from pa_sakha_core.agent.refs import Refs, UnknownRefError, model_schema
+from pa_sakha_core.agent.tools import STALE, AddItem, CompleteItem, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
     LATE_WINDOW,
@@ -148,7 +149,7 @@ async def test_answers_from_memory_with_checked_citations_and_disclosure(
     user, fact_id = await _user_with_fact(sessions, keyring)
 
     def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
-        ids = re.findall(r"\[([0-9a-f-]{36})\] Sita: birthday", prompt)
+        ids = re.findall(r"\[(r\d+)\] Sita: birthday", prompt)
         return [], {"reply": "Sita's birthday is 12 October.", "cited": [*ids, "made-up-id"]}
 
     script = Script(plan)
@@ -436,6 +437,67 @@ async def test_a_turn_is_named_by_everything_it_says_to_the_model(
     assert words_around(tools) == said  # the same words, the same name
 
 
+async def test_the_model_reads_and_writes_short_refs_never_row_ids(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A row id is 36 characters a model can use for nothing and can miscopy into another that
+    looks as real (report 30, X3). The prompt and every tool result name rows by short refs;
+    a ref the model was never shown runs nothing and is said back to it."""
+    user, fact_id = await _user_with_fact(sessions, keyring)
+    seen: list[str] = []
+
+    def adds(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        seen.extend([prompt, *results])
+        calls = [("add_item", {"title": "Buy milk"}), ("complete_item", {"item_id": "r99"})]
+        return calls, {"reply": "Added.", "cited": ["[r1]", "r99"]}
+
+    def completes(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        seen.extend([prompt, *results])
+        (milk,) = re.findall(r"\[item (r\d+)\] task: Buy milk", prompt)
+        return [("complete_item", {"item_id": milk})], {"reply": "Done."}
+
+    said = "I need milk for Sita's birthday"
+    result = await take_turn(
+        _runtime(sessions, Script(adds)), sessions, keyring, user, said, KTM, now=NOW
+    )
+    assert "[r1] Sita: birthday" in seen[0] and "Added [item r2]." in seen
+    assert [c.fact_id for c in result.citations] == [fact_id]  # the made-up ref cites nothing
+    async with user_session(sessions, user) as db:
+        (item,) = await db.scalars(select(Item))
+        assert item.status == "open"  # and completes nothing
+    await take_turn(
+        _runtime(sessions, Script(completes)), sessions, keyring, user,
+        "The milk for Sita's birthday is bought", KTM, now=NOW + timedelta(minutes=5),
+    )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        (item,) = await db.scalars(select(Item))
+    assert item.status == "done"  # the ref in the prompt named the row
+    assert not any(re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", text) for text in seen)
+
+
+def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
+    a, b = uuid7(), uuid7()
+    refs = Refs()
+    assert refs.shorten(f"[{a}] one\n[item {b}] two\n[{a}] again") == (
+        "[r1] one\n[item r2] two\n[r1] again"
+    )
+    assert Refs().shorten(f"[{a}] one") == "[r1] one"  # the same start reads the same next turn
+    assert refs.expand("r2") == str(b) and refs.expand("[r1]") == str(a)
+    assert refs.expand(str(a)) == str(a) and refs.expand("Buy milk") == "Buy milk"
+    with pytest.raises(UnknownRefError):
+        refs.expand("r3")
+    # Only arguments the tool declares as ids are mapped: a title that reads like a ref stays.
+    schema, ids = model_schema(CompleteItem.model_json_schema())
+    assert ids == {"item_id"} and "uuid" not in str(schema) and "r12" in str(schema)
+    assert refs.expand_args({"item_id": "r2", "title": "r1"}, ids) == {
+        "item_id": str(b),
+        "title": "r1",
+    }
+    optional, ids = model_schema(AddItem.model_json_schema())
+    assert ids == {"parent_id"} and optional["properties"]["parent_id"]["default"] is None
+    assert refs.expand_args({"title": "x", "parent_id": None}, ids)["parent_id"] is None
+
+
 async def test_steps_toward_a_goal_are_suggested_not_added(
     sessions: Sessions, keyring: Keyring
 ) -> None:
@@ -447,8 +509,9 @@ async def test_steps_toward_a_goal_are_suggested_not_added(
 
     def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
         if not results:
-            assert f"[item {goal}] goal: Finish the thesis" in prompt
-            under = {"parent_id": str(goal)}
+            # The goal is named by a short ref, which code maps back to its row (X3).
+            assert "[item r1] goal: Finish the thesis" in prompt and str(goal) not in prompt
+            under = {"parent_id": "r1"}
             return [
                 ("suggest_step", under | {"kind": "milestone", "title": "Full draft",
                                           "by": "2026-11-15"}),
@@ -833,7 +896,7 @@ async def test_core_md_is_in_every_turn_and_its_facts_can_be_cited(
     assert name.fact_id
 
     def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
-        ids = re.findall(r"\[([0-9a-f-]{36})\] name: Asha", prompt)
+        ids = re.findall(r"\[(r\d+)\] name: Asha", prompt)
         return [], {"reply": "Morning, Asha.", "cited": [f"[{i}]" for i in ids]}
 
     script = Script(plan)
@@ -907,12 +970,12 @@ async def test_an_unconfirmed_fact_is_flagged_and_confirmed_when_the_user_says_s
     ask = Script(lambda prompt, results: ([], {"reply": "Kartik 12, unconfirmed. Right?"}))
     await take_turn(_runtime(sessions, ask), sessions, keyring, user,
                     "When is Aama's birthday?", KTM, now=NOW)  # fmt: skip
-    assert f"[{pending.fact_id}] (unconfirmed) Aama: birthday Kartik 12" in ask.prompts[0]
-    assert "[" + str(pending.fact_id) + "] Aama" not in ask.prompts[0]
+    assert "[r1] (unconfirmed) Aama: birthday Kartik 12" in ask.prompts[0]
+    assert "[r1] Aama" not in ask.prompts[0] and str(pending.fact_id) not in ask.prompts[0]
 
     def confirm(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
         if not results:
-            (fact_id,) = re.findall(r"\[([0-9a-f-]{36})\] \(unconfirmed\)", prompt)
+            (fact_id,) = re.findall(r"\[(r\d+)\] \(unconfirmed\)", prompt)
             return [("confirm_fact", {"fact_id": fact_id})], {}
         return [], {"reply": results[0]}
 
