@@ -18,6 +18,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
+  // Three times Playwright's default: with the laptop busy on other work, a page that was
+  // right appeared after five seconds and two tests failed (2026-10-05). A page that is
+  // wrong still fails, later.
+  expect: { timeout: 15_000 },
   reporter: 'list',
   use: {
     baseURL: WEB,

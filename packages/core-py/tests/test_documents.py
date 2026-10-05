@@ -331,6 +331,30 @@ async def test_a_file_whose_record_fails_leaves_no_bytes_behind(
     assert _files(tmp_path) == []
 
 
+async def test_a_file_whose_transaction_fails_later_leaves_no_bytes(
+    sessions: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    """Report 29, L5, the case that was left: the row was written, and then something else
+    in its transaction failed, or the commit did. The sealed bytes stayed with no row."""
+    blobs = LocalBlobStore(tmp_path)
+    owner = await create_account(sessions, keyring)
+    with pytest.raises(RuntimeError):
+        async with user_session(sessions, owner) as db:
+            await store_document(
+                db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine",
+                mine=True,
+            )  # fmt: skip
+            assert len(_files(tmp_path)) == 1
+            raise RuntimeError("what the route did next failed")
+    assert _files(tmp_path) == []
+    # A transaction that commits keeps its bytes, also when the same session is used again.
+    async with user_session(sessions, owner) as db:
+        await store_document(
+            db, keyring, blobs, owner, name="plan.txt", mime="text/plain", data=b"mine", mine=True
+        )
+    assert len(_files(tmp_path)) == 1
+
+
 async def test_chat_lists_and_reads_documents_as_untrusted(
     sessions: Sessions, keyring: Keyring, tmp_path: Path
 ) -> None:

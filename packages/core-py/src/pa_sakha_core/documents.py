@@ -26,8 +26,9 @@ from typing import Protocol
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import SessionTransaction
 
 from pa_sakha_core import pdftext, picture, webpage, wordtext
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
@@ -246,14 +247,31 @@ async def store_document(
     sha256 = hashlib.sha256(sealed).hexdigest()
     key = blob_key(user_id, attachment_id, sha256)
     blobs.put(key, sealed)
-    try:
-        return await _record(
-            session, keyring, user_id, attachment_id, sha256,
-            name=name, mime=mime, size=len(data), mine=mine, reading=reading,
-        )  # fmt: skip
-    except BaseException:
-        blobs.delete(key)  # no row names these bytes: not left behind (report 29, L5)
-        raise
+    _removed_unless_committed(session, blobs, key)
+    return await _record(
+        session, keyring, user_id, attachment_id, sha256,
+        name=name, mime=mime, size=len(data), mine=mine, reading=reading,
+    )  # fmt: skip
+
+
+def _removed_unless_committed(session: AsyncSession, blobs: BlobStore, key: str) -> None:
+    """Bytes just written are deleted again when the transaction that is to name them is
+    rolled back, whatever fails and wherever: the row's own insert, what the caller does
+    next, or the commit (report 29, L5). No row names them then, so nothing else would."""
+    pending = True
+
+    def undo(_: object, ended: SessionTransaction) -> None:
+        nonlocal pending
+        if pending and ended.parent is None:  # the whole transaction, not a savepoint in it
+            pending = False
+            blobs.delete(key)
+
+    def keep(_: object) -> None:
+        nonlocal pending
+        pending = False
+
+    event.listen(session.sync_session, "after_soft_rollback", undo)
+    event.listen(session.sync_session, "after_commit", keep)
 
 
 async def _record(

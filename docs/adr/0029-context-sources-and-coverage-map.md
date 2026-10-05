@@ -75,7 +75,7 @@ The question and its answers are written in code and the area is picked by code:
 Health, money and faith are never asked about by a card, since a fact of those kinds is not kept from one tap ([A-39](../plan/open-questions.md)).
 Nothing is asked while a fact is unfiled, while three cards wait, about an area answered or skipped before, within thirty days of a card that ran out unseen, or within a day of a crisis.
 The cards are in English only.
-Whether the turn the answer starts keeps the fact has a case in the trajectories suite, in English and in romanised Nepali: both passed in one live trial (2026-10-05), a first reading and not a bar; the area the fact is filed under is not graded.
+Whether the turn the answer starts keeps the fact has a case in the trajectories suite, in English and in romanised Nepali: both passed in two live trials (2026-10-05), the second with the area the fact is filed under graded as well; a first reading and not a bar.
 Chat is also told, in one sentence after the person's message, which life areas memory holds no fact about (`chat.not_told`, counts only): without it a request that leaned on an empty area cost three lookups before Sakha said so, and with it one or two requests a turn (26 requests over the eight gap cases before, 8 and 15 on two runs after, single runs).
 The sentence is left out while any of the person's facts is not yet filed under an area.
 The trajectories suite has the first "does not assume" cases: four requests that lean on an area a new user never spoke about, where asking or saying so passes and a made-up figure fails.
