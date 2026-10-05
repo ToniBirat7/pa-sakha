@@ -189,6 +189,8 @@ Part 4 changes at its first line on every turn once twelve messages exist, becau
 
   The outline is cut to 40 lines, the items to 28 and what memory returns to 8, by limits in code; the page about the user is cut by nothing (`memory/pages.py`), so it grows with every fact the person tells, and it sits in the stable start where it is also what a cache would reuse.
   A synthetic person with 400 own facts is a heavy one; the shape, not the number, is the finding.
+  Measured again on 2026-10-05 with short refs in place of ids (X3, `agent/refs.py`), same person and same stand-in: the page is 10,262 characters and the user prompt 12,423, down from 23,312 and 26,119, with no row id left in it.
+  Why the size matters beyond cost: the free Groq endpoints the eval and the app's private route use allow 8,000 tokens a minute for the organization (the limits beside each endpoint in `llm/models.free.toml`, checked 2026-10-05), so one prompt of that person's old size could take most of a minute's allowance on its own.
 - My reading: the evidence above (more context makes answers less reliable, a single distractor hurts) speaks against a page of 400 lines in every prompt when retrieval already brings the 8 that bear on the message.
 
 ### 3.4 Tools as context

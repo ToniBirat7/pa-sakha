@@ -61,7 +61,7 @@ ADMIN_URL = os.environ.get(
 )
 DATABASE = "pasakha_e2e"
 ALEMBIC_INI = Path(__file__).parents[3] / "packages" / "core-py" / "alembic.ini"
-UUID = re.compile(r"\[([0-9a-f-]{36})\] \w+: (.+?)(?:, due .*)?$", re.MULTILINE)
+UUID = re.compile(r"\[(r\d+)\] \w+: (.+?)(?:, due .*)?$", re.MULTILINE)
 REPLY = "Start with the first thing on your list; I will keep the rest in mind."
 # A chat message containing BUSY finds every model rate limited for BUSY_FOR seconds, then
 # gets LATE_REPLY: the path of a turn held while models are busy and answered later.

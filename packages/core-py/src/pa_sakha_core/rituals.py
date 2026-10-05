@@ -27,6 +27,7 @@ from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.refs import HOW, Refs
 from pa_sakha_core.chat import Language, MessageContent, language_of, own_words, recent_crisis
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
 from pa_sakha_core.db.keyring import Keyring
@@ -137,8 +138,17 @@ def confirm_text(facts: list[StoredFact]) -> str:
     return "\n\nDid I get these right?\n" + "\n".join(lines) if lines else ""
 
 
+class Pick(BaseModel):
+    """One line of the plan as the model writes it: the item by the ref the prompt shows it
+    under (`agent.refs`), never by its row id."""
+
+    item_id: str | None = Field(default=None, description=HOW)
+    title: str
+    why: str = ""
+
+
 class PlanOut(BaseModel):
-    priorities: list[Priority] = Field(max_length=3)
+    priorities: list[Pick] = Field(max_length=3)
 
 
 PLAN_INSTRUCTIONS = """\
@@ -287,7 +297,10 @@ async def _morning(
     goals = {i.id: above.get(i.parent_id) if i.parent_id else None for _, i, _ in shown}
     listed = "\n".join(_item_line(i, c, zone, goals[i.id]) for _, i, c in shown)
     busy = "\n".join(e.line() for e in calendar) or "(nothing)"
-    prompt = f"Today: {local_now:%Y-%m-%d (%A)}.\n\nOpen items:\n{listed}\n\nCalendar:\n{busy}"
+    refs = Refs()
+    prompt = refs.shorten(
+        f"Today: {local_now:%Y-%m-%d (%A)}.\n\nOpen items:\n{listed}\n\nCalendar:\n{busy}"
+    )
     agent: Agent[None, PlanOut] = Agent(output_type=PlanOut, instructions=PLAN_INSTRUCTIONS)
     intimate = any(is_personal(c.title) for _, _, c in shown) or any(
         is_personal(g.title) for g in goals.values() if g
@@ -304,11 +317,19 @@ async def _morning(
         return fallback
     titles = {i.id: shown_title(i, c) for _, i, c in shown}
     chosen = [
-        Priority(item_id=p.item_id, title=titles[p.item_id], why=p.why[:120])
+        Priority(item_id=item_id, title=titles[item_id], why=p.why[:120])
         for p in run.output.priorities
-        if p.item_id is not None and p.item_id in titles
+        if (item_id := _picked(refs, p.item_id)) is not None and item_id in titles
     ]
     return keep_today(chosen, ranked) or fallback
+
+
+def _picked(refs: Refs, ref: str | None) -> UUID | None:
+    """The item a ref of the plan names; none for a ref the prompt never showed."""
+    try:
+        return UUID(refs.expand(ref)) if ref else None
+    except ValueError:  # an unknown ref is one too
+        return None
 
 
 def _render(kind: RitualKind, priorities: list[Priority], extra: str = "") -> str:

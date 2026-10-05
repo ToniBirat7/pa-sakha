@@ -54,7 +54,7 @@ class Picks:
                 if isinstance(part, UserPromptPart) and isinstance(part.content, str)
             ]
             ids = {
-                line.split("] ", 1)[1]: line[1:37]
+                line.split("] ", 1)[1]: line[1:].split("]", 1)[0]
                 for line in self.prompt.splitlines()
                 if line.startswith("[")
             }

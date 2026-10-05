@@ -614,10 +614,14 @@ async def run_case(
         return replace(verdict, passed=False, notes=[*verdict.notes, note], errored=True)
     shown = {s for r in recorders for s in r.shown}
     cited = [c for r in recorders for c in r.cited]
+    made_up = [c for c in cited if c not in shown]
     return replace(
         verdict,
+        # What a made-up citation looked like: a miscopied ref and a name in place of one
+        # need different fixes. It is the model's own string, never a person's words.
+        notes=[*verdict.notes, *(f"cited {c[:40]!r}, which it was not shown" for c in made_up)],
         cited=len(cited),
-        phantom=sum(c not in shown for c in cited),
+        phantom=len(made_up),
         requests=sum(len(r.models) for r in recorders),
     )
 

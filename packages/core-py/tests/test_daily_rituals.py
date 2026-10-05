@@ -151,9 +151,10 @@ async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyrin
     call = await _item(sessions, keyring, user, "Call Sita")
     planner = Planner(
         [
-            {"item_id": str(rent), "title": "ignored", "why": "due today"},
-            {"item_id": str(uuid7()), "title": "Invented item", "why": "made up"},
-            {"item_id": str(call), "title": "x", "why": "overdue"},
+            # Items are named by the short refs the prompt shows, never by row ids (X3).
+            {"item_id": "r1", "title": "ignored", "why": "due today"},
+            {"item_id": "r9", "title": "Invented item", "why": "made up"},
+            {"item_id": "r2", "title": "x", "why": "overdue"},
         ]
     )
     runtime = _runtime(sessions, planner.model)
@@ -167,6 +168,10 @@ async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyrin
         (call, "Call Sita"),
     ]
     assert plan.text.startswith("Good morning. Your plan for today:\n1. Pay rent (due today)")
+    assert (
+        "[r1] task: Pay rent" in planner.prompts[0] and "[r2] task: Call Sita" in planner.prompts[0]
+    )
+    assert str(rent) not in planner.prompts[0] and str(call) not in planner.prompts[0]
     assert await _messages(sessions, user) == ["ritual:morning"]
 
 
