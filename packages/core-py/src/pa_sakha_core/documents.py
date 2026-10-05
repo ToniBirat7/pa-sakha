@@ -19,19 +19,17 @@ and images wait for the vision tier the documents suite (S16) will choose.
 
 import asyncio
 import hashlib
-import io
 import shutil
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core import pdftext, picture, webpage
+from pa_sakha_core import pdftext, picture, webpage, wordtext
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -141,69 +139,6 @@ class Reading:
         return self.pages[0].title if self.pages else ""
 
 
-MIN_POINTS = 5  # Word text smaller than this cannot be read, as in a PDF (pdftext)
-NEAR_WHITE = 0xE0  # every colour channel at or above this: white on the page
-
-
-def _unseen(run: Any, paragraph: Any) -> bool:
-    """A Word run nobody reads on the page: marked hidden, too small, or white with nothing
-    behind it. Each setting may come from the run or from the styles it and its paragraph use."""
-
-    def setting[T](of: Callable[[Any], T | None]) -> T | None:
-        if (own := of(run.font)) is not None:
-            return own
-        for style in (run.style, paragraph.style):
-            while style is not None:
-                if (inherited := of(style.font)) is not None:
-                    return inherited
-                style = style.base_style
-        return None
-
-    if setting(lambda font: font.hidden):
-        return True
-    size = setting(lambda font: font.size)
-    if size is not None and size.pt < MIN_POINTS:
-        return True
-    colour = setting(lambda font: font.color.rgb if font.color is not None else None)
-    if colour is None or min(colour) < NEAR_WHITE:
-        return False
-    # White text shows on a highlight or a shaded paragraph or table cell.
-    shaded = "./w:rPr/w:shd | ./w:rPr/w:highlight | ancestor::w:p/w:pPr/w:shd"
-    return not run.element.xpath(shaded + " | ancestor::w:tc/w:tcPr/w:shd")
-
-
-def _word(data: bytes) -> Page:
-    """A Word file as one page: paragraphs and table cells in reading order, without the runs
-    nobody sees."""
-    from docx import Document
-    from docx.table import Table
-    from docx.text.run import Run
-
-    lines, hidden, seen = list[str](), 0, set[int]()
-
-    def walk(holder: Any) -> None:
-        nonlocal hidden
-        for block in holder.iter_inner_content():
-            if isinstance(block, Table):
-                for row in block.rows:
-                    for cell in row.cells:
-                        if id(cell._tc) not in seen:  # pyright: ignore[reportPrivateUsage]
-                            seen.add(id(cell._tc))  # pyright: ignore[reportPrivateUsage]
-                            walk(cell)  # a merged cell comes once per column it spans
-                continue
-            kept = list[str]()
-            for part in block.iter_inner_content():
-                for run in [part] if isinstance(part, Run) else part.runs:
-                    if _unseen(run, block):
-                        hidden += sum(not ch.isspace() for ch in run.text)
-                    else:
-                        kept.append(run.text)
-            lines.append("".join(kept))
-
-    walk(Document(io.BytesIO(data)))
-    return Page(1, "\n".join(lines), hidden)
-
-
 def extract(mime: str, data: bytes) -> list[Page]:
     """The text of each page that a reader would see (a Word or text file is one page)."""
     if mime == PDF:
@@ -212,8 +147,8 @@ def extract(mime: str, data: bytes) -> list[Page]:
         except pdftext.TooLong:
             raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now") from None
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
-    if mime == DOCX:
-        return [_word(data)]
+    if mime == DOCX:  # in a child process: a small file can expand to minutes of work
+        return [Page(1, *wordtext.read_safely(data))]
     if mime == HTML:  # in a child process with a CPU limit: a hostile page can cost minutes
         title, text, hidden = webpage.read_safely(data.decode("utf-8", errors="replace"))
         return [Page(1, text, hidden, title)]

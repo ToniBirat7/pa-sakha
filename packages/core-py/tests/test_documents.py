@@ -1,4 +1,8 @@
 import io
+import subprocess
+import sys
+import time
+import zipfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -10,7 +14,7 @@ from docx.shared import Pt, RGBColor
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core import documents, pdftext
+from pa_sakha_core import documents, pdftext, wordtext
 from pa_sakha_core.agent.tools import ReadDocuments, user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import read_event_text
@@ -343,3 +347,37 @@ async def test_chat_lists_and_reads_documents_as_untrusted(
     listed = await tool.run(ReadDocuments())
     assert f"[document {stored.attachment_id}] invoice.txt, 1 pages, from someone else" == listed
     assert "NPR 12,000" in await tool.run(ReadDocuments(document_id=stored.attachment_id))
+
+
+def _word_that_expands(megabytes: int) -> bytes:
+    """A small Word file whose text is `megabytes` of XML once unzipped."""
+    paragraph = b"<w:p><w:r><w:t>" + b"a" * 64 + b"</w:t></w:r></w:p>"
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(_docx("x"))) as old,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new,
+    ):
+        for part in old.infolist():
+            data = old.read(part.filename)
+            if part.filename == "word/document.xml":
+                head, tail = data.split(b"<w:body>", 1)
+                many = megabytes * 1024 * 1024 // len(paragraph)
+                data = head + b"<w:body>" + paragraph * many + tail
+            new.writestr(part, data)
+    return out.getvalue()
+
+
+def test_a_word_file_that_expands_is_stopped_and_never_read_in_this_process() -> None:
+    """Report 29, G8: 20 MB of paragraphs from a few hundred kB kept the reader busy for
+    minutes inside the API process."""
+    small = _word_that_expands(20)
+    assert len(small) < 500_000
+    started = time.perf_counter()
+    with pytest.raises(wordtext.Unreadable):
+        wordtext.read_safely(small, seconds=1)
+    assert time.perf_counter() - started < 8
+    # An ordinary file still reads, and the Word library stays out of this process.
+    assert wordtext.read_safely(_docx("Rent is due on Friday.")) == ("Rent is due on Friday.", 0)
+    code = "import sys, pa_sakha_core.documents; print('docx' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "False"
