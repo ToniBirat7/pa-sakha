@@ -1,4 +1,10 @@
-import { awaitsReply, keepLooking, type Schemas, STILL_COMING } from '@pa-sakha/ts-core'
+import {
+  awaitsReply,
+  decisionText,
+  keepLooking,
+  type Schemas,
+  STILL_COMING,
+} from '@pa-sakha/ts-core'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
@@ -136,12 +142,22 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
+  // The card being decided, and how the last decision ended: a card that only disappears
+  // looks the same whether its action ran or failed (report 29, C6).
+  const [deciding, setDeciding] = useState(false)
+  const [settled, setSettled] = useState('')
   const decide = async (card: Schemas['ActionCard'], approve: boolean) => {
+    if (deciding) return
+    setDeciding(true)
+    setError('')
+    setSettled('')
     try {
-      await session.decide(card.id, approve)
+      setSettled(decisionText(await session.decide(card.id, approve), approve))
       await load()
     } catch (e) {
       setError(message(e))
+    } finally {
+      setDeciding(false)
     }
   }
 
@@ -164,10 +180,19 @@ export function Chat({ session }: { session: ChatSession }) {
           <ApprovalCard
             key={card.id}
             card={card}
+            busy={deciding}
             onApprove={() => void decide(card, true)}
             onReject={() => void decide(card, false)}
           />
         ))}
+        {settled ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.textMuted, fontSize: font.size.md }}
+          >
+            {settled}
+          </Text>
+        ) : null}
         {loaded && messages.length === 0 ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
             Ask about your day, or tell Sakha what you need.

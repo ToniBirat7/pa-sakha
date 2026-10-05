@@ -148,7 +148,7 @@ Each line was checked in the code or reproduced before it was changed.
 | C1, C4 | Fixed | |
 | C3 | Fixed, not run on Windows | A start with no connection is not a sign-out |
 | C5 | Fixed in part | Today loads in parts with a button to load again; buttons that disable while they work are left |
-| C6 | Fixed on the web (2026-10-05) | Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired. The phone still drops the result |
+| C6 | Fixed (2026-10-05) | Approve and Reject are disabled while a decision is on its way, and the screen says whether the action ran, failed or had expired; on the web by a browser test, on the phone by a jest test and not on a device |
 | C8 | Fixed in part on the web (2026-10-05) | Enter no longer sends while an input method is composing a word; a page change sets the title and moves focus to the page; Devanagari text in a conversation says its script. Left: a reply is not announced, and a crisis reply differs by colour only |
 | C7 | Fixed on the web (2026-10-05) | A capture still unsorted after a minute says "Kept, not sorted yet"; a message nobody answered in the half hour says so. Writing the test found one more: when a request failed while the page watched a stored capture be sorted, the box kept the words, and sending them again made a second capture. A stored capture now always empties the box. The phone is left |
 | C2, C9, C10 | Open | Track R7, R12 |

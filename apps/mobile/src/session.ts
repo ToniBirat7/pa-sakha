@@ -277,13 +277,16 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/approvals')))
   }
 
-  async decide(approvalId: string, approve: boolean): Promise<void> {
+  /** Approves or rejects one waiting action, and says how it ended: `executed`, `failed`
+   * or `denied` (rejected, or expired since it was asked). */
+  async decide(approvalId: string, approve: boolean): Promise<string> {
     const params = { path: { approval_id: approvalId } }
     const body = { approve, timezone: this.platform.timezone() }
     const result = await this.authed(() =>
       this.api.POST('/v1/approvals/{approval_id}', { params, body }),
     )
-    if (!result.response.ok) throw new Error(failure(result.response))
+    if (!result.response.ok || !result.data) throw new Error(failure(result.response))
+    return result.data.status
   }
 
   /** What Sakha asked instead of guessing (ADR 0028). */

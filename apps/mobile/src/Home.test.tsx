@@ -40,6 +40,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   let log: Schemas['MessageOut'][] = []
   let cards: Schemas['ActionCard'][] = []
+  let decided = 'executed' // how the API says the next decision ended
   let asked: Schemas['QuestionCard'][] = []
   let busyReplies = 0 // the next N turns find every model busy
   const session = {
@@ -245,8 +246,11 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     },
     decide: jest.fn((id: string) => {
       cards = cards.filter((c) => c.id !== id)
-      return Promise.resolve()
+      return Promise.resolve(decided)
     }),
+    decidesAs: (status: string) => {
+      decided = status
+    },
     busyNext: () => {
       busyReplies = 1
     },
@@ -610,6 +614,23 @@ describe('Chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
     await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
     await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())
+    expect(screen.getByText('Done.')).toBeOnTheScreen()
+  })
+
+  it('says so when an approved action failed, and decides once', async () => {
+    const session = fakeSession(signedIn)
+    session.askApproval()
+    session.decidesAs('failed')
+    await openChat(session)
+    const approve = screen.getByRole('button', { name: 'Approve forget fact' })
+    fireEvent.press(approve)
+    fireEvent.press(approve)
+    await waitFor(() =>
+      expect(
+        screen.getByText('Sakha tried and could not do that. Ask again if you still want it.'),
+      ).toBeOnTheScreen(),
+    )
+    expect(session.decide).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -26,7 +26,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### Track R
 
-10. R8, on the web (b2ffad7): Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired; a browser test presses twice and counts one request. The phone still drops the result.
+10. R8, on the web (b2ffad7): Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired; a browser test presses twice and counts one request. The phone app does the same (a jest test; not run on a device).
     Also on the web: Enter no longer sends while an input method is composing a word (typing Devanagari from a Latin keyboard picks a word with Enter), a page change sets the tab's title and moves focus to the page, and Devanagari text in a conversation names its script for a screen reader. A browser test holds all three.
     And the two polls say when they stop: a capture still unsorted after a minute reads "Kept, not sorted yet", and a message nobody answered in the half hour reads "Sakha did not answer this".
     The browser test for the first found a fault of its own: when a request failed while the page watched a stored capture be sorted, the box kept the words, and sending them again made a second capture. A stored capture now always empties the box.
@@ -38,7 +38,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### Verified, and not
 
-13. The gate passed before each push: 1,139 Python tests, 50 browser tests, the TypeScript suites and 73 Android tests.
+13. The gate passed before each push: 1,139 Python tests, 50 browser tests, the TypeScript suites and 74 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed trial of item 3; three trials of anything (A-31).
 

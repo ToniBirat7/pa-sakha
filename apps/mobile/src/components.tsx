@@ -397,10 +397,13 @@ export function QuestionCard({
 
 export function ApprovalCard({
   card,
+  busy = false,
   onApprove,
   onReject,
 }: {
   card: Schemas['ActionCard']
+  /** While the decision is on its way: a second press must not decide twice. */
+  busy?: boolean
   onApprove: () => void
   onReject: () => void
 }) {
@@ -412,11 +415,17 @@ export function ApprovalCard({
       accent={card.tainted}
       actions={
         <>
-          <Button label="Approve" accessibilityLabel={`Approve ${tool}`} onPress={onApprove} />
+          <Button
+            label="Approve"
+            accessibilityLabel={`Approve ${tool}`}
+            disabled={busy}
+            onPress={onApprove}
+          />
           <Button
             label="Reject"
             accessibilityLabel={`Reject ${tool}`}
             variant="secondary"
+            disabled={busy}
             onPress={onReject}
           />
         </>
