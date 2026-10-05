@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, JsonValue, StringConstraints
 from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -83,23 +83,32 @@ SAME_AGAIN = timedelta(minutes=10)  # an identical open item this new is the sam
 
 # A title is never empty: a fallback model once stored a task with none (trajectories,
 # 2026-10-01), which the list then showed as a blank row.
+# Marks a list argument whose entries are ids the model was shown (`agent.refs`).
+REFS: dict[str, JsonValue] = {"refs": True}
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class AddItem(BaseModel):
-    title: Title
-    kind: Literal["task", "note"] = "task"
+    title: Title = Field(description="What it is, in the user's own words and language")
+    kind: Literal["task", "note"] = Field(
+        default="task",
+        description="task: something to do; note: something to keep, with nothing to do",
+    )
     due: str | None = Field(default=None, description="Local ISO date or date and time")
     remind: bool = Field(
         default=False,
         description='True when the user asks to be reminded, in any language ("remind me", '
         '"samjhaidinu", "yaad dilana"): they are notified at the due time',
     )
-    person: str | None = Field(default=None, max_length=100)
+    person: str | None = Field(
+        default=None, max_length=100, description="The person it involves, when one is named"
+    )
     parent_id: UUID | None = Field(
         default=None, description="The goal, project, milestone or routine it serves"
     )
-    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
+    conflicts_with: list[str] = Field(
+        default_factory=list, description=CONFLICTS, json_schema_extra=REFS
+    )
 
 
 class ListGoals(BaseModel):
@@ -107,21 +116,32 @@ class ListGoals(BaseModel):
 
 
 class AddGoal(BaseModel):
-    kind: Literal["vision", "value", "goal", "project", "milestone", "routine"] = "goal"
-    title: Title
+    kind: Literal["vision", "value", "goal", "project", "milestone", "routine"] = Field(
+        default="goal",
+        description="vision: the life they want; value: what they hold to; goal: an outcome "
+        "they want; project: work with an end, under a goal; milestone: a point reached on "
+        "the way; routine: something they do again and again",
+    )
+    title: Title = Field(description="In the user's own words and language")
     why: str | None = Field(default=None, max_length=500, description="In the user's words")
     parent_id: UUID | None = Field(default=None, description="From list_goals")
     target: str | None = Field(default=None, description="Local ISO date it is meant for")
     recurrence: str | None = Field(
         default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
     )
-    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
+    conflicts_with: list[str] = Field(
+        default_factory=list, description=CONFLICTS, json_schema_extra=REFS
+    )
 
 
 class SuggestStep(BaseModel):
     parent_id: UUID = Field(description="The goal or project it serves, from the outline")
-    kind: Literal["project", "milestone", "routine", "task"] = "task"
-    title: Title
+    kind: Literal["project", "milestone", "routine", "task"] = Field(
+        default="task",
+        description="task: one thing to do; project: work with an end; milestone: a point "
+        "reached on the way; routine: something done again and again",
+    )
+    title: Title = Field(description="The step, in the language the user writes in")
     by: str | None = Field(default=None, description="Local ISO date it should be done by")
     recurrence: str | None = Field(
         default=None, description="Routines only: an RFC 5545 rule, e.g. FREQ=WEEKLY;BYDAY=MO,TH"
@@ -129,29 +149,35 @@ class SuggestStep(BaseModel):
 
 
 class CompleteItem(BaseModel):
-    item_id: UUID
+    item_id: UUID = Field(description="The item that is done")
 
 
 class RememberFact(BaseModel):
     subject: str = Field(max_length=100, description='"me" for the user, or a name')
-    predicate: str = Field(max_length=100)
-    value: str = Field(max_length=500)
+    predicate: str = Field(
+        max_length=100, description='What about them, for example "birthday", "lives in", "likes"'
+    )
+    value: str = Field(max_length=500, description="The fact itself, as the user said it")
     domain: Area = Field(
         default="other",
         description="The part of the user's life it is about. home: the place and the "
         "household; relationships: their own ties and duties to people; community: faith, "
         "festivals, groups; other: none fits",
     )
-    sensitivity: Sensitivity = "low"
-    conflicts_with: list[str] = Field(default_factory=list, description=CONFLICTS)
+    sensitivity: Sensitivity = Field(
+        default="low", description="high for health, money, family conflict"
+    )
+    conflicts_with: list[str] = Field(
+        default_factory=list, description=CONFLICTS, json_schema_extra=REFS
+    )
 
 
 class ForgetFact(BaseModel):
-    fact_id: UUID
+    fact_id: UUID = Field(description="The fact to delete")
 
 
 class ConfirmFact(BaseModel):
-    fact_id: UUID
+    fact_id: UUID = Field(description="The unconfirmed fact the user said is right")
 
 
 class CalendarFor(BaseModel):

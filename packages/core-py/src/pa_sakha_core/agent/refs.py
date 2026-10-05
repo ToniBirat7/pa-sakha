@@ -11,7 +11,7 @@ cache needs that); a ref means nothing outside its run and is never stored.
 """
 
 import re
-from typing import Any
+from typing import Any, cast
 
 UUID_TEXT = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 REF = re.compile(r"r[1-9]\d*")
@@ -52,16 +52,22 @@ class Refs:
 
     def expand_args(self, args: dict[str, Any], ids: frozenset[str]) -> dict[str, Any]:
         """`args` with the refs in its id arguments (`ids`, from `model_schema`) mapped back."""
-        return {
-            name: self.expand(value) if name in ids and isinstance(value, str) else value
-            for name, value in args.items()
-        }
+        return {name: self._mapped(value) if name in ids else value for name, value in args.items()}
+
+    def _mapped(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.expand(value)
+        if isinstance(value, list):  # a list of ids the model says it was shown
+            entries = cast(list[Any], value)
+            return [self._long.get(e.strip("[] "), e) if isinstance(e, str) else e for e in entries]
+        return value
 
 
 def model_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
     """A tool's argument schema as the model is shown it, and the names of its id arguments:
     where the tool takes a row id the model is asked for a ref."""
     properties: dict[str, dict[str, Any]] = schema.get("properties", {})
+    lists = frozenset(name for name, said in properties.items() if said.get("refs"))
     ids = frozenset(name for name, said in properties.items() if _is_id(said))
     shown = {
         name: (
@@ -71,10 +77,10 @@ def model_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]
         )
         | ({"default": said["default"]} if "default" in said else {})
         if name in ids
-        else said
+        else {key: value for key, value in said.items() if key != "refs"}
         for name, said in properties.items()
     }
-    return schema | {"properties": shown}, ids
+    return schema | {"properties": shown}, ids | lists
 
 
 def _is_id(said: dict[str, Any]) -> bool:
