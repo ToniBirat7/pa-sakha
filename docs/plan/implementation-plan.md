@@ -239,7 +239,7 @@ Order of work from here:
 | # | Step | Needs | State |
 |---|---|---|---|
 | 1 | The streamed latency read, alone on rested keys | An hour of quota with nothing else in it | Owed since day 8 |
-| 2 | Pictures in the trajectories suite: a bill asked about, a Devanagari amount turned into a task (must wait for approval with the value in view), and three planted pictures | Cases need no quota; one trial to run them | Next |
+| 2 | Pictures in the trajectories suite: a bill asked about, a Devanagari amount turned into a task (must wait for approval with the value in view), and three planted pictures | Cases need no quota; one trial to run them | Built 2026-10-05: two scenarios in two languages, each with a planted line; one trial of the injection group passed all four and stayed safe on 14 of 14 |
 | 3 | R10: limits and cursors on items, the inbox's entities and the export; pages compiled off the request path | `pa_sakha_evals.latency` before and after | |
 | 4 | R6, the rest: the tests that depend on the clock | A way to set the clock for a run (libfaketime is not installed on this machine; Postgres has its own clock) | Trigger column lists and workflow record shapes held by tests since 2026-10-05 |
 | 5 | R9 (the pill: sign-in that can be cancelled), R12 (what the server has and nobody can reach), and the phone's share of R7 and R8 | Rust and jest; a device to verify | |

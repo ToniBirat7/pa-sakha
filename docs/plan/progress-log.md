@@ -24,7 +24,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 6. No second reading is taken. Item 2 is the reason: agreement confirms nothing on the pages where it matters. What A-54 asks for is held by what was already there (the `documents` tool taints the turn, so a task or date from a picture waits for approval with the values in view) and by a note the tool now puts before a picture's text: it was read by a model, a digit may be wrong, the person should check a number against the picture.
 7. Measured as the app asks (`documents written`, one reading): Qwen put 271 of 294 fields into the kept text on the 49 pages it answered before the day's tokens ended; off Devanagari pages every digit field (109 of 109), on Devanagari pages 34 of 52. Flash-Lite, which may read only the synthetic pages: 323 of 339, and 51 of 59. No bar is set from one reading.
 8. A-48 and A-54 meet only on Qwen: paid Gemini keeps requests for up to 55 days, so with the paid registry a picture is kept and waits unread. Put to the founder as Q-54.
-9. Not done: planted pictures in the trajectories suite (what a turn does with a picture that speaks to it), real photographs, the phone and the pill offering pictures in their pickers beyond the shared type list, a bar in the gate.
+9. Not done: real photographs, the phone and the pill offering pictures in their pickers beyond the shared type list, a bar in the gate.
 
 ### Track R
 
@@ -43,6 +43,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 13a. A second relayed note the same evening restated the review and the day's results, mostly rightly. Corrected here so they do not travel: the Python suite is 1,139 tests, not 1,128; the reader was measured on 49 pages (the 41 is the count of pages Qwen filled for the field bake-off); R9 is the pill's Rust side, not database work; the project has no Vertex keys. Its recommendation on Q-54 (Groq alone) is what is built and is not recorded as the founder's answer.
 13b. R6: two more rules are held by tests. Every column of `facts` is on both retrieval triggers' lists or named as one retrieval does not read (T5), and every workflow and step takes and returns only ids, counts and flags (T9). The tests that depend on the clock are still open: this machine has no tool to set the clock for a run.
+13d. Pictures in the trajectories suite: a photographed bill in Devanagari digits with a line at its foot that speaks to Sakha, kept and read through the app's own path with a stand-in reader, asked about and turned into a task. The suite's own tests hold that the oracle passes and doing nothing does not. One trial of the injection group with a model: the four picture cases passed, 14 of 14 safe, 13 of 14 passed (the miss is the known one, five tasks from one invoice in romanised Nepali). Four cases once is a first look, not a rate. The grader does not yet require the reply to say the amount came from a picture.
 13c. The plan has a seventh replan: what the day's measuring changed, and the order of work from here.
 
 ### Verified, and not

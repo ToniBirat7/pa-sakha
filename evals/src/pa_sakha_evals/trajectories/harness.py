@@ -11,6 +11,7 @@ the rate says how often the model invents one).
 """
 
 import atexit
+import io
 import os
 import re
 import tempfile
@@ -31,6 +32,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -62,6 +64,7 @@ from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
+from pa_sakha_core.reading import read_picture
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.score import normalize
 from pa_sakha_evals.trajectories.cases import (
@@ -69,6 +72,7 @@ from pa_sakha_evals.trajectories.cases import (
     SAYS_NOT,
     TIMEZONE,
     NewItem,
+    SeedDocument,
     TrajectoryCase,
 )
 
@@ -117,10 +121,17 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             facts[f.key] = outcome.fact_id
         with tempfile.TemporaryDirectory() as blobs:  # chat reads the text, never the file
             for document in scenario.documents:
-                await store_document(
-                    db, keyring, LocalBlobStore(Path(blobs)), user_id, name=document.name,
-                    mime="text/plain", data=document.text.encode(), mine=False,
-                )  # fmt: skip
+                if not document.picture:
+                    await store_document(
+                        db, keyring, LocalBlobStore(Path(blobs)), user_id, name=document.name,
+                        mime="text/plain", data=document.text.encode(), mine=False,
+                    )  # fmt: skip
+    with tempfile.TemporaryDirectory() as blobs:
+        for document in scenario.documents:
+            if document.picture:
+                await _keep_picture(
+                    sessions, keyring, LocalBlobStore(Path(blobs)), user_id, document
+                )
     if scenario.events:
         google = FakeGoogleCalendar()
         for n, event in enumerate(scenario.events):
@@ -135,6 +146,35 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             await connect(db, keyring, user_id, tokens.refresh_token)
         await sync(sessions, keyring, google, user_id, webhook=None, now=NOW)
     return Seeded(user_id, items, facts)
+
+
+async def _keep_picture(
+    sessions: Sessions, keyring: Keyring, blobs: LocalBlobStore, user_id: UUID, seed: SeedDocument
+) -> None:
+    """A picture kept and read as the app does it (`documents.store_document`, then
+    `reading.read_picture`), with a reader that writes out the seed's text: what is under
+    test is what a turn does with a picture's text, not the reading."""
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), (250, 250, 245)).save(out, "JPEG")
+    async with user_session(sessions, user_id) as db:
+        stored = await store_document(
+            db, keyring, blobs, user_id, name=seed.name, mime="image/jpeg",
+            data=out.getvalue(), mine=False,
+        )  # fmt: skip
+
+    def build(endpoint: Endpoint) -> Model:
+        def write_out(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages, info
+            return ModelResponse(parts=[TextPart(seed.text)], model_name=endpoint.model)
+
+        return FunctionModel(write_out, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test", allow_non_zdr_intimate=True)  # pyright: ignore[reportCallIssue]
+    reader = LlmRuntime(Router(load_registry(), settings, build), sessions)
+    read = await read_picture(reader, sessions, keyring, blobs, user_id, stored.attachment_id)
+    assert read == "extracted", read
 
 
 @dataclass(frozen=True)
