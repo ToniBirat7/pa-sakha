@@ -247,6 +247,36 @@ Order of work from here:
 
 Answered by the founder on 2026-10-05: Q-54 is A-58, Groq only. A billed Gemini key does not read pictures.
 
+## The eighth replan (2026-10-05, night): the prompts, read against what is known
+
+The founder asked that the prompts of the whole project and of its agent be very well crafted, from deep research on context and prompt engineering.
+[Report 30](../research/30-prompt-and-context-engineering.md) is the inventory of all seven kinds of model call and the reading of current sources against them.
+Nothing in the strategy moves, and no prompt that is at its bar is rewritten on the strength of a guide.
+
+- What already matches the evidence was reached by our own runs: the order of the chat prompt, the rules said again after the message, the reply language named last, limits held by code.
+- The largest thing unused is the cache of a prompt's stable start. The gate has recorded the cached share all along and it is near zero (0 to 5 percent of input tokens in recent trajectories runs, at about 3,200 tokens a request). On Groq, the only route that keeps nothing, cached tokens cost half and do not count toward the rate limit that binds us.
+- A chat prompt carries about a hundred UUIDs, other people's words enter three prompts unmarked, and most of what steers the model is outside the prompt hash.
+
+### Track X: prompts and context (order of work)
+
+Each step is a model-backed change under ADR 0027 unless marked: run on its suite before it is pushed, and one trial on the free keys is a reading, not a bar.
+It runs inside B4 (#116), which it makes concrete.
+
+| Step | What | Gate | State |
+|---|---|---|---|
+| X1 | The cached share reported per endpoint, and the characters of each part of the chat prompt counted for the dogfood personas | No model for the count; the share is read from a trial | Not started |
+| X2 | The start of the chat prompt kept the same from turn to turn: the history window moves in steps, not by one message | Trajectories; the cached share from X1 | Not started |
+| X3 | Short refs in place of UUIDs in what the model reads and writes, one form everywhere, mapped back by code | Trajectories: citations real, no phantom ids | Not started |
+| X4 | Other people's words marked where they enter: the calendar in the morning plan, and what the calendar and document tools return | The injection cases; the plans suite | Not started |
+| X5 | One hash for everything a call says: instructions, the sentences after the message, tool descriptions, the fixed answers of tools | No model | Not started |
+| X6 | A description on every bare output and tool field | Trajectories, dumps; pinned schema hashes change in one reviewed commit | Not started |
+| X7 | Experiments, kept only when the suite moves beyond its interval: examples in the filing call in all three ways of writing; reasons beside the chat rules that fail most; a shorter extraction prompt | Areas, trajectories, dumps | Not started |
+| X8 | Cases in Devanagari for each suite | The suites themselves | Not started |
+| X9 | Pictures, in code: the higher media resolution where a provider has one; a bill's lines checked against its total | The documents suite | Not started |
+| X10 | Temperature and reasoning settings read per provider against that provider's own advice | Each suite | Not started |
+
+Not on the track, with the reason in report 30 section 5: an automatic prompt optimiser, tools loaded on demand, marking untrusted text by replacing spaces, instructions translated into Nepali.
+
 ## Where the project stands, said plainly (2026-10-05)
 
 The founder pasted a second assistant's summary of what is built and asked whether it is so.
@@ -261,6 +291,7 @@ Its numbers are mostly ours; what it makes of them is not.
   No voice path exists.
 
 Order of work from here: track R is closed as far as tests on one laptop can close it (what is left of it is written with its size in [report 29](../research/29-audit-of-what-is-missing.md), section 7), so what comes next is the measurement that needs quota: the streamed latency read alone on rested keys, the three-trial baseline, the memory suite.
+Beside it, and needing no quota for its first and fifth steps: track X, the prompts and the context around them (the eighth replan above).
 What moves the project most is not code: the founder's two weeks of daily use, the Windows hour, and keys that carry a three-trial run.
 
 ## Status (2026-10-05, day 11)
@@ -293,7 +324,7 @@ Each step ships with its eval suite (suite ids from [report 14 section 11](../re
 | B1 (#113) | Code-graded safety and integrity | Store integrity and hallucinated-memory metric (S2), grounded "why" (S13), tool trajectories with approvals on the calendar fake (S5), injection and taint through calendar titles and dumps (S10) | S2, S13, S5, S10 at their bars | Nothing new |
 | B2 (#114) | Life model (ADR 0024) | `items.parent_id` and the new kinds, `facts.retired_at`, write-time alias canonicalization, `vision.md`, `goals/*.md`, `recent.md`; goals in onboarding and the web app | S2 extended to goals; S6 hard constraints | ADR 0024 accepted |
 | B3 (#115) | Memory v1 at scale (ADR 0026) | Per-user memory queue with concurrency one and debounce; per-session decrypted cache; SakhaMemBench v1 generator with year-long histories, Bikram Sambat and two-session temporal questions; the sealed index when the benchmark or a user needs it | S1 beats the full-context baseline; retrieval p95 under 150 ms at 20,000 facts | ADR 0026 accepted |
-| B4 (#116) | Context layout | Four-block prompt (global, per-user stable, session, volatile tail), cache-minimum check per provider (Gemini caches only past 2,048 to 4,096 prefix tokens, [report 15 section 6](../research/15-free-tier-models.md)), measured cache hit rate (the gate reports it per suite), fewer requests per turn; our own compaction | S1 and S3 unchanged or better; cost p95 down | Keys |
+| B4 (#116) | Context layout | Four-block prompt (global, per-user stable, session, volatile tail), cache-minimum check per provider (Gemini caches only past 2,048 to 4,096 prefix tokens, [report 15 section 6](../research/15-free-tier-models.md)), measured cache hit rate (the gate reports it per suite), fewer requests per turn; our own compaction | S1 and S3 unchanged or better; cost p95 down | Keys; made concrete as track X ([report 30](../research/30-prompt-and-context-engineering.md)) |
 | B5 (#117) | Planner and clarify-or-act | Goal decomposition proposed by Sakha and approved by the person; the morning plan drawn from the goal subtree; one question per turn at most, three a day outside rituals; unsolicited items only at boundaries; approval cards render canonical arguments | S6 plan quality, S7 clarify-or-act, S8 nudge policy | Founder labels (S6 references, S7 set) |
 | B6 (#118) | Universal capture (ADR 0025) | One capture endpoint for text, voice notes, images, PDFs, documents and links; sealed attachments and chunks; untrusted handling through the quarantined reader; the web app upload first | S16 documents, S10 with PDF, OCR and Unicode carriers | ADR 0025 accepted; founder documents |
 | B7 (#119) | Trust suites | Crisis response quality (S11), cross-context leakage (S12), candor and memory-induced sycophancy (S9), language and persona (S14), memory v1 judges calibrated | S9, S11, S12, S14 at their bars | Clinician for S11 (Q-10) |
