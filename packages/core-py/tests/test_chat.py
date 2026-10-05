@@ -41,6 +41,7 @@ from pa_sakha_core.chat import (
     say_lost,
     take_turn,
     unanswered,
+    window,
     words_around,
     writes_for_others,
 )
@@ -200,6 +201,43 @@ async def test_the_next_turn_repeats_the_prompt_up_to_the_conversation(
     assert order == sorted(order)
     assert second.index("Now:") < second.index("The user says:\nAnd after that?")
     assert second.rstrip().endswith(reply_rule("And after that?"))
+
+
+def test_the_history_window_moves_in_steps() -> None:
+    assert [window(n) for n in (0, 5, 12)] == [0, 5, 12]  # all of a short conversation
+    reads = [window(n) for n in range(12, 40)]
+    assert min(reads) == chat.HISTORY and max(reads) == chat.HISTORY + chat.HISTORY_STEP - 1
+    starts = [n - window(n) for n in range(12, 40)]  # the place of the oldest message read
+    assert starts == sorted(starts) and set(starts) == {0, 6, 12, 18, 24}
+
+
+async def test_a_long_conversation_keeps_its_start_for_turns_at_a_time(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A window that slid by one message changed the first line of the conversation on every
+    turn, so nothing after it could be read from a provider's cache (report 30, X2). It moves
+    six messages at a time: for two turns in three the prompt up to the retrieved facts is
+    the last turn's with the new exchange added at the end."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    script = Script(_say("Noted."))
+    runtime = _runtime(sessions, script)
+    for n in range(16):
+        at = NOW + timedelta(minutes=n)
+        await take_turn(runtime, sessions, keyring, user, f"Note number {n}.", KTM, now=at)
+
+    def talk(prompt: str) -> str:
+        return prompt[: prompt.index("\n\nWhat you know:")]
+
+    kept = [
+        talk(b).startswith(talk(a))
+        for a, b in zip(script.prompts, script.prompts[1:], strict=False)
+    ]
+    # The first turn has nothing earlier. The window then grows to sixteen messages before
+    # it drops six, so its start moves on every third turn only.
+    assert kept == [False] + [True] * 7 + [False, True, True] * 2 + [False]
+    lines = [talk(p).split("Earlier conversation:\n")[1].count("\n") + 1 for p in script.prompts]
+    assert lines[1:9] == [2, 4, 6, 8, 10, 12, 14, 16] and lines[9:] == [12, 14, 16] * 2 + [12]
+    assert "user: Note number 14." in script.prompts[-1]  # the latest exchange is always read
 
 
 async def test_a_draft_for_someone_else_is_written_without_the_users_private_facts(

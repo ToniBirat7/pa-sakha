@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
-from sqlalchemy import literal, select, tuple_
+from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -61,6 +61,12 @@ DISCLOSURE = "Sakha is an AI assistant, not a person."
 DISCLOSE_EVERY = timedelta(hours=3)
 GOAL_LINES = 40  # the life outline in every prompt; list_goals has the rest
 HISTORY = 12
+# The window moves this many messages at a time, not one (report 30, X2): a window that drops
+# its oldest message every turn changes the first line of the conversation every turn, and a
+# provider's prefix cache reads nothing past the first changed character. Moving in steps,
+# the conversation only grows at its end for two turns in three.
+HISTORY_STEP = 6
+
 CHAT_ITEMS = 20
 CHAT_NOTES = 8
 MAX_DUE = datetime.max.replace(tzinfo=UTC)
@@ -197,6 +203,13 @@ class ChatMessage:
     content: MessageContent
     disclosed: bool
     crisis: bool
+
+
+def window(earlier: int) -> int:
+    """How many of a person's `earlier` messages a turn reads: all of them up to `HISTORY`,
+    then between `HISTORY` and `HISTORY + HISTORY_STEP - 1`, starting at a message whose
+    place moves only every `HISTORY_STEP` messages."""
+    return earlier if earlier <= HISTORY else HISTORY + (earlier - HISTORY) % HISTORY_STEP
 
 
 async def history(
@@ -745,7 +758,12 @@ async def take_turn(
             asked = await asked_to_confirm(db, keyring, user_id, now)
             open_items = await load_items(db, keyring, user_id)
             goals = await outline(db, keyring, user_id, ZoneInfo(timezone))
-            past = await history(db, keyring, user_id, HISTORY + (WAITING_SPAN if late else 1))
+            # This message is stored already, so it is one of the count and one of the read.
+            said = await db.scalar(
+                select(func.count()).select_from(Message).where(Message.user_id == user_id)
+            )
+            reach = HISTORY + WAITING_SPAN if late else window((said or 1) - 1) + 1
+            past = await history(db, keyring, user_id, reach)
             areas = await told(db, keyring, user_id, now=now)
             done = (
                 await done_before(db, keyring, user_id, turn_id, tainted)

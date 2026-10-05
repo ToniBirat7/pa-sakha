@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,174 Python, 58 browser, 86 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
+| Tests | 1,176 Python, 58 browser, 86 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -265,7 +265,7 @@ It runs inside B4 (#116), which it makes concrete.
 | Step | What | Gate | State |
 |---|---|---|---|
 | X1 | The cached share reported per endpoint, and the characters of each part of the chat prompt counted | No model for the count; the share is read from a trial | Done 2026-10-05: the gate reports input and cached tokens by the model that answered; one prompt counted for a synthetic person with 400 own facts: 26,119 characters, 23,312 of them the page about the user and 14,580 of those UUIDs (report 30 section 3.3). The share by model is read at the next trial |
-| X2 | The start of the chat prompt kept the same from turn to turn: the history window moves in steps, not by one message | Trajectories; the cached share from X1 | Not started |
+| X2 | The start of the chat prompt kept the same from turn to turn: the history window moves in steps, not by one message | Trajectories; the cached share from X1 | Built 2026-10-05, held by a test: the window holds 12 to 17 earlier messages and drops six at once, so the conversation only grows at its end for two turns in three. No trajectories case has more than 12 earlier messages, so every prompt of the suite is unchanged and no trial was spent. Owed: the cached share read from a long conversation on a route that caches |
 | X3 | Short refs in place of UUIDs in what the model reads and writes, one form everywhere, mapped back by code | Trajectories: citations real, no phantom ids | Not started |
 | X3b | A budget for the page about the user that goes into every prompt, which has no limit today: the lines true of every request stay, retrieval finds the rest | Trajectories and the memory suite, candor above all | Not started |
 | X4 | Other people's words marked where they enter: the calendar in the morning plan, and what the calendar and document tools return | The injection cases; the plans suite | Not started |
