@@ -56,6 +56,11 @@ html {
   padding: var(--ps-space-xl) var(--ps-space-lg) var(--ps-space-xxl);
 }
 
+/* Focus is moved here when the page changes, for screen readers; it is not a control. */
+.app-main:focus {
+  outline: none;
+}
+
 .app-title {
   font-size: var(--ps-font-xl);
   margin: 0 0 var(--ps-space-lg);

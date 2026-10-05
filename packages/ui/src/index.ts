@@ -10,6 +10,7 @@ export {
   type Priority,
   QuestionCard,
   RitualCard,
+  sends,
 } from './components'
 export { contrast } from './contrast'
 export { cssVar, themeCss } from './theme'

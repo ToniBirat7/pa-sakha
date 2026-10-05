@@ -27,6 +27,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 ### Track R
 
 10. R8, on the web (b2ffad7): Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired; a browser test presses twice and counts one request. The phone still drops the result.
+    Also on the web: Enter no longer sends while an input method is composing a word (typing Devanagari from a Latin keyboard picks a word with Enter), a page change sets the tab's title and moves focus to the page, and Devanagari text in a conversation names its script for a screen reader. A browser test holds all three.
 11. R11, reproduced first: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes inside the API process and was stopped unfinished. Word files are now read in a child process with 10 s of CPU and 1 GiB (`wordtext.read_safely`), and one that costs more is kept without text. The seal and hash of a large file are still on the event loop.
 
 ### A relayed summary, checked
@@ -35,7 +36,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### Verified, and not
 
-13. The gate passed before each push: 1,139 Python tests, 46 browser tests, the TypeScript suites and 73 Android tests.
+13. The gate passed before each push: 1,139 Python tests, 48 browser tests, the TypeScript suites and 73 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed trial of item 3; three trials of anything (A-31).
 

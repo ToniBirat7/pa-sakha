@@ -149,3 +149,28 @@ test('an approval is decided once, and how it ended is said', async ({ page }) =
   await expect(approve).toHaveCount(0)
   expect(decided).toBe(1)
 })
+
+test('Enter that picks a word while composing does not send, and a page says its name', async ({
+  page,
+}) => {
+  await newUser(page)
+  await expect(page).toHaveTitle('Today - Sakha')
+  await page.getByRole('link', { name: 'Chat' }).click()
+  await expect(page).toHaveTitle('Chat - Sakha')
+  await expect(page.getByRole('main')).toBeFocused()
+
+  let sent = 0
+  await page.route('**/v1/chat/stream', async (route) => {
+    sent += 1
+    await route.continue()
+  })
+  const box = page.getByLabel('Message')
+  await box.fill('नमस्ते')
+  await box.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })
+  await expect(box).toHaveValue('नमस्ते')
+  expect(sent).toBe(0)
+  await box.press('Enter')
+  const log = page.getByRole('list', { name: 'Conversation' })
+  await expect(log.locator('p[lang="und-Deva"]', { hasText: 'नमस्ते' })).toBeVisible()
+  expect(sent).toBe(1)
+})

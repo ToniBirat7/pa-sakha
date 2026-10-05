@@ -1,6 +1,6 @@
 import { BUSY, UNREACHABLE } from '@pa-sakha/ts-core'
 import { Button } from '@pa-sakha/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, SIGNED_OUT } from './api'
 import { AdultGate } from './pages/AdultGate'
 import { Chat } from './pages/Chat'
@@ -60,6 +60,17 @@ export function App() {
     if (stage === 'ready' && !PAGES.some((p) => p.path === path)) navigate('/today')
   }, [stage, path])
 
+  // A page changed without a load: say which page it is, and move focus to it, or a screen
+  // reader stays on the link that was pressed and the tab keeps the old name (report 29, C8).
+  const main = useRef<HTMLElement>(null)
+  const shown = useRef('')
+  useEffect(() => {
+    const page = stage === 'ready' ? PAGES.find((p) => p.path === path) : undefined
+    document.title = page ? `${page.label} - Sakha` : 'Sakha'
+    if (page && shown.current && shown.current !== page.path) main.current?.focus()
+    if (page) shown.current = page.path
+  }, [stage, path])
+
   const leave = (message: string) => {
     setNotice(message)
     setStage('signed-out')
@@ -81,7 +92,7 @@ export function App() {
           ) : null}
         </div>
       </header>
-      <main className="app-main">
+      <main className="app-main" ref={main} tabIndex={-1}>
         {stage === 'loading' ? <p className="ps-muted">Loading</p> : null}
         {stage === 'unreachable' ? (
           <div role="alert">

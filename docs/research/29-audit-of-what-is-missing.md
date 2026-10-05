@@ -149,7 +149,8 @@ Each line was checked in the code or reproduced before it was changed.
 | C3 | Fixed, not run on Windows | A start with no connection is not a sign-out |
 | C5 | Fixed in part | Today loads in parts with a button to load again; buttons that disable while they work are left |
 | C6 | Fixed on the web (2026-10-05) | Approve and Reject are disabled while a decision is on its way, and the page says whether the action ran, failed or had expired. The phone still drops the result |
-| C2, C7 to C10 | Open | Track R7, R8, R12 |
+| C8 | Fixed in part on the web (2026-10-05) | Enter no longer sends while an input method is composing a word; a page change sets the title and moves focus to the page; Devanagari text in a conversation says its script. Left: a reply is not announced, and a crisis reply differs by colour only |
+| C2, C7, C9, C10 | Open | Track R7, R8, R12 |
 
 One more thing the work showed: a browser test failed once with `net::ERR_NETWORK_CHANGED` while the page's own modules were loading.
 That was the laptop's network changing during the run, not the code; the same stage passed when run again.

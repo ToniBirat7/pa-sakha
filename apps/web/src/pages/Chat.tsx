@@ -1,5 +1,5 @@
 import { awaitsReply, decisionText, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
-import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
+import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 
@@ -10,6 +10,10 @@ type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
 
 const showing = () => document.visibilityState !== 'hidden'
+
+/** Devanagari is said as Devanagari by a screen reader only when the text says what it is;
+ * whether it is Nepali or Hindi is not known here, so only the script is named. */
+const scriptOf = (text: string) => (/[\u0900-\u097F]/.test(text) ? 'und-Deva' : undefined)
 
 /** Whether the page is in front; a hidden tab asks the API nothing. */
 function useShowing(): boolean {
@@ -156,7 +160,7 @@ export function Chat() {
   }
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (sends(event)) {
       event.preventDefault()
       void send()
     }
@@ -196,7 +200,7 @@ export function Chat() {
           >
             <span className="app-visually-hidden">{m.role === 'user' ? 'You' : 'Sakha'}: </span>
             {m.kind === 'chat:late' ? <p className="ps-muted ps-small">Answered later</p> : null}
-            <p>{m.text}</p>
+            <p lang={scriptOf(m.text)}>{m.text}</p>
             {m === last && m.role !== 'user' && citations.length ? (
               <p className="ps-muted ps-small">
                 From what you told me:{' '}

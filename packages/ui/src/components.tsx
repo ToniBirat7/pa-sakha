@@ -20,6 +20,13 @@ export function Button({
   )
 }
 
+/** Whether a key press sends what is typed: Enter without Shift, and not the Enter that
+ * picks a word while an input method is composing one, as when typing Devanagari from a
+ * Latin keyboard (report 29, C8). */
+export function sends(event: KeyboardEvent<HTMLElement>): boolean {
+  return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing
+}
+
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`ps-badge ps-tone-${tone}`}>{children}</span>
 }
@@ -77,7 +84,7 @@ export function CapturePill({
     }
   }
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (sends(event)) {
       event.preventDefault()
       void send()
     }
@@ -298,7 +305,7 @@ export function QuestionCard({
             value={other}
             onChange={(e) => setOther(e.target.value)}
             onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-              if (e.key === 'Enter' && ready) onAnswer(chosen, said || null)
+              if (sends(e) && ready) onAnswer(chosen, said || null)
             }}
           />
         ) : null}
