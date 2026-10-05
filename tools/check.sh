@@ -2,10 +2,11 @@
 # The local quality gate (ADR 0023): run it before every push to main.
 #
 #   tools/check.sh              docs, python, typescript (the default; a few minutes)
-#   tools/check.sh docs python  any subset of: docs python typescript web desktop mobile stack
+#   tools/check.sh docs python  any subset of: docs python clock typescript web desktop mobile stack
 #   tools/check.sh all          everything, including the slow suites
 #
-# python and web need the dev Postgres (docker compose -f infra/docker-compose.yml up -d).
+# python, clock and web need the dev Postgres (docker compose -f infra/docker-compose.yml up -d);
+# clock also needs libfaketime.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/pa-sakha/cargo-target}
@@ -39,6 +40,17 @@ python() {
   .venv/bin/alembic -c packages/core-py/alembic.ini check
   .venv/bin/pytest -q
   .venv/bin/python tools/license-check/check_licenses.py python
+}
+
+# The suite started half a minute before midnight where the tests' people live: a test that
+# reads "today" twice gets two days (two ritual tests did, report 29). The clock is faked for
+# the tests only; Postgres keeps the real one, so the few tests that compare a row's age with
+# the app's clock are marked `real_clock` and left out.
+clock() {
+  step python across midnight
+  command -v faketime >/dev/null || { echo "the clock stage needs libfaketime" >&2; exit 1; }
+  TZ=Asia/Kathmandu faketime "$(TZ=Asia/Kathmandu date +%F) 23:59:30" \
+    .venv/bin/pytest -q -p no:cacheprovider -m "not live and not real_clock"
 }
 
 typescript() {
@@ -102,10 +114,10 @@ stack() {
 
 stages=("$@")
 [[ ${#stages[@]} -eq 0 ]] && stages=(docs python typescript)
-[[ ${stages[0]} == all ]] && stages=(docs python typescript web desktop mobile stack)
+[[ ${stages[0]} == all ]] && stages=(docs python clock typescript web desktop mobile stack)
 for stage in "${stages[@]}"; do
   case $stage in
-    docs | python | typescript | web | desktop | mobile | stack) "$stage" ;;
+    docs | python | clock | typescript | web | desktop | mobile | stack) "$stage" ;;
     *) echo "unknown stage: $stage" >&2; exit 2 ;;
   esac
 done

@@ -64,6 +64,7 @@ testpaths = ["packages", "services", "evals", "tools/license-check"]
 pythonpath = ["tools/license-check", "services/api/tests", "services/pilot-bot/tests"]
 markers = [
   "live: calls real external APIs; run with -m live",
+  "real_clock: compares a row's age in Postgres with the app's clock; left out of the clock stage",
 ]
 addopts = "-m 'not live'"
 filterwarnings = [

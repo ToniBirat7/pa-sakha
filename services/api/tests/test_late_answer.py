@@ -93,6 +93,7 @@ async def test_a_busy_turn_is_answered_when_a_model_is_free(later: tuple[Api, Bu
     assert messages[-1]["text"] == "Start with the report."
 
 
+@pytest.mark.real_clock
 async def test_a_message_left_unanswered_by_a_crash_is_found_and_answered_once(
     later: tuple[Api, Busy], sessions: Sessions
 ) -> None:
@@ -136,6 +137,7 @@ async def test_a_message_left_unanswered_by_a_crash_is_found_and_answered_once(
     assert len((await api.client.get("/v1/chat", headers=headers)).json()) == 3
 
 
+@pytest.mark.real_clock
 async def test_a_lost_message_that_still_cannot_be_answered_is_said_to_be_lost(
     later: tuple[Api, Busy], sessions: Sessions, monkeypatch: pytest.MonkeyPatch
 ) -> None:

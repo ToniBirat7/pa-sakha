@@ -297,6 +297,7 @@ async def _age(owner_engine: AsyncEngine, dump_id: str, *, attempts: int | None 
         )
 
 
+@pytest.mark.real_clock
 async def test_the_sweep_replays_a_failed_dump_once_it_can_succeed(
     dumps: DumpApi, owner_engine: AsyncEngine
 ) -> None:

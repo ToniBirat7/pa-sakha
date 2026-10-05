@@ -260,7 +260,7 @@ Its numbers are mostly ours; what it makes of them is not.
 - Pictures: since today a picture is kept as its cleaned copy and read by one model on the route that keeps nothing; on Devanagari pages that reader gets a third of the digit fields wrong, so the person checks a number against the picture ([report 26](../research/26-images-and-the-vision-tier.md), addendum of 2026-10-05).
   No voice path exists.
 
-Order of work from here, unchanged in kind: what is left of track R (R6, R8 to R10, R12), planted pictures in the trajectories suite, then the measurement that needs quota (the three-trial baseline, the memory suite).
+Order of work from here: track R is closed as far as tests on one laptop can close it (what is left of it is written with its size in [report 29](../research/29-audit-of-what-is-missing.md), section 7), so what comes next is the measurement that needs quota: the streamed latency read alone on rested keys, the three-trial baseline, the memory suite.
 What moves the project most is not code: the founder's two weeks of daily use, the Windows hour, and keys that carry a three-trial run.
 
 ## Status (2026-10-05, day 11)

@@ -72,6 +72,7 @@ async def test_a_file_whose_bytes_are_gone_or_changed_is_a_404_not_a_crash(api: 
         assert (got.status_code, got.json()["detail"]) == (404, "the stored file is missing")
 
 
+@pytest.mark.real_clock
 async def test_an_own_document_is_recorded_as_owed_a_sorting_with_the_upload(
     api: Api, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
