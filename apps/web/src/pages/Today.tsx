@@ -15,7 +15,7 @@ import {
   waitingLines,
 } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { Link } from '../router'
 
@@ -36,6 +36,8 @@ export function Today() {
   const [dump, setDump] = useState<Dump | null>(null)
   const [slow, setSlow] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [working, setWorking] = useState(false)
+  const changing = useRef(false)
   const [error, setError] = useState('')
   const [unloaded, setUnloaded] = useState('') // what a load could not get
   const [undone, setUndone] = useState('')
@@ -117,38 +119,56 @@ export function Today() {
     }
   }
 
-  const upload = async (file: File) => {
-    setError('')
-    setFiled('')
+  /** One change at a time: a second click while the first is on its way does nothing, where
+   * it kept a page twice or asked for the same task to be done twice (report 29, C5). What
+   * went wrong is said; the buttons that send a file or a link are disabled meanwhile. */
+  const once = async (work: () => Promise<void>) => {
+    if (changing.current) return
+    changing.current = true
+    setWorking(true)
     try {
+      await work()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      changing.current = false
+      setWorking(false)
+    }
+  }
+
+  const upload = async (file: File) => {
+    let sorting = ''
+    await once(async () => {
+      setError('')
+      setFiled('')
       const stored = await must(uploadDocument(api, file, file.name, mine, zone))
       setFiled(keptNote(file.name, stored))
+      sorting = stored.event_id ?? ''
       await load()
-      if (stored.event_id) {
-        const params = { path: { event_id: stored.event_id } }
-        await follow(await must(api.GET('/v1/dumps/{event_id}', { params })))
-        await load()
-      }
+    })
+    if (!sorting) return
+    try {
+      // Watched outside `once`: it can take a minute, and the page is not held for that.
+      const params = { path: { event_id: sorting } }
+      await follow(await must(api.GET('/v1/dumps/{event_id}', { params })))
+      await load()
     } catch (e) {
       setError(errorText(e))
     }
   }
 
-  const removeDoc = async (doc: Doc) => {
-    try {
+  const removeDoc = (doc: Doc) =>
+    once(async () => {
       await must(
         api.DELETE('/v1/documents/{document_id}', { params: { path: { document_id: doc.id } } }),
       )
       setFiled(`Deleted ${doc.name}.`)
       await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
+    })
 
-  const act = async (item: Item, action: 'done' | 'drop' | 'snooze') => {
-    const params = { path: { item_id: item.id } }
-    try {
+  const act = (item: Item, action: 'done' | 'drop' | 'snooze') =>
+    once(async () => {
+      const params = { path: { item_id: item.id } }
       if (action === 'snooze') {
         const body = { until: tomorrowMorning() }
         await must(api.POST('/v1/items/{item_id}/snooze', { params, body }))
@@ -158,48 +178,36 @@ export function Today() {
         await must(api.POST('/v1/items/{item_id}/drop', { params }))
       }
       await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
+    })
 
-  const forgetDump = async (id: string) => {
-    try {
+  const forgetDump = (id: string) =>
+    once(async () => {
       const gone = await must(
         api.DELETE('/v1/dumps/{event_id}', { params: { path: { event_id: id } } }),
       )
       setDump(null)
       setUndone(deletedSummary(gone))
       await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
+    })
 
-  const accept = async (id: string) => {
-    try {
+  const accept = (id: string) =>
+    once(async () => {
       await must(
         api.POST('/v1/rituals/{ritual_id}/accept', { params: { path: { ritual_id: id } } }),
       )
       await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
+    })
 
-  const keep = async () => {
-    setError('')
-    setFiled('')
-    try {
+  const keep = () =>
+    once(async () => {
+      setError('')
+      setFiled('')
       const url = link.trim()
       const stored = await must(keepLink(api, url))
       setLink('')
       setFiled(keptNote(`the page from ${linkName(url)}`, stored))
       await load()
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
+    })
 
   const waits = inbox ? waitingLines(inbox) : { chat: '', memory: '' }
 
@@ -229,6 +237,7 @@ export function Today() {
               type="file"
               accept={DOCUMENT_TYPES}
               className="app-visually-hidden"
+              disabled={working}
               onChange={(e) => {
                 const file = e.target.files?.[0]
                 e.target.value = ''
@@ -260,7 +269,7 @@ export function Today() {
             value={link}
             onChange={(e) => setLink(e.target.value)}
           />
-          <Button type="submit" variant="secondary" disabled={!link.trim()}>
+          <Button type="submit" variant="secondary" disabled={!link.trim() || working}>
             Keep the page
           </Button>
         </form>

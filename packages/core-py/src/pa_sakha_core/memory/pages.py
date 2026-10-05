@@ -49,6 +49,7 @@ from pa_sakha_core.memory.store import (
     StoredFact,
     load_entities,
     load_facts,
+    one_writer,
 )
 
 FOLDERS = {
@@ -352,8 +353,14 @@ async def compile_pages(
     session: AsyncSession, keyring: Keyring, user_id: UUID, now: datetime | None = None
 ) -> Compiled:
     """Bring the stored pages in line with active facts; only pages whose text changed are
-    written. Call inside `user_session`."""
+    written. Call inside `user_session`.
+
+    It holds the person's row like any writer of memory. Two compiles at once (the capture
+    workflow and a screen reading the pages) each found no page and each added it, and the
+    database refused the second; and a compile that read the facts while a write changed one
+    could store a page of the old value after the write's trigger had dropped it."""
     now = now or datetime.now(UTC)
+    await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
     drafts = draft_pages(
         await load_facts(sealer, session, ("active",)), await _entities(sealer, session), now

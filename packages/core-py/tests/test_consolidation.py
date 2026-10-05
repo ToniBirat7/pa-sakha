@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid7
 
@@ -171,6 +172,25 @@ async def test_recompiling_changes_only_what_changed(sessions: Sessions, keyring
     }
     # One line added to Sita's page, and her index line "2 facts" became "3 facts".
     assert compiled == Compiled(changed=2, removed=0, lines=3)
+
+
+async def test_two_compiles_of_one_persons_pages_at_once_do_not_collide(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The capture workflow compiles the pages while a screen reads them, which compiles them
+    too: both found no page and both added it, and the second was refused by the database,
+    which the person saw as a failed request."""
+    user, _ = await _user(sessions, keyring, *ASHA)
+
+    async def compiled() -> Compiled:
+        async with user_session(sessions, user) as db:
+            return await compile_pages(db, keyring, user)
+
+    first, second, third, *_ = await asyncio.gather(*(compiled() for _ in range(8)))
+    assert sorted(c.changed for c in (first, second, third))[:2] == [0, 0]  # one wrote them
+    async with user_session(sessions, user) as db:
+        kinds = list(await db.scalars(select(Page.kind).where(Page.user_id == user)))
+    assert kinds.count("core") == 1
 
 
 async def test_a_forgotten_fact_leaves_the_pages_at_once(

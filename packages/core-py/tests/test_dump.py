@@ -24,6 +24,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Extraction, Fact, FactVersion, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
+    MAX_FAILED_ATTEMPTS,
     Replayable,
     due_for_replay,
     extract_event,
@@ -401,6 +402,18 @@ async def test_a_held_dump_runs_again_once_a_route_exists(
     row = await _extraction(sessions, user, event)
     assert row is not None and (row.status, row.reason, row.attempts) == ("done", None, 2)
     assert event not in {r.event_id for r in await replayable(sessions)}
+
+
+async def test_a_capture_given_up_on_is_no_longer_read_by_the_sweep(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """It was never tried again, and was still handed to every sweep for good (report 29,
+    G2). The database function carries the limit as a number: this holds it to the code's."""
+    user, event = await _dump(sessions, keyring, "Pay rent.")
+    for attempt in range(1, MAX_FAILED_ATTEMPTS + 1):
+        await record_status(sessions, user, event, "failed", "error", KTM)
+        rows = [r for r in await replayable(sessions) if r.event_id == event]
+        assert [r.attempts for r in rows] == ([attempt] if attempt < MAX_FAILED_ATTEMPTS else [])
 
 
 async def test_final_outcomes_never_run_again(sessions: Sessions, keyring: Keyring) -> None:

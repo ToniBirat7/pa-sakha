@@ -1258,6 +1258,53 @@ async def test_a_turn_run_again_after_it_wrote_changes_nothing_and_says_what_was
     assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]
 
 
+async def test_a_tool_that_wrote_before_the_deadline_is_not_run_again_by_the_late_answer(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task is added, then the model takes longer than a turn may: the turn is held with
+    the task already stored, and the answer that comes later has no tool that writes."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    monkeypatch.setattr(chat, "TURN_DEADLINE", timedelta(seconds=2))
+
+    def adds_then_hangs(endpoint: Endpoint) -> Model:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            if not _returned(messages):
+                call = ToolCallPart("add_item", {"title": "Pay the electricity bill"})
+                return ModelResponse(parts=[call], model_name=endpoint.model)
+            await asyncio.sleep(30)
+            raise AssertionError("the deadline should have ended this")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    slow = LlmRuntime(Router(load_registry(), settings, adds_then_hangs), sessions)
+    said = "Remind me to pay the electricity bill"
+    held = await take_turn(slow, sessions, keyring, user, said, KTM, now=NOW)
+    assert (held.reply, held.held, held.retry) == (UNAVAILABLE["busy"], True, True)
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Item).where(Item.user_id == user)))) == 1
+
+    offered: list[set[str]] = []
+
+    def again(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            offered.append({t.name for t in info.function_tools})
+            assert "added task: Pay the electricity bill" in _prompt(messages)
+            reply = {"reply": "The task to pay the electricity bill is added."}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, reply)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    runtime = LlmRuntime(Router(load_registry(), settings, again), sessions)
+    late = await answer_held(runtime, sessions, keyring, user, KTM, now=NOW + timedelta(minutes=6))
+    assert late is not None and late.reply.startswith("The task to pay")
+    assert offered and all("add_item" not in names for names in offered)
+    async with user_session(sessions, user) as db:
+        assert len(list(await db.scalars(select(Item).where(Item.user_id == user)))) == 1
+
+
 async def test_a_turn_run_again_that_had_written_nothing_runs_in_full(
     sessions: Sessions, keyring: Keyring
 ) -> None:

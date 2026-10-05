@@ -268,3 +268,29 @@ test('an action Sakha was refused says why', async ({ page }) => {
   await expect(did.getByText('add task')).toBeVisible()
   await expect(did.getByText(/^denied, .+: rejected by you$/)).toBeVisible()
 })
+
+test('a second click while a link is being kept does not keep it twice', async ({ page }) => {
+  await newUser(page)
+  let kept = 0
+  let answer: () => void = () => {}
+  await page.route('**/v1/links', async (route) => {
+    kept += 1
+    await new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    await route.continue()
+  })
+  const link = page.getByLabel('A link to keep')
+  const keep = page.getByRole('button', { name: 'Keep the page' })
+  await link.fill('https://recipes.example/dal-bhat')
+  await keep.click()
+  await expect(keep).toBeDisabled()
+  await link.press('Enter') // the form can still be sent from the keyboard
+  await keep.click({ force: true })
+  answer()
+  await expect(page.getByRole('status')).toHaveText(
+    'Kept the page from recipes.example. Ask about it in Chat.',
+  )
+  expect(kept).toBe(1)
+  await expect(page.getByRole('region', { name: 'Files' }).getByRole('listitem')).toHaveCount(1)
+})
