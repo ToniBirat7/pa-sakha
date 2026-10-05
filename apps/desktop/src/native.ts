@@ -43,9 +43,12 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
 
-/** What the pill says once a dropped file is kept. */
-export function keptNote(stored: Stored): string {
-  if (stored.status === 'no_text') return 'Kept. Sakha cannot read scans or photos yet.'
+/** What the pill says once a dropped file is kept. A picture is read after it is kept,
+ * so having no text yet is not a fault of it. */
+export function keptNote(stored: Stored, name = ''): string {
+  if (stored.status === 'no_text' && /\.(jpe?g|png|webp)$/i.test(name))
+    return 'Kept. Sakha reads a picture a little later.'
+  if (stored.status === 'no_text') return 'Kept. Sakha cannot read a scan yet.'
   if (stored.status === 'failed') return 'Kept, but Sakha could not read it.'
   return stored.queued ? 'Kept. Sakha is sorting it.' : 'Kept. Ask about it in chat.'
 }

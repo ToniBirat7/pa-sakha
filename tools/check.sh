@@ -55,7 +55,17 @@ typescript() {
 
 web() {
   step web end to end
-  pnpm --filter @pa-sakha/web e2e
+  local log
+  log=$(mktemp)
+  pnpm --filter @pa-sakha/web e2e 2>&1 | tee "$log"
+  # A request the server answered with an unhandled error can leave every test green (the
+  # page asks again, or never needed the answer): the server's own log is read as well.
+  if grep -q "Traceback (most recent call last)" "$log"; then
+    rm -f "$log"
+    echo "the test server logged an unhandled error (see above)" >&2
+    exit 1
+  fi
+  rm -f "$log"
 }
 
 desktop() {

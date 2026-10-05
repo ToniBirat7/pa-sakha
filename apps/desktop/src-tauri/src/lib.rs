@@ -435,7 +435,7 @@ async fn upload(path: String, mine: bool, state: State<'_, AppState>) -> Result<
         .and_then(|n| n.to_str())
         .ok_or("That file has no name Sakha can read.")?
         .to_string();
-    let mime = document_type(&name).ok_or("PDF, Word, text or Markdown files for now.")?;
+    let mime = document_type(&name).ok_or("PDF, Word, text, Markdown or a picture for now.")?;
     let size = tokio::fs::metadata(&path)
         .await
         .map_err(|e| e.to_string())?

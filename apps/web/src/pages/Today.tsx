@@ -36,8 +36,8 @@ export function Today() {
   const [dump, setDump] = useState<Dump | null>(null)
   const [slow, setSlow] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [working, setWorking] = useState(false)
-  const changing = useRef(false)
+  const [sending, setSending] = useState(false) // a link or a file is on its way
+  const changing = useRef(new Set<string>())
   const [error, setError] = useState('')
   const [unloaded, setUnloaded] = useState('') // what a load could not get
   const [undone, setUndone] = useState('')
@@ -119,26 +119,36 @@ export function Today() {
     }
   }
 
-  /** One change at a time: a second click while the first is on its way does nothing, where
-   * it kept a page twice or asked for the same task to be done twice (report 29, C5). What
-   * went wrong is said; the buttons that send a file or a link are disabled meanwhile. */
-  const once = async (work: () => Promise<void>) => {
-    if (changing.current) return
-    changing.current = true
-    setWorking(true)
+  /** One change to one thing at a time: a second click while the first is on its way does
+   * nothing, where it kept a page twice or asked for the same task to be done twice (report
+   * 29, C5). `what` names the thing, so another task can still be ticked off meanwhile. What
+   * went wrong is said. */
+  const once = async (what: string, work: () => Promise<void>) => {
+    if (changing.current.has(what)) return
+    changing.current.add(what)
     try {
       await work()
     } catch (e) {
       setError(errorText(e))
     } finally {
-      changing.current = false
-      setWorking(false)
+      changing.current.delete(what)
     }
   }
 
+  /** A link or a file being kept: one at a time, with their buttons disabled meanwhile. */
+  const send = (work: () => Promise<void>) =>
+    once('send', async () => {
+      setSending(true)
+      try {
+        await work()
+      } finally {
+        setSending(false)
+      }
+    })
+
   const upload = async (file: File) => {
     let sorting = ''
-    await once(async () => {
+    await send(async () => {
       setError('')
       setFiled('')
       const stored = await must(uploadDocument(api, file, file.name, mine, zone))
@@ -158,7 +168,7 @@ export function Today() {
   }
 
   const removeDoc = (doc: Doc) =>
-    once(async () => {
+    once(`file ${doc.id}`, async () => {
       await must(
         api.DELETE('/v1/documents/{document_id}', { params: { path: { document_id: doc.id } } }),
       )
@@ -167,7 +177,7 @@ export function Today() {
     })
 
   const act = (item: Item, action: 'done' | 'drop' | 'snooze') =>
-    once(async () => {
+    once(`item ${item.id}`, async () => {
       const params = { path: { item_id: item.id } }
       if (action === 'snooze') {
         const body = { until: tomorrowMorning() }
@@ -181,7 +191,7 @@ export function Today() {
     })
 
   const forgetDump = (id: string) =>
-    once(async () => {
+    once(`capture ${id}`, async () => {
       const gone = await must(
         api.DELETE('/v1/dumps/{event_id}', { params: { path: { event_id: id } } }),
       )
@@ -191,7 +201,7 @@ export function Today() {
     })
 
   const accept = (id: string) =>
-    once(async () => {
+    once(`plan ${id}`, async () => {
       await must(
         api.POST('/v1/rituals/{ritual_id}/accept', { params: { path: { ritual_id: id } } }),
       )
@@ -199,7 +209,7 @@ export function Today() {
     })
 
   const keep = () =>
-    once(async () => {
+    send(async () => {
       setError('')
       setFiled('')
       const url = link.trim()
@@ -237,7 +247,7 @@ export function Today() {
               type="file"
               accept={DOCUMENT_TYPES}
               className="app-visually-hidden"
-              disabled={working}
+              disabled={sending}
               onChange={(e) => {
                 const file = e.target.files?.[0]
                 e.target.value = ''
@@ -269,7 +279,7 @@ export function Today() {
             value={link}
             onChange={(e) => setLink(e.target.value)}
           />
-          <Button type="submit" variant="secondary" disabled={!link.trim() || working}>
+          <Button type="submit" variant="secondary" disabled={!link.trim() || sending}>
             Keep the page
           </Button>
         </form>

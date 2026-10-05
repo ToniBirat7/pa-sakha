@@ -70,6 +70,10 @@ describe('documents', () => {
       'Kept a.pdf. Ask about it in Chat.',
     )
     expect(keptNote('a.pdf', { ...stored, status: 'no_text', queued: false })).toMatch(/a scan/)
+    // A picture has no text yet because it is read afterwards, not because it is a scan.
+    const photo = keptNote('Bill.JPG', { ...stored, status: 'no_text', queued: false })
+    expect(photo).toMatch(/reads a picture a little after/)
+    expect(photo).not.toMatch(/a scan/)
     expect(keptNote('a.pdf', { ...stored, status: 'failed', queued: false })).toMatch(/not read/)
   })
 

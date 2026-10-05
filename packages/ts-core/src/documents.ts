@@ -78,8 +78,14 @@ export function linkName(url: string): string {
   }
 }
 
-/** What to tell the person once a file is kept. */
+/** Whether a file's name says it is a picture the API keeps (JPEG, PNG, WebP). */
+export const isPicture = (name: string): boolean => /\.(jpe?g|png|webp)$/i.test(name)
+
+/** What to tell the person once a file is kept. A picture is read after it is kept, by a
+ * model that keeps nothing, so at this moment it has no text and that is not a fault. */
 export function keptNote(name: string, stored: Schemas['StoredOut']): string {
+  if (stored.status === 'no_text' && isPicture(name))
+    return `Kept ${name}. Sakha reads a picture a little after it is kept. Ask about it in Chat then, and check any number against the picture.`
   if (stored.status === 'no_text')
     return `Kept ${name}. It has no text Sakha can read yet (a scan).`
   if (stored.status === 'failed') return `Kept ${name}, but Sakha could not read it.`

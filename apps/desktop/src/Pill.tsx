@@ -125,7 +125,7 @@ export function Pill() {
     setBusy(true)
     setNote('')
     try {
-      setNote(keptNote(await native.upload(dropped, mine)))
+      setNote(keptNote(await native.upload(dropped, mine), fileName(dropped)))
       setDropped(null)
       setTimeout(() => {
         setNote('')

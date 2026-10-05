@@ -55,7 +55,8 @@ pub struct Stored {
     pub queued: bool,
 }
 
-/// The file types v1 reads, by extension: PDF with a text layer, Word, plain text, Markdown.
+/// The file types v1 keeps, by extension: PDF with a text layer, Word, plain text,
+/// Markdown, and the pictures the API cleans and reads afterwards (JPEG, PNG, WebP).
 pub fn document_type(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
@@ -63,6 +64,9 @@ pub fn document_type(name: &str) -> Option<&'static str> {
         "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
         "txt" => Some("text/plain"),
         "md" => Some("text/markdown"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "webp" => Some("image/webp"),
         _ => None,
     }
 }
@@ -303,6 +307,8 @@ mod tests {
         assert_eq!(document_type("Plan.PDF"), Some("application/pdf"));
         assert_eq!(document_type("notes.md"), Some("text/markdown"));
         assert!(document_type("letter.docx").is_some_and(|t| t.contains("wordprocessingml")));
+        assert_eq!(document_type("Bill.JPG"), Some("image/jpeg"));
+        assert_eq!(document_type("scan.webp"), Some("image/webp"));
         assert_eq!(document_type("photo.heic"), None);
         assert_eq!(document_type("no-extension"), None);
     }

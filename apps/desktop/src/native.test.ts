@@ -54,7 +54,9 @@ describe('a dropped file', () => {
     const stored = { id: '1', pages: 1, status: 'extracted', queued: true }
     expect(keptNote(stored)).toBe('Kept. Sakha is sorting it.')
     expect(keptNote({ ...stored, queued: false })).toBe('Kept. Ask about it in chat.')
-    expect(keptNote({ ...stored, status: 'no_text', queued: false })).toMatch(/scans/)
+    expect(keptNote({ ...stored, status: 'no_text', queued: false })).toMatch(/a scan/)
+    const photo = keptNote({ ...stored, status: 'no_text', queued: false }, 'Bill.JPG')
+    expect(photo).toBe('Kept. Sakha reads a picture a little later.')
     expect(keptNote({ ...stored, status: 'failed', queued: false })).toMatch(/could not read/)
   })
 })

@@ -64,10 +64,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 28. A fault of my own, found in the gate's log and not by a failing test. After the capture workflow began compiling pages (item 21), the browser stage's server log showed a request answered 500: the workflow and a screen reading the pages each found no page and each added it, and the database refused the second. The stage still passed, so only the log said it. Reproduced in a test with eight compiles at once; the compiler now holds the person's row like any writer of memory. That change was on `main` for about an hour.
 29. More of the audit's list closed. The replay sweep no longer reads captures it has given up on (migration 0039). On the web's Today a second click while a change is on its way does nothing (C5). A tool that wrote before the turn passed its deadline is not run again by the late answer, and four operator commands (`ops health`, `kpi`, `debug read`, `reseal sweep`) each run as a new process under their own database role: both passed as written. Two turns at the spending cap are left as they are, with the size of the overshoot written down.
 
+30. The gate now reads the browser stage's server log and fails on an unhandled error in it, so a fault like item 28 fails the gate where it only showed in a log. A green run has none: checked against the day's earlier logs.
+31. Pictures on the clients. A kept picture has no text until it is read, and the web and the phone called that "a scan"; they now say a picture is read a little after it is kept and that a number should be checked against it. The pill takes JPEG, PNG and WebP, which it refused while the API took them.
+32. Today on the web guards one change per thing, not one change at a time: a task can be ticked off while a file is still on its way.
+33. Measured and left as they are, with the numbers in report 29: sealing, hashing and writing a 10 MB file takes 16 ms on the event loop; ten new facts about the person in one capture take 0.47 s at 2,000 facts and 5.9 s at 20,000, under the person's row.
+
+34. `python -m pa_sakha_evals.latency` after the day's changes, run while the gate was also running: warm retrieval p95 2.2 ms at 2,000 facts and 8.7 ms at 20,000; a chat turn outside the model p50 63 ms, p95 72 ms, 26.8 statements on 6 connections. That is where a turn stood before (62 ms, p95 72 ms, 27 statements), so the compiler's new lock and the reads' changes cost a turn nothing that shows.
+
 ### Verified, and not
 
-13. The gate passed before each push; at the day's last one: 1,147 Python tests, 56 browser tests, 78 Android tests, 18 Rust tests and the TypeScript suites.
-14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
+13. The gate passed before each push; at the day's last one: 1,159 Python tests, 58 browser tests, 86 Android tests, 18 Rust tests and the TypeScript suites.
+14. Not verified: anything on Windows or on a phone, so the evening's phone and pill changes (items 22, 23, 26, 31) rest on jest and `cargo test` alone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed latency read on rested keys, with nothing else run in that hour; three trials of anything (A-31).
 16. The reader, the registry tier and the web changes were pushed before the second trial ended. None of them changes what a trajectories turn's model is shown, and the reader has its own measurement (item 7); the trial that then finished shows no regression of its own.
 
