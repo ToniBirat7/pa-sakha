@@ -26,6 +26,8 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
   await expect(log.getByText('What should I do first?')).toBeVisible()
   await expect(log.getByText(/Start with the first thing on your list/)).toBeVisible()
   await expect(page.getByText('Sakha is an AI assistant, not a person.')).toBeVisible()
+  // Each message says when it was sent (report 29, C9).
+  await expect(log.locator('time').first()).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/)
 
   await page.getByRole('link', { name: 'Memory' }).click()
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()

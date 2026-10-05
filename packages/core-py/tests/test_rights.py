@@ -1,6 +1,7 @@
 from uuid import UUID, uuid7
 
 from sqlalchemy import func, select, text
+from sqlalchemy.event import listen, remove
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.accounts import create_account
@@ -146,6 +147,42 @@ async def test_export_holds_everything_in_json_and_markdown(
     assert {e.name for e in data.entities} == {"Sita didi", "Ram"}
     markdown = export_markdown(data)
     assert FIRST in markdown and "Ram, lives in: Pokhara" in markdown
+
+
+async def test_an_export_takes_no_more_statements_when_there_are_more_facts(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, first, _ = await _seed(sessions, keyring)
+    engine = sessions.kw["bind"].sync_engine
+    seen = 0
+
+    def statement(*_: object) -> None:
+        nonlocal seen
+        seen += 1
+
+    async def exported() -> tuple[int, int]:
+        nonlocal seen
+        async with user_session(sessions, user) as session:
+            seen = 0
+            data = await export(session, keyring, user)
+            return seen, len(data.facts)
+
+    listen(engine, "before_cursor_execute", statement)
+    try:
+        await exported()  # the first one compiles the pages, which writes
+        before, two = await exported()
+        async with user_session(sessions, user) as session:
+            for n in range(6):
+                await remember(
+                    session, keyring, user, _fact(f"Person {n}", "lives in", "Ilam", first),
+                    actor="extractor",
+                )  # fmt: skip
+        await exported()
+        after, eight = await exported()
+    finally:
+        remove(engine, "before_cursor_execute", statement)
+    assert (two, eight) == (2, 8)
+    assert after == before  # one read a table, however many rows (report 29, G6)
 
 
 async def test_nobody_else_can_explain_or_delete(sessions: Sessions, keyring: Keyring) -> None:

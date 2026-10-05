@@ -11,11 +11,14 @@ export {
 } from './api'
 export {
   awaitsReply,
+  CHAT_PAGE,
   keepLooking,
   LOOK_FIRST_MS,
   lookAgainIn,
   NOT_COMING,
   STILL_COMING,
+  sentAt,
+  withEarlier,
 } from './chat'
 export {
   type DeviceFile,
@@ -39,6 +42,6 @@ export {
   kindLabel,
   tomorrowMorning,
 } from './items'
-export { dayLabel, domainTitle, historyLine, sourceLine } from './memory'
+export { auditLine, dayLabel, domainTitle, historyLine, sourceLine } from './memory'
 export { answered, clientId, sendOnce } from './once'
 export { SILENT_FOR_MS, watchTurn } from './stream'

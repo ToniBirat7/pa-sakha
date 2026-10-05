@@ -6,6 +6,7 @@ built only from it; `export` returns everything held for the user in an open for
 a session from `user_session`.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -86,11 +87,24 @@ class Deleted:
     people: int  # left with nothing pointing at them
 
 
-async def _names(sealer: Sealer, session: AsyncSession) -> dict[UUID, str]:
-    rows = await session.scalars(select(Entity).where(Entity.user_id == sealer.user_id))
+async def _names(sealer: Sealer, session: AsyncSession, facts: Sequence[Fact]) -> dict[UUID, str]:
+    """The names of the people and things these facts point at, and of no others."""
+    ids = {i for f in facts for i in (f.subject_entity_id, f.object_entity_id) if i}
+    if not ids:
+        return {}
+    rows = await session.scalars(
+        select(Entity).where(Entity.user_id == sealer.user_id, Entity.id.in_(ids))
+    )
     return {
         e.id: (await sealer.open(EntityContent, "entities", e.id, e.content)).name for e in rows
     }
+
+
+async def _change(sealer: Sealer, v: FactVersion) -> Change:
+    snapshot = await sealer.open(VersionContent, "fact_versions", v.fact_id, v.content)
+    return Change(
+        version=v.version, actor=v.actor, change=v.change, reason=snapshot.reason, at=v.created_at
+    )
 
 
 def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
@@ -126,10 +140,12 @@ async def knowledge(
 ) -> list[FactView]:  # fmt: skip
     """The user's facts, by domain then newest first."""
     sealer = Sealer(session, keyring, user_id)
-    names = await _names(sealer, session)
-    rows = await session.scalars(
-        select(Fact).where(Fact.user_id == user_id, Fact.status.in_(statuses))
+    rows = list(
+        await session.scalars(
+            select(Fact).where(Fact.user_id == user_id, Fact.status.in_(statuses))
+        )
     )
+    names = await _names(sealer, session, rows)
     views = [
         _view(f, await sealer.open(FactContent, "facts", f.id, f.content), names) for f in rows
     ]
@@ -154,24 +170,12 @@ async def why(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: U
         sources.append(
             Source(event_id=event.id, occurred_at=event.occurred_at, source=event.source, text=said)
         )
-    history: list[Change] = []
     versions = await session.scalars(
         select(FactVersion).where(FactVersion.fact_id == fact_id).order_by(FactVersion.version)
     )
-    for v in versions:
-        snapshot = await sealer.open(VersionContent, "fact_versions", fact_id, v.content)
-        history.append(
-            Change(
-                version=v.version,
-                actor=v.actor,
-                change=v.change,
-                reason=snapshot.reason,
-                at=v.created_at,
-            )
-        )
-    return Why(
-        fact=_view(fact, content, await _names(sealer, session)), sources=sources, history=history
-    )
+    history = [await _change(sealer, v) for v in versions]
+    names = await _names(sealer, session, [fact])
+    return Why(fact=_view(fact, content, names), sources=sources, history=history)
 
 
 async def delete_event(session: AsyncSession, user_id: UUID, event_id: UUID) -> Deleted | None:
@@ -315,10 +319,16 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         )
     every: tuple[FactStatus, ...] = ("active", "pending", "conflict", "superseded")
     facts = await knowledge(session, keyring, user_id, every)
-    history: dict[UUID, list[Change]] = {}
-    for fact in facts:
-        explained = await why(session, keyring, user_id, fact.id)
-        history[fact.id] = explained.history if explained else []
+    # One read for every change to every fact: asking fact by fact took three statements
+    # and every name again for each (15 s at 2,000 facts, report 29, G6).
+    history: dict[UUID, list[Change]] = {f.id: [] for f in facts}
+    for v in await session.scalars(
+        select(FactVersion)
+        .where(FactVersion.user_id == user_id)
+        .order_by(FactVersion.fact_id, FactVersion.version)
+    ):
+        if v.fact_id in history:
+            history[v.fact_id].append(await _change(sealer, v))
     entities = [
         ExportedEntity(id=e.id, type=e.type, name=c.name, aliases=c.aliases)
         for e in await session.scalars(select(Entity).where(Entity.user_id == user_id))

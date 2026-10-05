@@ -1,4 +1,4 @@
-import { type DeviceFile, LOOK_FIRST_MS, type Schemas } from '@pa-sakha/ts-core'
+import { type DeviceFile, LOOK_FIRST_MS, type Schemas, sentAt } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import { AppState, type AppStateStatus } from 'react-native'
@@ -39,8 +39,10 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let onboarded = true
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   let log: Schemas['MessageOut'][] = []
+  let older: Schemas['MessageOut'][] = []
   let cards: Schemas['ActionCard'][] = []
   let decided = 'executed' // how the API says the next decision ended
+  let refusesDeletion = false
   let asked: Schemas['QuestionCard'][] = []
   let busyReplies = 0 // the next N turns find every model busy
   const session = {
@@ -48,6 +50,14 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     signIn: jest.fn(() => set({ signedIn: true })),
     confirmAdult: jest.fn(() => set({ adult: true })),
     signOut: jest.fn(() => set({ signedIn: false, adult: false })),
+    deleteAccount: jest.fn(() =>
+      refusesDeletion
+        ? Promise.reject(new Error('Sakha is busy. Try again in a moment.'))
+        : set({ signedIn: false, adult: false }),
+    ),
+    refuseDeletion: () => {
+      refusesDeletion = true
+    },
     capture: jest.fn(
       (): Promise<Schemas['DumpOut'] | null> =>
         Promise.resolve({ id: 'd1', status: 'queued' as const, message: 'Got it.' }),
@@ -169,7 +179,13 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       ritual = { ...ritual, status: 'accepted' }
       return Promise.resolve()
     }),
-    conversation: jest.fn(() => Promise.resolve(log)),
+    conversation: jest.fn((before?: string) => Promise.resolve(before ? older : log)),
+    longConversation: () => {
+      log = Array.from({ length: 50 }, (_, n) =>
+        message(`m${n + 2}`, 'user', 'chat', `said ${n + 2}`),
+      )
+      older = [message('m1', 'user', 'chat', 'said first')]
+    },
     approvals: jest.fn(() => Promise.resolve(cards)),
     say: jest.fn((text: string) => {
       const held = busyReplies > 0
@@ -520,6 +536,20 @@ describe('Chat', () => {
     return session
   }
 
+  it('reads back past the latest page of a long conversation', async () => {
+    const session = fakeSession(signedIn)
+    session.longConversation()
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+    expect(await screen.findByText('said 2')).toBeOnTheScreen()
+    expect(screen.queryByText('said first')).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Earlier messages' }))
+    expect(await screen.findByText('said first')).toBeOnTheScreen()
+    expect(session.conversation).toHaveBeenLastCalledWith('m2')
+    // A short page is the start of the conversation: nothing further back to ask for.
+    expect(screen.queryByRole('button', { name: 'Earlier messages' })).toBeNull()
+  })
+
   it('sends a message and shows the reply with the AI notice', async () => {
     const session = await openChat()
     fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
@@ -566,6 +596,8 @@ describe('Chat', () => {
         jest.advanceTimersByTime(LOOK_FIRST_MS)
       })
       expect(await screen.findByText('Answered later')).toBeOnTheScreen()
+      // Each message says when it was sent (report 29, C9).
+      expect(screen.getAllByText(sentAt('2026-09-30T10:00:00Z')).length).toBeGreaterThan(0)
       expect(screen.getByText('Pay rent first, sorry.')).toBeOnTheScreen()
     } finally {
       jest.useRealTimers()
@@ -716,6 +748,28 @@ describe('Memory', () => {
     expect(await screen.findByText('What Sakha knows')).toBeOnTheScreen()
     return session
   }
+
+  it('deletes the account only once "delete" is typed, and says when it could not', async () => {
+    const session = await openMemory()
+    const remove = screen.getByRole('button', { name: 'Delete my account' })
+    expect(remove).toBeDisabled()
+    fireEvent.changeText(screen.getByLabelText('Type delete to confirm'), ' Delete ')
+    session.refuseDeletion()
+    fireEvent.press(remove)
+    expect(await screen.findByText('Sakha is busy. Try again in a moment.')).toBeOnTheScreen()
+    expect(screen.getByRole('tab', { name: 'Memory' })).toBeOnTheScreen() // still signed in
+  })
+
+  it('leaves for the sign-in screen once the account is deleted', async () => {
+    const session = await openMemory()
+    fireEvent.changeText(screen.getByLabelText('Type delete to confirm'), 'delete')
+    fireEvent.press(screen.getByRole('button', { name: 'Delete my account' }))
+    expect(
+      await screen.findByText('Your account and everything Sakha knew about you are deleted.'),
+    ).toBeOnTheScreen()
+    expect(session.deleteAccount).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen()
+  })
 
   it('lists facts by domain and asks about guesses', async () => {
     await openMemory()

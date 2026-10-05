@@ -1,10 +1,13 @@
 import {
   awaitsReply,
+  CHAT_PAGE,
   decisionText,
   keepLooking,
   NOT_COMING,
   STILL_COMING,
+  sentAt,
   watchTurn,
+  withEarlier,
 } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
@@ -36,6 +39,8 @@ function useShowing(): boolean {
 export function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [loaded, setLoaded] = useState(false)
+  // Whether there is more of the conversation further back than what is shown (report 29, G9).
+  const [more, setMore] = useState<boolean | null>(null)
   const [pending, setPending] = useState<Card[]>([])
   const [asked, setAsked] = useState<Asked[]>([])
   const [text, setText] = useState('')
@@ -64,7 +69,8 @@ export function Chat() {
       ])
       // What was already there when the page opened is not news to a screen reader.
       if (heard.current === null) heard.current = log.at(-1)?.id ?? ''
-      setMessages(log)
+      setMessages((held) => withEarlier(held, log))
+      setMore((known) => known ?? log.length >= CHAT_PAGE)
       setPending(cards)
       setAsked(questions)
       setLoaded(true)
@@ -89,10 +95,24 @@ export function Chat() {
     if (waiting && inFront) return keepLooking(load, () => setGaveUp(true))
   }, [waiting, inFront, load])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when the list changes or the reply grows
+  const earlier = async () => {
+    const first = messages[0]
+    if (!first) return
+    setError('')
+    try {
+      const older = await must(api.GET('/v1/chat', { params: { query: { before: first.id } } }))
+      setMessages((held) => [...older.filter((m) => !held.some((h) => h.id === m.id)), ...held])
+      setMore(older.length >= CHAT_PAGE)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const newest = messages.at(-1)?.id
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the newest message when one arrives or the reply grows, not when earlier ones are read
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
-  }, [messages, sent, writing])
+  }, [newest, sent, writing])
 
   const shown = async (turn: Turn | null | undefined) => {
     if (turn?.disclosure) setDisclosure(turn.disclosure)
@@ -207,6 +227,11 @@ export function Chat() {
           {settled}
         </p>
       ) : null}
+      {more ? (
+        <Button variant="secondary" onClick={() => void earlier()}>
+          Earlier messages
+        </Button>
+      ) : null}
       <ol className="chat-log" aria-label="Conversation">
         {loaded && messages.length === 0 ? (
           <li className="ps-muted">Ask about your day, or tell Sakha what you need.</li>
@@ -222,6 +247,9 @@ export function Chat() {
             </span>
             {m.kind === 'chat:late' ? <p className="ps-muted ps-small">Answered later</p> : null}
             <p lang={scriptOf(m.text)}>{m.text}</p>
+            <time className="chat-time ps-small" dateTime={m.at}>
+              {sentAt(m.at)}
+            </time>
             {m === last && m.role !== 'user' && citations.length ? (
               <p className="ps-muted ps-small">
                 From what you told me:{' '}

@@ -376,9 +376,22 @@ async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> N
     assert schedule is not None and schedule["schedule"] == "45 */15 * * * *"
 
 
+async def _local_now(*, after: int = 0, room: int = 90) -> datetime:
+    """The time in Kathmandu, once the day is `after` seconds old and has `room` seconds
+    left. These tests set a ritual's time from the clock and then read "today's rituals":
+    run across midnight they failed, and the wait is at most a few minutes a day."""
+    local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    into = local.hour * 3600 + local.minute * 60 + local.second
+    wait = after - into if into < after else 86_400 - into + after if 86_400 - into < room else 0
+    if wait:
+        await asyncio.sleep(wait + 1)
+        local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    return local
+
+
 async def test_the_ritual_sweep_sends_each_ritual_once(dumps: DumpApi) -> None:
     headers = await dumps.api.adult("user_swept")
-    local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    local = await _local_now()
     # Two minutes ago, but not before midnight: in the day's first two minutes that would be
     # a time late in the evening, and no ritual would be due.
     start_of_day = local.replace(hour=0, minute=0, second=0)
@@ -412,11 +425,16 @@ async def test_a_ritual_that_failed_is_made_by_a_later_sweep(
     again: every later sweep was told it was done (report 29, L1). A later slot is a new id,
     and the roster names only what is not made yet."""
     headers = await dumps.api.adult("user_fault_at_seven")
-    local = datetime.now(UTC).astimezone(ZoneInfo(KTM))
+    # A morning two minutes ago that is still today. The evening is six hours on: never due,
+    # today or as yesterday's (23:59 was, in the four hours after midnight).
+    local = await _local_now(after=121)
     morning = (local - timedelta(minutes=2)).time().replace(microsecond=0)
-    settings = {"timezone": KTM, "morning_at": morning.isoformat(), "evening_at": "23:59:00"}
-    if morning > local.time():  # the day's first two minutes: yesterday's evening is not due
-        pytest.skip("no morning is due in the first two minutes of the day")
+    evening = (local + timedelta(hours=6)).time().replace(microsecond=0)
+    settings = {
+        "timezone": KTM,
+        "morning_at": morning.isoformat(),
+        "evening_at": evening.isoformat(),
+    }
     assert (
         await dumps.api.client.put("/v1/me/settings", headers=headers, json=settings)
     ).is_success

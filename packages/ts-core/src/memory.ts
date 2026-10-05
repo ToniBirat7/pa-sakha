@@ -22,6 +22,12 @@ export function historyLine(entry: Schemas['Why']['history'][number]): string {
   return `${dayLabel(entry.at)}: ${CHANGE[entry.change] ?? entry.change} ${who}`
 }
 
+/** Under an action Sakha took or was refused: how it ended, when, and why (report 29, C9). */
+export function auditLine(row: Pick<Schemas['AuditOut'], 'outcome' | 'at' | 'reason'>): string {
+  const ended = `${row.outcome}, ${dayLabel(row.at)}`
+  return row.reason ? `${ended}: ${row.reason}` : ended
+}
+
 /** Under a quoted source: where and when the words were said. */
 export function sourceLine(source: Schemas['Why']['sources'][number]): string {
   return `You said this on ${dayLabel(source.occurred_at)} (${source.source})`

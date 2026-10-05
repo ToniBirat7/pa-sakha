@@ -214,3 +214,57 @@ test('a capture still unsorted after a minute stops saying "Sorting", and is not
   // The page may still be asking: a request caught as the test ends is not a failure.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('a long conversation can be read back past its latest page', async ({ page }) => {
+  await newUser(page)
+  const said = (n: number) => ({
+    id: `0199-${String(n).padStart(4, '0')}`,
+    role: n % 2 ? 'user' : 'assistant',
+    kind: 'chat',
+    at: '2026-10-05T06:00:00Z',
+    text: `message ${n}`,
+    cited: [],
+    nudge_id: null,
+    disclosed: false,
+    crisis: false,
+  })
+  const asked: (string | null)[] = []
+  await page.route('**/v1/chat*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const before = new URL(route.request().url()).searchParams.get('before')
+    asked.push(before)
+    const from = before ? 1 : 3
+    const count = before ? 2 : 50
+    await route.fulfill({ json: Array.from({ length: count }, (_, i) => said(from + i)) })
+  })
+  await page.getByRole('link', { name: 'Chat' }).click()
+  const log = page.getByRole('list', { name: 'Conversation' })
+  await expect(log.getByRole('listitem')).toHaveCount(50)
+  await expect(log.getByText('message 2', { exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Earlier messages' }).click()
+  await expect(log.getByRole('listitem')).toHaveCount(52)
+  await expect(log.getByRole('listitem').first()).toContainText('message 1')
+  expect(asked.at(-1)).toBe(said(3).id)
+  // A short page is the start of the conversation: nothing further back to ask for.
+  await expect(page.getByRole('button', { name: 'Earlier messages' })).toHaveCount(0)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('an action Sakha was refused says why', async ({ page }) => {
+  await newUser(page)
+  const row = {
+    at: '2026-10-05T06:00:00Z',
+    tool: 'add_task',
+    outcome: 'denied',
+    approver: 'user',
+    tainted: true,
+    args: {},
+    reason: 'rejected by you',
+  }
+  await page.route('**/v1/audit*', (route) => route.fulfill({ json: [row] }))
+  await page.getByRole('link', { name: 'Memory' }).click()
+  const did = page.getByRole('region', { name: 'What Sakha did' })
+  await expect(did.getByText('add task')).toBeVisible()
+  await expect(did.getByText(/^denied, .+: rejected by you$/)).toBeVisible()
+})

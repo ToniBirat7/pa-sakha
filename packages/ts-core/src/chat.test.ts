@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { awaitsReply, keepLooking, LOOK_FOR_MS, lookAgainIn } from './chat'
+import { awaitsReply, keepLooking, LOOK_FOR_MS, lookAgainIn, sentAt, withEarlier } from './chat'
 
 const said = (role: 'user' | 'assistant', kind = 'chat') => ({ role, kind })
 
@@ -58,5 +58,32 @@ describe('keepLooking', () => {
     stop()
     vi.advanceTimersByTime(LOOK_FOR_MS)
     expect(look).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sentAt', () => {
+  it('gives the day and the time of a message', () => {
+    const at = sentAt('2026-10-05T12:00:00Z') // the same day in every time zone
+    expect(at).toContain('2026')
+    expect(at).toMatch(/\d{1,2}[:.]\d{2}/)
+  })
+})
+
+describe('withEarlier', () => {
+  const m = (n: number) => ({ id: `m${n}`, at: `2026-10-05T06:0${n}:00Z` })
+  const ids = (log: { id: string }[]) => log.map((x) => x.id)
+
+  it('keeps what was read from further back above the latest page', () => {
+    const held = [m(1), m(2), m(3), m(4)]
+    expect(ids(withEarlier(held, [m(3), m(4), m(5)]))).toEqual(['m1', 'm2', 'm3', 'm4', 'm5'])
+  })
+
+  it('loses nothing when the latest page has moved past what was held', () => {
+    expect(ids(withEarlier([m(1), m(2)], [m(4), m(5)]))).toEqual(['m1', 'm2', 'm4', 'm5'])
+  })
+
+  it('is the latest page alone when nothing was held, and empty when the conversation is', () => {
+    expect(ids(withEarlier([], [m(1), m(2)]))).toEqual(['m1', 'm2'])
+    expect(withEarlier([m(1)], [])).toEqual([])
   })
 })

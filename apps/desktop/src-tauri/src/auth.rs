@@ -2,13 +2,20 @@
 //! listener on 127.0.0.1 that receives the authorization code. The API brokers the exchange,
 //! so this app never holds a WorkOS secret.
 
+use std::time::Duration;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use url::Url;
+
+/// How long a connection to the loopback listener has to say something. Connections are
+/// taken one at a time, so one that says nothing would keep the browser's callback waiting.
+const SPEAK_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CallbackError {
@@ -100,7 +107,11 @@ pub async fn receive_code(
             return Err(CallbackError::NotACallback);
         };
         let mut buffer = vec![0u8; 8192];
-        let read = stream.read(&mut buffer).await.unwrap_or(0);
+        let read = tokio::time::timeout(SPEAK_WITHIN, stream.read(&mut buffer))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(0);
         let request = String::from_utf8_lossy(&buffer[..read]);
         let line = request.lines().next().unwrap_or_default();
         let result = parse_callback(line, expected_state);
@@ -123,6 +134,34 @@ pub async fn receive_code(
         if result != Err(CallbackError::NotACallback) {
             return result;
         }
+    }
+}
+
+/// Why a sign-in that was started ended without a code.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum WaitError {
+    #[error("Sign-in timed out. Try again.")]
+    TimedOut,
+    #[error("Sign-in was cancelled.")]
+    Cancelled,
+    #[error("{0}")]
+    Callback(#[from] CallbackError),
+}
+
+/// Waits for the browser to come back, for `limit` at most, or until `cancel` is notified:
+/// a person who closed the browser tab is not left with a button that says "waiting" for
+/// five minutes (report 29, D9).
+pub async fn wait_for_code(
+    listener: TcpListener,
+    expected_state: &str,
+    limit: Duration,
+    cancel: &Notify,
+) -> Result<String, WaitError> {
+    tokio::select! {
+        code = tokio::time::timeout(limit, receive_code(listener, expected_state)) => {
+            Ok(code.map_err(|_| WaitError::TimedOut)??)
+        }
+        () = cancel.notified() => Err(WaitError::Cancelled),
     }
 }
 
@@ -192,5 +231,40 @@ mod tests {
             assert!(reply.starts_with("HTTP/1.1"));
         }
         assert_eq!(server.await.unwrap(), Ok("xyz".to_string()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_says_nothing_does_not_keep_the_callback_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { receive_code(listener, "s1").await });
+        let silent = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        stream
+            .write_all(b"GET /callback?code=xyz&state=s1 HTTP/1.1\r\nhost: x\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(server.await.unwrap(), Ok("xyz".to_string()));
+        drop(silent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sign_in_can_be_cancelled_and_does_not_wait_for_ever() {
+        let cancel = std::sync::Arc::new(Notify::new());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (waits, stop) = (Duration::from_secs(300), std::sync::Arc::clone(&cancel));
+        let waiting =
+            tokio::spawn(async move { wait_for_code(listener, "s1", waits, &stop).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        cancel.notify_waiters();
+        assert_eq!(waiting.await.unwrap(), Err(WaitError::Cancelled));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let nobody = wait_for_code(listener, "s1", waits, &cancel).await;
+        assert_eq!(nobody, Err(WaitError::TimedOut));
     }
 }

@@ -174,9 +174,12 @@ async def conversation(
     sessions: SessionsDep,
     keyring: KeyringDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before: UUID | None = None,
 ) -> list[MessageOut]:
+    """The latest messages, oldest first; `before` is a message's id and gives the ones just
+    older than it, so a client can read back as far as the conversation goes."""
     async with user_session(sessions, principal.user_id) as db:
-        messages = await history(db, keyring, principal.user_id, limit)
+        messages = await history(db, keyring, principal.user_id, limit, before)
     return [
         MessageOut(
             id=m.id,

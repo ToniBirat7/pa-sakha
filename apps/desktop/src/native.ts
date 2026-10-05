@@ -54,6 +54,7 @@ export const native = {
   status: () => invoke<Status>('status'),
   setHotkey: (accelerator: string) => invoke<Status>('set_hotkey', { accelerator }),
   signIn: () => invoke<Status>('sign_in'),
+  cancelSignIn: () => invoke<void>('cancel_sign_in'),
   confirmAdult: () => invoke<Status>('confirm_adult'),
   capture: (text: string) => invoke<Dump>('capture', { text }),
   upload: (path: string, mine: boolean) => invoke<Stored>('upload', { path, mine }),

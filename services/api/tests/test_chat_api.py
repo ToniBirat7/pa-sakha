@@ -24,8 +24,17 @@ async def test_chat_without_provider_keys_saves_and_says_so(api: Api) -> None:
         ("user", False),
         ("assistant", True),
     ]
+    # Read back from the newest: each page is the messages just older than its first one.
+    newest = (await api.client.get("/v1/chat?limit=3", headers=headers)).json()
+    assert [m["id"] for m in newest] == [m["id"] for m in messages[1:]]
+    older = await api.client.get(f"/v1/chat?limit=3&before={newest[0]['id']}", headers=headers)
+    assert [m["id"] for m in older.json()] == [messages[0]["id"]]
+    oldest = f"/v1/chat?before={messages[0]['id']}"
+    assert (await api.client.get(oldest, headers=headers)).json() == []
     stranger = await api.adult("user_not_chatter")
     assert (await api.client.get("/v1/chat", headers=stranger)).json() == []
+    # Someone else's message id is no cursor into anything.
+    assert (await api.client.get(oldest, headers=stranger)).json() == []
 
 
 async def test_chat_input_is_validated(api: Api) -> None:

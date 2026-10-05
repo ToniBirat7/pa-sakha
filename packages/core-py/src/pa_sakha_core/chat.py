@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
-from sqlalchemy import select, tuple_
+from sqlalchemy import literal, select, tuple_
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -198,16 +198,15 @@ class ChatMessage:
 
 
 async def history(
-    db: AsyncSession, keyring: Keyring, user_id: UUID, limit: int
+    db: AsyncSession, keyring: Keyring, user_id: UUID, limit: int, before: UUID | None = None
 ) -> list[ChatMessage]:
-    """The latest messages, oldest first."""
+    """The latest messages, oldest first; with `before`, the ones just older than that message."""
+    query = select(Message).where(Message.user_id == user_id)
+    if before is not None:
+        at = select(Message.created_at).where(Message.id == before).scalar_subquery()
+        query = query.where(tuple_(Message.created_at, Message.id) < tuple_(at, literal(before)))
     rows = list(
-        await db.scalars(
-            select(Message)
-            .where(Message.user_id == user_id)
-            .order_by(Message.created_at.desc(), Message.id.desc())
-            .limit(limit)
-        )
+        await db.scalars(query.order_by(Message.created_at.desc(), Message.id.desc()).limit(limit))
     )
     sealer = Sealer(db, keyring, user_id)
     return [

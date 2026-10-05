@@ -233,7 +233,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Conversation */
+        /**
+         * Conversation
+         * @description The latest messages, oldest first; `before` is a message's id and gives the ones just
+         *     older than it, so a client can read back as far as the conversation goes.
+         */
         get: operations["conversation_v1_chat_get"];
         put?: never;
         /** Chat */
@@ -2213,6 +2217,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                before?: string | null;
             };
             header?: {
                 authorization?: string | null;

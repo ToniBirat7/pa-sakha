@@ -123,5 +123,5 @@ agent = { chain = ["sonnet5", "gpt6_sol"] }
 deep = { chain = ["opus55", "sonnet5"] }
 batch = { chain = ["gemini_flash", "luna"] }
 # Pictures (report 26). No endpoint here keeps nothing, and a real picture takes only such a
-# route (A-48), so with this registry a picture is kept and waits unread (Q-54).
+# route (A-48), so with this registry a picture is kept and waits unread (A-58).
 vision = { chain = ["flash_lite"] }

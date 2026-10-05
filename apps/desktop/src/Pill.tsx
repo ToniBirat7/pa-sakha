@@ -164,6 +164,11 @@ export function Pill() {
           <Button disabled={busy} onClick={() => void run(native.signIn)}>
             {busy ? 'Waiting for the browser' : 'Sign in'}
           </Button>
+          {busy ? (
+            <Button variant="ghost" onClick={() => void native.cancelSignIn()}>
+              Cancel
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {!recording && view === 'adult' ? (

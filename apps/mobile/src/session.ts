@@ -243,8 +243,9 @@ export class Session {
   }
 
   /** The conversation, oldest first: what the person said, Sakha's replies, and rituals. */
-  async conversation(): Promise<Schemas['MessageOut'][]> {
-    return need(await this.authed(() => this.api.GET('/v1/chat')))
+  async conversation(before?: string): Promise<Schemas['MessageOut'][]> {
+    const params = { query: before ? { before } : {} }
+    return need(await this.authed(() => this.api.GET('/v1/chat', { params })))
   }
 
   /** One chat turn, streamed: `show` gets the reply as far as it has been written, and the
@@ -424,6 +425,19 @@ export class Session {
 
   async signOut(): Promise<Status> {
     if (this.access) await this.api.POST('/v1/auth/logout')
+    this.access = null
+    this.adult = false
+    await this.platform.vault.remove('refresh')
+    await this.platform.vault.remove(OUTBOX)
+    return this.status()
+  }
+
+  /** Deletes the account and everything Sakha holds for the person, then lets go of the
+   * sign-in and of what this phone kept. Throws when the API did not delete it, and then
+   * nothing here is changed. */
+  async deleteAccount(): Promise<Status> {
+    const result = await this.authed(() => this.api.DELETE('/v1/me'))
+    if (!result.response.ok) throw new Error(failure(result.response))
     this.access = null
     this.adult = false
     await this.platform.vault.remove('refresh')

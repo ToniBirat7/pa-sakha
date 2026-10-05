@@ -1,4 +1,11 @@
-import { dayLabel, domainTitle, historyLine, seenLabel, sourceLine } from '@pa-sakha/ts-core'
+import {
+  auditLine,
+  dayLabel,
+  domainTitle,
+  historyLine,
+  seenLabel,
+  sourceLine,
+} from '@pa-sakha/ts-core'
 import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
@@ -192,9 +199,7 @@ export function Memory() {
                 {audit.map((a) => (
                   <li key={`${a.at}-${a.tool}`} className="ps-item">
                     <span>{a.tool.replaceAll('_', ' ')}</span>
-                    <span className="ps-muted ps-small">
-                      {a.outcome}, {dayLabel(a.at)}
-                    </span>
+                    <span className="ps-muted ps-small">{auditLine(a)}</span>
                   </li>
                 ))}
               </ul>

@@ -173,6 +173,12 @@ html {
   margin-top: var(--ps-space-xs);
 }
 
+/* The bubble's own colour: muted grey would not hold contrast on the person's bubble. */
+.chat-time {
+  display: block;
+  margin-top: var(--ps-space-xs);
+}
+
 .chat-user {
   align-self: flex-end;
   background: var(--ps-accent);

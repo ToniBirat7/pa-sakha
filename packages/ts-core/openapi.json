@@ -2620,6 +2620,7 @@
     },
     "/v1/chat": {
       "get": {
+        "description": "The latest messages, oldest first; `before` is a message's id and gives the ones just\nolder than it, so a client can read back as far as the conversation goes.",
         "operationId": "conversation_v1_chat_get",
         "parameters": [
           {
@@ -2632,6 +2633,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
             }
           },
           {

@@ -1,5 +1,7 @@
 //! The few API calls the pill makes, with bearer tokens it keeps out of the webview.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 pub const PLATFORM: &str = if cfg!(target_os = "windows") {
@@ -75,20 +77,33 @@ struct Me {
     adult_confirmed: bool,
 }
 
+/// How long one request may take, and how long a file may: 10 MB on a slow line is not
+/// through in the time that fits everything else (report 29, D9).
+const REQUEST_LIMIT: Duration = Duration::from_secs(20);
+const UPLOAD_LIMIT: Duration = Duration::from_secs(180);
+const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+
 pub struct Api {
     base: String,
     http: reqwest::Client,
+    upload_limit: Duration,
 }
 
 impl Api {
     pub fn new(base: &str) -> Self {
+        Self::with_limits(base, REQUEST_LIMIT, UPLOAD_LIMIT)
+    }
+
+    pub fn with_limits(base: &str, request: Duration, upload: Duration) -> Self {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(20))
+            .connect_timeout(CONNECT_LIMIT.min(request))
+            .timeout(request)
             .build()
             .expect("an HTTP client with default settings");
         Self {
             base: base.trim_end_matches('/').to_string(),
             http,
+            upload_limit: upload,
         }
     }
 
@@ -223,6 +238,7 @@ impl Api {
         let response = self
             .http
             .post(self.url("/v1/documents"))
+            .timeout(self.upload_limit)
             .bearer_auth(access)
             .multipart(form)
             .send()
@@ -242,7 +258,45 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use super::document_type;
+    use std::time::{Duration, Instant};
+
+    use super::{Api, document_type};
+
+    #[tokio::test]
+    async fn a_file_is_given_longer_than_other_requests_and_neither_waits_for_ever() {
+        // An API that takes the connection and never answers.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                held.push(stream);
+            }
+        });
+        let api = Api::with_limits(
+            &base,
+            Duration::from_millis(200),
+            Duration::from_millis(700),
+        );
+
+        let started = Instant::now();
+        assert!(api.dump("token", "milk", "UTC", "id-1").await.is_err());
+        let capture = started.elapsed();
+        assert!(capture >= Duration::from_millis(200) && capture < Duration::from_millis(600));
+
+        let started = Instant::now();
+        let sent = api.upload(
+            "token",
+            "a.txt",
+            b"words".to_vec(),
+            "text/plain",
+            true,
+            "UTC",
+        );
+        assert!(sent.await.is_err());
+        let file = started.elapsed();
+        assert!(file >= Duration::from_millis(700) && file < Duration::from_secs(3));
+    }
 
     #[test]
     fn only_the_types_v1_reads_are_sent() {

@@ -8,6 +8,27 @@ export const STILL_COMING = 'Sakha has not answered this yet. The answer will ap
 /** Said in its place once the screen has stopped looking: the API stopped trying before. */
 export const NOT_COMING = 'Sakha did not answer this. Send it again when you are ready.'
 
+/** When a message was sent, as the person's own device writes dates. */
+export const sentAt = (at: string): string =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(at),
+  )
+
+/** How many messages one read of the conversation brings. */
+export const CHAT_PAGE = 50
+
+/** The conversation after its latest page was read again: what was read from further back
+ * stays above it, and what the page no longer reaches is not dropped from the screen. */
+export const withEarlier = <M extends { id: string; at: string }>(held: M[], latest: M[]): M[] => {
+  const first = latest[0]
+  if (!first) return []
+  const joins = held.findIndex((m) => m.id === first.id)
+  if (joins >= 0) return [...held.slice(0, joins), ...latest]
+  const fresh = new Set(latest.map((m) => m.id))
+  const from = Date.parse(first.at)
+  return [...held.filter((m) => !fresh.has(m.id) && Date.parse(m.at) < from), ...latest]
+}
+
 /** Whether the conversation still owes the person a reply, so the screen should look again:
  * the last message is a hold (every model was busy), or it is the person's own, which is what
  * a turn cut short by a crash or a deploy leaves behind. The API answers both later. */

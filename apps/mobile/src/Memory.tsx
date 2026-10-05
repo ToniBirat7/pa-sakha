@@ -1,4 +1,5 @@
 import {
+  auditLine,
   dayLabel,
   domainTitle,
   historyLine,
@@ -7,7 +8,7 @@ import {
   sourceLine,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -21,8 +22,15 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** What Sakha knows: every fact, where it came from, and one tap to confirm, correct or
  * delete it. */
-export function Memory({ session }: { session: MemorySession }) {
-  const { color, font, space } = useTheme()
+export function Memory({
+  session,
+  onDeleteAccount,
+}: {
+  session: MemorySession
+  onDeleteAccount?: () => Promise<void>
+}) {
+  const { color, font, radius, space } = useTheme()
+  const [confirmDelete, setConfirmDelete] = useState('')
   const [known, setKnown] = useState<Schemas['KnowledgeOut'] | null>(null)
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
   const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
@@ -187,9 +195,7 @@ export function Memory({ session }: { session: MemorySession }) {
               audit.map((a) => (
                 <View key={`${a.at}-${a.tool}`}>
                   <Text style={body}>{a.tool.replaceAll('_', ' ')}</Text>
-                  <Text style={muted}>
-                    {a.outcome}, {dayLabel(a.at)}
-                  </Text>
+                  <Text style={muted}>{auditLine(a)}</Text>
                 </View>
               ))
             ) : (
@@ -224,6 +230,36 @@ export function Memory({ session }: { session: MemorySession }) {
               </View>
             ))}
           </Card>
+          {onDeleteAccount ? (
+            <Card title="Delete account">
+              <Text style={body}>
+                This deletes everything Sakha holds about you, at once and for good.
+              </Text>
+              <TextInput
+                accessibilityLabel="Type delete to confirm"
+                placeholder="Type delete to confirm"
+                placeholderTextColor={color.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={confirmDelete}
+                onChangeText={setConfirmDelete}
+                style={{
+                  ...body,
+                  borderColor: color.border,
+                  borderWidth: 1,
+                  borderRadius: radius.md,
+                  padding: space.md,
+                  minHeight: 48,
+                }}
+              />
+              <Button
+                label="Delete my account"
+                variant="secondary"
+                disabled={confirmDelete.trim().toLowerCase() !== 'delete'}
+                onPress={() => void onDeleteAccount().catch((e: unknown) => setError(message(e)))}
+              />
+            </Card>
+          ) : null}
         </>
       )}
     </ScrollView>

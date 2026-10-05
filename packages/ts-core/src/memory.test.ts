@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { domainTitle, historyLine, sourceLine } from './memory'
+import { auditLine, domainTitle, historyLine, sourceLine } from './memory'
 
 describe('memory text', () => {
   it('titles a domain', () => {
@@ -14,6 +14,13 @@ describe('memory text', () => {
     expect(historyLine({ version: 2, at, change: 'add', actor: 'system', reason: '' })).toMatch(
       /: Learned by Sakha$/,
     )
+  })
+  it('says how an action ended and why', () => {
+    const at = '2026-09-12T10:00:00Z'
+    expect(auditLine({ outcome: 'denied', at, reason: 'rejected by you' })).toMatch(
+      /^denied, .+: rejected by you$/,
+    )
+    expect(auditLine({ outcome: 'executed', at, reason: '' })).toMatch(/^executed, [^:]+$/)
   })
   it('credits the words to when and where they were said', () => {
     const line = sourceLine({

@@ -14,13 +14,15 @@ export type SessionLike = TodaySession &
   ChatSession &
   MemorySession &
   OnboardingSession &
-  Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut'>
+  Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount'>
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
 export type Inbox = {
   take: () => Incoming | null
   listen: (onArrival: () => void) => () => void
 }
+
+const DELETED = 'Your account and everything Sakha knew about you are deleted.'
 
 type Step = 'loading' | 'sign-in' | 'adult' | 'today'
 
@@ -122,7 +124,16 @@ export function Home({
         ) : tab === 'chat' ? (
           <Chat session={session} />
         ) : (
-          <Memory session={session} />
+          <Memory
+            session={session}
+            onDeleteAccount={async () => {
+              const gone = await session.deleteAccount() // a failure is said on that screen
+              await notifier?.clear()
+              setTab('today')
+              setStatus(gone)
+              setNote(DELETED)
+            }}
+          />
         )}
         <View
           accessibilityRole="tablist"

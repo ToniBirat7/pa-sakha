@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use api::{Api, ApiError, Dump, Stored, document_type};
 use outbox::{KEY_BYTES, Kept, Outbox};
@@ -56,6 +56,8 @@ struct Hotkey {
 struct AppState {
     api: Api,
     session: Mutex<Session>,
+    /// Notified to end a sign-in that is waiting for the browser.
+    cancel_sign_in: Notify,
     muted: AtomicBool,
     hotkey: std::sync::Mutex<Hotkey>,
     settings_path: PathBuf,
@@ -250,6 +252,7 @@ async fn set_hotkey(
 
 #[tauri::command]
 async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
+    state.cancel_sign_in.notify_waiters(); // one sign-in at a time: a new one ends the last
     let pkce = auth::pkce();
     let expected = auth::state();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -265,10 +268,8 @@ async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<Status, S
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let code = tokio::time::timeout(SIGN_IN_TIMEOUT, auth::receive_code(listener, &expected))
-        .await
-        .map_err(|_| "Sign-in timed out. Try again.".to_string())?
-        .map_err(|e| e.to_string())?;
+    let waiting = auth::wait_for_code(listener, &expected, SIGN_IN_TIMEOUT, &state.cancel_sign_in);
+    let code = waiting.await.map_err(|e| e.to_string())?;
     let device = remembered("device");
     let tokens = state
         .api
@@ -284,6 +285,12 @@ async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<Status, S
         adult: tokens.adult_confirmed,
     };
     Ok(current(&app, &state).await)
+}
+
+/// Stops waiting for the browser: the person closed the tab, or changed their mind.
+#[tauri::command]
+fn cancel_sign_in(state: State<'_, AppState>) {
+    state.cancel_sign_in.notify_waiters();
 }
 
 #[tauri::command]
@@ -438,16 +445,25 @@ async fn upload(path: String, mine: bool, state: State<'_, AppState>) -> Result<
     }
     let bytes = tokio::fs::read(&path).await.map_err(|e| e.to_string())?;
     let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
-    let mut session = state.session.lock().await;
-    let token = access(&state, &mut session).await.map_err(message)?;
+    // The session lock is held to get a token, not while the file travels: a capture typed
+    // meanwhile is not kept waiting behind 10 MB (report 29, D9).
+    let token = {
+        let mut session = state.session.lock().await;
+        access(&state, &mut session).await.map_err(message)?
+    };
     match state
         .api
         .upload(&token, &name, bytes.clone(), mime, mine, &zone)
         .await
     {
         Err(ApiError::Unauthorized) => {
-            session.access = None;
-            let token = access(&state, &mut session).await.map_err(message)?;
+            let token = {
+                let mut session = state.session.lock().await;
+                if session.access.as_deref() == Some(token.as_str()) {
+                    session.access = None; // unless someone else already got a new one
+                }
+                access(&state, &mut session).await.map_err(message)?
+            };
             state
                 .api
                 .upload(&token, &name, bytes, mime, mine, &zone)
@@ -586,6 +602,7 @@ pub fn run() {
             app.manage(AppState {
                 api: Api::new(api_url()),
                 session: Mutex::new(Session::default()),
+                cancel_sign_in: Notify::new(),
                 muted: AtomicBool::new(false),
                 hotkey: std::sync::Mutex::new(Hotkey { shortcut, label }),
                 settings_path,
@@ -603,6 +620,7 @@ pub fn run() {
             status,
             set_hotkey,
             sign_in,
+            cancel_sign_in,
             confirm_adult,
             capture,
             upload,
@@ -683,6 +701,7 @@ mod tests {
                 access: Some("token".into()),
                 adult: true,
             }),
+            cancel_sign_in: Notify::new(),
             muted: AtomicBool::new(false),
             hotkey: std::sync::Mutex::new(Hotkey { shortcut, label }),
             settings_path: dir.join("settings.json"),

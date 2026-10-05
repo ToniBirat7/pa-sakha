@@ -1,9 +1,12 @@
 import {
   awaitsReply,
+  CHAT_PAGE,
   decisionText,
   keepLooking,
   type Schemas,
   STILL_COMING,
+  sentAt,
+  withEarlier,
 } from '@pa-sakha/ts-core'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
@@ -57,6 +60,9 @@ export function Chat({ session }: { session: ChatSession }) {
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
   const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
   const [loaded, setLoaded] = useState(false)
+  // Whether there is more of the conversation further back than what is shown.
+  const [more, setMore] = useState<boolean | null>(null)
+  const reading = useRef(false) // earlier messages just arrived: the screen stays where it is
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The message on its way and the reply as far as it has been written: shown until the
@@ -75,7 +81,8 @@ export function Chat({ session }: { session: ChatSession }) {
         session.approvals(),
         session.questions(),
       ])
-      setMessages(log)
+      setMessages((held) => withEarlier(held, log))
+      setMore((known) => known ?? log.length >= CHAT_PAGE)
       setCards(pending)
       setAsked(questions)
       setLoaded(true)
@@ -83,6 +90,20 @@ export function Chat({ session }: { session: ChatSession }) {
       setError(message(e))
     }
   }, [session])
+
+  const earlier = async () => {
+    const first = messages[0]
+    if (!first) return
+    setError('')
+    try {
+      const older = await session.conversation(first.id)
+      reading.current = true
+      setMessages((held) => [...older.filter((m) => !held.some((h) => h.id === m.id)), ...held])
+      setMore(older.length >= CHAT_PAGE)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
 
   // On arrival, and again whenever the app comes back in front.
   const inFront = useInFront()
@@ -168,7 +189,10 @@ export function Chat({ session }: { session: ChatSession }) {
         ref={scroll}
         accessibilityLabel="Conversation"
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+        onContentSizeChange={() => {
+          if (!reading.current) scroll.current?.scrollToEnd({ animated: false })
+          reading.current = false
+        }}
       >
         <Text
           accessibilityRole="header"
@@ -193,6 +217,9 @@ export function Chat({ session }: { session: ChatSession }) {
             {settled}
           </Text>
         ) : null}
+        {more ? (
+          <Button label="Earlier messages" variant="secondary" onPress={() => void earlier()} />
+        ) : null}
         {loaded && messages.length === 0 ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
             Ask about your day, or tell Sakha what you need.
@@ -209,6 +236,9 @@ export function Chat({ session }: { session: ChatSession }) {
               ) : null}
               <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.md }}>
                 {m.text}
+              </Text>
+              <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.sm }}>
+                {sentAt(m.at)}
               </Text>
               {m === last && !mine && citations.length ? (
                 <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>

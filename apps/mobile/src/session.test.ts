@@ -54,6 +54,8 @@ function fakeApi() {
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
     if (path === '/v1/audit') return bearer ? json(200, []) : json(401, {})
+    if (path === '/v1/me' && request.method === 'DELETE')
+      return bearer ? new Response(null, { status: 204 }) : json(401, {})
     if (path === '/v1/documents') {
       if (!bearer) return json(401, {})
       if (state.refusesFiles) return json(415, { detail: 'unsupported' })
@@ -318,6 +320,16 @@ describe('a signed-in session', () => {
     api.state.offline = false
     await session.signOut()
     expect(vault.has('outbox')).toBe(false)
+  })
+
+  it('deletes the account and lets go of the sign-in and of what was kept', async () => {
+    const { api, session, vault } = await signedIn()
+    api.state.offline = true
+    await session.capture('private thought')
+    api.state.offline = false
+    expect(await session.deleteAccount()).toEqual({ signedIn: false, adult: false })
+    expect(api.calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/v1/me' })
+    expect(vault.has('outbox') || vault.has('refresh')).toBe(false)
   })
 
   it('refreshes once when the access token expired while the app slept', async () => {
