@@ -20,7 +20,7 @@ from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.coverage import as_text, coverage
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, Item
+from pa_sakha_core.db.models import Attachment, Fact, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import document_text, list_documents
 from pa_sakha_core.dump.extract import (
@@ -49,6 +49,7 @@ from pa_sakha_core.memory.store import (
     resolve_entity,
 )
 from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.picture import CLEANED
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
 
@@ -167,6 +168,16 @@ class ReadDocuments(BaseModel):
 
 
 DOCUMENT_CHARS = 8_000  # of one document's text, into one turn
+# A picture's text was written out by a model. On our own pages the reader that serves the
+# app got a third of the digit fields on Devanagari pages wrong (report 26, 2026-10-05), so
+# the turn is told, and the person checks a number against the picture (A-54).
+PICTURE_NOTE = (
+    "(This text was read from a picture by a model, so a word or a digit may be wrong, "
+    "Devanagari digits most of all. Say that you read it from a picture, and ask the user to "
+    "check any amount, date or number against the picture before relying on it.)"
+)
+PICTURE_UNREAD = "This picture has not been read yet. Its text will be here once it has been."
+PICTURE_BLANK = "Nothing is written on this picture."
 
 
 def user_tools(
@@ -437,8 +448,13 @@ def user_tools(
                     or "No documents."
                 )
             text = await document_text(db, keyring, user_id, args.document_id)
-        if text is None:
+            row = await db.get(Attachment, args.document_id)
+        if text is None or row is None:
             return "No such document."
+        if row.mime == CLEANED:  # a picture: its text is a model's reading, or not there yet
+            if not text:
+                return PICTURE_UNREAD if row.pages == 0 else PICTURE_BLANK
+            text = f"{PICTURE_NOTE}\n{text}"
         return text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
 
     async def what_sakha_sees(args: WhatSakhaSees) -> str:

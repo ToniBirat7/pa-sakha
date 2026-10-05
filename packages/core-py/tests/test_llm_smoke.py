@@ -1,6 +1,7 @@
 import pytest
 
 from pa_sakha_core.llm import smoke
+from pa_sakha_core.llm.registry import TIERS
 
 
 async def test_smoke_reports_every_tier_down_without_keys(
@@ -12,7 +13,7 @@ async def test_smoke_reports_every_tier_down_without_keys(
     assert await smoke.main() == 1
     out = capsys.readouterr().out
     assert "MissingApiKeyError" in out
-    assert out.count("TIER DOWN") == 5
+    assert out.count("TIER DOWN") == len(TIERS)
 
 
 async def test_smoke_for_one_provider_lists_its_endpoints_and_never_fails(

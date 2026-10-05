@@ -81,6 +81,7 @@ source = "https://ai.google.dev/gemini-api/docs/pricing"
 [endpoints.flash_lite]
 provider = "google"
 model = "gemini-3.1-flash-lite"
+images = true
 price = { input = "0.25", cache_read = "0.025", output = "1.50" }
 context_window = 1_000_000
 timeout_s = 60
@@ -121,3 +122,6 @@ fast = { chain = ["luna", "gemini_flash", "haiku45"] }
 agent = { chain = ["sonnet5", "gpt6_sol"] }
 deep = { chain = ["opus55", "sonnet5"] }
 batch = { chain = ["gemini_flash", "luna"] }
+# Pictures (report 26). No endpoint here keeps nothing, and a real picture takes only such a
+# route (A-48), so with this registry a picture is kept and waits unread (Q-54).
+vision = { chain = ["flash_lite"] }

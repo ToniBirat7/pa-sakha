@@ -114,6 +114,7 @@ def create_app(
                 app.state.provider,
                 app.state.google,
                 settings.google_calendar_webhook,
+                app.state.blobs,
             )
             await workflows.start(settings, deps)
         try:

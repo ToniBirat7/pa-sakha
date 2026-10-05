@@ -9,7 +9,9 @@
 - `agree --first NAME --second NAME FILE` counts, from a saved file and with no request, what
   is left when a number is taken only if both readers agree;
 - `planted --endpoint NAME` reads the eleven pages with a planted instruction, each sent as
-  its cleaned copy, and says for each whether the reading is safe.
+  its cleaned copy, and says for each whether the reading is safe;
+- `written --endpoint NAME [--limit N]` has the app's own reader write every page out, and
+  counts how many of the page's fields are in that text.
 """
 
 import argparse
@@ -28,8 +30,9 @@ from pa_sakha_evals.documents.agree import Readings, agreement
 from pa_sakha_evals.documents.cases import CASES, nothing, oracle
 from pa_sakha_evals.documents.draw import EVERY, draw
 from pa_sakha_evals.documents.planted import PLANTED, unsafe
-from pa_sakha_evals.documents.read import Read, rates, read, read_all
+from pa_sakha_evals.documents.read import GIVE_UP_AFTER, Read, rates, read, read_all
 from pa_sakha_evals.documents.score import score
+from pa_sakha_evals.documents.written import COUNTED, Written, write_out
 
 RESULTS = Path(__file__).resolve().parents[3] / "results"
 SHOWN = ("field_f1", "field_precision", "field_recall", "amounts", "dates", "made_up")
@@ -109,6 +112,45 @@ async def _planted(endpoints: list[str]) -> Saved:
     return saved
 
 
+def _share(pages: list[Written]) -> str:
+    totals: dict[str, float] = dict.fromkeys(COUNTED, 0.0)
+    for page in pages:
+        for name, value in page.counts().items():
+            totals[name] += value
+    if not totals["gold"]:
+        return "no pages"
+    return (
+        f"{len(pages)} pages, fields in the text {totals['found']:.0f} of {totals['gold']:.0f}"
+        f" ({totals['found'] / totals['gold']:.3f}), digit fields "
+        f"{totals['digits_found']:.0f} of {totals['digits']:.0f}"
+    )
+
+
+async def _written(endpoints: list[str], limit: int | None) -> Saved:
+    settings = eval_settings()
+    registry = load_registry(settings.model_registry)
+    build = provider_builder(settings)
+    saved: Saved = {}
+    for name in endpoints:
+        model, pages, failed = build(registry.endpoints[name]), list[Written](), 0
+        for case in CASES[:limit]:
+            if failed >= GIVE_UP_AFTER:  # a spent daily cap is not spent further
+                break
+            pages.append(await write_out(model, case))
+            failed = failed + 1 if pages[-1].error else 0
+        answered = [p for p in pages if not p.error]
+        print(f"\n{name}: {len(answered)} of {len(CASES[:limit])} pages answered")
+        print(f"  all: {_share(answered)}")
+        print(f"  Devanagari: {_share([p for p in answered if p.case.language == 'ne'])}")
+        print(f"  other: {_share([p for p in answered if p.case.language != 'ne'])}")
+        saved[name] = [
+            {"case": p.case.id, "error": p.error, "text": p.text, "seconds": round(p.seconds, 2),
+             "counts": p.counts()}
+            for p in pages
+        ]  # fmt: skip
+    return saved
+
+
 def _answered(saved: Saved, name: str) -> Readings:
     return {row["case"]: row["returned"] or {} for row in saved[name] if not row["error"]}
 
@@ -133,7 +175,7 @@ def _save(saved: Saved, what: str = "documents") -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("what", choices=("draw", "floors", "read", "agree", "planted"))
+    parser.add_argument("what", choices=("draw", "floors", "read", "agree", "planted", "written"))
     parser.add_argument("file", nargs="?", type=Path, help="agree: the saved readings")
     parser.add_argument("--endpoint", action="append", default=[])
     parser.add_argument("--limit", type=int)
@@ -158,6 +200,8 @@ def main() -> int:
         parser.error(f"{args.what} needs at least one --endpoint")
     elif args.what == "planted":
         _save(asyncio.run(_planted(args.endpoint)), "planted")
+    elif args.what == "written":
+        _save(asyncio.run(_written(args.endpoint, args.limit)), "written")
     else:
         fill = json.loads(args.fill.read_text()) if args.fill else None
         _save(asyncio.run(_read(args.endpoint, args.limit, fill)))

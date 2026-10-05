@@ -11,7 +11,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, HttpUrl, NonNegativeInt, PositiveInt, model_validator
 from pydantic_ai.usage import RequestUsage, RunUsage
 
-type Tier = Literal["decider", "fast", "agent", "deep", "batch"]
+type Tier = Literal["decider", "fast", "agent", "deep", "batch", "vision"]
 type ProviderName = Literal[
     "anthropic",
     "openai",
@@ -24,7 +24,7 @@ type ProviderName = Literal[
     "cerebras",
     "nvidia",
 ]
-TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch")
+TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch", "vision")
 _MILLION = Decimal(1_000_000)
 # Providers may report a dated snapshot of a model, for example claude-sonnet-5-20260901.
 _DATED_SUFFIX = r"(-\d{4}-?\d{2}-?\d{2})?"
@@ -56,6 +56,7 @@ class Endpoint(BaseModel, frozen=True):
     max_input_tokens: PositiveInt | None = None
     reports_as: str | None = None  # regex for the names an alias resolves to (jev-latest)
     timeout_s: PositiveInt | None = None  # a request slower than this fails over (free tiers hang)
+    images: bool = False  # the model reads a picture sent with the request
     zdr: bool
     # The provider may use what it gets to improve its models or show it to human reviewers
     # (free tiers). Such an endpoint serves synthetic eval data only (settings.py).
@@ -111,6 +112,11 @@ class Registry(BaseModel, frozen=True):
         for tier, config in self.tiers.items():
             if unknown := [e for e in config.chain + config.trial if e not in self.endpoints]:
                 raise ValueError(f"tier {tier} names unknown endpoints: {unknown}")
+        # A reader that cannot see would answer from the prompt alone: fields with no page
+        # behind them (report 26 section 5.3).
+        vision = self.tiers["vision"]
+        if blind := [e for e in vision.chain + vision.trial if not self.endpoints[e].images]:
+            raise ValueError(f"tier vision names endpoints that read no images: {blind}")
         return self
 
     def endpoint_for_model(

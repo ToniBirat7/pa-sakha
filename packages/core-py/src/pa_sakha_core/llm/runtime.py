@@ -1,6 +1,6 @@
 import dataclasses
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -12,7 +12,12 @@ from opentelemetry.trace import TracerProvider
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult, EventStreamHandler
 from pydantic_ai.capabilities import Hooks
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    UserContent,
+)
 from pydantic_ai.models.decision import DecisionModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
@@ -171,7 +176,7 @@ class LlmRuntime:
     async def run[OutputT](
         self,
         agent: Agent[None, OutputT],
-        prompt: str,
+        prompt: str | Sequence[UserContent],
         *,
         user_id: UUID,
         tier: Tier,

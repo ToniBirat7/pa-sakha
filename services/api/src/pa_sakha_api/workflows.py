@@ -39,6 +39,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
+from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.dump.extract import (
     EXTRACT_TIER,
     due_for_replay,
@@ -46,12 +47,14 @@ from pa_sakha_core.dump.extract import (
     record_status,
     replayable,
 )
+from pa_sakha_core.llm.registry import Tier
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.areas import label_areas, label_backlog
 from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health
+from pa_sakha_core.reading import READ_TIER, read_picture, unread_pictures
 from pa_sakha_core.rituals import (
     DueReminder,
     deliver_reminder,
@@ -79,6 +82,7 @@ CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
 WATCH_EVERY = "0 5 * * * *"  # hourly, five past
 UNANSWERED_EVERY = "10 */5 * * * *"  # every 5 minutes
+PICTURES_EVERY = "0 25 * * * *"  # hourly, twenty-five past
 LATE_EVERY = 300.0  # seconds between tries at a chat message held while every model was busy
 LATE_TRIES = 6  # so within half an hour, inside chat.LATE_WINDOW
 
@@ -99,6 +103,7 @@ class Deps:
     provider: AuthProvider
     google: GoogleCalendar | None = None
     calendar_webhook: str | None = None  # push channels only when a public URL is set
+    blobs: BlobStore | None = None  # where uploaded files are kept; None: pictures stay unread
 
 
 _deps: Deps | None = None
@@ -187,9 +192,9 @@ async def enqueue_extraction(
     )  # fmt: skip
 
 
-def _can_route(intimate: bool) -> bool:
+def _can_route(intimate: bool, tier: Tier = EXTRACT_TIER) -> bool:
     try:
-        _get().runtime.router.model(EXTRACT_TIER, intimate=intimate)
+        _get().runtime.router.model(tier, intimate=intimate)
     except NoZdrRouteError, MissingApiKeyError:
         return False
     return True
@@ -444,6 +449,50 @@ async def calendar_sweep(scheduled_at: datetime, context: object) -> None:
 
 
 @DBOS.step()
+async def read_kept_picture(user_id: str, attachment_id: str) -> str:
+    """One try, with no retry of its own: a try can cost a day's scarce tokens, and the
+    hourly sweep asks again for what is still unread."""
+    deps = _get()
+    if deps.blobs is None or not _can_route(True, READ_TIER):
+        return "waiting"
+    try:
+        return await read_picture(
+            deps.runtime, deps.sessions, deps.keyring, deps.blobs,
+            UUID(user_id), UUID(attachment_id),
+        )  # fmt: skip
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+
+
+@DBOS.workflow()
+async def picture(user_id: str, attachment_id: str) -> str:
+    return await read_kept_picture(user_id, attachment_id)
+
+
+async def enqueue_picture(user_id: UUID, attachment_id: UUID, key: str = "added") -> None:
+    """One reading per picture and key: the upload's, or one sweep slot's."""
+    with SetWorkflowID(f"picture-{attachment_id}-{key}"):
+        await DBOS.enqueue_workflow_async(QUEUE, picture, str(user_id), str(attachment_id))
+
+
+@DBOS.step()
+async def find_pictures() -> list[tuple[str, str]]:
+    deps = _get()
+    if deps.blobs is None or not _can_route(True, READ_TIER):
+        return []
+    return [(str(user), str(one)) for user, one in await unread_pictures(deps.sessions)]
+
+
+@DBOS.workflow()
+async def picture_sweep(scheduled_at: datetime, context: object) -> None:
+    """Every hour: read the pictures a queueing that failed or a busy model left unread."""
+    del context
+    slot = int(scheduled_at.timestamp() // 3600)
+    for user_id, attachment_id in await find_pictures():
+        await enqueue_picture(UUID(user_id), UUID(attachment_id), f"sweep-{slot}")
+
+
+@DBOS.step()
 async def retire_ledger() -> int:
     async with _get().sessions() as db:
         retired = await db.scalar(text("SELECT retire_old_ledger()"))
@@ -674,6 +723,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "unanswered-turns",
                 "workflow_fn": unanswered_sweep,
                 "schedule": UNANSWERED_EVERY,
+            },
+            {
+                "schedule_name": "picture-sweep",
+                "workflow_fn": picture_sweep,
+                "schedule": PICTURES_EVERY,
             },
             {
                 "schedule_name": "provider-watch",

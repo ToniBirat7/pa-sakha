@@ -102,6 +102,11 @@ async def upload(
             await workflows.enqueue_extraction(principal.user_id, stored.event_id, timezone)
         except Exception as exc:  # stored, and recorded as owed a sorting: the sweep queues it
             log.error("a document's sorting was not queued: %s", type(exc).__name__)
+    if reading.cleaned is not None and workflows.running():
+        try:  # a picture is read afterwards; one left unread is found by the hourly sweep
+            await workflows.enqueue_picture(principal.user_id, stored.attachment_id)
+        except Exception as exc:
+            log.error("a picture's reading was not queued: %s", type(exc).__name__)
     return StoredOut(
         id=stored.attachment_id, pages=stored.pages, status=stored.status,
         hidden_chars=stored.hidden_chars, queued=stored.event_id is not None,

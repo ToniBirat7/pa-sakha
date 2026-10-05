@@ -33,6 +33,7 @@ source = "https://ai.google.dev/gemini-api/docs/pricing"
 [endpoints.flash_lite]  # 15 RPM, 500 RPD per project
 provider = "google"
 model = "gemini-3.5-flash-lite"
+images = true
 price = { input = "0", output = "0" }
 context_window = 1_048_576
 timeout_s = 90
@@ -61,6 +62,7 @@ source = "https://ai.google.dev/gemini-api/docs/pricing"
 [endpoints.qwen]  # 30 RPM, 1K RPD, 8K TPM, 200K TPD per organization; a longer prompt fails over
 provider = "groq"
 model = "qwen/qwen3.8-27b"
+images = true
 price = { input = "0", output = "0" }
 context_window = 131_072
 timeout_s = 60
@@ -306,6 +308,7 @@ source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%
 [endpoints.paid_flash_lite]
 provider = "google_paid"
 model = "gemini-3.5-flash-lite"
+images = true
 price = { input = "0.30", output = "2.50" }
 context_window = 1_048_576
 timeout_s = 90
@@ -341,3 +344,7 @@ fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cere
 agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash"] }
 deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash"] }
 batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss"] }
+# Pictures (report 26, A-54). A real picture takes the route that keeps nothing (A-48), which
+# here is Groq's Qwen alone: 2,048 tokens a picture, so under a hundred a day per organization.
+# Flash-Lite, free or paid, reads only the synthetic pages of the evals.
+vision = { chain = ["flash_lite", "qwen", "paid_flash_lite"] }
