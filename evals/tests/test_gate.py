@@ -345,6 +345,9 @@ async def test_every_request_is_priced_from_the_registry_and_timed() -> None:
     measured = requests_of([meter])
     assert (measured.input_tokens, measured.cache_read_share) == (1000, 0.6)
     assert measured.served == {"gpt-6-luna": 1}
+    # By the model that answered: one share for a suite hides which provider reuses a prefix.
+    assert measured.tokens_by_model == {"gpt-6-luna": (1000, 600)}
+    assert requests_of([meter, meter]).tokens_by_model == {"gpt-6-luna": (2000, 1200)}
 
     def stranger(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages, info

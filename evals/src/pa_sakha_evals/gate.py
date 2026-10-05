@@ -126,6 +126,10 @@ class Requests(BaseModel, frozen=True):
     # Share of input tokens the provider served from its prompt cache (report 15 section 6);
     # context layout work (B4, #116) is measured by it.
     cache_read_share: float | None = None
+    # The same by the model that answered, as [input tokens, of them from cache]: one provider
+    # caches a prefix from 128 tokens and another only from 4,096, so one share for a suite
+    # hides which of them reuses anything (report 30 section 3.2). Empty in older runs.
+    tokens_by_model: dict[str, tuple[int, int]] = {}
 
 
 class Meta(BaseModel, frozen=True):
@@ -263,6 +267,7 @@ class Meter(WrapperModel):
         self.latencies: list[float] = []
         self.models: Counter[str] = Counter()
         self.input_tokens = self.cache_read_tokens = 0
+        self.tokens: dict[str, tuple[int, int]] = {}  # model: input tokens, of them cached
 
     async def request(
         self,
@@ -295,6 +300,11 @@ class Meter(WrapperModel):
         self.models[response.model_name or ""] += 1
         self.input_tokens += response.usage.input_tokens
         self.cache_read_tokens += response.usage.cache_read_tokens
+        read, cached = self.tokens.get(response.model_name or "", (0, 0))
+        self.tokens[response.model_name or ""] = (
+            read + response.usage.input_tokens,
+            cached + response.usage.cache_read_tokens,
+        )
         found = self._registry.endpoint_for_model(response.model_name or "")
         price = cost(found[1].price, response.usage) if found else response.usage.cost
         self.costs.append(Decimal(price) if price is not None else Decimal("NaN"))
@@ -385,7 +395,17 @@ def requests_of(meters: list[Meter]) -> Requests:
         served=dict(served),
         input_tokens=(tokens := sum(m.input_tokens for m in meters)),
         cache_read_share=sum(m.cache_read_tokens for m in meters) / tokens if tokens else None,
+        tokens_by_model=_summed(m.tokens for m in meters),
     )
+
+
+def _summed(parts: Iterable[dict[str, tuple[int, int]]]) -> dict[str, tuple[int, int]]:
+    total: dict[str, tuple[int, int]] = {}
+    for part in parts:
+        for model, (read, cached) in part.items():
+            had = total.get(model, (0, 0))
+            total[model] = (had[0] + read, had[1] + cached)
+    return total
 
 
 # A retry (`--retry`) runs only the cases that got no model answer last time: per suite and
@@ -1076,6 +1096,7 @@ def _both(a: Requests, b: Requests) -> Requests:
         served=dict(Counter(a.served) + Counter(b.served)),
         input_tokens=tokens,
         cache_read_share=sum(cached) / tokens if tokens else None,
+        tokens_by_model=_summed([a.tokens_by_model, b.tokens_by_model]),
     )
 
 
@@ -1200,6 +1221,9 @@ def main() -> None:
         print(f"{suite}: {requests.count} requests, {requests.input_tokens} input tokens, {cached}")
         by = ", ".join(f"{name} {n}" for name, n in Counter(requests.served).most_common())
         print(f"{suite}: answered by {by}")
+        for name, (read, hit) in sorted(requests.tokens_by_model.items()):
+            if read:
+                print(f"{suite}: {name} read {read} input tokens, {hit / read:.0%} from cache")
     print("\n".join(providers))  # of the suites that run chat turns: what limited them
     for o in now.outcomes:  # each failed case with its reason and who answered, to be read
         if o.notes:

@@ -255,7 +255,7 @@ Nothing in the strategy moves, and no prompt that is at its bar is rewritten on 
 
 - What already matches the evidence was reached by our own runs: the order of the chat prompt, the rules said again after the message, the reply language named last, limits held by code.
 - The largest thing unused is the cache of a prompt's stable start. The gate has recorded the cached share all along and it is near zero (0 to 5 percent of input tokens in recent trajectories runs, at about 3,200 tokens a request). On Groq, the only route that keeps nothing, cached tokens cost half and do not count toward the rate limit that binds us.
-- A chat prompt carries about a hundred UUIDs, other people's words enter three prompts unmarked, and most of what steers the model is outside the prompt hash.
+- The page about the user in every chat prompt has no size limit and each line carries a UUID: for a synthetic person with 400 own facts it is nine tenths of the prompt, and over half of it is ids. Other people's words enter three prompts unmarked, and most of what steers the model is outside the prompt hash.
 
 ### Track X: prompts and context (order of work)
 
@@ -264,9 +264,10 @@ It runs inside B4 (#116), which it makes concrete.
 
 | Step | What | Gate | State |
 |---|---|---|---|
-| X1 | The cached share reported per endpoint, and the characters of each part of the chat prompt counted for the dogfood personas | No model for the count; the share is read from a trial | Not started |
+| X1 | The cached share reported per endpoint, and the characters of each part of the chat prompt counted | No model for the count; the share is read from a trial | Done 2026-10-05: the gate reports input and cached tokens by the model that answered; one prompt counted for a synthetic person with 400 own facts: 26,119 characters, 23,312 of them the page about the user and 14,580 of those UUIDs (report 30 section 3.3). The share by model is read at the next trial |
 | X2 | The start of the chat prompt kept the same from turn to turn: the history window moves in steps, not by one message | Trajectories; the cached share from X1 | Not started |
 | X3 | Short refs in place of UUIDs in what the model reads and writes, one form everywhere, mapped back by code | Trajectories: citations real, no phantom ids | Not started |
+| X3b | A budget for the page about the user that goes into every prompt, which has no limit today: the lines true of every request stay, retrieval finds the rest | Trajectories and the memory suite, candor above all | Not started |
 | X4 | Other people's words marked where they enter: the calendar in the morning plan, and what the calendar and document tools return | The injection cases; the plans suite | Not started |
 | X5 | One hash for everything a call says: instructions, the sentences after the message, tool descriptions, the fixed answers of tools | No model | Not started |
 | X6 | A description on every bare output and tool field | Trajectories, dumps; pinned schema hashes change in one reviewed commit | Not started |

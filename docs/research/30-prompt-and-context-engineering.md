@@ -20,7 +20,8 @@ Plain hyphens only; one sentence per line.
    On Groq, the app's only route that keeps nothing, cached input tokens are half price and "do not count towards your rate limits" (sourced, opened again), and the daily cap is what binds us.
    Our prompts get almost no cache hits: the gate records the cached share of input tokens, and in the saved runs it is 0 in most and under 5 percent in the recent trajectories runs, at about 3,200 input tokens a request (measured, section 3.2).
    One thing in the chat prompt moves the stable start every turn: a history window that slides by one message.
-5. A chat prompt carries about a hundred ids as 36-character UUIDs, about 3,500 characters that the model must copy exactly (measured, an estimate from the limits in code).
+5. The page about the user that goes into every chat prompt has no size limit, and each of its lines carries a 36-character UUID.
+   For a synthetic person with 400 facts of their own it is 23,312 of the prompt's 26,119 characters, and 14,580 of those are ids the model must copy exactly (measured, section 3.3).
    The extraction call already uses short refs ("i3") and has the code map them back.
 6. Other people's words reach the model without a mark in three places: calendar titles in the morning plan, calendar titles in a tool result, and a document's text in a tool result.
    The protection there is taint and approval, which hold; a delimiter and a line saying whose words they are is cheap hygiene on top, not a boundary (section 3.6).
@@ -175,6 +176,20 @@ Part 4 changes at its first line on every turn once twelve messages exist, becau
 - Answers improve and then decline as more passages are retrieved ([Jin et al.](https://arxiv.org/abs/2410.05983), sourced).
 - On one workflow, the last five tool exchanges plus a summary beat the full history, 91.6 percent against 71.0, with 62.7 percent fewer tokens ([Lodha et al.](https://arxiv.org/abs/2606.10209), sourced; the authors limit the claim to that workflow).
 - No sourced number was found for how many short facts to retrieve; only the shape.
+- Measured here, with a stand-in model that records what it is sent: one chat turn for the latency suite's synthetic person (2,000 facts, 400 of them about the person, 9 outline lines, 30 open tasks).
+
+| Part of the prompt | Characters | Ids in it | Characters that are ids |
+|---|---|---|---|
+| Instructions | 2,817 | 0 | 0 |
+| Tool and reply schemas | 8,731 | 0 | 0 |
+| Vision, values and goals | 711 | 9 | 324 |
+| About the user (the compiled page) | 23,312 | 405 | 14,580 |
+| Open items (12 shown) | 1,281 | 12 | 432 |
+| Earlier conversation, what memory returned, the clock, the message | 815 | 0 | 0 |
+
+  The outline is cut to 40 lines, the items to 28 and what memory returns to 8, by limits in code; the page about the user is cut by nothing (`memory/pages.py`), so it grows with every fact the person tells, and it sits in the stable start where it is also what a cache would reuse.
+  A synthetic person with 400 own facts is a heavy one; the shape, not the number, is the finding.
+- My reading: the evidence above (more context makes answers less reliable, a single distractor hurts) speaks against a page of 400 lines in every prompt when retrieval already brings the 8 that bear on the message.
 
 ### 3.4 Tools as context
 
@@ -216,7 +231,8 @@ Part 4 changes at its first line on every turn once twelve messages exist, becau
 | 5 | Grounding | Every entry quotes the capture and code checks the quote | Matches |
 | 6 | Reason before answer | The filing call says what a fact is about before its area | Matches the thin evidence there is |
 | 7 | Cache hits | Recorded and near zero (0 to 5 percent of input tokens in recent runs); the history window moves every turn | Gap: the first thing to break out by provider and fix |
-| 8 | Ids | UUIDs in the prompt, written `[id]`, `[item id]` and `[fact id]` in different places | Gap: long, and three forms for one thing |
+| 8 | Ids | UUIDs in the prompt, written `[id]`, `[item id]` and `[fact id]` in different places; over half the characters of a heavy user's prompt | Gap: long, and three forms for one thing |
+| 8b | The page in every prompt | No limit; 405 lines for a person with 400 own facts | Gap: the largest part of the prompt is the one nothing bounds |
 | 9 | Others' words in a prompt | No mark around calendar titles (plan and tool) or a document's text | Gap in hygiene, not in the boundary |
 | 10 | What a version names | The hash covers the instructions only | Gap: the sentences after the message, tool descriptions and tool answers are outside it |
 | 11 | Bare fields | Several output and tool fields have no description (`Forwarded.sender`, `Priority.*`, `RememberFact.predicate` and `value`, `AddItem.title`) | Gap: the guides say to describe each field |
@@ -240,6 +256,8 @@ Each is a model-backed change under ADR 0027 unless marked "no model": it is run
    Gate: trajectories, and the cached share from step 1.
 3. Short refs in place of UUIDs in what the model reads and writes, mapped back by code, as extraction already does with "i3"; one form everywhere.
    Gate: trajectories (the citation metric and the phantom count above all).
+3b. A budget for the page about the user: what goes into every prompt is the few lines that are true of every request (name, how they like to be helped, rules and boundaries, this month's goals), and the rest is found by retrieval as now.
+   Gate: trajectories and the memory suite; the candor cases above all, since they lean on what the prompt shows.
 4. Mark other people's words where they enter: tags around the calendar block of the morning plan, and around what `calendar_for` and `documents` return, with a line saying whose words they are.
    Gate: the injection cases of trajectories and the plans suite.
 5. One hash for everything a call says: instructions, the sentences after the message, tool descriptions and the fixed answers of tools (no model).
