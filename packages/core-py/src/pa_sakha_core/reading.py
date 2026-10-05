@@ -74,7 +74,7 @@ async def read_picture(
     # No session is held while the model reads, and the run is never kept for debugging.
     run = await runtime.run(
         reader(), [ASK, BinaryContent(data=data, media_type=CLEANED)],
-        user_id=user_id, tier=READ_TIER, intimate=True, capture=False,
+        user_id=user_id, tier=READ_TIER, intimate=True, capture=False, also=(ASK,),
     )  # fmt: skip
     text, hidden = visible(run.output)
     text = "" if text.strip() == NOTHING else text.strip()[:MAX_PAGE_CHARS]

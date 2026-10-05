@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from pydantic_ai import Agent
 
 from pa_sakha_core.agent.policy import Provenance
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.runtime import LlmRuntime
 
 INSTRUCTIONS = """\
@@ -95,8 +96,9 @@ async def read_untrusted[M: BaseModel](
     prompt = f"<untrusted>\n{content}\n</untrusted>"
     # Never kept for debugging, even when the user shares: the text is someone else's.
     result = await runtime.run(
-        agent, prompt, user_id=user_id, tier="fast", intimate=intimate, capture=False
-    )
+        agent, prompt, user_id=user_id, tier="fast", intimate=intimate, capture=False,
+        also=(schema_words(fields),),
+    )  # fmt: skip
     # A field longer than a typed field should be is refused, not cut: it is left empty, as
     # if the content did not state it, and the turn goes on with the fields that are sound.
     long = {

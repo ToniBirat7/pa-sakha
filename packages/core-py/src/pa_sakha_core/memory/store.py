@@ -181,10 +181,11 @@ _WRITER: ContextVar[tuple[int, str] | None] = ContextVar("fact_writer", default=
 
 
 @contextmanager
-def written_by(registry_version: int, instructions: str) -> Generator[None]:
-    """Fact versions written inside record which registry and which instructions a model
-    was working under, so a bad prompt or model can be traced to what it wrote (ADR 0030)."""
-    token = _WRITER.set((registry_version, prompt_hash(instructions)))
+def written_by(registry_version: int, instructions: str, *also: str) -> Generator[None]:
+    """Fact versions written inside record which registry and which words a model was
+    working under (`prompt_hash`), so a bad prompt or model can be traced to what it wrote
+    (ADR 0030)."""
+    token = _WRITER.set((registry_version, prompt_hash(instructions, *also)))
     try:
         yield
     finally:

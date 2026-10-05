@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS, SELF, Area, FactContent
@@ -62,6 +63,10 @@ class Filed(BaseModel):
 
 class Filing(BaseModel):
     facts: list[Filed] = []
+
+
+# What the call says besides its instructions: the shape it must answer in (`prompt_hash`).
+WORDS = (schema_words(Filing),)
 
 
 def filing_agent() -> Agent[None, Filing]:
@@ -110,6 +115,7 @@ async def label_areas(
             tier="decider",
             intimate=private,
             capture=False,
+            also=WORDS,
         )
     except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
         return 0
@@ -118,7 +124,7 @@ async def label_areas(
         return 0
     areas = filed_areas(run.output, len(waiting))
     async with user_session(sessions, user_id) as db:
-        with written_by(runtime.registry.version, INSTRUCTIONS):
+        with written_by(runtime.registry.version, INSTRUCTIONS, *WORDS):
             done = [
                 await relabel(db, keyring, user_id, waiting[position].row.id, area)
                 for position, area in areas.items()

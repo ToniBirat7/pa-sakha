@@ -43,6 +43,7 @@ from pa_sakha_core.dump.schema import (
     extract_agent,
 )
 from pa_sakha_core.llm.keys import out_of_capacity
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
@@ -51,6 +52,8 @@ from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
 EXTRACT_TIER = "fast"
+# What the call says besides its instructions: the shape it must answer in (`prompt_hash`).
+EXTRACT_WORDS = (schema_words(DumpExtraction),)
 # Held (no route, no key, budget, busy) and failed extractions run again; the rest are final.
 REPLAYABLE: tuple[ExtractionStatus, ...] = ("held", "failed")
 MAX_FAILED_ATTEMPTS = 3
@@ -359,6 +362,7 @@ async def extract_event(
             user_id=user_id,
             tier=EXTRACT_TIER,
             intimate=is_personal(text) or any(is_personal(line) for line in lines),
+            also=EXTRACT_WORDS,
         )
     except NoZdrRouteError:
         return await record_status(sessions, user_id, event_id, "held", "no_zdr_route", timezone)
@@ -371,7 +375,7 @@ async def extract_event(
             raise
         return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
-        with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS):
+        with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS, *EXTRACT_WORDS):
             counts, goals = await _apply(
                 session, keyring, user_id, event_id, text, zone, run.output, open_items
             )

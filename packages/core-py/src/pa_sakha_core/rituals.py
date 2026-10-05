@@ -42,6 +42,7 @@ from pa_sakha_core.db.models import (
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items, shown_title
 from pa_sakha_core.life import Serves, serves
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.retrieve import Hit, told
@@ -292,7 +293,10 @@ async def _morning(
         is_personal(g.title) for g in goals.values() if g
     )
     try:
-        run = await runtime.run(agent, prompt, user_id=user_id, tier=PLAN_TIER, intimate=intimate)
+        run = await runtime.run(
+            agent, prompt, user_id=user_id, tier=PLAN_TIER, intimate=intimate,
+            also=(schema_words(PlanOut),),
+        )  # fmt: skip
     except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
         return fallback
     except Exception as exc:  # a ritual is never missed because a model misbehaved

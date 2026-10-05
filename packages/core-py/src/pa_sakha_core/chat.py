@@ -10,6 +10,7 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 
 import asyncio
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -35,6 +36,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS
@@ -411,6 +413,29 @@ def not_told(counts: dict[str, int], complete: bool) -> str:
     )
 
 
+# Said in full: asked "what is this email about?", the model looked for the email in the
+# user's documents and said none was given (trajectories, 2026-10-01).
+FORWARDED = (
+    "With this message the user forwarded something (an email, a message, a page). "
+    "You cannot read it: a reader put what it says into the handles below, and a "
+    "handle written in your reply is shown to the user as its value. Asked what it "
+    'is or says, answer with the handles, for example "It is from {q}.sender: '
+    '{q}.summary".\n'
+)
+
+
+def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
+    """What a chat turn says to the model besides its instructions, for `prompt_hash`: the
+    fixed sentences put around the user's message, each tool's name, description and
+    arguments, and the shape of the reply. Any of them moves what the model does as surely
+    as the instructions do (the candor rule held only once it was said after the message),
+    so a change to one is a change of prompt."""
+    after = (not_told({}, True), CANDOR, *(reply_rule(t) for t in ("hello", "केही", "ke cha")))
+    told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE)
+    offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
+    return (*after, *told, *offered, schema_words(ChatReply))
+
+
 def _context(
     now: datetime,
     core: CorePage | None,
@@ -444,16 +469,8 @@ def _context(
         f"What you know:\n{known}",
     ]
     if handles:
-        # Said in full: asked "what is this email about?", the model looked for the email in
-        # the user's documents and said none was given (trajectories, 2026-10-01).
         q = handles[0].split(".")[0]
-        parts.append(
-            "With this message the user forwarded something (an email, a message, a page). "
-            "You cannot read it: a reader put what it says into the handles below, and a "
-            "handle written in your reply is shown to the user as its value. Asked what it "
-            f'is or says, answer with the handles, for example "It is from {q}.sender: '
-            f'{q}.summary".\n' + "\n".join(handles)
-        )
+        parts.append(FORWARDED.format(q=q) + "\n".join(handles))
     parts.append(f"Now: {now:%Y-%m-%d %H:%M (%A)}, time zone {now.tzinfo}.")
     parts.append(f"The user says:\n{text}")
     if done:
@@ -781,13 +798,15 @@ async def take_turn(
         # What the model stores through its tools in this turn is marked as written under
         # these instructions and this registry (ADR 0030).
         async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
-            with answering(turn_id), written_by(runtime.registry.version, INSTRUCTIONS):
+            also = words_around(tools)
+            with answering(turn_id), written_by(runtime.registry.version, INSTRUCTIONS, *also):
                 run = await runtime.run(
                     agent,
                     prompt,
                     user_id=user_id,
                     tier=CHAT_TIER,
                     intimate=intimate,
+                    also=also,
                     # Crisis turns are never kept for debugging, even when the user shares (#70).
                     capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
                     on_events=Shown(say, quarantine.render).handler if say else None,

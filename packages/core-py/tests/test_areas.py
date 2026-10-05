@@ -26,6 +26,7 @@ from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.areas import (
     INSTRUCTIONS,
+    WORDS,
     Filed,
     Filing,
     filed_areas,
@@ -135,7 +136,7 @@ async def test_facts_about_the_person_are_filed_and_the_map_shows_them(
     assert lines["Faith, festivals and community"].says.startswith("1 thing you told me, which")
     assert len(labelled) == 3 and {v.actor for v in labelled} == {"system"}
     assert {(v.registry_version, v.prompt) for v in labelled} == {
-        (load_registry().version, prompt_hash(INSTRUCTIONS))
+        (load_registry().version, prompt_hash(INSTRUCTIONS, *WORDS))
     }  # which registry and which filing instructions wrote the label
     assert before is not None and after is not None and after > before  # retrieval sees it
     # Nothing left to file: no second call.

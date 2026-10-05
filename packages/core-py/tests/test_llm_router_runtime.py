@@ -195,6 +195,15 @@ async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: 
     briefly = Agent(instructions="Answer in one line.")
     await _runtime(sessions).run(briefly, "plan my day", user_id=user, tier="fast")
     assert (await _ledger(sessions, user))[-1].prompt == prompt_hash("Answer in one line.")
+    # What a caller says besides the instructions is part of the name (report 30, X5): a
+    # sentence put after the message or a tool's description moves the model as surely.
+    said = ("Say only what you know.", "add_item: Adds a task.")
+    await _runtime(sessions).run(briefly, "plan my day", user_id=user, tier="fast", also=said)
+    named = (await _ledger(sessions, user))[-1].prompt
+    assert named == prompt_hash("Answer in one line.", *said)
+    assert len({named, prompt_hash("Answer in one line."), prompt_hash("", *said)}) == 3
+    # Where one part ends is part of the name too.
+    assert prompt_hash("a", "bc") != prompt_hash("ab", "c") != prompt_hash("abc")
 
 
 async def test_provider_errors_fall_back_and_are_metered_on_the_fallback(

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import tomllib
 from collections.abc import Sequence
@@ -160,8 +161,17 @@ def cost(price: Price, usage: RequestUsage | RunUsage) -> Decimal:
     return total / _MILLION
 
 
-def prompt_hash(instructions: str) -> str:
-    """A short name for a set of instructions: recorded with each model call and with each
-    fact version a model wrote, so a change in quality can be tied to a change of prompt
-    without keeping any content (ADR 0030)."""
-    return hashlib.sha256(instructions.encode()).hexdigest()[:16]
+def prompt_hash(instructions: str, *also: str) -> str:
+    """A short name for what a call says to a model: recorded with each model call and with
+    each fact version a model wrote, so a change in quality can be tied to a change of prompt
+    without keeping any content (ADR 0030). `also` is the rest of what the caller wrote and
+    the model reads: the fixed sentences put around the user's message, tool descriptions,
+    the output schema. Left out, a change there moved quality under an unchanged name
+    (report 30 section 3.7)."""
+    return hashlib.sha256("\x1f".join((instructions, *also)).encode()).hexdigest()[:16]
+
+
+def schema_words(output: type[BaseModel]) -> str:
+    """An output type as the model is shown it, for `prompt_hash`: field names, types and
+    descriptions."""
+    return json.dumps(output.model_json_schema(), sort_keys=True)

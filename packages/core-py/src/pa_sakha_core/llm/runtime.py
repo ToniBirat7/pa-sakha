@@ -184,10 +184,14 @@ class LlmRuntime:
         intimate: bool = False,
         capture: Callable[[OutputT], bool] | bool = True,
         on_events: EventStreamHandler[None] | None = None,
+        also: Sequence[str] = (),
     ) -> AgentRunResult[OutputT]:
         """`capture` says whether this run may be kept for debugging while the user shares
         (#70): False, or a test on the output, for turns that must never be kept. With
-        `on_events` every model request of the run is streamed and its events passed there."""
+        `on_events` every model request of the run is streamed and its events passed there.
+        `also` is what the caller says to the model besides the instructions (fixed sentences
+        in the prompt, tool descriptions, the output schema): it is hashed with them into the
+        name each request is recorded under."""
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
             spent = await spent_today(session, user_id)
@@ -218,7 +222,8 @@ class LlmRuntime:
                 call = self._meter(tier, chain, response)
                 asked = [m for m in request_context.messages if isinstance(m, ModelRequest)]
                 if asked and asked[-1].instructions:
-                    call = dataclasses.replace(call, prompt=prompt_hash(asked[-1].instructions))
+                    said = prompt_hash(asked[-1].instructions, *also)
+                    call = dataclasses.replace(call, prompt=said)
                 calls.append(call)
                 # Our price, so `cost_limit` enforces the registry rather than genai-prices.
                 return dataclasses.replace(

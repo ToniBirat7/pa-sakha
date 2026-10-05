@@ -26,6 +26,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Extraction, Fact, FactVersion, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
+    EXTRACT_WORDS,
     MAX_FAILED_ATTEMPTS,
     Replayable,
     due_for_replay,
@@ -219,7 +220,9 @@ async def test_a_dump_becomes_items_facts_and_people(sessions: Sessions, keyring
         )
     # The fact's version says which registry and which instructions the model worked under.
     assert written.registry_version == load_registry().version
-    assert written.prompt == prompt_hash(INSTRUCTIONS) and len(prompt_hash(INSTRUCTIONS)) == 16
+    # The name covers the shape of the answer as well as the instructions (report 30).
+    assert written.prompt == prompt_hash(INSTRUCTIONS, *EXTRACT_WORDS) != prompt_hash(INSTRUCTIONS)
+    assert len(prompt_hash(INSTRUCTIONS, *EXTRACT_WORDS)) == 16
     assert by_hand is not None and (by_hand.registry_version, by_hand.prompt) == (None, None)
     by_title = {content.title: item for item, content in items}
     call = by_title["Call Sita didi about the flat"]

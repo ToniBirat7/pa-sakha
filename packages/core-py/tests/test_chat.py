@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -40,20 +41,21 @@ from pa_sakha_core.chat import (
     say_lost,
     take_turn,
     unanswered,
+    words_around,
     writes_for_others,
 )
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, Fact, Item, User
+from pa_sakha_core.db.models import Approval, Fact, Item, ModelCall, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.life import add_life_item
-from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import MAX_REQUESTS, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
-from pa_sakha_core.questions import Answer, open_questions, settle
+from pa_sakha_core.questions import Answer, ask_tool, open_questions, settle
 from pa_sakha_core.rights import export, export_markdown
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.turn import answering
@@ -375,6 +377,25 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
     async with user_session(sessions, user) as db:
         assert len(list(await db.scalars(select(Item)))) == 1
         assert await db.get(Fact, fact_id) is not None  # deleting waits for approval
+
+
+async def test_a_turn_is_named_by_everything_it_says_to_the_model(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The ledger's name for a turn's prompt covers the sentences put after the message, the
+    tools' descriptions and the shape of the reply, not the instructions alone: each of them
+    has changed what a model did (report 30, X5)."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    await take_turn(_runtime(sessions, Script(_say("Hello."))), sessions, keyring, user, "Hi", KTM)
+    tools = [*user_tools(sessions, keyring, user, KTM), ask_tool(sessions, keyring, user)]
+    said = words_around(tools)
+    async with user_session(sessions, user) as db:
+        named = {c.prompt for c in await db.scalars(select(ModelCall))}
+    assert named == {prompt_hash(chat.INSTRUCTIONS, *said)} != {prompt_hash(chat.INSTRUCTIONS)}
+    assert chat.CANDOR in said and chat.ALREADY in said and chat.CRISIS_CARE in said
+    reworded = [replace(tools[0], description=tools[0].description + " Always."), *tools[1:]]
+    assert words_around(reworded) != said and words_around(tools[1:]) != said
+    assert words_around(tools) == said  # the same words, the same name
 
 
 async def test_steps_toward_a_goal_are_suggested_not_added(
