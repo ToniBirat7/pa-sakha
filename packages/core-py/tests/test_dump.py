@@ -1,8 +1,10 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
+import pytest
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
@@ -16,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.guard import pending_actions, settle
+from pa_sakha_core.agent.guard import Guard, pending_actions, settle
 from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
@@ -622,6 +624,39 @@ async def test_a_goal_in_a_dump_waits_for_the_person(sessions: Sessions, keyring
         assert "] goal: Finish the thesis (by 2026-12-31)" in await outline(
             db, keyring, user, ZoneInfo(KTM)
         )
+
+
+async def test_a_goal_card_is_written_with_the_capture_or_not_at_all(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Report 29, L4: the capture was stored as sorted and its goals proposed afterwards, so a
+    process that ended in between lost them, since nothing sorts a finished capture again."""
+    said = "I want to finish the thesis by December. Buy rice."
+    user, event = await _dump(sessions, keyring, said=said)
+    fake = Fake({
+        "tasks": [{"title": "Buy rice", "quote": "Buy rice"}],
+        "goals": [{"title": "Finish the thesis", "quote": "I want to finish the thesis"}],
+    })  # fmt: skip
+    propose, ended = Guard.propose, False
+
+    async def ends_once(self: Guard, *args: Any, **kwargs: Any) -> Any:
+        nonlocal ended
+        if not ended:
+            ended = True
+            raise asyncio.CancelledError  # the process ends here
+        return await propose(self, *args, **kwargs)
+
+    monkeypatch.setattr(Guard, "propose", ends_once)
+    runtime = _runtime(sessions, fake)
+    with pytest.raises(asyncio.CancelledError):
+        await extract_event(runtime, sessions, keyring, user, event, KTM)
+    again = await extract_event(runtime, sessions, keyring, user, event, KTM)
+    assert again.status == "done"
+    async with user_session(sessions, user) as db:
+        cards = await pending_actions(db, keyring, user)
+        tasks = list(await db.scalars(select(Item.kind)))
+    assert [c.tool for c in cards] == ["add_goal"]  # not lost
+    assert tasks == ["task"]  # and what the first try wrote is not there twice
 
 
 async def test_a_person_said_in_two_scripts_is_one_person(

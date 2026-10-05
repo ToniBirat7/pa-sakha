@@ -600,7 +600,9 @@ export interface paths {
          * @description Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.
          *
          *     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
-         *     the queued workflow retries until WorkOS confirms (#65).
+         *     the queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be
+         *     asked is written with the deletion itself, so a sweep queues it when this request ends
+         *     before it could (report 29, L5).
          */
         delete: operations["delete_me_v1_me_delete"];
         options?: never;

@@ -7,7 +7,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Identity, ModelCall, UsageDailyGlobal, User
+from pa_sakha_core.db.models import (
+    Identity,
+    IdentityDeletionOwed,
+    ModelCall,
+    UsageDailyGlobal,
+    User,
+)
 from pa_sakha_core.db.session import user_session
 
 
@@ -75,17 +81,55 @@ async def confirm_adult(sessions: async_sessionmaker[AsyncSession], user_id: UUI
 
 
 async def delete_account(
-    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    owed: tuple[str, str] | None = None,
 ) -> None:
     """Keep the user's model spend as totals with no user in them (#71), shred the user's
-    keys, then delete the user; foreign keys cascade to their rows."""
+    keys, then delete the user; foreign keys cascade to their rows. `owed` is the person's
+    user id and session id at the sign-in provider: recorded in the same transaction as what
+    is still to be deleted there, so a process that ends before that work is queued does not
+    leave it undone for good (`owed_identity_deletions`)."""
     async with user_session(sessions, user_id) as session:
         await roll_up_spend(session, user_id)
         await keyring.shred(session, user_id)
         await session.execute(delete(User).where(User.id == user_id))
+        if owed is not None:
+            subject, session_id = owed
+            await session.execute(
+                pg_insert(IdentityDeletionOwed)
+                .values(subject=subject, session_id=session_id)
+                .on_conflict_do_nothing()
+            )
     from pa_sakha_core.memory.retrieve import CACHE  # memory imports the db layer
 
     CACHE.drop(user_id)
+
+
+async def owed_identity_deletions(
+    sessions: async_sessionmaker[AsyncSession],
+) -> list[tuple[str, str]]:
+    """Provider user id and session id of each deleted account whose deletion at the sign-in
+    provider is not queued yet, oldest first."""
+    async with sessions() as session:
+        rows = await session.execute(
+            select(IdentityDeletionOwed.subject, IdentityDeletionOwed.session_id).order_by(
+                IdentityDeletionOwed.created_at
+            )
+        )
+        return [(subject, session_id) for subject, session_id in rows]
+
+
+async def identity_deletion_queued(
+    sessions: async_sessionmaker[AsyncSession], subject: str
+) -> None:
+    """The work is queued: it is no longer owed."""
+    async with sessions.begin() as session:
+        await session.execute(
+            delete(IdentityDeletionOwed).where(IdentityDeletionOwed.subject == subject)
+        )
 
 
 async def roll_up_spend(session: AsyncSession, user_id: UUID) -> None:

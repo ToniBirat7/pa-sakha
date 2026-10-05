@@ -15,7 +15,7 @@ from pa_sakha_api.deps import (
     PrincipalDep,
     SessionsDep,
 )
-from pa_sakha_core.db.accounts import confirm_adult, delete_account
+from pa_sakha_core.db.accounts import confirm_adult, delete_account, identity_deletion_queued
 from pa_sakha_core.db.keyring import rotations
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import MAX_DAYS, grant, revoke, sharing
@@ -44,13 +44,17 @@ async def delete_me(
     """Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.
 
     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
-    the queued workflow retries until WorkOS confirms (#65).
+    the queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be
+    asked is written with the deletion itself, so a sweep queues it when this request ends
+    before it could (report 29, L5).
     """
-    await delete_account(sessions, keyring, principal.user_id)
+    owed = (principal.subject, principal.session_id)
+    await delete_account(sessions, keyring, principal.user_id, owed=owed)
     try:  # unreadable already; now gone from disk too
         await asyncio.to_thread(blobs.delete_user, principal.user_id)
     finally:  # whatever the disk says: a second try would find no account to act for
         await workflows.enqueue_workos_deletion(principal.subject, principal.session_id)
+        await identity_deletion_queued(sessions, principal.subject)
 
 
 class RotationOut(BaseModel):

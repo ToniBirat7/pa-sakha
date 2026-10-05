@@ -150,10 +150,12 @@ async def test_delete_account_removes_user_keys_and_events(
             assert count == 0, table
 
 
-# Tables that hold no per-person rows (counts and provider health) or are Alembic's own.
+# Tables that hold no per-person rows (counts and provider health), what is still owed at
+# the sign-in provider for someone already deleted, or are Alembic's own.
 SHARED_TABLES = {
     "alembic_version",
     "crisis_activations_daily",
+    "identity_deletions_owed",
     "pilot_crisis_daily",
     "provider_attempts",
     "usage_daily_global",

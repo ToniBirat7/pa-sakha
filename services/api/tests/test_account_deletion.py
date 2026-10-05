@@ -10,6 +10,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
@@ -26,7 +27,7 @@ from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
-from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.accounts import find_identity, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.settings import Settings
@@ -199,3 +200,33 @@ async def test_deleting_the_account_removes_its_files_and_a_failing_disk_does_no
     with pytest.raises(OSError, match="read-only"):
         await deleting.client.delete("/v1/me", headers=headers)
     await _until(lambda: "user_leaving_on_a_bad_disk" in deleting.workos.deleted)
+
+
+async def test_a_deletion_that_ends_before_workos_is_queued_is_finished_by_the_sweep(
+    deleting: Api, sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Report 29, L5: our data was gone and the request ended before the WorkOS deletion was
+    queued, so the WorkOS user stayed for good: no account was left to ask again."""
+    headers = await deleting.adult("user_leaving_as_the_process_ends")
+    queue = workflows.enqueue_workos_deletion
+
+    async def ends(subject: str, session_id: str) -> None:
+        raise asyncio.CancelledError  # the process ends here
+
+    monkeypatch.setattr(workflows, "enqueue_workos_deletion", ends)
+    with pytest.raises(asyncio.CancelledError):
+        await deleting.client.delete("/v1/me", headers=headers)
+    assert (await deleting.client.get("/v1/me", headers=headers)).status_code == 401  # gone here
+    assert await owed_identity_deletions(sessions) == [
+        ("user_leaving_as_the_process_ends", "session_user_leaving_as_the_process_ends")
+    ]
+    assert "user_leaving_as_the_process_ends" not in deleting.workos.deleted
+
+    monkeypatch.setattr(workflows, "enqueue_workos_deletion", queue)  # the next process
+    await workflows.owed_deletions(datetime.now(UTC), None)
+    await _until(lambda: "user_leaving_as_the_process_ends" in deleting.workos.deleted)
+    assert await owed_identity_deletions(sessions) == []
+    # A deletion that queued its own work leaves nothing owed.
+    headers = await deleting.adult("user_leaving_in_order")
+    assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert await owed_identity_deletions(sessions) == []

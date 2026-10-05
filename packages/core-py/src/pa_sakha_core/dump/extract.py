@@ -7,8 +7,6 @@ facts go through the memory write gate at `inferred` trust. Items, facts and the
 record are written in one transaction, so a retry either finds the record or starts clean.
 """
 
-import asyncio
-import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -52,12 +50,9 @@ from pa_sakha_core.memory.store import Sealer, remember, resolve_entity, written
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal
 
-log = logging.getLogger(__name__)
-
 EXTRACT_TIER = "fast"
 # Held (no route, no key, budget, busy) and failed extractions run again; the rest are final.
 REPLAYABLE: tuple[ExtractionStatus, ...] = ("held", "failed")
-PROPOSE_PAUSES = (0.5, 2.0)  # seconds before the second and third try at a goal card
 MAX_FAILED_ATTEMPTS = 3
 RETRY_FAILED_AFTER = timedelta(minutes=10)
 # Every model rate limited or overloaded: a daily token cap can take hours to free up, so a
@@ -380,8 +375,10 @@ async def extract_event(
             counts, goals = await _apply(
                 session, keyring, user_id, event_id, text, zone, run.output, open_items
             )
+        # In this transaction: proposed after it, the goals of a capture were lost when the
+        # process ended in between, since nothing sorts a finished capture again (L4).
+        await propose_goals(session, sessions, keyring, user_id, timezone, goals)
         await _write(session, user_id, event_id, "done", None, timezone, counts)
-    await propose_goals(sessions, keyring, user_id, timezone, goals)
     return Result("done", None, counts)
 
 
@@ -630,11 +627,12 @@ def proposable(goals: list[GoalOut]) -> list[GoalOut]:
 
 
 async def propose_goals(
-    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID,
-    timezone: str, goals: list[GoalOut],
+    db: AsyncSession, sessions: async_sessionmaker[AsyncSession], keyring: Keyring,
+    user_id: UUID, timezone: str, goals: list[GoalOut],
 ) -> None:  # fmt: skip
-    """Each goal the dump states becomes an approval card; it joins the hierarchy only when
-    the person approves it (ADR 0024)."""
+    """Each goal the dump states becomes an approval card, written in `db`, the transaction
+    that stores the capture as sorted; it joins the hierarchy only when the person approves
+    it (ADR 0024)."""
     goals = proposable(goals)
     if not goals:
         return
@@ -649,16 +647,9 @@ async def propose_goals(
     )
     for goal in goals:
         args = {"kind": "goal", "title": goal.title, "why": goal.why, "target": goal.target}
-        # The dump is already stored as sorted, so nothing runs this again: a fault here
-        # lost the goal without a word (report 29, L4). Each card is tried three times.
-        for pause in (*PROPOSE_PAUSES, None):
-            try:
-                await guard.propose(
-                    "add_goal", {k: v for k, v in args.items() if v}, "a goal from your brain dump"
-                )
-                break
-            except Exception as exc:
-                if pause is None:
-                    log.error("a goal from a dump was not proposed: %s", type(exc).__name__)
-                else:
-                    await asyncio.sleep(pause)
+        await guard.propose(
+            "add_goal",
+            {k: v for k, v in args.items() if v},
+            "a goal from your brain dump",
+            db=db,
+        )

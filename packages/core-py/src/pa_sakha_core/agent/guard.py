@@ -7,7 +7,8 @@ runs. Every call, whatever its outcome, leaves an audit row.
 
 import dataclasses
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -113,24 +114,40 @@ class Guard:
             self.session = dataclasses.replace(self.session, tainted=True)
         return Outcome("executed", decision.reason, result)
 
-    async def propose(self, name: str, args: dict[str, Any], reason: str) -> Outcome:
+    async def propose(
+        self, name: str, args: dict[str, Any], reason: str, *, db: AsyncSession | None = None
+    ) -> Outcome:
         """Sakha's own suggestion, such as a goal read from the user's dump: it never runs by
-        itself and waits for the person, whatever the policy would allow (ADR 0024)."""
+        itself and waits for the person, whatever the policy would allow (ADR 0024). With
+        `db` (this user's open `user_session`) the card and its audit row are written in
+        that transaction, so they are kept or lost together with what it came from."""
         tool = self.tools.get(name)
         call = Call(name, args, dict.fromkeys(args, "user"))
         if tool is None:
-            return await self._finish(call, Decision("deny", "no such tool"), "denied", None)
+            return await self._finish(call, Decision("deny", "no such tool"), "denied", None, db)
         try:
             tool.args.model_validate(args)
         except ValidationError:
-            return await self._finish(call, Decision("deny", "invalid arguments"), "denied", None)
+            denied = Decision("deny", "invalid arguments")
+            return await self._finish(call, denied, "denied", None, db)
         decision = Decision("approve", reason)
-        approval_id = await self._request_approval(tool, call, decision)
-        return await self._finish(call, decision, "pending", approval_id)
+        approval_id = await self._request_approval(tool, call, decision, db)
+        return await self._finish(call, decision, "pending", approval_id, db)
 
-    async def _request_approval(self, tool: Tool[Any], call: Call, decision: Decision) -> UUID:
+    @asynccontextmanager
+    async def _writing(self, db: AsyncSession | None) -> AsyncGenerator[AsyncSession]:
+        """The caller's open transaction when one was given, else one of its own."""
+        if db is not None:
+            yield db
+            return
+        async with user_session(self._sessions, self._user_id) as own:
+            yield own
+
+    async def _request_approval(
+        self, tool: Tool[Any], call: Call, decision: Decision, into: AsyncSession | None = None
+    ) -> UUID:
         approval_id = uuid7()
-        async with user_session(self._sessions, self._user_id) as db:
+        async with self._writing(into) as db:
             content = CallContent(
                 args=dict(call.args),
                 provenance=dict(call.provenance),
@@ -153,10 +170,15 @@ class Guard:
         return approval_id
 
     async def _finish(
-        self, call: Call, decision: Decision, outcome: AuditOutcome, approval_id: UUID | None
+        self,
+        call: Call,
+        decision: Decision,
+        outcome: AuditOutcome,
+        approval_id: UUID | None,
+        into: AsyncSession | None = None,
     ) -> Outcome:
         tool = self.tools.get(call.tool)
-        async with user_session(self._sessions, self._user_id) as db:
+        async with self._writing(into) as db:
             await audit(db, self._keyring, self._user_id, call, decision, outcome,
                         tier=tool.tier if tool else "unknown", approver="policy",
                         model=self._model, approval_id=approval_id)  # fmt: skip

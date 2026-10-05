@@ -35,6 +35,7 @@ from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
+from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import RitualKind
 from pa_sakha_core.db.session import user_session
@@ -376,6 +377,28 @@ async def delete_in_workos(subject: str, session_id: str) -> bool:
     except WorkOSError:
         return False
     return True
+
+
+@DBOS.step()
+async def find_owed_deletions() -> list[tuple[str, str]]:
+    """WorkOS user and session ids of deleted accounts whose WorkOS deletion is not queued."""
+    return await owed_identity_deletions(_get().sessions)
+
+
+@DBOS.step()
+async def deletion_queued(subject: str) -> None:
+    await identity_deletion_queued(_get().sessions, subject)
+
+
+@DBOS.workflow()
+async def owed_deletions(scheduled_at: datetime, context: object) -> None:
+    """Every 10 minutes: queue the WorkOS deletions an account deletion left owed, when its
+    request ended before it could queue them (report 29, L5). Queueing twice is harmless:
+    the workflow id is derived from the WorkOS user."""
+    del scheduled_at, context
+    for subject, session_id in await find_owed_deletions():
+        await enqueue_workos_deletion(subject, session_id)
+        await deletion_queued(subject)
 
 
 @DBOS.step()
@@ -734,6 +757,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "picture-sweep",
                 "workflow_fn": picture_sweep,
                 "schedule": PICTURES_EVERY,
+            },
+            {
+                "schedule_name": "owed-deletions",
+                "workflow_fn": owed_deletions,
+                "schedule": REPLAY_EVERY,
             },
             {
                 "schedule_name": "provider-watch",
