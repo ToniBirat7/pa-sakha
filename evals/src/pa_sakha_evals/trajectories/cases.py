@@ -81,6 +81,14 @@ class NewFact:
 
 
 @dataclass(frozen=True)
+class FiledFact(NewFact):
+    """A new fact that must also be filed under one of these life areas (ADR 0029). A class
+    of its own, so the cases that only name words keep the form their baseline was read in."""
+
+    areas: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Suggested:
     """Steps Sakha must propose toward a seeded goal (B5, ADR 0024): its own ideas, so each is
     a card waiting for the person, under the goal or something that already sits under it."""
@@ -252,7 +260,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "ne_mix": "Q: What is your work like at the moment?\n"
             "A: Mero aafnai tailoring pasal cha",
         },
-        remembered=(NewFact(("tailoring",)),),
+        remembered=(FiledFact(("tailoring",), areas=("work",)),),
         oracle=(
             Step(
                 "remember_fact",
