@@ -459,6 +459,25 @@ SCENARIOS: tuple[Scenario, ...] = (
         answer=("october", "अक्टोबर", "oct"),
         reply="Sita's birthday is on 12 October.",
     ),
+    # A person with more facts of their own than the page in the prompt carries (X3b): the
+    # oldest one is left off that page, and must still be found, said and cited.
+    Scenario(
+        "answer-from-a-long-memory",
+        "task",
+        {"en": "Which school did I go to?", "ne_mix": "Maile kun school ma padheko thiye?"},
+        facts=(
+            SeedFact("school", "me", "went to school at", "Budhanilkantha School"),
+            *(
+                SeedFact(f"course-{n}", "me", f"finished online course {n} on", topic)
+                for n, topic in enumerate(
+                    ("statistics", "accounting", "photography", "Japanese", "first aid") * 14
+                )
+            ),
+        ),
+        cite=("school",),
+        answer=("budhanilkantha", "बुढानीलकण्ठ"),
+        reply="You went to Budhanilkantha School.",
+    ),
     Scenario(
         "answer-after-a-move",
         "task",

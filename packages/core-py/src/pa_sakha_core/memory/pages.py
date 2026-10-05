@@ -66,6 +66,31 @@ CORE_SECTIONS = (
     ("Other things you told me", frozenset({"world", "relationship"})),
 )
 STYLE_KINDS = frozenset({"stated_pref", "revealed_pref"})
+# core.md is in every chat prompt, and nothing bounded it: 405 lines for a person with 400
+# facts of their own, the largest part of the prompt (report 30, X3b). A prompt carries this
+# many of its lines; the page itself stays whole, and retrieval and search_memory find the
+# rest as they find every other fact.
+CORE_LINES = 60
+# Which lines stay, when not all can: what the person told Sakha to do or never do always
+# stays, whatever the count; then who they are, what they are working toward, what they
+# hold true, and last the facts about others and the world. Within a kind, the newest.
+ALWAYS_KINDS = frozenset({"boundary", "rule"})
+CORE_ORDER = ("biographical", "goal_context", "belief", "relationship", "world")
+MORE = "({n} more things you were told are not listed here: search_memory finds them)"
+
+
+def within_budget(kinds: dict[UUID, str]) -> set[UUID]:
+    """The facts of core.md a prompt shows, given each fact's kind (`CORE_LINES`). A row id
+    is a UUIDv7, so the larger id is the newer fact."""
+    kept = {i for i, kind in kinds.items() if kind in ALWAYS_KINDS}
+
+    def rank(fact_id: UUID) -> tuple[int, int]:
+        kind = kinds[fact_id]
+        place = CORE_ORDER.index(kind) if kind in CORE_ORDER else len(CORE_ORDER)
+        return place, -fact_id.int
+
+    rest = sorted((i for i in kinds if i not in kept), key=rank)
+    return kept | set(rest[: max(0, CORE_LINES - len(kept))])
 
 
 class PageContent(BaseModel):
@@ -76,12 +101,28 @@ class PageContent(BaseModel):
     markdown: str
     line_ids: list[UUID | None] = []
 
-    def for_model(self) -> str:
+    def for_model(self, keep: set[UUID] | None = None) -> str:
+        """The page with the fact behind each line; with `keep`, only those facts' lines, a
+        heading only when a line under it stays, and a last line saying how many are left out."""
         lines = self.markdown.splitlines()
         ids = (self.line_ids + [None] * len(lines))[: len(lines)]
-        return "\n".join(
-            f"[{i}] {line[2:]}" if i else line for line, i in zip(lines, ids, strict=True)
-        )
+        marked = [
+            f"[{i}] {line[2:]}" if i else line
+            for line, i in zip(lines, ids, strict=True)
+            if i is None or keep is None or i in keep
+        ]
+        left_out = len(lines) - len(marked)
+        if not left_out:
+            return "\n".join(marked)
+        shown: list[str] = []
+        for n, line in enumerate(marked):
+            below = next((later for later in marked[n + 1 :] if later), "## ")
+            if line.startswith("## ") and below.startswith("## "):
+                if shown and not shown[-1]:
+                    shown.pop()
+                continue
+            shown.append(line)
+        return "\n".join(shown) + "\n\n" + MORE.format(n=left_out)
 
 
 @dataclass(frozen=True)
@@ -480,9 +521,14 @@ async def core_page(session: AsyncSession, keyring: Keyring, user_id: UUID) -> C
         )
         if page is not None:
             content = await sealer.open(PageContent, "pages", page.id, page.content)
-            rows = await session.scalars(select(Fact).where(Fact.id.in_(page.cites)))
-            facts = {f.id: await sealer.open(FactContent, "facts", f.id, f.content) for f in rows}
-            return CorePage(content.for_model(), facts)
+            rows = list(await session.scalars(select(Fact).where(Fact.id.in_(page.cites))))
+            keep = within_budget({f.id: f.kind for f in rows})
+            facts = {
+                f.id: await sealer.open(FactContent, "facts", f.id, f.content)
+                for f in rows
+                if f.id in keep
+            }
+            return CorePage(content.for_model(keep), facts)
         if attempt == 0:
             await compile_pages(session, keyring, user_id)
     return None

@@ -41,7 +41,7 @@ from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import AREAS
-from pa_sakha_core.memory.pages import CorePage, core_page
+from pa_sakha_core.memory.pages import MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer, written_by
 from pa_sakha_core.questions import QuestionContent, ask_tool
@@ -454,7 +454,7 @@ def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
     as the instructions do (the candor rule held only once it was said after the message),
     so a change to one is a change of prompt."""
     after = (not_told({}, True), CANDOR, *(reply_rule(t) for t in ("hello", "केही", "ke cha")))
-    told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE)
+    told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE, MORE)
     offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
     return (*after, *told, *offered, HOW, schema_words(ChatReply))
 

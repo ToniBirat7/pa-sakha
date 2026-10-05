@@ -13,7 +13,16 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ConsolidationRun, Fact, FactKind, Page, UserSettings
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
-from pa_sakha_core.memory.pages import Compiled, compile_pages, core_page, draft_pages, read_pages
+from pa_sakha_core.memory.pages import (
+    CORE_LINES,
+    MORE,
+    Compiled,
+    compile_pages,
+    core_page,
+    draft_pages,
+    read_pages,
+    within_budget,
+)
 from pa_sakha_core.memory.store import StoredFact, correct, forget, remember
 from pa_sakha_core.rights import delete_event
 
@@ -106,6 +115,46 @@ async def test_pages_are_compiled_from_active_facts_and_cite_them(
     assert core is not None
     assert f"[{ids[0]}] name: Asha" in core.text  # the model sees which fact each line is
     assert set(core.facts) == {ids[0], ids[1]}
+
+
+async def test_the_page_in_every_prompt_has_a_budget_and_the_page_itself_stays_whole(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """core.md goes into every chat prompt and nothing bounded it: 405 lines for a person
+    with 400 facts of their own (report 30, X3b). The prompt carries `CORE_LINES` of them:
+    every rule and boundary, then who the person is, newest first, and it says how many
+    more there are. The page the person reads is not cut."""
+    told = [_candidate(SELF, f"studied topic {n}", f"course {n}") for n in range(70)]
+    told += [_candidate(SELF, f"heard that {n}", f"rumour {n}", "world") for n in range(20)]
+    rules = [_candidate(SELF, f"never {n}", f"call before {n} am", "rule") for n in range(3)]
+    goal = _candidate(SELF, "goal this month", "Finish the grant report", "goal_context")
+    user, ids = await _user(sessions, keyring, *told, *rules, goal)
+    pages = await _pages(sessions, keyring, user)
+    assert pages["core.md"].count("\n- ") == 94  # the person's page holds all of it
+    async with user_session(sessions, user) as db:
+        core = await core_page(db, keyring, user)
+    assert core is not None
+    shown = [line for line in core.text.splitlines() if line.startswith("[")]
+    assert len(shown) == len(core.facts) == CORE_LINES
+    assert all(f"never {n}: call before {n} am" in core.text for n in range(3))  # every rule
+    assert "goal this month: Finish the grant report" not in core.text  # after who they are
+    assert "studied topic 69: course 69" in core.text  # the newest of who they are
+    assert "studied topic 0: course 0" not in core.text and "rumour" not in core.text
+    assert "## Goals" not in core.text and "## Other things" not in core.text  # no bare heading
+    assert core.text.endswith(MORE.format(n=94 - CORE_LINES))
+    # Only a fact the prompt showed can be cited from the page.
+    assert set(core.facts) == {i for i in ids if f"[{i}]" in core.text}
+    # Under the budget the page reads as it always did, with nothing said about more.
+    few, _ = await _user(sessions, keyring, *ASHA)
+    async with user_session(sessions, few) as db:
+        small = await core_page(db, keyring, few)
+    assert small is not None and "more things" not in small.text and "## Goals" in small.text
+
+
+def test_rules_and_boundaries_are_never_cut_from_the_prompt() -> None:
+    kinds = {uuid7(): "rule" for _ in range(CORE_LINES + 5)} | {uuid7(): "biographical"}
+    kept = within_budget(kinds)
+    assert {kinds[i] for i in kept} == {"rule"} and len(kept) == CORE_LINES + 5
 
 
 async def test_pages_are_sealed_names_and_all(
