@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
+import pytest
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -17,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core import rituals
 from pa_sakha_core.chat import MessageContent
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
@@ -520,3 +522,17 @@ async def test_no_question_comes_with_the_plan_within_a_day_of_a_crisis(
     tomorrow = DAY + timedelta(days=1)
     assert await run_ritual(runtime, sessions, keyring, user, "morning", tomorrow, _at("+1 07:31"))
     assert await _asked_about(sessions, user) == ["work"]
+
+
+async def test_a_question_that_cannot_be_asked_does_not_cost_the_morning_its_plan(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fails(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the card could not be sealed")
+
+    monkeypatch.setattr(rituals, "ask_about_area", fails)
+    user = await _user(sessions, keyring)
+    runtime = _runtime(sessions, Planner().model)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    assert await _messages(sessions, user) == ["ritual:morning"]
+    assert await _asked_about(sessions, user) == []

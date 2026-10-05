@@ -230,3 +230,5 @@ async def test_a_deletion_that_ends_before_workos_is_queued_is_finished_by_the_s
     headers = await deleting.adult("user_leaving_in_order")
     assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
     assert await owed_identity_deletions(sessions) == []
+    # Wait for the work it queued: a test that ends first strands it in the app's shutdown.
+    await _until(lambda: "user_leaving_in_order" in deleting.workos.deleted)

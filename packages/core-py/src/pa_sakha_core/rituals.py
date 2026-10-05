@@ -454,14 +454,25 @@ async def run_ritual(
         if claimed is None:
             return None
         await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now, clean=clean)
-        # With the morning plan, one question about a part of life nobody has told Sakha of
-        # (ADR 0029 rung 1): asked, never inferred. Not within a day of a crisis, when Sakha
-        # asks nothing.
-        if kind == "morning" and not await recent_crisis(db, user_id, now):
-            await ask_about_area(
-                db, keyring, user_id, await told(db, keyring, user_id, now=now), now=now
-            )
+    if kind == "morning":
+        await _ask_with_the_plan(sessions, keyring, user_id, now)
     return ritual_id
+
+
+async def _ask_with_the_plan(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, now: datetime
+) -> None:
+    """With the morning plan, one question about a part of life nobody has told Sakha of
+    (ADR 0029 rung 1): asked, never inferred. Not within a day of a crisis, when Sakha asks
+    nothing. After the plan is stored and in a transaction of its own: a card that cannot be
+    written must not cost the morning its plan, and waits for the next morning."""
+    try:
+        async with user_session(sessions, user_id) as db:
+            if not await recent_crisis(db, user_id, now):
+                counts = await told(db, keyring, user_id, now=now)
+                await ask_about_area(db, keyring, user_id, counts, now=now)
+    except Exception as exc:
+        log.warning("the morning's question was not asked: %s", type(exc).__name__)
 
 
 async def mark_engaged(db: AsyncSession, user_id: UUID, now: datetime) -> None:

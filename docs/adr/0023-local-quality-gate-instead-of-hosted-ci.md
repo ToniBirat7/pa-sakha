@@ -24,6 +24,7 @@ Remove `.github/workflows/`; keep `dependabot.yml`, issue templates and CODEOWNE
 `tools/check.sh` is the gate:
 - By default it runs the docs, Python and TypeScript stages, the same steps the `style`, `links`, `python` and `typescript` jobs ran (about 90 seconds on the dev machine).
 - `web`, `desktop` and `stack` run the slow suites; run them when a change touches those areas, and `all` before a release.
+- `clock` (since 2026-10-05) runs the Python suite from half a minute before midnight in Kathmandu under libfaketime; run it when a test or the code under it reads "today".
 - The docs stage is `tools/docs-check/check_docs.py`, which replaces the lychee action with a standard-library checker for relative links and dashes.
 
 Changes go straight to `main` after the gate passes. Commit messages reference their issues with `Closes #N` or `Part of #N`.
