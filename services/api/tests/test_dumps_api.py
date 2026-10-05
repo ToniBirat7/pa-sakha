@@ -479,7 +479,7 @@ async def test_a_ritual_that_failed_is_made_by_a_later_sweep(
 
 
 async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(
-    dumps: DumpApi, owner_engine: AsyncEngine
+    dumps: DumpApi, owner_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A permanent key error must not hold a queue worker through three retries."""
     headers = await dumps.api.adult("user_shredded_midway")
@@ -490,6 +490,13 @@ async def test_a_ritual_for_shredded_keys_fails_at_once_without_retrying(
     async with owner_engine.begin() as connection:
         await connection.execute(text("DELETE FROM user_keys WHERE user_id = :u"), {"u": user})
     day = datetime.now(UTC).astimezone(ZoneInfo(KTM)).date().isoformat()
-    started = time.monotonic()
+    real, tries = run_ritual, 0
+
+    async def counted(*args: Any, **kwargs: Any) -> Any:
+        nonlocal tries
+        tries += 1
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(workflows, "run_ritual", counted)
     assert await make_ritual(str(user), "morning", day) is False
-    assert time.monotonic() - started < 2  # three retries would take ten seconds
+    assert tries == 1  # counted, not timed: a slow machine cannot fail or pass this for it

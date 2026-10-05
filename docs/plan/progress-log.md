@@ -71,6 +71,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 34. `python -m pa_sakha_evals.latency` after the day's changes, run while the gate was also running: warm retrieval p95 2.2 ms at 2,000 facts and 8.7 ms at 20,000; a chat turn outside the model p50 63 ms, p95 72 ms, 26.8 statements on 6 connections. That is where a turn stood before (62 ms, p95 72 ms, 27 statements), so the compiler's new lock and the reads' changes cost a turn nothing that shows.
 
+35. The rest of R6. The four tests that assert an elapsed time were read: three time the thing they are about with room of four times or more, and one timed what could be counted and now counts it. The tests that sleep a fixed time prove that nothing more happened; a slow machine can make such a test pass wrongly and cannot fail a right run, so they are weak, not flaky, and are left.
+36. Release [v0.11.0](https://github.com/ToniBirat7/pa-sakha/releases/tag/v0.11.0) is the day's second checkpoint, and the day's results are on issues #44, #113, #115, #118 and #125.
+
 ### Verified, and not
 
 13. The gate passed before each push; at the day's last one: 1,159 Python tests, 58 browser tests, 86 Android tests, 18 Rust tests and the TypeScript suites.
