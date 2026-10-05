@@ -1,9 +1,11 @@
+import io
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 from api_harness import Api
+from PIL import Image, PngImagePlugin
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
@@ -92,6 +94,58 @@ async def test_an_own_document_is_recorded_as_owed_a_sorting_with_the_upload(
     now = datetime.now(UTC)
     assert not due_for_replay(owed, now, lambda intimate: True)  # the first try has its time
     assert due_for_replay(owed, now + RETRY_QUEUED_AFTER, lambda intimate: True)
+
+
+def _photo_with_a_note(note: str) -> bytes:
+    carried = PngImagePlugin.PngInfo()
+    carried.add_text("Description", note)
+    out = io.BytesIO()
+    Image.new("RGB", (320, 200), (200, 60, 40)).save(out, "PNG", pnginfo=carried)
+    return out.getvalue()
+
+
+async def test_of_a_picture_only_the_cleaned_copy_is_kept(api: Api) -> None:
+    """A-48: what comes back is a new JPEG of the pixels, whatever the upload said it was;
+    it is someone else's words even when the person says it is theirs, and it waits unread."""
+    headers = await api.adult("user_with_a_bill_photo")
+    where = "27.7172N 85.3240E taken at home"
+    photo = _photo_with_a_note(where)
+    assert where.encode() in photo
+    sent = await api.client.post(
+        "/v1/documents",
+        headers=headers,
+        data={"timezone": KTM, "mine": "true"},
+        files={"file": ("bill.pdf", photo, "application/pdf")},  # the bytes say what it is
+    )
+    assert sent.status_code == 200, sent.text
+    body = sent.json()
+    assert (body["pages"], body["status"], body["queued"]) == (0, "no_text", False)
+    (listed,) = (await api.client.get("/v1/documents", headers=headers)).json()
+    assert (listed["mime"], listed["mine"]) == ("image/jpeg", False)
+    got = await api.client.get(f"/v1/documents/{body['id']}/file", headers=headers)
+    assert got.content[:3] == b"\xff\xd8\xff" and where.encode() not in got.content
+    assert Image.open(io.BytesIO(got.content)).size == (320, 200)
+    assert api.app is not None
+    (kept,) = _files(api.app.state.blobs.root)  # one sealed file, and it is not the upload
+    assert where.encode() not in kept.read_bytes()
+
+
+async def test_a_picture_that_is_not_one_is_refused_with_the_reason(api: Api) -> None:
+    headers = await api.adult("user_with_a_drawing")
+    for name, data, mime, reason in (
+        ("drawing.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml", "JPEG"),
+        ("photo.heic", b"\x00\x00\x00\x18ftypheic", "image/heic", "JPEG"),
+        ("cut.jpg", _photo_with_a_note("x")[:60], "image/jpeg", "could not be read"),
+    ):
+        sent = await api.client.post(
+            "/v1/documents",
+            headers=headers,
+            data={"timezone": KTM},
+            files={"file": (name, data, mime)},
+        )
+        assert sent.status_code == 415 and reason in sent.json()["detail"], sent.text
+    assert (await api.client.get("/v1/documents", headers=headers)).json() == []
+    assert api.app is not None and _files(api.app.state.blobs.root) == []
 
 
 async def test_a_type_v1_cannot_read_is_refused(api: Api) -> None:

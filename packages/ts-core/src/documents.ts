@@ -1,12 +1,22 @@
 import type { ApiClient, Schemas } from './api'
 
-/** The file types v1 reads (ADR 0025): PDFs with a text layer, Word, plain text, Markdown. */
-export const DOCUMENT_TYPES = '.pdf,.docx,.txt,.md,application/pdf,text/plain,text/markdown'
+/** The file types v1 takes (ADR 0025): PDFs with a text layer, Word, plain text, Markdown,
+ * and pictures, which are kept as a cleaned copy and not read yet (A-48). */
+export const DOCUMENT_TYPES =
+  '.pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.webp,application/pdf,text/plain,text/markdown,image/jpeg,image/png,image/webp'
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 /** The same types for a phone's file picker. */
-export const DOCUMENT_MIME_TYPES = ['application/pdf', DOCX, 'text/plain', 'text/markdown']
+export const DOCUMENT_MIME_TYPES = [
+  'application/pdf',
+  DOCX,
+  'text/plain',
+  'text/markdown',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]
 
 /** A file as a phone hands it over: where it is on the device, not its bytes. */
 export type DeviceFile = { uri: string; name: string; type: string }

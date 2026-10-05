@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core import pdftext, webpage
+from pa_sakha_core import pdftext, picture, webpage
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -48,6 +48,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 TEXT = ("text/plain", "text/markdown")
 HTML = "text/html"
 ACCEPTED = (PDF, DOCX, HTML, *TEXT)
+NOT_TAKEN = "PDF, Word, plain text, Markdown or a picture (JPEG, PNG, WebP) for now"
 
 
 class DocumentError(ValueError):
@@ -133,6 +134,7 @@ class Reading:
     pages: list[Page]
     status: str  # extracted, no_text (a scan: waits for the vision tier) or failed
     hidden: int  # characters left out, across the pages
+    cleaned: bytes | None = None  # a picture's cleaned copy: the only bytes of it that are kept
 
     @property
     def title(self) -> str:
@@ -217,7 +219,7 @@ def extract(mime: str, data: bytes) -> list[Page]:
         return [Page(1, text, hidden, title)]
     if mime in TEXT:
         return [Page(1, data.decode("utf-8", errors="replace"))]
-    raise DocumentError("PDF, Word, plain text or Markdown for now")
+    raise DocumentError(NOT_TAKEN)
 
 
 def read_file(mime: str, data: bytes) -> Reading:
@@ -226,8 +228,15 @@ def read_file(mime: str, data: bytes) -> Reading:
     cost too much to read, comes back as failed and is kept without text rather than lost."""
     if len(data) > MAX_BYTES:
         raise DocumentError(f"files up to {MAX_BYTES // (1024 * 1024)} MB for now")
+    if picture.kind(data) is not None or mime.startswith("image/"):
+        # The bytes say what it is, not the upload. No reader for pictures yet (B6): the
+        # cleaned copy is kept and waits, as a scanned PDF does.
+        try:
+            return Reading([], "no_text", 0, picture.clean_safely(data))
+        except picture.PictureError as exc:
+            raise DocumentError(str(exc)) from None
     if mime not in ACCEPTED:
-        raise DocumentError("PDF, Word, plain text or Markdown for now")
+        raise DocumentError(NOT_TAKEN)
     try:
         pages = extract(mime, data)
     except DocumentError:
@@ -292,6 +301,10 @@ async def store_document(
     session does not wait for it; without one the file is read here. Raises DocumentError
     before anything is stored."""
     reading = reading or await read_document(mime, data)
+    if reading.cleaned is not None:
+        # Of a picture only the cleaned copy is kept (A-48), and what it shows is treated as
+        # someone else's words whoever took it: a bill, a notice, a screen.
+        data, mime, mine = reading.cleaned, picture.CLEANED, False
     attachment_id = uuid7()
     version, dek = await keyring.current(session, user_id)
     sealed = seal(dek, version, data, aad=field_aad(user_id, "attachments", "blob", attachment_id))
