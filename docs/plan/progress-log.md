@@ -48,7 +48,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ### Verified, and not
 
-13. The gate passed before each push: 1,141 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
+13. The gate passed before each push: 1,145 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed latency read on rested keys, with nothing else run in that hour; three trials of anything (A-31).
 16. The reader, the registry tier and the web changes were pushed before the second trial ended. None of them changes what a trajectories turn's model is shown, and the reader has its own measurement (item 7); the trial that then finished shows no regression of its own.
