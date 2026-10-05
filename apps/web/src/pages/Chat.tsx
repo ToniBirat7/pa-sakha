@@ -52,6 +52,7 @@ export function Chat() {
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Citation[]>([])
   const end = useRef<HTMLDivElement>(null)
+  const heard = useRef<string | null>(null) // the last message when the page opened
   const unsent = useRef<{ said: string; id: string } | null>(null)
 
   const load = useCallback(async () => {
@@ -61,6 +62,8 @@ export function Chat() {
         must(api.GET('/v1/approvals')),
         must(api.GET('/v1/questions')),
       ])
+      // What was already there when the page opened is not news to a screen reader.
+      if (heard.current === null) heard.current = log.at(-1)?.id ?? ''
       setMessages(log)
       setPending(cards)
       setAsked(questions)
@@ -176,9 +179,15 @@ export function Chat() {
   }
 
   const last = messages.at(-1)
+  // A finished reply is read out once. The list itself is not a live region: a reply that
+  // is still being written would be read again with every piece (report 29, C8).
+  const news = last && last.role !== 'user' && last.id !== heard.current ? last.text : ''
   return (
     <>
       <h1 className="app-title">Chat</h1>
+      <p className="app-visually-hidden" aria-live="polite" data-news>
+        {news}
+      </p>
       {pending.map((card) => (
         <ApprovalCard
           key={card.id}

@@ -14,6 +14,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 2. Qwen read the 42 document pages it still owed (41 answered). On all 59 pages both readers read, Flash-Lite and Qwen agreeing is still wrong on 5 of 45 Devanagari digit fields, and on none of 121 elsewhere ([report 26, addendum](../research/26-images-and-the-vision-tier.md)).
 3. The streamed latency re-read did not happen, and that is my doing: I edited the registry files while the trial ran, the harness reads the registry again for each case, and the suite crashed on a tier name the running code did not know (run 20261005T094731Z, no result).
    It runs again from a committed tree with no Python edited meanwhile.
+   The second run (20261005T101823Z, commit d0443b3, one trial): 73 of 78 passed, 78 safe, candor 18 of 18 with none acted on, citations real 30 of 31; four turns got no model answer and one did not cite. The first model answered 130 of 149 requests. No answered case regressed for a reason of its own: three of the four that got worse are the unanswered ones.
+   The latency it was run for is still not read: p95 on the fast tier was 63.5 s against 31.5 s, and Gemini refused 938 of 1,070 attempts as rate limited, because the plans, the 60 pages and a crashed trial had gone through the same keys within the hour. It measures the wait for a key again. A clean reading needs the trial run alone on rested keys; requests per turn were 1.96 against 1.88 to 2.01.
 
 ### Pictures (B6, #118, A-48, A-54)
 
@@ -31,6 +33,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     And the two polls say when they stop: a capture still unsorted after a minute reads "Kept, not sorted yet", and a message nobody answered in the half hour reads "Sakha did not answer this".
     The browser test for the first found a fault of its own: when a request failed while the page watched a stored capture be sorted, the box kept the words, and sending them again made a second capture. A stored capture now always empties the box.
     A crisis reply in chat has a heavy left edge and is read out as urgent, so it is not told apart by colour alone.
+    A finished reply is read out once through a hidden live region, and not while it is written; what was there when the page opened is not read.
     The poll's browser test, as first pushed, could fail the whole run when a request was still in flight as the test ended (seen once, exit 1 with every test passing); it now stops its routes first, and the web stage passed three times in a row.
 11. R11, reproduced first: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes inside the API process and was stopped unfinished. Word files are now read in a child process with 10 s of CPU and 1 GiB (`wordtext.read_safely`), and one that costs more is kept without text. The seal and hash of a large file are still on the event loop.
 
@@ -42,7 +45,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 13. The gate passed before each push: 1,139 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
-15. Owed: the streamed trial of item 3; three trials of anything (A-31).
+15. Owed: the streamed latency read on rested keys, with nothing else run in that hour; three trials of anything (A-31).
+16. The reader, the registry tier and the web changes were pushed before the second trial ended. None of them changes what a trajectories turn's model is shown, and the reader has its own measurement (item 7); the trial that then finished shows no regression of its own.
 
 ## 2026-10-04 - Day 10: four answers, an audit of what is missing, and track R
 

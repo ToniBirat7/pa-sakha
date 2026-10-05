@@ -173,6 +173,17 @@ test('Enter that picks a word while composing does not send, and a page says its
   const log = page.getByRole('list', { name: 'Conversation' })
   await expect(log.locator('p[lang="und-Deva"]', { hasText: 'नमस्ते' })).toBeVisible()
   expect(sent).toBe(1)
+
+  // The finished reply is read out once, and what was there on arrival is not.
+  const news = page.locator('[data-news]')
+  await expect(news).toHaveAttribute('aria-live', 'polite')
+  await expect(news).not.toBeEmpty()
+  await expect(news).toHaveText(
+    await log.getByRole('listitem').last().locator('p').last().innerText(),
+  )
+  await page.reload()
+  await expect(log.getByRole('listitem').first()).toBeVisible()
+  await expect(news).toBeEmpty()
 })
 
 test('a capture still unsorted after a minute stops saying "Sorting", and is not sent twice', async ({
