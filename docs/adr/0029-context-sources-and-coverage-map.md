@@ -34,7 +34,7 @@ Option 3, in this order (report 17 section 6):
 | Rung | Source | State |
 |---|---|---|
 | 0 | Conversation, dumps, rituals | Built |
-| 1 | Guided questions per life area, each answer shown back before it is kept ([ADR 0028](0028-questions-instead-of-guesses.md)) | Question cards built; the life-area questions are next |
+| 1 | Guided questions per life area, each answer shown back before it is kept ([ADR 0028](0028-questions-instead-of-guesses.md)) | Built: one card with the morning plan, about one empty area (2026-10-05) |
 | 2 | One item at a time: share, upload, link, screenshot (ADR 0025) | Text, PDF, Word, links built; images wait for the vision tier |
 | 3 | Google Calendar, read, our own OAuth client | Built against the fake; live needs verification (#19) |
 | 4 | Guided imports of the person's own exports: CV and LinkedIn first, then YouTube and search activity from Takeout | Next after rung 1 |
@@ -68,7 +68,14 @@ It is best effort: with no model free the facts wait for the next capture.
 The label was first tried as a field of the extraction call and taken out; a later trial showed no cost a single run can see (0.913 without it, 0.90 with), so it stays out for the schema reasons in [report 22 section 2.2](../research/22-life-areas-and-extraction-schema.md), not for precision.
 First measurement of the filing (`gate --suite areas`, 144 synthetic facts written by one labeller, one trial): 137 right, 0.97 in English and 0.93 in romanised Nepali.
 Whether nine is the right list is the founder's ([open questions](../plan/open-questions.md) Q-45).
-The planner does not get the map in its prompt yet; chat reads it through the tool.
+The planner does not get the map in its prompt; chat reads it through the tool.
+The morning plan's model call only picks among the person's real items, so the map has nothing to change there.
+Since 2026-10-05 the morning plan brings at most one question card about a life area memory holds nothing about (`questions.ask_about_area`).
+The question and its answers are written in code and the area is picked by code: work, home, relationships, learning, interests, in that order.
+Health, money and faith are never asked about by a card, since a fact of those kinds is not kept from one tap ([A-39](../plan/open-questions.md)).
+Nothing is asked while a fact is unfiled, while three cards wait, about an area answered or skipped before, within thirty days of a card that ran out unseen, or within a day of a crisis.
+The cards are in English only.
+Whether the turn the answer starts keeps the fact under its area has a case in the trajectories suite and no live reading yet.
 Chat is also told, in one sentence after the person's message, which life areas memory holds no fact about (`chat.not_told`, counts only): without it a request that leaned on an empty area cost three lookups before Sakha said so, and with it one or two requests a turn (26 requests over the eight gap cases before, 8 and 15 on two runs after, single runs).
 The sentence is left out while any of the person's facts is not yet filed under an area.
 The trajectories suite has the first "does not assume" cases: four requests that lean on an area a new user never spoke about, where asking or saying so passes and a made-up figure fails.

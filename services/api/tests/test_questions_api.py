@@ -1,4 +1,7 @@
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx2
 from api_harness import Api
@@ -11,9 +14,14 @@ from pa_sakha_core.agent.tools import user_tools
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import MissingApiKeyError, Router
+from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import remember
 from pa_sakha_core.questions import ask_tool
+from pa_sakha_core.rituals import run_ritual
+from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"
@@ -107,3 +115,34 @@ async def test_the_inbox_lists_everything_that_waits_for_the_person(
     ]
     stranger = await api.adult("user_not_inbox")
     assert (await api.client.get("/v1/inbox", headers=stranger)).json() == empty
+
+
+def _no_model(endpoint: Endpoint) -> Any:
+    raise MissingApiKeyError(endpoint.provider)
+
+
+async def test_the_morning_plan_asks_about_a_part_of_life_nobody_spoke_of(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_morning_card")
+    body = {"timezone": KTM}
+    assert (await api.client.put("/v1/me/settings", headers=headers, json=body)).status_code == 200
+    user = await find_identity(sessions, PROVIDER, "user_morning_card")
+    assert user is not None
+    today = datetime.now(UTC).astimezone(ZoneInfo(KTM)).date()
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _no_model), sessions)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", today)
+
+    (card,) = (await api.client.get("/v1/questions", headers=headers)).json()
+    assert (card["header"], card["tainted"]) == ("Your work", False)
+    inbox = (await api.client.get("/v1/inbox", headers=headers)).json()
+    assert [q["id"] for q in inbox["questions"]] == [card["id"]]
+    answer = {"answers": [{"id": card["id"], "chosen": [card["options"][1]]}], "timezone": KTM}
+    done = await api.client.post("/v1/questions/answers", headers=headers, json=answer)
+    assert done.status_code == 200, done.text
+    # The answer is the person's next message, so the turn it starts is what keeps it.
+    messages = (await api.client.get("/v1/chat", headers=headers)).json()
+    (said,) = [m["text"] for m in messages if m["role"] == "user"]
+    assert said == f"Q: {card['question']}\nA: My own business or shop"
+    assert (await api.client.get("/v1/questions", headers=headers)).json() == []

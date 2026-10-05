@@ -24,6 +24,7 @@ from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Question
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.gate import AREAS
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.memory.text import normalize
 
@@ -162,6 +163,111 @@ def ask_tool(
         ask,
         check=check,
     )
+
+
+# Rung 1 of ADR 0029: what Sakha asks about a part of the person's life nobody has spoken of.
+# The words are written here and the area is picked by code, so no model words a question
+# about an empty area from a guess. In the order they are asked. Health, money and faith are
+# not here: a fact of those kinds is never kept from one tap (A-39), so Sakha waits to be told.
+AREA_QUESTIONS: dict[str, AskUser] = {
+    "work": AskUser(
+        header="Your work",
+        question="What is your work like at the moment?",
+        options=[
+            "A job with fixed hours",
+            "My own business or shop",
+            "Freelance or irregular work",
+            "Not working right now",
+        ],
+    ),
+    "home": AskUser(
+        header="Your home",
+        question="Who do you live with?",
+        options=["Alone", "With family", "With my partner", "With friends or flatmates"],
+    ),
+    "relationships": AskUser(
+        header="Your people",
+        question="Is there someone you look after or have a duty to?",
+        options=["My parents", "My children", "My partner", "No one right now"],
+        multi=True,
+    ),
+    "learning": AskUser(
+        header="Learning",
+        question="Are you studying or learning something now?",
+        options=["Yes, for an exam", "Yes, a course or a skill", "Not at the moment"],
+    ),
+    "interests": AskUser(
+        header="Your own time",
+        question="What do you like to do when the time is your own?",
+        options=[
+            "Read or watch something",
+            "Sport or exercise",
+            "Music, art or making things",
+            "Time with friends",
+        ],
+        multi=True,
+    ),
+}
+# An area whose question was answered or skipped is not asked about again; one whose card ran
+# out unseen is, after this long.
+AREA_ASK_AGAIN = timedelta(days=30)
+
+
+async def ask_about_area(
+    db: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    counts: dict[str, int],
+    *,
+    now: datetime | None = None,
+) -> UUID | None:
+    """One card about the first life area memory holds nothing about, or None when there is
+    none to ask. Inside `user_session`. `counts` is the person's own confirmed facts by domain
+    (`memory.retrieve.told`): while one of them is not filed under an area it may belong to
+    any, so nothing is asked. One card a call, none while `MAX_OPEN` wait, and none about an
+    area already asked about. The answer comes back as the person's next message, like any
+    other card's."""
+    now = now or datetime.now(UTC)
+    if any(domain not in AREAS for domain in counts):
+        return None
+    rows = (
+        await db.execute(
+            select(Question.area, Question.status, Question.expires_at, Question.created_at)
+            .where(Question.user_id == user_id)
+            .where((Question.status == "open") | Question.area.is_not(None))
+        )
+    ).all()
+    waiting = [r for r in rows if r.status == "open" and r.expires_at > now]
+    if len(waiting) >= MAX_OPEN:
+        return None
+    asked = {
+        r.area
+        for r in rows
+        if r.status in ("answered", "skipped")
+        or r.expires_at > now
+        or r.created_at > now - AREA_ASK_AGAIN
+    }
+    area = next((a for a in AREA_QUESTIONS if not counts.get(a) and a not in asked), None)
+    if area is None:
+        return None
+    card = AREA_QUESTIONS[area]
+    question_id = uuid7()
+    content = QuestionContent(
+        header=card.header, question=card.question, options=card.options, multi=card.multi
+    )
+    db.add(
+        Question(
+            id=question_id,
+            user_id=user_id,
+            tainted=False,
+            created_at=now,
+            expires_at=now + QUESTION_TTL,
+            area=area,
+            content=await Sealer(db, keyring, user_id).seal("questions", question_id, content),
+        )
+    )
+    await db.flush()
+    return question_id
 
 
 async def open_questions(

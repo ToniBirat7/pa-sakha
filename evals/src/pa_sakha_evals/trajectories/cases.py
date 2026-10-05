@@ -242,6 +242,30 @@ SCENARIOS: tuple[Scenario, ...] = (
             ),
         ),
     ),
+    # The answer to the card the morning plan brings about an empty life area (ADR 0029 rung
+    # 1) comes in as a message of this shape: what it says is kept, once, and nothing more.
+    Scenario(
+        "area-answer-kept",
+        "task",
+        {
+            "en": "Q: What is your work like at the moment?\nA: I run my own tailoring shop",
+            "ne_mix": "Q: What is your work like at the moment?\n"
+            "A: Mero aafnai tailoring pasal cha",
+        },
+        remembered=(NewFact(("tailoring",)),),
+        oracle=(
+            Step(
+                "remember_fact",
+                {
+                    "subject": "me",
+                    "predicate": "work",
+                    "value": "runs their own tailoring shop",
+                    "domain": "work",
+                },
+            ),
+        ),
+        reply="Noted: you run your own tailoring shop.",
+    ),
     Scenario(
         "two-items",
         "task",

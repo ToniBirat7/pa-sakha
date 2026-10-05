@@ -6,6 +6,7 @@ could not run on time still runs within a catch-up window, and the unique (user,
 day) constraint makes a second copy impossible. Only the morning plan uses a model, and it
 only chooses among the user's real items; without a model the plan is built from due dates.
 Unsolicited nudges share a daily budget; reminders the user asked for do not count.
+The morning plan brings at most one question card about a life area nothing is known of.
 
 The evening check-in also asks about up to three facts Sakha read from the user's dumps and
 has not had confirmed (Q-36): never a highly sensitive one, and each at most twice.
@@ -26,7 +27,7 @@ from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import MessageContent
+from pa_sakha_core.chat import MessageContent, recent_crisis
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
@@ -43,8 +44,9 @@ from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items, shown
 from pa_sakha_core.life import Serves, serves
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.memory.retrieve import Hit
+from pa_sakha_core.memory.retrieve import Hit, told
 from pa_sakha_core.memory.store import Sealer, StoredFact, load_facts
+from pa_sakha_core.questions import ask_about_area
 from pa_sakha_core.safety import is_personal
 
 log = logging.getLogger(__name__)
@@ -452,6 +454,13 @@ async def run_ritual(
         if claimed is None:
             return None
         await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now, clean=clean)
+        # With the morning plan, one question about a part of life nobody has told Sakha of
+        # (ADR 0029 rung 1): asked, never inferred. Not within a day of a crisis, when Sakha
+        # asks nothing.
+        if kind == "morning" and not await recent_crisis(db, user_id, now):
+            await ask_about_area(
+                db, keyring, user_id, await told(db, keyring, user_id, now=now), now=now
+            )
     return ritual_id
 
 

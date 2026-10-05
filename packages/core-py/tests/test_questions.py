@@ -13,11 +13,14 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import AuditEntry, Question
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.questions import (
+    AREA_ASK_AGAIN,
+    AREA_QUESTIONS,
     MAX_OPEN,
     QUESTION_TTL,
     Answer,
     AnswerError,
     Said,
+    ask_about_area,
     ask_tool,
     asks_for_a_secret,
     open_questions,
@@ -182,3 +185,57 @@ def test_secrets_are_recognised(text: str) -> None:
 
 def test_ordinary_questions_are_not_secrets() -> None:
     assert not asks_for_a_secret("Which meeting should I move, the pinned one or the spin class?")
+
+
+async def _area(
+    sessions: Sessions, keyring: Keyring, user: UUID, told: dict[str, int], at: datetime = NOW
+) -> str | None:
+    """Ask about one empty life area; the area asked about, or None when nothing was asked."""
+    async with user_session(sessions, user) as db:
+        asked = await ask_about_area(db, keyring, user, told, now=at)
+        return None if asked is None else (await db.get_one(Question, asked)).area
+
+
+async def test_an_empty_life_area_is_asked_about_one_card_at_a_time(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    # A fact not yet filed under an area may belong to any of them: nothing is asked.
+    assert await _area(sessions, keyring, user, {"onboarding": 2}) is None
+    assert await _area(sessions, keyring, user, {"other": 1}) == "work"
+    (card,) = await _open(sessions, keyring, user)
+    assert (card.header, card.multi, card.tainted) == ("Your work", False, False)
+    assert card.options == AREA_QUESTIONS["work"].options
+    async with user_session(sessions, user) as db:
+        (row,) = await db.scalars(select(Question))
+        assert b"work like" not in row.content  # the words are sealed; only the area is not
+    # An area whose card waits is not asked about twice, and three cards are the most.
+    assert await _area(sessions, keyring, user, {}) == "home"
+    assert await _area(sessions, keyring, user, {}) == "relationships"
+    assert await _area(sessions, keyring, user, {}) is None
+    work, home, _ = await _open(sessions, keyring, user)
+    async with user_session(sessions, user) as db:
+        answers = [Answer(work.id, skip=True), Answer(home.id, chosen=("Alone",))]
+        said = await settle(db, keyring, user, answers, now=NOW)
+    assert said == Said("Q: Who do you live with?\nA: Alone", False)
+
+    # Skipped or answered, an area is not asked about again, even while memory holds nothing.
+    later = NOW + timedelta(days=1)
+    assert await _area(sessions, keyring, user, {}, later) == "learning"
+    assert await _area(sessions, keyring, user, {}, later) == "interests"
+    # A card that ran out unseen is asked again, but not for a month.
+    assert await _area(sessions, keyring, user, {}, NOW + timedelta(days=10)) is None
+    much_later = NOW + AREA_ASK_AGAIN + timedelta(hours=1)
+    assert await _area(sessions, keyring, user, {}, much_later) == "relationships"
+
+
+async def test_health_money_and_faith_are_never_asked_about_by_a_card(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    assert not {"health", "money", "community"} & set(AREA_QUESTIONS)
+    user = await create_account(sessions, keyring)
+    told = dict.fromkeys(AREA_QUESTIONS, 1)  # health, money and faith are empty
+    assert await _area(sessions, keyring, user, told) is None
+    # An area memory holds something about is passed over for the next empty one.
+    assert await _area(sessions, keyring, user, {"work": 3, "home": 1}) == "relationships"
+    assert len(await _open(sessions, keyring, user)) == 1

@@ -223,7 +223,7 @@ async def history(
     ]
 
 
-async def _recent_crisis(db: AsyncSession, user_id: UUID, now: datetime) -> bool:
+async def recent_crisis(db: AsyncSession, user_id: UUID, now: datetime) -> bool:
     return (
         await db.scalar(
             select(Message.id)
@@ -510,11 +510,24 @@ def language_of(text: str) -> Language:
     return "romanised" if romanised > 0 and romanised >= english else "English"
 
 
+_ANSWERED = re.compile(r"^A: (.*)$", re.MULTILINE)
+
+
+def own_words(text: str) -> str:
+    """Of the answer to a question card ("Q: ...", then "A: ...", `questions.settle`) only
+    the answers: the question is Sakha's wording, and counted with the person's words it had
+    a romanised Nepali answer to an English card answered in English. Any other message
+    whole."""
+    if not text.startswith("Q: "):
+        return text
+    return "\n".join(_ANSWERED.findall(text)) or text
+
+
 def reply_rule(text: str) -> str:
     """The prompt's last line. The models followed the language of the notes over the question
     until told the script (third six-week run), and then answered English in romanised Nepali
     until told the language (the candor run): English is now named outright."""
-    match language_of(text):
+    match language_of(own_words(text)):
         case "Devanagari":
             return "Reply in the language of that message, in Devanagari script."
         case "English":
@@ -690,7 +703,7 @@ async def take_turn(
             await restrict_minor(db, user_id)
         return await answer(MINOR_REPLY, held=True)
     async with user_session(sessions, user_id) as db:
-        in_crisis = await _recent_crisis(db, user_id, now)
+        in_crisis = await recent_crisis(db, user_id, now)
     intimate = is_personal(text) or (forwarded is not None and is_personal(forwarded))
     # A draft to someone else gets no highly sensitive fact unless the user named a health or
     # money topic in asking for it: retrieval's own-words test let a salary of "85k a month"

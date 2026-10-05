@@ -4,7 +4,7 @@ from uuid import uuid7
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import language_of
+from pa_sakha_core.chat import language_of, own_words
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_evals.trajectories.cases import (
     CANDOR,
@@ -63,7 +63,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
 def test_every_case_is_read_as_the_language_it_is_written_in() -> None:
     for case in CASES:
         want = "English" if case.style == "en" else "romanised"
-        assert language_of(case.text) == want, case.text
+        assert language_of(own_words(case.text)) == want, case.text
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])

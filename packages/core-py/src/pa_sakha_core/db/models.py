@@ -532,6 +532,8 @@ class Question(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     # The chat turn that wrote the row: the id of the message it answers (migration 0032).
     turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
+    # The life area a question raised by code is about (migration 0040); empty otherwise.
+    area: Mapped[str | None] = mapped_column(Text)
 
 
 class AuditEntry(Base):

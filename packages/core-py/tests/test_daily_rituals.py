@@ -17,9 +17,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.chat import MessageContent
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DailyRitual, Item, Message, Nudge, UserSettings
+from pa_sakha_core.db.models import DailyRitual, Item, Message, Nudge, Question, UserSettings
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -471,3 +472,51 @@ async def test_an_item_the_model_names_twice_is_planned_once(
         (call, "Overdue since Saturday"),
         (build, "The pilot waits"),
     ]
+
+
+async def _asked_about(sessions: Sessions, user: UUID) -> list[str | None]:
+    async with user_session(sessions, user) as db:
+        return list(await db.scalars(select(Question.area).order_by(Question.created_at)))
+
+
+async def test_the_morning_plan_brings_one_question_about_an_empty_life_area(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    runtime = _runtime(sessions, Planner().model)
+    assert await run_ritual(runtime, sessions, keyring, user, "evening", DAY, _at("21:00"))
+    assert await _asked_about(sessions, user) == []  # only the morning asks
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    assert await _asked_about(sessions, user) == ["work"]
+    # A second sweep of the same morning makes no second plan and no second card.
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:36")) is None
+    assert await _asked_about(sessions, user) == ["work"]
+    tomorrow = DAY + timedelta(days=1)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", tomorrow, _at("+1 07:31"))
+    assert await _asked_about(sessions, user) == ["work", "home"]
+
+
+async def test_no_question_comes_with_the_plan_within_a_day_of_a_crisis(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    message_id = uuid7()
+    async with user_session(sessions, user) as db:
+        said = MessageContent(text="a crisis reply")
+        sealed = await Sealer(db, keyring, user).seal("messages", message_id, said)
+        db.add(
+            Message(
+                id=message_id,
+                user_id=user,
+                role="assistant",
+                crisis=True,
+                created_at=_at("07:31") - timedelta(hours=20),
+                content=sealed,
+            )
+        )
+    runtime = _runtime(sessions, Planner().model)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    assert await _asked_about(sessions, user) == []
+    tomorrow = DAY + timedelta(days=1)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", tomorrow, _at("+1 07:31"))
+    assert await _asked_about(sessions, user) == ["work"]

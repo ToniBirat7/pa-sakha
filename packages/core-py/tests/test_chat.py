@@ -898,6 +898,10 @@ def test_the_reply_language_follows_the_question() -> None:
     )
     assert "Devanagari script" in reply_rule("नबिन अहिले कहाँ बस्छ?")
     assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")
+    # Of a card's answer only the answer is the person's: the question is Sakha's wording.
+    card = "Q: What is your work like at the moment?\nA: Mero aafnai tailoring pasal cha"
+    assert language_of(card) == "English" and "Latin letters" in reply_rule(card)
+    assert "reply in English" in reply_rule("Q: Kun meeting sarne ho?\nA: The review")
 
 
 async def test_a_turn_cut_short_by_a_crash_is_answered_later(
