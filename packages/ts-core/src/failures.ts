@@ -23,3 +23,13 @@ export function failureText(error: unknown): string {
     return UNREACHABLE
   return error.message || OTHER
 }
+
+/** What to say once the person has approved or rejected a card (ADR 0010): the action may
+ * have run, failed, or no longer be the one that was asked for. `status` is the API's. */
+export function decisionText(status: string, approved: boolean): string {
+  if (status === 'executed') return 'Done.'
+  if (status === 'failed')
+    return 'Sakha tried and could not do that. Ask again if you still want it.'
+  if (!approved) return 'Left undone.'
+  return 'Not done: the request expired or changed after it was asked.'
+}

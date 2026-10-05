@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUSY, failureText, statusText, UNREACHABLE } from './failures'
+import { BUSY, decisionText, failureText, statusText, UNREACHABLE } from './failures'
 
 describe('what a person is told when a request fails', () => {
   it("says busy for a full house and never shows the API's own word for it", () => {
@@ -21,5 +21,12 @@ describe('what a person is told when a request fails', () => {
       'The connection dropped. Try again.',
     )
     expect(failureText('nothing')).toBe('Something went wrong. Try again.')
+  })
+
+  it('says how an approved or rejected action ended', () => {
+    expect(decisionText('executed', true)).toBe('Done.')
+    expect(decisionText('failed', true)).toMatch(/could not do that/)
+    expect(decisionText('denied', false)).toBe('Left undone.')
+    expect(decisionText('denied', true)).toMatch(/expired or changed/)
   })
 })

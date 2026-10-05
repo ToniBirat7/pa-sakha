@@ -1,4 +1,4 @@
-import { awaitsReply, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
+import { awaitsReply, decisionText, keepLooking, STILL_COMING, watchTurn } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
@@ -34,6 +34,10 @@ export function Chat() {
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
+  // The card being decided, and how the last decision ended: a card that only disappears
+  // looks the same whether its action ran or failed (report 29, C6).
+  const [deciding, setDeciding] = useState('')
+  const [settled, setSettled] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Citation[]>([])
   const end = useRef<HTMLDivElement>(null)
@@ -133,14 +137,21 @@ export function Chat() {
   }
 
   const decide = async (card: Card, approve: boolean) => {
+    if (deciding) return
+    setDeciding(card.id)
+    setError('')
+    setSettled('')
     try {
       const params = { path: { approval_id: card.id } }
-      await must(
+      const outcome = await must(
         api.POST('/v1/approvals/{approval_id}', { params, body: { approve, timezone: zone } }),
       )
+      setSettled(decisionText(outcome.status, approve))
       await load()
     } catch (e) {
       setError(errorText(e))
+    } finally {
+      setDeciding('')
     }
   }
 
@@ -164,10 +175,16 @@ export function Chat() {
           names={card.names}
           reason={card.reason}
           tainted={card.tainted}
+          busy={deciding !== ''}
           onApprove={() => void decide(card, true)}
           onReject={() => void decide(card, false)}
         />
       ))}
+      {settled ? (
+        <p role="status" className="ps-muted">
+          {settled}
+        </p>
+      ) : null}
       <ol className="chat-log" aria-label="Conversation">
         {loaded && messages.length === 0 ? (
           <li className="ps-muted">Ask about your day, or tell Sakha what you need.</li>

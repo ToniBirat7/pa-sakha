@@ -159,6 +159,7 @@ export function ApprovalCard({
   names,
   reason,
   tainted,
+  busy = false,
   onApprove,
   onReject,
 }: {
@@ -168,6 +169,8 @@ export function ApprovalCard({
   names?: Record<string, string> | undefined
   reason: string
   tainted: boolean
+  /** While the decision is on its way: a second press must not decide twice. */
+  busy?: boolean
   onApprove: () => void
   onReject: () => void
 }) {
@@ -178,8 +181,10 @@ export function ApprovalCard({
       tone={tainted ? 'warning' : 'neutral'}
       actions={
         <>
-          <Button onClick={onApprove}>Approve</Button>
-          <Button variant="secondary" onClick={onReject}>
+          <Button onClick={onApprove} disabled={busy}>
+            Approve
+          </Button>
+          <Button variant="secondary" onClick={onReject} disabled={busy}>
             Reject
           </Button>
         </>

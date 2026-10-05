@@ -109,3 +109,43 @@ test('Today shows what it could load, and asks again for what it could not', asy
   await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('an approval is decided once, and how it ended is said', async ({ page }) => {
+  await newUser(page)
+  const card = {
+    id: '0199a8c0-0000-7000-8000-000000000001',
+    tool: 'add_task',
+    args: { title: 'Pay the electricity bill' },
+    provenance: { title: 'untrusted' },
+    reason: 'from a document you added',
+    tainted: true,
+    expires_at: '2099-01-01T00:00:00Z',
+    names: {},
+  }
+  let waiting = [card]
+  let decided = 0
+  let answer: () => void = () => {}
+  await page.route('**/v1/approvals', (route) => route.fulfill({ json: waiting }))
+  await page.route('**/v1/approvals/*', async (route) => {
+    decided += 1
+    await new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    waiting = []
+    await route.fulfill({ json: { status: 'failed', reason: 'ValueError', result: null } })
+  })
+  await page.getByRole('link', { name: 'Chat' }).click()
+  const approve = page.getByRole('button', { name: 'Approve' })
+  await approve.click()
+  // While the decision is on its way neither button can decide again.
+  await expect(approve).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Reject' })).toBeDisabled()
+  await approve.click({ force: true })
+  answer()
+  // The card goes, and a failed action does not look like one that ran.
+  await expect(page.getByRole('status')).toHaveText(
+    'Sakha tried and could not do that. Ask again if you still want it.',
+  )
+  await expect(approve).toHaveCount(0)
+  expect(decided).toBe(1)
+})

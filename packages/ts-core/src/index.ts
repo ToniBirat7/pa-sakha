@@ -21,7 +21,7 @@ export {
   linkName,
   uploadDocument,
 } from './documents'
-export { BUSY, failureText, statusText, UNREACHABLE } from './failures'
+export { BUSY, decisionText, failureText, statusText, UNREACHABLE } from './failures'
 export { fetchHealth, type Health } from './health'
 export { seenLabel, waitingLines } from './inbox'
 export {
