@@ -27,6 +27,8 @@ from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.marks import SAYS as MARK
+from pa_sakha_core.agent.marks import others_words
 from pa_sakha_core.agent.refs import HOW, Refs
 from pa_sakha_core.chat import Language, MessageContent, language_of, own_words, recent_crisis
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
@@ -296,7 +298,13 @@ async def _morning(
     shown = ranked[:PLAN_ITEMS]
     goals = {i.id: above.get(i.parent_id) if i.parent_id else None for _, i, _ in shown}
     listed = "\n".join(_item_line(i, c, zone, goals[i.id]) for _, i, c in shown)
-    busy = "\n".join(e.line() for e in calendar) or "(nothing)"
+    busy = (
+        others_words(
+            "\n".join(e.line() for e in calendar), "the calendar, which other people can write to"
+        )
+        if calendar
+        else "(nothing)"
+    )
     refs = Refs()
     prompt = refs.shorten(
         f"Today: {local_now:%Y-%m-%d (%A)}.\n\nOpen items:\n{listed}\n\nCalendar:\n{busy}"
@@ -308,7 +316,7 @@ async def _morning(
     try:
         run = await runtime.run(
             agent, prompt, user_id=user_id, tier=PLAN_TIER, intimate=intimate,
-            also=(schema_words(PlanOut),),
+            also=(schema_words(PlanOut), MARK),
         )  # fmt: skip
     except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
         return fallback

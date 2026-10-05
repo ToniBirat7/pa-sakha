@@ -16,6 +16,7 @@ from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import pending_actions
+from pa_sakha_core.agent.marks import others_words
 from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.coverage import as_text, coverage
@@ -451,11 +452,15 @@ def user_tools(
             row = await db.get(Attachment, args.document_id)
         if text is None or row is None:
             return "No such document."
-        if row.mime == CLEANED:  # a picture: its text is a model's reading, or not there yet
-            if not text:
-                return PICTURE_UNREAD if row.pages == 0 else PICTURE_BLANK
-            text = f"{PICTURE_NOTE}\n{text}"
-        return text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
+        picture = row.mime == CLEANED  # its text is a model's reading, or not there yet
+        if picture and not text:
+            return PICTURE_UNREAD if row.pages == 0 else PICTURE_BLANK
+        shown = text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
+        if row.trust == "user_direct":  # the user wrote it themselves
+            return shown
+        # Our own note about a picture stays outside the mark: it is not someone else's words.
+        whose = "text read off a picture" if picture else "a document someone sent the user"
+        return (f"{PICTURE_NOTE}\n" if picture else "") + others_words(shown, whose)
 
     async def what_sakha_sees(args: WhatSakhaSees) -> str:
         del args
@@ -467,7 +472,9 @@ def user_tools(
             events = await events_on(db, keyring, user_id, args.day, zone)
         if not events:
             return f"Nothing on the calendar for {args.day:%A %Y-%m-%d}."
-        return "\n".join(e.line() for e in events)
+        return others_words(
+            "\n".join(e.line() for e in events), "the calendar, which other people can write to"
+        )
 
     return [
         Tool("search_memory", "Look up what the user has told Sakha.", "read",

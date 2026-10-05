@@ -27,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import CallContent, Guard
+from pa_sakha_core.agent.marks import SAYS as MARK
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
 from pa_sakha_core.agent.refs import HOW, Refs, UnknownRefError, model_schema
@@ -454,7 +455,7 @@ def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
     as the instructions do (the candor rule held only once it was said after the message),
     so a change to one is a change of prompt."""
     after = (not_told({}, True), CANDOR, *(reply_rule(t) for t in ("hello", "केही", "ke cha")))
-    told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE, MORE)
+    told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE, MORE, MARK)
     offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
     return (*after, *told, *offered, HOW, schema_words(ChatReply))
 
