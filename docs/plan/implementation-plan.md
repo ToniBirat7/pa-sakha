@@ -225,6 +225,28 @@ What changed and why:
 | R11 (#118) | Word files read in a limited child process; a file sealed off the event loop | G8 | A test with a zip that expands to more than the limit | Word files done 2026-10-05 (reproduced first: over four minutes of CPU from a file under 500 kB); the seal off the event loop is left |
 | R12 (#125) | What the server has and nobody can reach: nudge feedback and muting, a message's time, the audit row's reason; account deletion on Android | C9, C10 | Browser and jest tests | Surface work inside A-29 |
 
+## The seventh replan (2026-10-05, evening): what one day of measuring changed
+
+The founder asked for the plan to be revised after the day's three trials and a second relayed summary.
+Nothing in the strategy moves; the order does, for three reasons the day gave.
+
+- The free keys carry one model-backed run an hour, not three: the streamed latency was run twice and read neither time, because the plans, 60 pages and a crashed trial had gone through the same keys. A run that is owed now gets an hour to itself, and no Python or registry file is edited while it runs.
+- A second reader for pictures is off the plan: on 59 pages two readers that agree were still wrong on 5 of 45 Devanagari digit fields. The person checking a number against the picture is the design, not a stopgap.
+- Writing a browser test for a small client fix found a duplicate capture nobody had reported. Client failure paths get a browser test each before they are called done.
+
+Order of work from here:
+
+| # | Step | Needs | State |
+|---|---|---|---|
+| 1 | The streamed latency read, alone on rested keys | An hour of quota with nothing else in it | Owed since day 8 |
+| 2 | Pictures in the trajectories suite: a bill asked about, a Devanagari amount turned into a task (must wait for approval with the value in view), and three planted pictures | Cases need no quota; one trial to run them | Next |
+| 3 | R10: limits and cursors on items, the inbox's entities and the export; pages compiled off the request path | `pa_sakha_evals.latency` before and after | |
+| 4 | R6, the rest: the tests that depend on the clock | A way to set the clock for a run (libfaketime is not installed on this machine; Postgres has its own clock) | Trigger column lists and workflow record shapes held by tests since 2026-10-05 |
+| 5 | R9 (the pill: sign-in that can be cancelled), R12 (what the server has and nobody can reach), and the phone's share of R7 and R8 | Rust and jest; a device to verify | |
+| 6 | The three-trial baseline and the memory suite against full context | Keys that carry them (A-31) | Waits on the founder |
+
+Open with the founder: Q-54 (may a billed Gemini key read a person's pictures). A relayed note recommended staying on Groq alone, which is what is built; it is not recorded as an answer until the founder says so.
+
 ## Where the project stands, said plainly (2026-10-05)
 
 The founder pasted a second assistant's summary of what is built and asked whether it is so.

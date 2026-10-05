@@ -140,7 +140,8 @@ Each line was checked in the code or reproduced before it was changed.
 | G8 | Fixed for Word files (2026-10-05) | Reproduced: a Word file under 500 kB that expands to 20 MB of paragraphs kept the reader busy for more than four minutes in the API process, and was stopped unfinished. A Word file is now read in a child process with 10 s of CPU and 1 GiB, and one that costs more is kept without text. The seal and hash of a 10 MB file are still done on the event loop |
 | T1, T3, T4 (Pillow), T6, T7, T8 | Held now | `test_invariants.py` and `test_every_route.py`. T8 goes over every route that names a row by id, with a real row of someone else's |
 | T2 | Held now | `later_text` tested with and without a clean form, and the reads of a stored message's text in `chat.py` are counted |
-| T5, T9, HTML in a child | Open | |
+| T5, T9 | Held now (2026-10-05) | T5: a catalog test reads both triggers' column lists; every column of `facts` is on both or named as one retrieval does not read. T9: a test over the source holds that every workflow and step takes and returns only ids, counts and flags, and that a step's error carries only its type; the scan of what DBOS stored still runs after one workflow |
+| HTML in a child | Open | |
 | A model that answers out of shape | Fixed for chat | Reproduced: `UnexpectedModelBehavior` passed through the turn as a crash. It is now held like a busy model. Extraction already handled it: the workflow records the failure and the sweep replays it |
 | Two approvals at once, a tool that raises, a file over the limit | Held now | Each passed as written: the code was right and had no test |
 | The same message id while its turn runs, a tool that outlives the deadline, two turns at the spending cap, the operator commands | Open | |

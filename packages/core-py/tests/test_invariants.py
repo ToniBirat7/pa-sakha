@@ -139,3 +139,31 @@ def test_copy_never_uses_the_words_the_product_must_not_claim() -> None:
         if lines:
             found[str(path.relative_to(ROOT))] = len(lines)
     assert found == ALLOWED
+
+
+def test_workflow_records_can_hold_only_ids_and_counts() -> None:
+    """DBOS stores a workflow's inputs, outputs and errors unsealed (report 29, T9). The scan
+    of what it stored runs after one workflow; this holds the shape of all of them: a
+    workflow or a step takes strings (ids, days, zones) and the scheduler's own two
+    arguments, returns only strings, numbers, flags and lists of them, and an error that
+    leaves a step carries the error's type and nothing it said."""
+    source = (ROOT / "services/api/src/pa_sakha_api/workflows.py").read_text()
+    plain = {"str", "int", "bool", "None", "list", "tuple"}
+    recorded = 0
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.AsyncFunctionDef) and any(
+            ast.unparse(d).startswith("DBOS.") for d in node.decorator_list
+        ):
+            recorded += 1
+            taken = [ast.unparse(a.annotation) for a in node.args.args if a.annotation]
+            assert len(taken) == len(node.args.args), node.name
+            assert set(taken) <= {"str"} or taken == ["datetime", "object"], node.name
+            assert node.returns is not None, node.name
+            names = {n.id for n in ast.walk(node.returns) if isinstance(n, ast.Name)}
+            names |= {str(n.value) for n in ast.walk(node.returns) if isinstance(n, ast.Constant)}
+            assert names <= plain, f"{node.name} returns {ast.unparse(node.returns)}"
+        if isinstance(node, ast.Raise) and node.exc is not None:
+            raised = ast.unparse(node.exc)
+            if raised.startswith("StepError("):
+                assert raised == "StepError(type(exc).__name__)", raised
+    assert recorded > 40

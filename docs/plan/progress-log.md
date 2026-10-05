@@ -41,9 +41,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 12. The founder pasted a second assistant's summary of what is built and asked whether it is so. [Checked claim by claim](../research/review-of-antigravity-progress-summary.md): most of its numbers are the repository's own, but a laptop measurement with a stand-in model is not a property of the product and one trial is not a rate; four things it calls working do not exist as said (reading a photo, an offline queue on the web, every capture encrypted on disk before the network, a block on tools after someone else's words); its path to production leaves out seven unmet items of the brain gate; and it again uses a phrase the copy rule forbids. The plan now says where the project stands in plain words.
 
+13a. A second relayed note the same evening restated the review and the day's results, mostly rightly. Corrected here so they do not travel: the Python suite is 1,139 tests, not 1,128; the reader was measured on 49 pages (the 41 is the count of pages Qwen filled for the field bake-off); R9 is the pill's Rust side, not database work; the project has no Vertex keys. Its recommendation on Q-54 (Groq alone) is what is built and is not recorded as the founder's answer.
+13b. R6: two more rules are held by tests. Every column of `facts` is on both retrieval triggers' lists or named as one retrieval does not read (T5), and every workflow and step takes and returns only ids, counts and flags (T9). The tests that depend on the clock are still open: this machine has no tool to set the clock for a run.
+13c. The plan has a seventh replan: what the day's measuring changed, and the order of work from here.
+
 ### Verified, and not
 
-13. The gate passed before each push: 1,139 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
+13. The gate passed before each push: 1,141 Python tests, 52 browser tests, the TypeScript suites and 74 Android tests.
 14. Not verified: anything on Windows or on a phone; the picture workflow under DBOS itself (its step, its roster and its sweep's query are tested with DBOS not running); the reader on a real photograph; anything under load.
 15. Owed: the streamed latency read on rested keys, with nothing else run in that hour; three trials of anything (A-31).
 16. The reader, the registry tier and the web changes were pushed before the second trial ended. None of them changes what a trajectories turn's model is shown, and the reader has its own measurement (item 7); the trial that then finished shows no regression of its own.

@@ -232,3 +232,42 @@ async def test_a_memory_write_under_way_does_not_hold_up_a_capture(
                 await one_writer(second, alice)
             assert timed_out(refused.value)
             await second.rollback()
+
+
+# Columns of `facts` that retrieval never reads, so a change to one of them need not be seen
+# by a process that holds the person's facts: who it belongs to, bookkeeping of use and of
+# the row itself, and the stamps the triggers write.
+NOT_RETRIEVED = {
+    "id", "user_id", "evidence_event_ids", "version", "use_count", "last_used_at",
+    "recorded_at", "retired_at", "updated_at", "changed_version",
+}  # fmt: skip
+
+
+async def test_a_change_to_any_fact_column_retrieval_reads_is_seen(
+    owner_engine: AsyncEngine,
+) -> None:
+    """Report 29, T5: retrieval serves cached facts while `users.memory_version` stands, and
+    a cold process reads only rows with a newer `changed_version`. Both are kept by triggers
+    that fire on a list of columns, so a new column left off the lists would be edited
+    unseen. Every column is on both lists, or named above as one retrieval does not read."""
+    watched = text(
+        """
+        SELECT t.tgname, array_agg(a.attname::text ORDER BY a.attname)
+        FROM pg_trigger t
+        JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr)
+        WHERE t.tgrelid = 'facts'::regclass
+          AND t.tgname IN ('facts_bump_memory_version', 'facts_stamp_changed_version')
+        GROUP BY t.tgname
+        """
+    )
+    columns = text(
+        "SELECT attname::text FROM pg_attribute "
+        "WHERE attrelid = 'facts'::regclass AND attnum > 0 AND NOT attisdropped"
+    )
+    async with owner_engine.connect() as raw:
+        lists = {name: set(cols) for name, cols in await raw.execute(watched)}
+        every = set((await raw.scalars(columns)).all())
+    assert set(lists) == {"facts_bump_memory_version", "facts_stamp_changed_version"}
+    bumped, stamped = lists.values()
+    assert bumped == stamped
+    assert every - bumped == NOT_RETRIEVED, sorted((every - bumped) ^ NOT_RETRIEVED)
