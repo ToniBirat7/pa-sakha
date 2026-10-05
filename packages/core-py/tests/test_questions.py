@@ -205,7 +205,7 @@ async def test_an_empty_life_area_is_asked_about_one_card_at_a_time(
     assert await _area(sessions, keyring, user, {"other": 1}) == "work"
     (card,) = await _open(sessions, keyring, user)
     assert (card.header, card.multi, card.tainted) == ("Your work", False, False)
-    assert card.options == AREA_QUESTIONS["work"].options
+    assert card.options == list(AREA_QUESTIONS["work"]["English"].options)
     async with user_session(sessions, user) as db:
         (row,) = await db.scalars(select(Question))
         assert b"work like" not in row.content  # the words are sealed; only the area is not
@@ -239,3 +239,22 @@ async def test_health_money_and_faith_are_never_asked_about_by_a_card(
     # An area memory holds something about is passed over for the next empty one.
     assert await _area(sessions, keyring, user, {"work": 3, "home": 1}) == "relationships"
     assert len(await _open(sessions, keyring, user)) == 1
+
+
+async def test_a_life_area_card_is_in_the_way_the_person_writes(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # Every card is written all three ways, with as many answers each way (A-59).
+    for cards in AREA_QUESTIONS.values():
+        assert set(cards) == {"English", "Devanagari", "romanised"}
+        assert len({(len(c.options), c.multi) for c in cards.values()}) == 1
+        assert all(2 <= len(c.options) <= 4 for c in cards.values())
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        await ask_about_area(db, keyring, user, {}, language="Devanagari", now=NOW)
+        await ask_about_area(db, keyring, user, {}, language="romanised", now=NOW)
+        await ask_about_area(db, keyring, user, {}, language="Klingon", now=NOW)
+    work, home, people = await _open(sessions, keyring, user)
+    assert (work.header, work.question) == ("तपाईँको काम", "अहिले तपाईँको काम कस्तो छ?")
+    assert (home.header, home.options[0]) == ("Tapaiko basai", "Eklai")
+    assert people.header == "Your people" and people.multi  # an unknown way: English

@@ -74,7 +74,7 @@ Since 2026-10-05 the morning plan brings at most one question card about a life 
 The question and its answers are written in code and the area is picked by code: work, home, relationships, learning, interests, in that order.
 Health, money and faith are never asked about by a card, since a fact of those kinds is not kept from one tap ([A-39](../plan/open-questions.md)).
 Nothing is asked while a fact is unfiled, while three cards wait, about an area answered or skipped before, within thirty days of a card that ran out unseen, or within a day of a crisis.
-The cards are in English only.
+Each card is written three ways, English, Nepali in Devanagari and Nepali in Latin letters, and shown in the way the person last wrote; the Nepali is the founder's ([A-59](../plan/open-questions.md)).
 Whether the turn the answer starts keeps the fact has a case in the trajectories suite, in English and in romanised Nepali: both passed in two live trials (2026-10-05), the second with the area the fact is filed under graded as well; a first reading and not a bar.
 Chat is also told, in one sentence after the person's message, which life areas memory holds no fact about (`chat.not_told`, counts only): without it a request that leaned on an empty area cost three lookups before Sakha said so, and with it one or two requests a turn (26 requests over the eight gap cases before, 8 and 15 on two runs after, single runs).
 The sentence is left out while any of the person's facts is not yet filed under an area.

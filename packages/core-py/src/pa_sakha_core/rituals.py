@@ -27,7 +27,7 @@ from sqlalchemy import text as sql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import MessageContent, recent_crisis
+from pa_sakha_core.chat import Language, MessageContent, language_of, own_words, recent_crisis
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
@@ -470,9 +470,24 @@ async def _ask_with_the_plan(
         async with user_session(sessions, user_id) as db:
             if not await recent_crisis(db, user_id, now):
                 counts = await told(db, keyring, user_id, now=now)
-                await ask_about_area(db, keyring, user_id, counts, now=now)
+                wrote = await _last_wrote_in(db, keyring, user_id)
+                await ask_about_area(db, keyring, user_id, counts, language=wrote, now=now)
     except Exception as exc:
         log.warning("the morning's question was not asked: %s", type(exc).__name__)
+
+
+async def _last_wrote_in(db: AsyncSession, keyring: Keyring, user_id: UUID) -> Language:
+    """The way of writing of the person's latest message; English before they wrote any."""
+    row = await db.scalar(
+        select(Message)
+        .where(Message.user_id == user_id, Message.role == "user")
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
+    if row is None:
+        return "English"
+    said = await Sealer(db, keyring, user_id).open(MessageContent, "messages", row.id, row.content)
+    return language_of(own_words(said.text))
 
 
 async def mark_engaged(db: AsyncSession, user_id: UUID, now: datetime) -> None:

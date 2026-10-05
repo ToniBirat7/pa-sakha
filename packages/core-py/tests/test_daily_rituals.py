@@ -29,6 +29,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.questions import open_questions
 from pa_sakha_core.rituals import (
     PLAN_ITEMS,
     Priority,
@@ -536,3 +537,28 @@ async def test_a_question_that_cannot_be_asked_does_not_cost_the_morning_its_pla
     assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
     assert await _messages(sessions, user) == ["ritual:morning"]
     assert await _asked_about(sessions, user) == []
+
+
+async def test_the_mornings_question_is_in_the_way_the_person_last_wrote(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        sealer = Sealer(db, keyring, user)
+        for minutes, said in ((30, "Remind me to pay rent"), (20, "Bholi bank jaanu parcha")):
+            message_id = uuid7()
+            sealed = await sealer.seal("messages", message_id, MessageContent(text=said))
+            db.add(
+                Message(
+                    id=message_id,
+                    user_id=user,
+                    role="user",
+                    created_at=_at("07:31") - timedelta(minutes=minutes),
+                    content=sealed,
+                )
+            )
+    runtime = _runtime(sessions, Planner().model)
+    assert await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("07:31"))
+    async with user_session(sessions, user) as db:
+        (card,) = await open_questions(db, keyring, user, now=_at("07:32"))
+    assert (card.header, card.question) == ("Tapaiko kaam", "Ahile tapaiko kaam kasto chha?")

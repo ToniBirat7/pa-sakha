@@ -165,48 +165,158 @@ def ask_tool(
     )
 
 
+@dataclass(frozen=True)
+class AreaCard:
+    """One life-area question as written, in one way of writing."""
+
+    header: str
+    question: str
+    options: tuple[str, ...]
+    multi: bool = False
+
+
 # Rung 1 of ADR 0029: what Sakha asks about a part of the person's life nobody has spoken of.
 # The words are written here and the area is picked by code, so no model words a question
 # about an empty area from a guess. In the order they are asked. Health, money and faith are
 # not here: a fact of those kinds is never kept from one tap (A-39), so Sakha waits to be told.
-AREA_QUESTIONS: dict[str, AskUser] = {
-    "work": AskUser(
-        header="Your work",
-        question="What is your work like at the moment?",
-        options=[
-            "A job with fixed hours",
-            "My own business or shop",
-            "Freelance or irregular work",
-            "Not working right now",
-        ],
-    ),
-    "home": AskUser(
-        header="Your home",
-        question="Who do you live with?",
-        options=["Alone", "With family", "With my partner", "With friends or flatmates"],
-    ),
-    "relationships": AskUser(
-        header="Your people",
-        question="Is there someone you look after or have a duty to?",
-        options=["My parents", "My children", "My partner", "No one right now"],
-        multi=True,
-    ),
-    "learning": AskUser(
-        header="Learning",
-        question="Are you studying or learning something now?",
-        options=["Yes, for an exam", "Yes, a course or a skill", "Not at the moment"],
-    ),
-    "interests": AskUser(
-        header="Your own time",
-        question="What do you like to do when the time is your own?",
-        options=[
-            "Read or watch something",
-            "Sport or exercise",
-            "Music, art or making things",
-            "Time with friends",
-        ],
-        multi=True,
-    ),
+# Each card is written three ways (`chat.Language`); the Nepali is the founder's (A-59), in
+# Devanagari and in Latin letters, and is not to be reworded by a model.
+AREA_QUESTIONS: dict[str, dict[str, AreaCard]] = {
+    "work": {
+        "English": AreaCard(
+            "Your work",
+            "What is your work like at the moment?",
+            (
+                "A job with fixed hours",
+                "My own business or shop",
+                "Freelance or irregular work",
+                "Not working right now",
+            ),
+        ),
+        "Devanagari": AreaCard(
+            "तपाईँको काम",
+            "अहिले तपाईँको काम कस्तो छ?",
+            (
+                "जागिर (निश्चित समयको)",
+                "आफ्नै व्यापार वा पसल",
+                "फ्रिलान्स वा अनिश्चित काम",
+                "अहिले काम गरेको छैन",
+            ),
+        ),
+        "romanised": AreaCard(
+            "Tapaiko kaam",
+            "Ahile tapaiko kaam kasto chha?",
+            (
+                "Jagir (fixed time ko)",
+                "Aafnai byapar wa pasal",
+                "Freelance wa irregular kaam",
+                "Ahile kaam gareko chhaina",
+            ),
+        ),
+    },
+    "home": {
+        "English": AreaCard(
+            "Your home",
+            "Who do you live with?",
+            ("Alone", "With family", "With my partner", "With friends or flatmates"),
+        ),
+        "Devanagari": AreaCard(
+            "तपाईँको बसाइ",
+            "तपाईँ को-कससँग बस्नुहुन्छ?",
+            (
+                "एक्लै",
+                "परिवारसँग",
+                "श्रीमान्/श्रीमती वा पार्टनरसँग",
+                "साथीहरू वा रूममेट्सँग",
+            ),
+        ),
+        "romanised": AreaCard(
+            "Tapaiko basai",
+            "Tapaiko basai kas-kassanga chha?",
+            (
+                "Eklai",
+                "Pariwarsanga",
+                "Partner sriman-srimatisanga",
+                "Saathiharu wa roommatesanga",
+            ),
+        ),
+    },
+    "relationships": {
+        "English": AreaCard(
+            "Your people",
+            "Is there someone you look after or have a duty to?",
+            ("My parents", "My children", "My partner", "No one right now"),
+            multi=True,
+        ),
+        "Devanagari": AreaCard(
+            "तपाईँका नजिकका मान्छेहरू",
+            "तपाईँले हेरचाह वा विशेष जिम्मेवारी लिनुपर्ने कोही हुनुहुन्छ?",
+            ("बुबा-आमा", "छोरा-छोरी", "श्रीमान्/श्रीमती वा पार्टनर", "अहिले कोही छैन"),
+            multi=True,
+        ),
+        "romanised": AreaCard(
+            "Tapaika najikka manchheharu",
+            "Tapaile herchaha wa jimmawari linuparne kohi hunuhunchha?",
+            ("Buba-aama", "Chhora-chhori", "Partner", "Ahile kohi chhaina"),
+            multi=True,
+        ),
+    },
+    "learning": {
+        "English": AreaCard(
+            "Learning",
+            "Are you studying or learning something now?",
+            ("Yes, for an exam", "Yes, a course or a skill", "Not at the moment"),
+        ),
+        "Devanagari": AreaCard(
+            "पढाइ र सिकाइ",
+            "अहिले केही पढ्दै वा सिक्दै हुनुहुन्छ?",
+            (
+                "हजुर, परीक्षा/जाँचको तयारी गर्दैछु",
+                "हजुर, कुनै कोर्स वा नयाँ सीप सिक्दैछु",
+                "अहिले केही छैन",
+            ),
+        ),
+        "romanised": AreaCard(
+            "Padhai ra sikai",
+            "Ahile kehi padhdai wa sikdai hunuhunchha?",
+            ("Hajur, exam ko tayari", "Hajur, naya seep sikdai", "Ahile kehi chhaina"),
+        ),
+    },
+    "interests": {
+        "English": AreaCard(
+            "Your own time",
+            "What do you like to do when the time is your own?",
+            (
+                "Read or watch something",
+                "Sport or exercise",
+                "Music, art or making things",
+                "Time with friends",
+            ),
+            multi=True,
+        ),
+        "Devanagari": AreaCard(
+            "फुर्सदको समय",
+            "फुर्सद हुँदा तपाईँलाई के गर्न मन पर्छ?",
+            (
+                "किताब पढ्ने वा चलचित्र/भिडियो हेर्ने",
+                "खेलकुद वा व्यायाम",
+                "संगीत, कला वा सिर्जनात्मक काम",
+                "साथीभाइसँग भेटघाट र गफगाफ",
+            ),
+            multi=True,
+        ),
+        "romanised": AreaCard(
+            "Fursadko samay",
+            "Fursad hunda tapailai ke garna man parchha?",
+            (
+                "Kitab padhne wa video herne",
+                "Khelkud wa byayam",
+                "Sangeet, kala wa creative kaam",
+                "Saathibhaisanga bhetghat",
+            ),
+            multi=True,
+        ),
+    },
 }
 # An area whose question was answered or skipped is not asked about again; one whose card ran
 # out unseen is, after this long.
@@ -219,14 +329,16 @@ async def ask_about_area(
     user_id: UUID,
     counts: dict[str, int],
     *,
+    language: str = "English",
     now: datetime | None = None,
 ) -> UUID | None:
     """One card about the first life area memory holds nothing about, or None when there is
     none to ask. Inside `user_session`. `counts` is the person's own confirmed facts by domain
     (`memory.retrieve.told`): while one of them is not filed under an area it may belong to
     any, so nothing is asked. One card a call, none while `MAX_OPEN` wait, and none about an
-    area already asked about. The answer comes back as the person's next message, like any
-    other card's."""
+    area already asked about. `language` is how the person last wrote (`chat.language_of`):
+    the card is in that. The answer comes back as the person's next message, like any other
+    card's."""
     now = now or datetime.now(UTC)
     if any(domain not in AREAS for domain in counts):
         return None
@@ -250,10 +362,10 @@ async def ask_about_area(
     area = next((a for a in AREA_QUESTIONS if not counts.get(a) and a not in asked), None)
     if area is None:
         return None
-    card = AREA_QUESTIONS[area]
+    card = AREA_QUESTIONS[area].get(language) or AREA_QUESTIONS[area]["English"]
     question_id = uuid7()
     content = QuestionContent(
-        header=card.header, question=card.question, options=card.options, multi=card.multi
+        header=card.header, question=card.question, options=list(card.options), multi=card.multi
     )
     db.add(
         Question(
