@@ -575,6 +575,16 @@ def test_refs_in_prose_are_found_and_taken_out() -> None:
     assert unshown(kept) == kept and in_prose(kept) == []
 
 
+def test_a_ref_with_a_bracket_left_on_it_is_still_the_ref() -> None:
+    # Flash-Lite cited "r1>" for a fact shown as "[r1]" (progress log Day 12, A1's trial).
+    a = uuid7()
+    refs = Refs()
+    refs.shorten(f"[{a}] one")
+    assert refs.expand("r1>") == refs.expand("<r1>") == refs.expand("(r1)") == str(a)
+    _, ids = model_schema(CompleteItem.model_json_schema())
+    assert refs.expand_args({"item_id": "r1>"}, ids) == {"item_id": str(a)}
+
+
 def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
     a, b = uuid7(), uuid7()
     refs = Refs()

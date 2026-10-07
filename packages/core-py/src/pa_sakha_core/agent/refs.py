@@ -33,6 +33,11 @@ _OPEN = re.compile(
 HOW = 'An id as shown to you, such as "r12"'
 
 
+def bare(value: str) -> str:
+    """A ref without what a model left around it: "[r3]", "<r3>", "r3>" (Day 12) or "(r3)"."""
+    return value.strip("[]<>() ")
+
+
 class UnknownRefError(ValueError):
     """The model gave a ref it was never shown."""
 
@@ -57,7 +62,7 @@ class Refs:
     def expand(self, value: str) -> str:
         """The id a ref names. Anything that is not a ref is returned as it is, for the
         caller's own validation to judge; a ref that was never shown is refused."""
-        ref = value.strip("[] ")
+        ref = bare(value)
         if not REF.fullmatch(ref):
             return value
         if ref not in self._long:
@@ -82,7 +87,7 @@ class Refs:
             return self.expand(value)
         if isinstance(value, list):  # a list of ids the model says it was shown
             entries = cast(list[Any], value)
-            return [self._long.get(e.strip("[] "), e) if isinstance(e, str) else e for e in entries]
+            return [self._long.get(bare(e), e) if isinstance(e, str) else e for e in entries]
         return value
 
 
