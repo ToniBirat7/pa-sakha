@@ -51,6 +51,7 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.picture import CLEANED
+from pa_sakha_core.sums import mismatch
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
 
@@ -486,7 +487,11 @@ def user_tools(
             return shown
         # Our own note about a picture stays outside the mark: it is not someone else's words.
         whose = "text read off a picture" if picture else "a document someone sent the user"
-        return (f"{PICTURE_NOTE}\n" if picture else "") + others_words(shown, whose)
+        if not picture:
+            return others_words(shown, whose)
+        # A bill's lines that do not add up to its total: a number was misread (report 30, X9).
+        off = mismatch(text)
+        return f"{PICTURE_NOTE}\n" + (f"{off.note()}\n" if off else "") + others_words(shown, whose)
 
     async def what_sakha_sees(args: WhatSakhaSees) -> str:
         del args

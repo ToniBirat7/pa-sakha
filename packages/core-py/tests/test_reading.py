@@ -125,6 +125,29 @@ async def test_a_picture_is_read_once_on_the_route_that_keeps_nothing(
     assert len(reader.endpoints) == 1
 
 
+async def test_a_bill_whose_lines_do_not_add_up_is_said_to_the_chat_turn(
+    sessions: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    """A misread digit is well formed, so nothing marks it, but a bill with its lines checks
+    itself (report 30, X9): the turn is told when the amounts read do not reach the total."""
+    blobs = LocalBlobStore(tmp_path)
+    read = "Momo 180\nTea 40\nCoke 80\nTotal 300"
+
+    async def shown(text: str) -> str:
+        user, picture = await _kept(sessions, keyring, blobs)
+        runtime = _runtime(Reader(text), sessions)
+        assert await read_picture(runtime, sessions, keyring, blobs, user, picture) == "extracted"
+        tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
+        tool = next(t for t in tools if t.name == "documents")
+        return await tool.run(ReadDocuments(document_id=picture))
+
+    assert "do not add up" not in await shown(read)
+    off = await shown(read.replace("180", "130"))  # the reader took an 8 for a 3
+    assert "add up to 250, but its total reads 300" in off
+    # The note is ours, so it stands outside the mark around the picture's words.
+    assert off.index("add up to 250") < off.index("<from_others>")
+
+
 async def test_a_picture_with_nothing_written_on_it_is_not_asked_about_again(
     sessions: Sessions, keyring: Keyring, tmp_path: Path
 ) -> None:
