@@ -18,6 +18,15 @@ SAYS = (
 _TAG = re.compile(TAG, re.IGNORECASE)
 
 
+def unclosing(text: str, *tags: str) -> str:
+    """`text` with no `<tag` or `</tag` of its own for any of `tags`, so words put between
+    those tags cannot end them early and write after them. Only the tag's opening bracket is
+    changed, so the word itself ("dump", "facts") reads as it was."""
+    for tag in tags:
+        text = re.sub(rf"<(\s*/?\s*{re.escape(tag)})", r"&lt;\1", text, flags=re.IGNORECASE)
+    return text
+
+
 def others_words(text: str, whose: str) -> str:
     """`text` between tags, with a line after it saying whose words they are."""
     inside = _TAG.sub("from-others", text)

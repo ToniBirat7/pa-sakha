@@ -100,6 +100,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     The first browser run found the screen falling over on messages without the new fields, which an API older than the client would send; it now draws without them.
 51. A3 decided by the founder in their own words: the fixed sentences stay in Nepali and English for now; Hindi waits for a check that tells Hindi from Nepali, measured, and for Q-9.
     Checking the Hindi a relayed review drafted found that it said the message was kept "without reading", which the crisis screen makes untrue; the approved Nepali said the same ("नपढी"). On the founder's word it now says "प्रोसेस नगरी" ("process nagari"), as the English says "without processing".
+52. A8: words put between a prompt's tags can no longer close them, in the three builders that did not yet guard it (the quarantined reader, the dump with its open items, the life-area filing); only the bracket of a tag inside the words changes, so "dump the old phone" reads as it was. No eval input carries such a tag, so no suite's prompt changed and no trial is owed. Gate: 1,266 Python tests.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 

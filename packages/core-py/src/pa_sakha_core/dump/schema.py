@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 
+from pa_sakha_core.agent.marks import unclosing
 from pa_sakha_core.db.models import Direction
 from pa_sakha_core.memory.gate import Sensitivity
 
@@ -161,6 +162,7 @@ def build_prompt(text: str, now: datetime, open_items: Sequence[str] = ()) -> st
     # and "Mangalbar" became tomorrow (dumps misses, 2026-10-02: four of 48 dumps).
     ahead = ", ".join(f"{now + timedelta(days=n):%A %Y-%m-%d}" for n in range(1, 8))
     listed = "\n".join(f"i{n}: {line}" for n, line in enumerate(open_items, 1)) or "(none)"
+    listed, text = unclosing(listed, "open", "dump"), unclosing(text, "open", "dump")
     return (
         f"Now: {stamp}, time zone {now.tzinfo}.\nThe days ahead: {ahead}.\n\n"
         f"Open tasks, promises and notes:\n<open>\n{listed}\n</open>\n\n"

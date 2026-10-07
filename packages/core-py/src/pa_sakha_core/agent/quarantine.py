@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
+from pa_sakha_core.agent.marks import unclosing
 from pa_sakha_core.agent.policy import Provenance
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -82,6 +83,11 @@ class Quarantine:
         return self._reads[index][name]
 
 
+def untrusted_prompt(content: str) -> str:
+    """Someone else's words between tags they cannot close."""
+    return f"<untrusted>\n{unclosing(content, 'untrusted')}\n</untrusted>"
+
+
 async def read_untrusted[M: BaseModel](
     runtime: LlmRuntime,
     quarantine: Quarantine,
@@ -93,7 +99,7 @@ async def read_untrusted[M: BaseModel](
 ) -> str:
     """Read `fields` out of `content` with a tool-less model; returns the handle prefix."""
     agent: Agent[None, M] = Agent(output_type=fields, instructions=INSTRUCTIONS)
-    prompt = f"<untrusted>\n{content}\n</untrusted>"
+    prompt = untrusted_prompt(content)
     # Never kept for debugging, even when the user shares: the text is someone else's.
     result = await runtime.run(
         agent, prompt, user_id=user_id, tier="fast", intimate=intimate, capture=False,

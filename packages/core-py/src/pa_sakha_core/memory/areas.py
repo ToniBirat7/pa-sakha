@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.marks import unclosing
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import schema_words
@@ -77,7 +78,7 @@ def filing_agent() -> Agent[None, Filing]:
 def filing_prompt(facts: list[FactContent]) -> str:
     """The facts as numbered lines, in the person's own words as they were stored."""
     lines = "\n".join(f"{n}. {f.predicate}: {f.value}" for n, f in enumerate(facts, 1))
-    return f"Facts about the person:\n<facts>\n{lines}\n</facts>"
+    return f"Facts about the person:\n<facts>\n{unclosing(lines, 'facts')}\n</facts>"
 
 
 def filed_areas(output: Filing, count: int) -> dict[int, Area]:
