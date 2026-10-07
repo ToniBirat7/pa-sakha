@@ -71,7 +71,8 @@ Every system's output goes through the app's own checks (`pa_sakha_core.dump.ext
 A stored item is correct when it matches an unused gold item of the same kind, with a key word in its title, and its date, person and direction are all right.
 Precision is correct items over stored items; #28 needs at least 90%.
 
-Facts (S2 store integrity in report 14): a stored fact's quote is already checked against the dump, so it cannot be invented; it is matched to the gold facts whose quote overlaps its own.
+Facts (S2 store integrity in report 14): a stored fact's quote is already checked against the dump, but its value is not, so a fact whose value carries a number the dump does not give (any size; a year next to the dump's own, in either calendar, aside) is wrong whether or not it matches a gold fact.
+Otherwise it is matched to the gold facts whose quote overlaps its own.
 With the right subject it is right when every value key group matches (in either script), and wrong, a made-up detail, when it carries a number the dump does not give or a stale or other key without the right one (Dharan when the person moved from Dharan to Kathmandu, another month).
 Anything else is extra (a lower precision, not a made-up memory).
 Grounded is stored facts that are not wrong over stored facts: the hallucinated-memory rate of the M2 exit is one minus grounded, so the bar is at least 0.99.

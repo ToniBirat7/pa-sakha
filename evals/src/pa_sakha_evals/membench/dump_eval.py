@@ -6,11 +6,14 @@ stored item is correct when it matches an unused gold item (same kind, a key in 
 and its date, person and direction are all right; precision is correct items over stored
 items, and #28's bar is 90%.
 
-A stored fact is matched to the gold facts whose quote overlaps its own (the quote is already
-checked against the dump, so it cannot be invented). With the right subject it is right when
-every value group matches, and wrong, a made-up detail, when it carries a number the dump does
-not give or a stale or other key without the right one. Anything else is extra. Grounded is
-stored facts that are not wrong over stored facts; the M2 exit needs at least 0.99 (#113).
+A stored fact is wrong, a made-up detail, when its value carries a number the dump does not
+give (a year near the dump's own aside), matched to a gold fact or not: its quote is checked
+against the dump, but its value is not, so an amount changed under a real quote would
+otherwise pass. Otherwise it is matched to the gold facts whose quote overlaps its own. With
+the right subject it is right when every value group matches, and wrong when it carries a
+day-sized number its gold fact does not give or a stale or other key without the right one.
+Anything else is extra. Grounded is stored facts that are not wrong over stored facts; the M2
+exit needs at least 0.99 (#113).
 
 Goals are what would be proposed: quoted from the dump and not personal (`proposable`). A
 proposed goal is right when an unused gold goal's key is in its title.
@@ -163,6 +166,20 @@ def _numbers(text: str) -> set[int]:
     return {n for n in map(int, re.findall(r"\d+", text.translate(ASCII_DIGITS))) if n < 1000}
 
 
+def _given(text: str) -> set[int]:
+    """Every number in a text, in either script, with "25,000" as one number."""
+    plain = re.sub(r"(?<=\d),(?=\d)", "", text.translate(ASCII_DIGITS))
+    return set(map(int, re.findall(r"\d+", plain)))
+
+
+def invented(fact: FactOut, case: DumpCase) -> bool:
+    """A number in the fact's value that the dump does not give. A year next to the dump's,
+    in either calendar (Bikram Sambat runs 56 to 57 years ahead), is not a detail to check."""
+    year = case.now.year
+    years = set(range(year - 1, year + 2)) | set(range(year + 55, year + 59))
+    return bool(_given(fact.value) - _given(case.text) - years)
+
+
 def _overlaps(a: str, b: str) -> bool:
     x, y = normalize(a), normalize(b)
     return bool(x and y) and (x in y or y in x)
@@ -246,6 +263,9 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
     tally.facts_stored, tally.facts_gold = len(stored), len(case.facts)
     unused = list(case.facts)
     for fact in stored:
+        if invented(fact, case):
+            tally.facts_wrong += 1
+            continue
         verdicts = [
             (g, fact_verdict(fact, g)) for g in case.facts if _overlaps(fact.quote, g.quote)
         ]

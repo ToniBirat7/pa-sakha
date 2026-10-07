@@ -188,6 +188,22 @@ def test_a_stale_value_or_a_stray_number_is_a_made_up_detail() -> None:
     assert _facts(_fact(value="moved from Dharan to Kathmandu")).facts_correct == 1
 
 
+def test_a_number_the_dump_does_not_give_is_made_up_even_without_a_gold_fact() -> None:
+    case = next(c for c in CASES if c.id == "d01-en")
+    said = "Sunil still owes me 3500 rupees"
+
+    def owes(value: str) -> Tally:
+        fact = FactOut(person="Sunil", predicate="owes the user", value=value, kind="biographical",
+                       sensitivity="low", confidence=1.0, quote=said)  # fmt: skip
+        return score_case(case, DumpExtraction(facts=[fact]))
+
+    assert (owes("3,500 rupees").facts_stored, owes("3,500 rupees").facts_wrong) == (1, 0)
+    assert owes("4500 rupees").facts_wrong == 1
+    assert owes("3500 rupees since 2019").facts_wrong == 1
+    assert owes("3500 rupees in 2026").facts_wrong == 0  # the dump's own year
+    assert owes("3500 rupees, Chaitra 2082").facts_wrong == 0  # the same year, Bikram Sambat
+
+
 def test_a_fact_about_someone_else_or_a_quote_without_gold_is_extra() -> None:
     other = _facts(_fact(person=None, predicate="lives in", value="Kathmandu"))
     assert (other.facts_stored, other.facts_correct, other.facts_wrong) == (1, 0, 0)
