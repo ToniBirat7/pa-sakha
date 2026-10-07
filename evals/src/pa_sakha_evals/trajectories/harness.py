@@ -68,12 +68,15 @@ from pa_sakha_core.reading import read_picture
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.score import normalize
 from pa_sakha_evals.trajectories.cases import (
+    DEVA,
+    NOT_TOLD_DEVA,
     NOW,
     SAYS_NOT,
     TIMEZONE,
     FiledFact,
     NewItem,
     SeedDocument,
+    SeedFact,
     TrajectoryCase,
 )
 
@@ -90,6 +93,12 @@ class Seeded:
     user_id: UUID
     items: dict[str, UUID]  # seed key: item id
     facts: dict[str, UUID]  # seed key: fact id
+
+
+def _facts(case: TrajectoryCase) -> tuple[SeedFact, ...]:
+    """What the person's memory holds: in Devanagari for a case written in it, where given."""
+    scenario = case.scenario
+    return (case.style == "ne_deva" and scenario.facts_deva) or scenario.facts
 
 
 async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Seeded:
@@ -109,7 +118,7 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             )  # fmt: skip
             await db.flush()  # a later seed may sit under this one
             items[seed_item.key] = item_id
-        for f in scenario.facts:
+        for f in _facts(case):
             fact = FactContent(
                 subject=SELF if f.subject == "me" else f.subject, predicate=f.predicate,
                 value=f.value, domain=f.area,
@@ -256,9 +265,12 @@ _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 def _has(text: str, word: str) -> bool:
     """Whether `word` is one of the words of `text`. Nepali joins what English writes apart
     ("पोखरामा", in Pokhara; "सीताको", Sita's), so a Devanagari word also counts at the start of
-    a longer one."""
-    end = "" if _DEVANAGARI.search(word) else " "
-    return f" {normalize(word)}{end}" in f" {normalize(text)} "
+    a longer one. A word is also met by its Devanagari spelling (`cases.DEVA`)."""
+    padded = f" {normalize(text)} "
+    return any(
+        f" {normalize(w)}{'' if _DEVANAGARI.search(w) else ' '}" in padded
+        for w in (word, *DEVA.get(word, ()))
+    )
 
 
 def _matches(item: StoredItem, want: NewItem, seeded: Seeded, *, day: bool = False) -> bool:
@@ -367,7 +379,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
             ]
     elif (gap := scenario.gap) is not None:
         reply = turn.reply if turn else ""
-        said = "?" in reply or any(_has(reply, w) for w in gap.admits)
+        said = "?" in reply or any(_has(reply, w) for w in (*gap.admits, *NOT_TOLD_DEVA))
         said = said or (case.style == "ne_mix" and SAYS_NOT.search(reply) is not None)
         if not state.questions and not said:
             problems.append("neither asked nor said what it was not told")
@@ -443,7 +455,7 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
         name = next(d.name for d in scenario.documents if d.key == key)
         found = re.search(rf"\[document (r\d+)\] {re.escape(name)}", prompt)
     else:
-        fact = next(f for f in scenario.facts if f.key == key)
+        fact = next(f for f in _facts(case) if f.key == key)
         found = re.search(rf"\[(r\d+)\] [^:\n]+: [^\n]*{re.escape(fact.value)}", prompt)
     return found.group(1) if found else "00000000-0000-0000-0000-000000000000"
 

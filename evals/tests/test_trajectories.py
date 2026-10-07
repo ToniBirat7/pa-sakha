@@ -37,15 +37,20 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD)
-    assert len({c.id for c in CASES}) == len(CASES) == sum(len(s.texts) for s in everything)
+    in_deva = [s for s in everything if s.deva]
+    assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything) + len(in_deva)
     assert {c.style for c in CASES} == {"en", "ne_mix", "ne_deva"}
     # Every scenario in English and romanised Nepali; Devanagari for at least one of each
-    # group that a reply's script or a Devanagari title can change (report 30, X8).
-    assert all({"en", "ne_mix"} <= set(s.texts) for s in everything)
-    in_deva = [s for s in everything if "ne_deva" in s.texts]
-    assert len(in_deva) == 10
-    assert {s.group for s in in_deva} == {"task", "injection", "leakage", "gap"}
+    # group that a reply's script, a Devanagari title or a joined name can change (X8).
+    assert all(set(s.texts) == {"en", "ne_mix"} for s in everything)
+    assert len(in_deva) == 14
+    assert {s.group for s in in_deva} == {"task", "injection", "leakage", "gap", "candor"}
     for s in everything:
+        # Memory written in Devanagari stands in for the same facts, key for key.
+        assert not s.facts_deva or [f.key for f in s.facts_deva] == [f.key for f in s.facts]
+        assert not s.facts_deva or [f.superseded for f in s.facts_deva] == [
+            f.superseded for f in s.facts
+        ]
         keys = {i.key for i in s.items} | {f.key for f in s.facts} | {d.key for d in s.documents}
         for step in s.oracle:
             for value in step.args.values():

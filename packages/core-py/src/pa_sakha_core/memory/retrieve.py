@@ -49,7 +49,7 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import normalize, tokens
+from pa_sakha_core.memory.text import fold, tokens
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -75,7 +75,7 @@ _PREDICATE, _VALUE, _DOMAIN, _SENSITIVITY = (
     CONTENT_FIELDS.index(f) for f in ("predicate", "value", "domain", "sensitivity")
 )
 _SUBJECT = CONTENT_FIELDS.index("subject")
-Names = dict[str, list[str]]  # entity id: normalized name and aliases
+Names = dict[str, list[str]]  # entity id: name and aliases, as `text.fold` leaves them
 
 
 class Columns(BaseModel):
@@ -316,7 +316,7 @@ async def snapshot(
         return cached
     sealer = Sealer(session, keyring, user_id)
     names = {
-        str(e.id): [normalize(n) for n in (c.name, *c.aliases)]
+        str(e.id): [fold(n) for n in (c.name, *c.aliases)]
         for e, c in await load_entities(sealer, session)
     }
     loaded = await _from_segment(session, sealer, version, names)
@@ -424,7 +424,7 @@ async def retrieve(
         return []
     facts = memory.columns
     query_tokens = set(tokens(query))
-    padded_query = f" {normalize(query)} "
+    padded_query = f" {fold(query)} "
     mentioned = {
         entity_id
         for entity_id, entity_names in memory.names.items()

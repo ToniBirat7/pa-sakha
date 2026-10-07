@@ -373,6 +373,18 @@ async def test_retrieval_crosses_scripts_through_aliases(
     assert (await _ask(sessions, keyring, user, "When is didi's birthday?"))[0] == "14 March"
 
 
+async def test_a_name_joined_to_its_postposition_is_still_the_name(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _seeded(sessions, keyring)
+    await _remember(sessions, keyring, user, _c("me", "घर", "पोखरामा छ", single_valued=False))
+    # Nepali writes the case marker onto the word: सीताको, सीतालाई, घरमा.
+    for query in ("सीताको जन्मदिन कहिले हो?", "सीतालाई के मन पर्छ?", "सीताहरूको बारेमा भन"):
+        assert "14 March" in await _ask(sessions, keyring, user, query), query
+    assert "पोखरामा छ" in await _ask(sessions, keyring, user, "मेरो घरमा को छ?")
+    assert "पोखरामा छ" in await _ask(sessions, keyring, user, "पोखराको मौसम कस्तो छ?")
+
+
 async def test_retrieval_returns_only_current_active_facts(
     sessions: Sessions, keyring: Keyring
 ) -> None:

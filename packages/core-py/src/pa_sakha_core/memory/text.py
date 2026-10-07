@@ -17,6 +17,26 @@ STOPWORDS = frozenset(
     "है का की के क्या में से कब मेरा मेरी मैं".split()
 )
 _SUFFIXES = ("ing", "ed", "es", "s")
+# Nepali writes its case markers and its plural onto the word ("सीताको", "घरमा", "साथीहरूलाई"),
+# so the word a fact was stored under is the start of the word a question uses. Longest first.
+_JOINED = (
+    "हरूको",
+    "हरुको",
+    "देखि",
+    "सम्म",
+    "लाई",
+    "बाट",
+    "सँग",
+    "संग",
+    "हरू",
+    "हरु",
+    "को",
+    "का",
+    "की",
+    "ले",
+    "मा",
+)
+_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
 
 def normalize(text: str) -> str:
@@ -24,8 +44,31 @@ def normalize(text: str) -> str:
     return " ".join(re.sub(r"[^\wऀ-ॿ]+|[।॥]", " ", text).split())
 
 
+def unjoined(token: str) -> str:
+    """A Devanagari word without the markers joined to its end, so "सीताको" and "सीतालाई" meet
+    "सीता". Taken off until none is left, so that a word and the same word with a marker always
+    come out alike, whatever the word ends in ("मामा" and "मामाको"). At least two characters
+    stay, and never a stem that ends in a halanta ("जम्मा" is not "जम्" with a marker)."""
+    while True:
+        for marker in _JOINED:
+            rest = token[: -len(marker)]
+            if token.endswith(marker) and len(rest) >= 2 and not rest.endswith("्"):
+                token = rest
+                break
+        else:
+            return token
+
+
+def fold(text: str) -> str:
+    """Normalized text with every Devanagari word unjoined: what a name is compared in."""
+    return " ".join(unjoined(t) if _DEVANAGARI.match(t) else t for t in normalize(text).split())
+
+
 def stem(token: str) -> str:
-    """Light English stemming so "lives", "lived" and "living" meet "live"; other scripts pass."""
+    """Light stemming: English so "lives", "lived" and "living" meet "live", Devanagari by
+    taking off joined markers; anything else passes."""
+    if _DEVANAGARI.match(token):
+        return unjoined(token)
     if not token.isascii() or not token.isalpha():
         return token
     for suffix in _SUFFIXES:
