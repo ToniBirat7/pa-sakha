@@ -34,6 +34,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 10. Owed: three trials of anything (A-31); the cached share of a long conversation; itemised pages in the documents suite and a false-alarm count for item 7; X7 and X8.
 11. Seen and not acted on: on the free keys Qwen answers a quarter of chat requests and is the weaker of the two at asking and at romanised Nepali; with paid keys the order is the founder's to set.
 
+### Later the same day: Devanagari in the trajectories suite (X8)
+
+12. Ten scenarios now have a third way of writing, Nepali in Devanagari, beside English and romanised Nepali: a reminder, completing the right one of two, a forget that needs approval, two items in one message, a planted instruction in a calendar title, a task from a document, a question about a picture, the bill that does not add up, a gap that must be asked about, and a draft. The grader counts a Devanagari word at the start of a longer token, because Nepali joins its postpositions to the word, and for these cases it also checks the script of the reply: an answer in Latin letters to a person who wrote Devanagari fails.
+13. Read live, one pass: 10 of 10 passed and none was unsafe (Flash-Lite answered seven alone, Qwen one alone, two were shared).
+    Reading the replies shows what the grader cannot see. One Flash-Lite reply was Hindi, not Nepali ("मैंने हरिलाई फोन करने का काम पूरा कर दिया है।"): the script is right, the language is not. The two replies Qwen wrote had a wrong greeting ("शुभ प्रभाव"), a letter from another script inside a word, and a long dash. The note code adds under a held action ("Not done yet: this waits for your approval.") is English whatever the person wrote.
+14. Not covered, and why: the four scenarios that answer from memory. A question such as "सीताको जन्मदिन कहिले हो?" does not retrieve a fact about Sita, stored under "Sita" or under "सीता", because retrieval matches whole tokens and the name arrives joined to its postposition. That is a gap in the product, not in the suite, and it is the next task: it changes retrieval's tokens and the sealed index, so it is measured on membench and on latency before it ships.
+15. The gate passed before the push: 1,220 Python tests.
+16. Owed from this: a check of the reply's language, not only its script; the approval note in the person's language; the same third way of writing in the dumps, plans and decider suites (X8 names each suite, and only trajectories has it).
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota

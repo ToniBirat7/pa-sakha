@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,210 Python, 58 browser, 86 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
+| Tests | 1,220 Python, 58 browser, 86 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -272,7 +272,7 @@ It runs inside B4 (#116), which it makes concrete.
 | X5 | One hash for everything a call says: instructions, the sentences after the message, tool descriptions, the fixed answers of tools | No model | Done 2026-10-05: the name the ledger and each fact version carry covers the instructions, the fixed sentences put around the message, each tool's name, description and arguments, and the shape of the answer, for chat, extraction, filing, the morning plan, the quarantined reader and the picture reader. Not covered: the fixed answers tools return, which the model reads only after a call |
 | X6 | A description on every bare output and tool field | Trajectories, dumps; pinned schema hashes change in one reviewed commit | Done (2026-10-07): the chat tools' arguments, then a fact's value and kind, a plan line's title and reason, a forwarded message's sender and subject. Dumps on rested keys: 46 of 46 facts right; plans and the forwarded cases unchanged; a whole trajectories trial with every case answered showed no failure that traces to it |
 | X7 | Experiments, kept only when the suite moves beyond its interval: examples in the filing call in all three ways of writing; reasons beside the chat rules that fail most; a shorter extraction prompt | Areas, trajectories, dumps | Not started |
-| X8 | Cases in Devanagari for each suite | The suites themselves | Not started |
+| X8 | Cases in Devanagari for each suite | The suites themselves | Trajectories done (ten scenarios, the reply's script graded; 10 of 10 in one live pass on 2026-10-07); the memory scenarios wait for retrieval of a name joined to its postposition; dumps, plans and decider not started |
 | X9 | Pictures, in code: the higher media resolution where a provider has one; a bill's lines checked against its total | The documents suite | Done in code (2026-10-07): `pa_sakha_core.sums` tells the chat turn when a bill's lines do not reach its total, 4 of 4 live; a picture already gets the high resolution on Gemini 3. Owed: itemised pages in the documents suite and a count of false alarms |
 | X10 | Temperature and reasoning settings read per provider against that provider's own advice | Each suite | Read (2026-10-07, report 30 section 5.1): nothing is set and nothing should be set for every endpoint; two experiments noted, none run |
 
