@@ -23,11 +23,13 @@ const SLOW = ['/v1/chat', '/v1/questions/answers', '/v1/documents', '/v1/links',
 // A streamed turn sends a line every 15 seconds: `watchTurn` holds it to that instead.
 const STREAMED = '/v1/chat/stream'
 
-/** The limit for a request to this address, or null for one that streams. */
-export function answerWithin(url: string): number | null {
+/** The limit for a request to this address, or null for one that streams. Reading back is a
+ * plain read: only a request that sends takes a turn or reads a file. */
+export function answerWithin(url: string, method = 'GET'): number | null {
   const path = url.replace(/^[a-z]+:\/\/[^/]+/i, '').split('?')[0] ?? ''
   if (path === STREAMED) return null
-  return SLOW.some((slow) => path === slow || path.startsWith(`${slow}/`))
+  return method.toUpperCase() !== 'GET' &&
+    SLOW.some((slow) => path === slow || path.startsWith(`${slow}/`))
     ? SLOW_ANSWER_WITHIN_MS
     : ANSWER_WITHIN_MS
 }
@@ -37,7 +39,8 @@ export function answerWithin(url: string): number | null {
 export function withinLimit(base: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    const limit = answerWithin(url)
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+    const limit = answerWithin(url, method)
     if (limit === null) return base(input, init)
     const stop = new AbortController()
     const late = new Error('Sakha did not answer in time.')

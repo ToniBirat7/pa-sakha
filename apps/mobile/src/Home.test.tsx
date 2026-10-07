@@ -302,6 +302,9 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   return session
 }
 
+// The fixtures' messages were sent a moment before a test that waits for a late reply.
+const SENT = Date.parse('2026-09-30T10:00:05Z')
+
 const message = (id: string, role: string, kind: string, text: string): Schemas['MessageOut'] => ({
   id,
   role,
@@ -625,7 +628,7 @@ describe('Chat', () => {
   })
 
   it('shows a held reply answered later without leaving the screen', async () => {
-    jest.useFakeTimers()
+    jest.useFakeTimers({ now: SENT })
     try {
       const session = await openChat()
       session.busyNext()
@@ -646,7 +649,7 @@ describe('Chat', () => {
   })
 
   it('says a message will not be answered once it has stopped looking', async () => {
-    jest.useFakeTimers()
+    jest.useFakeTimers({ now: SENT })
     try {
       const session = fakeSession(signedIn)
       jest
@@ -665,6 +668,21 @@ describe('Chat', () => {
     }
   })
 
+  it('says at once that a message from days ago will not be answered', async () => {
+    jest.useFakeTimers({ now: SENT + 3 * 24 * 3_600_000 })
+    try {
+      const session = fakeSession(signedIn)
+      jest
+        .mocked(session.conversation)
+        .mockResolvedValue([message('u1', 'user', 'chat', 'What first?')])
+      render(<Home session={session} />)
+      fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+      expect(await screen.findByText(NOT_COMING)).toBeOnTheScreen()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('asks nothing about a held reply in the background, and looks at once when back', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = []
     jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
@@ -676,7 +694,7 @@ describe('Chat', () => {
         for (const listener of listeners) listener(state)
       })
     }
-    jest.useFakeTimers()
+    jest.useFakeTimers({ now: SENT })
     try {
       const session = await openChat()
       session.busyNext()

@@ -62,9 +62,11 @@ describe('createApi', () => {
 describe('withinLimit', () => {
   it('gives a turn and a file longer than a plain read, and a stream no limit', () => {
     expect(answerWithin('http://api.test/v1/items')).toBe(ANSWER_WITHIN_MS)
-    expect(answerWithin('/v1/chat')).toBe(SLOW_ANSWER_WITHIN_MS)
-    expect(answerWithin('/v1/documents?x=1')).toBe(SLOW_ANSWER_WITHIN_MS)
-    expect(answerWithin('/v1/documents/abc/file')).toBe(SLOW_ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/chat', 'POST')).toBe(SLOW_ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/documents?x=1', 'POST')).toBe(SLOW_ANSWER_WITHIN_MS)
+    // Reading back is a plain read: only sending takes a turn or reads a file.
+    expect(answerWithin('/v1/chat', 'GET')).toBe(ANSWER_WITHIN_MS)
+    expect(answerWithin('/v1/documents/abc/file')).toBe(ANSWER_WITHIN_MS)
     expect(answerWithin('http://api.test/v1/chat/stream')).toBeNull()
   })
 

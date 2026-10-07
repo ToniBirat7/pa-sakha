@@ -50,6 +50,28 @@ describe('keepLooking', () => {
     expect(gaveUp).toHaveBeenCalledTimes(1) // said once, so the screen stops promising
   })
 
+  it('counts the half hour from when the message was sent, not from each return', () => {
+    vi.useFakeTimers()
+    const look = vi.fn()
+    const gaveUp = vi.fn()
+    keepLooking(look, gaveUp, Date.now() - LOOK_FOR_MS + 6_000) // looked for nearly long enough
+    vi.advanceTimersByTime(5_000)
+    expect(look).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(7_500)
+    expect(look).toHaveBeenCalledTimes(1)
+    expect(gaveUp).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up at once on a message from days ago', () => {
+    vi.useFakeTimers()
+    const look = vi.fn()
+    const gaveUp = vi.fn()
+    keepLooking(look, gaveUp, Date.now() - 3 * 24 * 3_600_000)
+    expect(gaveUp).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(LOOK_FOR_MS)
+    expect(look).toHaveBeenCalledTimes(0)
+  })
+
   it('stops when told to', () => {
     vi.useFakeTimers()
     const look = vi.fn()

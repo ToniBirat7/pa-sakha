@@ -119,10 +119,17 @@ export function Chat({ session }: { session: ChatSession }) {
   // screen looks again until then, less often as time passes and not at all in the background.
   const waiting = !busy && awaitsReply(messages)
   const [gaveUp, setGaveUp] = useState(false)
+  // Counted from when the owed message was sent, so coming back does not promise anew.
+  const owedSince = Date.parse(messages.at(-1)?.at ?? '')
   useEffect(() => {
     setGaveUp(false)
-    if (waiting && inFront) return keepLooking(load, () => setGaveUp(true))
-  }, [waiting, inFront, load])
+    if (waiting && inFront)
+      return keepLooking(
+        load,
+        () => setGaveUp(true),
+        Number.isNaN(owedSince) ? undefined : owedSince,
+      )
+  }, [waiting, inFront, load, owedSince])
 
   const shown = async (turn: Schemas['TurnOut'] | null) => {
     if (turn?.disclosure) setDisclosure(turn.disclosure)

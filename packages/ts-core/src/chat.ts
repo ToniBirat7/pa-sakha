@@ -51,14 +51,23 @@ export function lookAgainIn(looks: number): number {
 /** Calls `look` again and again while a reply is owed, less often as time passes: about forty
  * looks in the half hour instead of one every five seconds, and then `gaveUp` once, so the
  * screen can stop promising. Returns how to stop. A screen
- * stops while it is hidden and starts again, from the short wait, when it is shown. */
-export function keepLooking(look: () => unknown, gaveUp?: () => void): () => void {
-  const started = Date.now()
+ * stops while it is hidden and starts again, from the short wait, when it is shown. The half
+ * hour is counted from `since`, when the owed message was sent: from each return, a message
+ * days old was promised for another half hour every time the app came back. */
+export function keepLooking(
+  look: () => unknown,
+  gaveUp?: () => void,
+  since: number = Date.now(),
+): () => void {
+  if (Date.now() - since > LOOK_FOR_MS) {
+    gaveUp?.()
+    return () => {}
+  }
   let looks = 0
   let timer: ReturnType<typeof setTimeout>
   const wait = () => {
     timer = setTimeout(() => {
-      if (Date.now() - started > LOOK_FOR_MS) return gaveUp?.()
+      if (Date.now() - since > LOOK_FOR_MS) return gaveUp?.()
       look()
       looks += 1
       wait()
