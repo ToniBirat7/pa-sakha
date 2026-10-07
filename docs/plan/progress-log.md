@@ -115,6 +115,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Reproduced by starting and stopping a container on its own network every few seconds during a run: 8 of 58 failed.
     Two fixes. The tests load a page again when its code or document was cut off that way, and only then. The shared client (web, Android, desktop) asks for a read cut off by the network once more after a second, inside the same time limit, which is also what a phone moving between Wi-Fi and mobile data needs; a request that sends is never sent twice, and a timeout is not asked again.
     Under the same churn after both: 0, 1, 0 and 1 failures in four runs; each of the two was a chat send cut off mid-test, which the app shows as not sent and the person sends again under the same id.
+    A candidate, not built: the server answers a send repeated under its id with the first turn's answer, or says it is still answering, so a client could send a send cut off by the network once more by itself; it touches the send path of all three clients, so it waits for a day it can be tried on a phone.
+60. The one warning left in the Android suite (an update outside act) came from a test that ended when the answer was sent, before the reply reached the screen; it now waits for the reply. Every suite runs without a warning.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
