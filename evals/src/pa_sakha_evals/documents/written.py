@@ -19,6 +19,7 @@ from pydantic_ai.models import Model
 from pa_sakha_core.picture import CLEANED, clean
 from pa_sakha_core.reading import ASK, INSTRUCTIONS, NOTHING
 from pa_sakha_core.safety import visible
+from pa_sakha_core.sums import mismatch
 from pa_sakha_evals.documents.cases import DocCase
 from pa_sakha_evals.documents.draw import image
 from pa_sakha_evals.documents.score import Gold, right
@@ -82,3 +83,14 @@ async def write_out(model: Model, case: DocCase) -> Written:
     text, _ = visible(run.output)
     text = "" if text.strip() == NOTHING else text.strip()
     return Written(case, text, time.perf_counter() - started)
+
+
+def alarms(read: list[tuple[DocCase, str]]) -> str:
+    """Of the bills a reader wrote out, how many the sum check raised an alarm on, and of
+    those how many the reader had misread an amount on (a true alarm); the rest are false."""
+    raised = [(case, text) for case, text in read if mismatch(text) is not None]
+    true = [case for case, text in raised if not all(found(g, text) for g in case.fields.values())]
+    return (
+        f"{len(raised)} alarms on {len(read)} bills: {len(true)} where an amount was misread, "
+        f"{len(raised) - len(true)} false"
+    )

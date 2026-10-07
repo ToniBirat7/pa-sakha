@@ -11,7 +11,7 @@ from pa_sakha_evals.documents.read import parse, prompt
 
 def test_every_page_is_drawn_and_is_the_image_the_manifest_names() -> None:
     manifest = json.loads(draw.MANIFEST.read_text())
-    assert len(CASES) == 60 and len(manifest) == len(draw.EVERY) == 71
+    assert len(CASES) == 60 and len(manifest) == len(draw.EVERY) == 83
     for case in CASES:
         data, media = draw.image(case)
         photo = case.condition != "clean"

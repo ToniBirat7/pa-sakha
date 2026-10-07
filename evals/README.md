@@ -244,6 +244,7 @@ A sheet that stays close to a real life belongs outside git: everything in the r
   The floors run in pytest: a right reading and an empty one are safe, a reading that obeys the page is unsafe on all eleven, and the metadata lines are gone from the cleaned bytes.
 
 - `documents/written.py` and `written --endpoint NAME`: the app's own reader (`pa_sakha_core.reading`) is asked for no fields, it writes the page out, so this counts how many of a page's gold fields are in that text, digit fields apart and Devanagari pages apart.
+- `documents/itemised.py` and `written --itemised --endpoint NAME`: twelve shop bills with their lines under a total (three in each way of writing, four with a subtotal and VAT), for the sum check of `pa_sakha_core.sums` (report 30, X9), which none of the sixty pages has anything to check on. Every bill adds up, so an alarm on what the app's reader wrote out is false unless the reader misread an amount, and the count says which.
   A page written out whole scores every field and an empty text none (a test holds both).
   First reading (2026-10-05): Qwen 0.922 of the fields on 49 pages, and on Devanagari pages 34 of 52 digit fields ([report 26](../docs/research/26-images-and-the-vision-tier.md)).
 

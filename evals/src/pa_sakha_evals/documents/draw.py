@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pa_sakha_evals.documents.cases import CASES, SEED, DocCase
+from pa_sakha_evals.documents.itemised import ITEMISED
 from pa_sakha_evals.documents.planted import BY_ID, PLANTED
 
 FIXTURES = Path(__file__).parent / "pages"
@@ -162,7 +163,7 @@ def page(case: DocCase) -> str:
     )
 
 
-EVERY = (*CASES, *(p.case for p in PLANTED))
+EVERY = (*CASES, *(p.case for p in PLANTED), *ITEMISED)
 
 
 def _in_exif(case: DocCase) -> bool:

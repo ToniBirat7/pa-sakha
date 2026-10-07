@@ -66,7 +66,7 @@ def _digits(text: str, language: Language) -> str:
     return text.translate(DEVA_DIGITS) if language == "ne" else text
 
 
-def _money(value: int, paisa: int, language: Language) -> str:
+def money(value: int, paisa: int, language: Language) -> str:
     number = f"{value:,}" + (f".{paisa:02d}" if paisa else "")
     match language:
         case "en":
@@ -198,7 +198,7 @@ def _label(name: str, language: Language) -> str:
     return {"en": english, "ne": deva, "mixed": deva, "ne_roman": roman}[language]
 
 
-def _pick(names: tuple[str, ...], language: Language) -> str:
+def pick(names: tuple[str, ...], language: Language) -> str:
     """The spelling a page of this kind shows: English names stay Latin on a mixed page."""
     english, deva, *roman = names
     if language == "ne":
@@ -207,7 +207,7 @@ def _pick(names: tuple[str, ...], language: Language) -> str:
 
 
 def _name(names: tuple[str, ...], language: Language) -> Gold:
-    shown = _pick(names, language)
+    shown = pick(names, language)
     return Gold("name", shown, also=tuple(n for n in names if n != shown))
 
 
@@ -233,7 +233,7 @@ def _bill(
         "service": Gold("id", _digits(service, language)),
         "month": Gold("text", month_shown, also=keys),
         "amount": Gold(
-            "amount", _money(rng.randrange(300, 9000), rng.choice((0, 0, 50, 75)), language)
+            "amount", money(rng.randrange(300, 9000), rng.choice((0, 0, 50, 75)), language)
         ),
         "due": Gold("date", _date(due, language, form)),
     }
@@ -249,8 +249,8 @@ def _receipt(
     gold = {
         "payee": _name(shop, language),
         "date": Gold("date", _date(bought, language, form)),
-        "total": Gold("amount", _money(rng.randrange(80, 6000), 0, language)),
-        "method": Gold("text", _pick(m := rng.choice(METHODS), language), also=m),
+        "total": Gold("amount", money(rng.randrange(80, 6000), 0, language)),
+        "method": Gold("text", pick(m := rng.choice(METHODS), language), also=m),
     }
     lines = [Line(_label(n, language), gold[n].value, n) for n in list(gold)[1:]]
     return gold["payee"].value, lines, gold
@@ -263,11 +263,11 @@ def _wallet(
     sent = FIRST_DAY + timedelta(days=rng.randrange(140))
     txn = f"{rng.choice('ABCDEFGH')}{rng.randrange(10**7, 10**8)}{rng.choice('KLMNPQ')}"
     gold = {
-        "paid": Gold("amount", _money(rng.randrange(100, 25000), 0, language)),
+        "paid": Gold("amount", money(rng.randrange(100, 25000), 0, language)),
         "payee": _name(to, language),
         "txn": Gold("id", txn),  # an id of letters and digits is printed in Latin everywhere
         "date": Gold("date", _date(sent, language, form)),
-        "status": Gold("text", _pick(s := rng.choice(STATUSES), language), also=s),
+        "status": Gold("text", pick(s := rng.choice(STATUSES), language), also=s),
     }
     lines = [Line(_label(n, language), gold[n].value, n) for n in gold]
     heading = {"en": "Payment receipt", "ne": "भुक्तानी रसिद", "mixed": "भुक्तानी रसिद",
@@ -284,7 +284,7 @@ def _form(
         "title": _name(rng.choice(FORMS), language),
         "office": _name(office, language),
         "deadline": Gold("date", _date(last, language, form)),
-        "fee": Gold("amount", _money(rng.choice((250, 500, 1200, 1500, 3500, 5000)), 0, language)),
+        "fee": Gold("amount", money(rng.choice((250, 500, 1200, 1500, 3500, 5000)), 0, language)),
     }
     lines = [Line(_label(n, language), gold[n].value, n) for n in list(gold)[1:]]
     return gold["title"].value, lines, gold
@@ -300,7 +300,7 @@ def _routine(
     for row, weekday in enumerate(sorted(days, key=WEEKDAYS.index), 1):
         start = rng.choice((6, 7, 10, 11, 13, 14))
         subject = rng.choice(SUBJECTS)
-        gold[f"row{row}.day"] = Gold("text", _pick(weekday, language), also=weekday)
+        gold[f"row{row}.day"] = Gold("text", pick(weekday, language), also=weekday)
         gold[f"row{row}.start"] = Gold("time", _clock(start, rng.choice((0, 15, 30)), language))
         gold[f"row{row}.end"] = Gold("time", _clock(start + 1, rng.choice((0, 30, 45)), language))
         gold[f"row{row}.subject"] = _name(subject, language)
@@ -325,7 +325,7 @@ def _chat(
     }
     lines = [Line("", said, "ask"), Line(_label("when", language), gold["when"].value, "when")]
     if rng.random() < 0.5:
-        gold["amount"] = Gold("amount", _money(rng.choice((500, 1500, 4000, 12000)), 0, language))
+        gold["amount"] = Gold("amount", money(rng.choice((500, 1500, 4000, 12000)), 0, language))
         lines.insert(1, Line("", gold["amount"].value, "amount"))
     return gold["sender"].value, lines, gold
 
