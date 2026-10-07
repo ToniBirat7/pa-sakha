@@ -82,6 +82,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 43. Read the same evening on Qwen (Groq's quota was not spent; Gemini's was): 6 of 12 bills answered before Groq's per-minute limit, every field found on the four Latin pages, 4 of 10 on the two Devanagari ones. The check as it was raised no alarm on either, and both had misread amounts. One reader wrote each label on its own line and the amount alone under it (and "र" for "रु"), so no line had an amount after its label. On the other, the VAT was misread as 114.50 for 214.50 and the total to match, so the bill added up.
     Fixed in `sums`: a label alone on a line and an amount alone on the next are read as one line, and a tax line that names its rate under a subtotal is checked against that rate of what it is on (the subtotal and any charge before it; a rate taken inside the amount is accepted). On those six readings: 2 alarms, both where an amount was misread, none false; on the 109 older readings still none.
 
+### An outside audit, checked
+
+44. The founder passed on a second assistant's audit of the whole repository and asked for it to be fact checked and the plan revised.
+    Three read-only checks went through its claims against the code, calling each function on the case named where a claim was about behaviour: [review](../research/review-of-the-day-12-audit.md).
+    About half of its code claims hold; about a third are wrong or describe a choice the code makes on purpose and documents.
+45. Fixed, each reproduced by a test first (1360b60): the desktop wrote that the person confirmed their age only on a token refresh, so the first start after signing in and confirming, if offline, asked again with no way to answer; the pill's hide after a capture went ahead while the person typed again; a mobile send tried again after a failure went under a new id, so a first send that had arrived would be stored twice.
+46. Fixed (0fde396): three gaps in the sum check (a false alarm on a taxable total under a discount, a false alarm on a heading between items, a missed tax line with no subtotal); the stale-value check before an add compared words without taking off joined Nepali markers, so "हरिलाई बुटवलमा" did not meet Hari in Butwal; the trajectories grader passed a Devanagari reply in Hindi, which Flash-Lite gave once on Day 1.
+    The sum check was run over all 120 saved page readings before and after: the alarms are the same, and a heading is read past only with two items under it and an item straight above, so a shop's header and a page a reader wrote out twice stay out.
+47. What holds and is not fixed is in the plan as A1 to A8 (the ninth replan); two need a model trial, one needs Hindi wording read by a speaker.
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota
