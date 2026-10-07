@@ -29,6 +29,7 @@ from pa_sakha_core.agent.refs import Refs, UnknownRefError, in_prose, model_sche
 from pa_sakha_core.agent.tools import STALE, AddItem, CompleteItem, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
+    IN_NEPALI,
     LATE_WINDOW,
     LOST,
     PERSONAL_HELD,
@@ -37,6 +38,8 @@ from pa_sakha_core.chat import (
     MessageContent,
     answer_held,
     history,
+    in_their_way,
+    language_of,
     not_told,
     reply_rule,
     say_lost,
@@ -387,6 +390,38 @@ async def test_a_turn_is_held_while_every_model_is_rate_limited(
     stale = NOW + LATE_WINDOW + timedelta(minutes=1)
     assert await answer_held(_runtime(sessions, script), sessions, keyring, user, KTM,
                              now=stale) is None  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "wrote"),
+    [("आज के गर्ने?", 0), ("Aaja ke garne ho?", 1), ("What should I do today?", None)],
+)
+async def test_a_held_turn_is_told_in_the_persons_way_of_writing(
+    sessions: Sessions, keyring: Keyring, said: str, wrote: int | None
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+
+    def busy(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            raise ModelHTTPError(429, endpoint.model, "every key is resting")
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, busy), sessions)
+    result = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
+    busy_text = UNAVAILABLE["busy"]
+    assert result.reply == (busy_text if wrote is None else IN_NEPALI[busy_text][wrote])
+
+
+def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
+    for english, (devanagari, romanised) in IN_NEPALI.items():
+        assert in_their_way(english, "के छ?") == devanagari
+        assert in_their_way(english, "ke cha hajur?") == romanised
+        assert in_their_way(english, "how are you?") == english
+        assert language_of(devanagari) == "Devanagari" and language_of(romanised) == "romanised"
+    assert in_their_way("A model's own reply.", "के छ?") == "A model's own reply."
+    assert LOST in IN_NEPALI and set(UNAVAILABLE.values()) <= set(IN_NEPALI)
 
 
 async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring) -> None:
@@ -1587,5 +1622,6 @@ def test_no_prompt_is_built_from_a_stored_message_except_through_later_text() ->
 
 
 # `later_text` itself; the reply handed back to a client that sent its message again; the
-# crisis screen over a message still waiting; and a held message given to its own late turn.
-CONTENT_TEXT_READS = 4
+# crisis screen over a message still waiting; the way of writing of that message, for the
+# note that it was lost; and a held message given to its own late turn.
+CONTENT_TEXT_READS = 5

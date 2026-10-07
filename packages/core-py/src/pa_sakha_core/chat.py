@@ -159,6 +159,49 @@ UNAVAILABLE = {
 
 
 TOO_LONG = "I could not finish this in one go, so I stopped. Please ask again, one thing at a time."
+# The sentences above that code writes into a chat itself, as a person who writes Nepali reads
+# them: in Devanagari, then in Latin letters. The crisis message is not here: it is fixed by
+# the crisis protocol (docs/legal/crisis-protocol.md) and changes only with it.
+IN_NEPALI: dict[str, tuple[str, str]] = {
+    UNAVAILABLE["budget"]: (
+        "आजको लागि सखाको सीमा पुग्यो। तपाईँको सन्देश सुरक्षित छ।",
+        "Aaja ko lagi Sakha ko limit pugyo. Tapaiko message save bhayeko cha.",
+    ),
+    UNAVAILABLE["no_model"]: (
+        "सखाले अहिले जवाफ दिन सक्दैन। तपाईँको सन्देश सुरक्षित छ।",
+        "Sakha le ahile jawaf dina sakdaina. Tapaiko message save bhayeko cha.",
+    ),
+    UNAVAILABLE["busy"]: (
+        "सखा अहिले व्यस्त छ। तपाईँको सन्देश सुरक्षित छ; सखाले आधा घण्टासम्म प्रयास गरिरहन्छ र यहीँ जवाफ दिन्छ।",
+        "Sakha ahile byasta cha. Tapaiko message save bhayeko cha; Sakha le aadha ghanta samma "
+        "prayas garirahancha ra yahi jawaf dincha.",
+    ),
+    PERSONAL_HELD: (
+        "यो व्यक्तिगत कुरा जस्तो लाग्छ। स्वास्थ्य वा सम्बन्ध जस्ता व्यक्तिगत विषयमा म अहिले "
+        "काम गर्न सक्दिनँ, त्यसैले तपाईँको सन्देश नपढी सुरक्षित राखेको छु। तपाईँ सुरक्षित "
+        "हुनुहुन्न भने कृपया संकट सहायता लाइनमा फोन गर्नुहोस्।",
+        "Yo byaktigat kura jasto lagcha. Swasthya wa sambandha jasta byaktigat bishaya ma ma "
+        "ahile kaam garna sakdina, tesaile tapaiko message napadhi save gareko chu. Tapai "
+        "surakshit hunuhunna bhane kripaya crisis helpline ma phone garnuhos.",
+    ),
+    TOO_LONG: (
+        "यो एकैपटकमा सिध्याउन सकिनँ, त्यसैले रोकेँ। कृपया एकपटकमा एउटा कुरा गरेर फेरि सोध्नुहोस्।",
+        "Yo ekaipatak ma siddhyauna sakina, tesaile roke. Kripaya ekpatak ma euta kura garera "
+        "pheri sodhnuhos.",
+    ),
+}
+
+
+def in_their_way(sentence: str, text: str) -> str:
+    """One of the sentences code writes, the way the person wrote `text`."""
+    nepali = IN_NEPALI.get(sentence)
+    match language_of(own_words(text)):
+        case "Devanagari" if nepali:
+            return nepali[0]
+        case "romanised" if nepali:
+            return nepali[1]
+        case _:
+            return sentence
 
 
 class ChatReply(BaseModel):
@@ -733,6 +776,7 @@ async def take_turn(
     disclosure = DISCLOSURE if disclose else None
 
     async def answer(reply: str, **flags: Any) -> TurnResult:
+        reply = in_their_way(reply, text)  # a sentence code wrote; a model's reply passes
         if late and flags.get("held"):
             return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
         kind = "chat:late" if late else "held" if flags.get("retry") else "chat"
@@ -927,6 +971,10 @@ LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answer
 UNANSWERED_AFTER = timedelta(minutes=5)
 SWEEP_WITHIN = timedelta(days=1)  # older than this, nobody is waiting any more
 LOST = "I did not get to answer this message. Please send it again."
+IN_NEPALI[LOST] = (
+    "यो सन्देशको जवाफ दिन पाइनँ। कृपया फेरि पठाउनुहोस्।",
+    "Yo message ko jawaf dina paina. Kripaya pheri pathaunuhos.",
+)
 
 
 @dataclass(frozen=True)
@@ -986,7 +1034,7 @@ async def say_lost(
         crisis = is_crisis(waiting[0].content.text)
         if crisis:
             await record_crisis(db, "chat", "rules")
-        text = crisis_message(None) if crisis else LOST
+        text = crisis_message(None) if crisis else in_their_way(LOST, waiting[0].content.text)
         await _store(
             db, keyring, user_id, "assistant", MessageContent(text=text),
             at=now, kind="chat:late", crisis=crisis,
