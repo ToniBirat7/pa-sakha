@@ -106,6 +106,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 55. The stale-value check before each add, timed with no model (the latency eval's seeding, a tenth of the facts marked replaced): median 16 ms at 2,000 facts and 134 ms at 20,000. Left as it is; the plan's A6 row says what fixes it when it matters.
 56. The sum check's last gap from the audit, reproduced first and worse than reported: "Discount -50.00" was read as an amount of 0 (the "00" after the point), so a page with a misread total under such a line passed; "-50", "(50.00)" and "Total 400 NPR" were not read at all, which left the page unchecked.
     An amount written as taken off now counts as a discount whatever its label, a currency may follow the number, and a number in brackets counts as taken off only with paise, so "Momo 300 (2)" stays a count; a refund total is left alone.
+57. Item 54's grader built and held on a branch (`g/dump-grader-values`): every number in a stored fact's value must be in the dump, in either script and of any size, a year next to the dump's own aside, whether or not the fact matches a gold fact.
+    Checked first that every gold fact's numbers are in its own dump, so the oracle stays fully grounded; 25 of the dumps carry amounts of 1,000 or more, none of them in a gold fact.
+    It goes in after X7's third experiment is read, and the next dumps trial is read with both graders.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
