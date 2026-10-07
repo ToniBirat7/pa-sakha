@@ -48,11 +48,18 @@ def unjoined(token: str) -> str:
     """A Devanagari word without the markers joined to its end, so "सीताको" and "सीतालाई" meet
     "सीता". Taken off until none is left, so that a word and the same word with a marker always
     come out alike, whatever the word ends in ("मामा" and "मामाको"). At least two characters
-    stay, and never a stem that ends in a halanta ("जम्मा" is not "जम्" with a marker)."""
+    stay, never a stem that ends in a halanta ("जम्मा" is not "जम्" with a marker), and never
+    one that is itself a marker: uncle, aunt and a name ("काका", "काकी", "काले") all came out
+    as "का" and met each other."""
     while True:
         for marker in _JOINED:
             rest = token[: -len(marker)]
-            if token.endswith(marker) and len(rest) >= 2 and not rest.endswith("्"):
+            if (
+                token.endswith(marker)
+                and len(rest) >= 2
+                and not rest.endswith("्")
+                and rest not in _JOINED
+            ):
                 token = rest
                 break
         else:

@@ -4,7 +4,22 @@ import pytest
 
 from pa_sakha_core.memory.text import fold, tokens, unjoined
 
-WORDS = ("सीता", "राम", "घर", "आमा", "मामा", "बीमा", "जम्मा", "साथी", "पोखरा", "काले", "बा", "अफिस")
+WORDS = (
+    "सीता",
+    "राम",
+    "घर",
+    "आमा",
+    "मामा",
+    "बीमा",
+    "जम्मा",
+    "साथी",
+    "पोखरा",
+    "काले",
+    "बा",
+    "अफिस",
+    "काका",
+    "काकी",
+)
 MARKERS = ("को", "का", "की", "लाई", "ले", "मा", "बाट", "देखि", "सम्म", "सँग", "हरू", "हरूको", "हरूलाई")
 
 
@@ -21,6 +36,13 @@ def test_what_is_left_is_a_word() -> None:
     assert unjoined("आमा") == "आमा"  # one character would be left
     assert unjoined("जम्मा") == "जम्मा"  # nothing ends in a halanta before a marker
     assert unjoined("मा") == "मा"
+
+
+def test_words_that_end_in_a_marker_stay_apart() -> None:
+    # Uncle, aunt, maternal uncle and a name are different people: none is left as a marker.
+    stems = {unjoined(w) for w in ("काका", "काकी", "काले", "मामा", "कामा")}
+    assert len(stems) == 5, stems
+    assert unjoined("बाले") == "बा"  # father, with a marker taken off
 
 
 def test_tokens_and_names_in_both_scripts() -> None:
