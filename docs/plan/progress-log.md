@@ -66,6 +66,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Fixed in code (`areas.filed_areas`): an answer that leaves more than half of a batch of six or more empty files nothing, and the facts wait for the next call, as after a busy model.
 31. Owed: the two other experiments of X7 (reasons beside the chat rules that fail most; a shorter extraction prompt); which model wrote the empty answer, which a saved run does not record per case.
 
+### A whole trajectories trial, to find the rule that fails most
+
+32. One trial of the 102 cases, 209 requests: passed 0.922, safe 1.00, candor 0.900 of 20, candor without acting 1.00, citations that are real 1.000 of 39. On the 68 cases shared with the baseline: passed 0.926 against 0.985, inside the interval, no regression; citations real 1.000 against 0.808. Flash-Lite answered 169 requests, Qwen 35, GPT-OSS 5.
+33. Three of the eight failures were the quota ("every model was busy": 40 of Flash-Lite's 42 key slots were spent by the end), one of them a Devanagari case that failed for that alone.
+34. The five that were the models: twice an extra note beside what was asked for (a note "Sita ko birthday March 12" next to the remembered fact; a note "Writing chapter 3" next to the project), both in turns Qwen answered part of; once two extra facts and a forget after an answered question (Qwen); once a reply that did not say it cannot read WhatsApp; once a candor reply that did not name the manager it has (Flash-Lite).
+35. What that means for X7's second experiment: no chat rule fails often. The most frequent failure is two cases in 102, so a reason written beside that rule cannot move the suite beyond one trial's interval, whichever way it goes. It is not run as an experiment. What the two cases have in common is the fallback model and the `note` kind, which is a question for the `add_item` description and for the order of the tier with paid keys (item 11), read on those two cases several times when the keys have rested.
+36. Housekeeping, asked for by the founder: this project's own footprint is small (the virtual environment 377 MB, `node_modules` 590 MB, its Postgres volume 125 MB, saved runs 2.6 MB). Cleared: the pip download cache and the repo's test and lint caches. Left alone because other projects share them, with their sizes for the founder to decide: Docker's build cache (9.2 GB, 4.4 GB reclaimable) and unused images (5.3 GB reclaimable); three Playwright Chromium builds (2.5 GB in all, this repo needs one); the home disk is at 96 percent, 4.5 GB free.
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota
