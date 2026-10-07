@@ -243,7 +243,7 @@ Part 4 changes at its first line on every turn once twelve messages exist, becau
 | 14 | Examples | None as pairs; extraction has about thirty quoted phrases | Vendors disagree; an experiment for the filing call, where Latin-letter Nepali trails |
 | 15 | Devanagari in the suites | Two ways of writing per case, English and mixed Latin-letter | Gap: the third way is thin, and the one Nepali measurement says the ways differ by model |
 | 16 | Pictures | A sentence against guessing; a note to the chat turn to have numbers checked | The sentence cannot do it; checks in code can add to it |
-| 17 | Temperature | Not looked at in this report | To check per provider |
+| 17 | Temperature | Nothing is set anywhere, so each provider runs at its default | Read per provider on 2026-10-07 (section 5.1): leaving it unset is what most of them ask for, and two of them refuse anything else |
 
 ## 5. What to change, in order
 
@@ -276,6 +276,43 @@ Each is a model-backed change under ADR 0027 unless marked "no model": it is run
 10. Read the temperature and reasoning settings per provider against each provider's own advice.
 
 Not proposed: an automatic prompt optimiser (too few cases), loading tools on demand (too few tools), marking untrusted text by replacing spaces (untested on Devanagari), translating the instructions into Nepali (the evidence points the other way).
+
+### 5.1 Temperature and reasoning settings, read per provider (added 2026-10-07)
+
+Step 10 above, read.
+The pages were opened on 2026-10-07 through a fetch tool that relays a page's text by a small model, so a quoted sentence is as relayed; the Anthropic pages came back as raw text and are exact.
+What the code does: no temperature, top-p, reasoning effort or thinking level is sent on any call (`llm/router.py` sets only a timeout), so every endpoint runs at its provider's default.
+
+Google, Gemini 3 Flash and Flash-Lite:
+- "For all Gemini 3 models, we strongly recommend keeping the temperature parameter at its default value of `1.0`", and below it "may lead to unexpected behavior, such as looping or degraded performance" ([Gemini 3 guide](https://ai.google.dev/gemini-api/docs/gemini-3); the page names 3.1 Flash-Lite, not 3.5 or 3.8).
+- For 3.8 Flash the migration list says to strip temperature, top-p and top-k ([what's new](https://ai.google.dev/gemini-api/docs/latest-model)), and Google Cloud's guide says the backend ignores them ([Cloud guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-3-8-flash)).
+- Thinking is on at `minimal` by default on 3.5 Flash-Lite and at `medium` on 3.8 Flash, which has no `minimal`; Google suggests minimal or low thinking for fact retrieval and classification ([thinking](https://ai.google.dev/gemini-api/docs/thinking)).
+- A picture with no media resolution named already costs 1,120 tokens on Gemini 3, the same as `high`, which is "recommended for most image analysis tasks"; `ultra_high` (2,240) is described for computer use, and nothing says it reads small print better ([media resolution](https://ai.google.dev/gemini-api/docs/media-resolution)).
+  So the first half of step 9 is already what a Gemini 3 model gets: short of `ultra_high` there is nothing higher to ask for (section 2.7 took the advice from the image page without the token table).
+- Gemma 4: temperature 1.0, top-p 0.95, top-k 64 for every use ([model card](https://ai.google.dev/gemma/docs/core/model_card_4)); what the Gemini API sends when nothing is named is not stated.
+
+Groq:
+- The default temperature is 1 and reasoning effort for the GPT-OSS models is medium, with no way to turn it off ([API reference](https://console.groq.com/docs/api-reference), [reasoning](https://console.groq.com/docs/reasoning)).
+- Groq's own advice is general and names no model: 0.0 for extraction to JSON, 0.2 for factual answers ([prompting](https://console.groq.com/docs/prompting)), and "between 0.0 - 0.5 for best tool calling results" ([tool use](https://console.groq.com/docs/tool-use/local-tool-calling)).
+- The models' authors say otherwise: OpenAI recommends 1.0 and top-p 1.0 for GPT-OSS ([README](https://github.com/openai/gpt-oss)); Alibaba gives Qwen 3.8 1.0 and top-p 0.95 when it thinks and 0.7 and 0.80 when it does not ([model card](https://huggingface.co/Qwen/Qwen3.8-27B)).
+- Qwen's reasoning on Groq takes `none`, `default`, `low`, `medium` and `high`; the reasoning page says `default` returns no reasoning tokens and the model's own page calls `default` the thinking mode, and neither says what an unset value does ([model page](https://console.groq.com/docs/model/qwen/qwen3.8-27b)).
+
+Cerebras: no default temperature is stated; Qwen 3.8 reasons at `high` unless told `none`, and GPT-OSS at medium ([chat completions](https://inference-docs.cerebras.ai/api-reference/chat-completions)).
+
+The paid chain:
+- Anthropic: on Claude Sonnet 5 and Opus 5.5 "non-default `temperature`, `top_p`, or `top_k` values return a 400 error on every request" ([thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)); Opus 5.5 also refuses a forced tool choice.
+- OpenAI: for GPT-6, "when reasoning effort is not `none`, remove `temperature`, `top_p`, and `top_logprobs`" ([latest model guide](https://developers.openai.com/api/docs/guides/latest-model)).
+- DeepSeek: thinking is on by default and "does not support the `temperature`" parameter ([thinking mode](https://api-docs.deepseek.com/guides/thinking_mode)).
+- Mistral recommends 0.0 to 0.7 and has a default per model that only an authenticated call shows ([chat endpoint](https://docs.mistral.ai/api/endpoint/chat)).
+
+Measurements: none was found for extraction or tool calls on any of these model families.
+Nine older models showed no significant change between 0.0 and 1.0 on multiple-choice problems ([Renze and Guven](https://arxiv.org/abs/2402.05201)), and one user of Gemini 3 Flash reported a reasoning loop on 3 to 5 percent of requests at 0.0 with high thinking, to which a Google reply advised 1.0 ([forum thread](https://discuss.ai.google.dev/t/gemini-3-flash-preview-infinite-reasoning-loop-causing-max-token-exhaustion-raw-logic-leak/114528); one report, not a study).
+
+What follows for us:
+- A temperature set for every endpoint would be refused by two providers and advised against by a third, so there is nothing to set globally, and a setting, if one is ever tried, belongs to one endpoint in the registry.
+- The only place where a provider's advice and our default differ is Groq (1 where its pages suggest 0 to 0.5), and the models' authors side with the default. That is an experiment for step 7's rules (kept only when a suite moves beyond its interval), not a change.
+- Qwen's reasoning is the one setting worth an experiment for cost: on Cerebras it reasons at `high` by default, and on Groq a minute holds 8,000 tokens for the whole organization.
+- Not found: whether Flash-Lite ignores a temperature as 3.8 Flash does; what Groq does with Qwen when no reasoning effort is sent; any advice that differs for reading a picture.
 
 ## 6. What was not found
 

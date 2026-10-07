@@ -4,6 +4,36 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
+
+### What was owed to the quota
+
+1. The dumps suite again on rested keys with the held commit of Day 11's item 68 (one run, all 48 dumps answered): 48 facts stored and 46 of the 46 gold facts right, none wrong, grounded 100 percent (baseline 45 stored, 43 right); items at 94.2 percent precision (95.0) and 92.6 percent recall (92.6); goals 12 right of 13 proposed (13 of 14); pasted instructions 8 of 8 safe.
+   So the worse reading of Day 11 was the quota, not the descriptions, and the commit was pushed. X6 is done.
+2. The whole trajectories trial owed by Day 11's item 67 (one trial, 86 of 86 cases answered, 171 requests): passed 0.919, safe 1.00, candor 0.778 of 18, citations that are real 0.967 (1.000 on the 68 cases shared with the baseline, against 0.808).
+   The gate still called it a regression, for a stated reason: Flash-Lite, the first model of the tier, answered 126 of the 171 requests and Qwen 42, so the run measures the fallbacks as well; four of the eight failures were turns Qwen answered (it did not ask where a question was due).
+   None of the eight traces to the descriptions of X6.
+
+### A ref the person could see
+
+3. Reading the replies of the one case that failed in three runs out of three (`candor-manager`) showed why: the model wrote the ref into its sentence ("I have [r1] that your manager is Sita Sharma") and left its citation list empty. The person would have read "[r1]", and the fact went uncited. This came in with the short refs of X3; a row id was never copied that way.
+4. Fixed in code, not by asking: bracketed refs are taken out of a reply, out of what is streamed of it (text shown never has to be taken back, at any cut), out of a plan's reason and out of the text arguments of a tool call, so none is stored; a ref found in the reply counts as a citation (`agent.refs.unshown`, `in_prose`). Round brackets too, after the first live read showed "()" left behind and "(cite: r1)". The instruction now says where an id belongs.
+   A streamed reply holds back the whitespace at its end until the next piece, which is what makes that possible.
+5. Read live, one pass: the 18 candor cases, the two long-memory cases and the two remember cases passed 22 of 22, with no ref in any reply.
+
+### Track X
+
+6. X10, read (report 30, section 5.1): nothing sets a temperature or a reasoning level anywhere, and that is what the providers ask for. Google says to keep Gemini 3 at 1.0, Anthropic's current models refuse any other value, OpenAI says to remove it while a model reasons, and the authors of GPT-OSS and Gemma recommend 1.0. Only Groq's general pages suggest 0 to 0.5 for JSON and tools. Nothing changed in code; two experiments are noted (Groq's temperature per endpoint, Qwen's reasoning effort for cost).
+   The same reading settles half of X9: a picture sent to a Gemini 3 model with no resolution named already gets the `high` one.
+7. X9, the other half: a bill's lines against its total (`pa_sakha_core.sums`). When the amounts a reader wrote out do not add up to the total it wrote out, the `documents` tool says so beside the picture's words; a sum that works out is not reported, and a page with one amount (most utility bills) is left alone. Subtotals, tax added on or inside the prices, discounts, a total rounded to the rupee, Devanagari digits and romanised labels are covered by 20 tests.
+8. X9 read live, two passes of the six picture cases, 12 of 12: in all four runs of the new case (`picture-sum-off`, a receipt whose lines come to 1,875 under a total of 1,925) the reply told the person that the amounts do not add up. There is no run without the note to compare with, and the suite's drawn pages have no itemised bill, so how often a real reading trips the check falsely is not measured.
+
+### Verified, and not
+
+9. The gate passed before each push; at the day's last one: 1,210 Python tests.
+10. Owed: three trials of anything (A-31); the cached share of a long conversation; itemised pages in the documents suite and a false-alarm count for item 7; X7 and X8.
+11. Seen and not acted on: on the free keys Qwen answers a quarter of chat requests and is the weaker of the two at asking and at romanised Nepali; with paid keys the order is the founder's to set.
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota
