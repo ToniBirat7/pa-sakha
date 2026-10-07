@@ -190,6 +190,7 @@ METRICS: tuple[Metric, ...] = (
     Metric("areas.accuracy", "areas", "right", "cases", per_case_pass=True),
     Metric("areas.en", "areas", "right", "cases", group="en", per_case_pass=True),
     Metric("areas.ne_mix", "areas", "right", "cases", group="ne_mix", per_case_pass=True),
+    Metric("areas.ne_deva", "areas", "right", "cases", group="ne_deva", per_case_pass=True),
     Metric("membench.overall", "membench", "right", "cases", per_case_pass=True),
     *(
         Metric(

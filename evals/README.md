@@ -54,11 +54,11 @@ Still to build: the calibrated judge; the size of the free-key profile waits for
 
 ## Life areas
 
-`pa_sakha_evals.areas`: 144 synthetic facts about a person, 8 for each of the nine life areas in English and in romanised Nepali, filed by the app's own filing agent and prompt (`pa_sakha_core.memory.areas`) in batches of 18, one request a batch.
+`pa_sakha_evals.areas`: 216 synthetic facts about a person, 8 for each of the nine life areas in English, in romanised Nepali and in Devanagari, filed by the app's own filing agent and prompt (`pa_sakha_core.memory.areas`) in batches of 18, one request a batch.
 A fact is right when it is filed under its area; a fact the model skips is not right.
 The areas are one labeller's reading; [report 22 section 4](../docs/research/22-life-areas-and-extraction-schema.md) asks for two labellers on a shared sample, which waits on the founder (Q-45).
-The gate runs it as the `areas` suite on the decider tier and reports each language apart (`areas.en`, `areas.ne_mix`), since romanised Nepali is the worst case measured for classification.
-Floors: nothing filed 0 of 144, the gold labels 144 of 144 (unit tests).
+The gate runs it as the `areas` suite on the decider tier and reports each language apart (`areas.en`, `areas.ne_mix`, `areas.ne_deva`), since romanised Nepali is the worst case measured for classification.
+Floors: nothing filed 0 of 216, the gold labels 216 of 216 (unit tests).
 
 ## SakhaMemBench dumps track v2
 

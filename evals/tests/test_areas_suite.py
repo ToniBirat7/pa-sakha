@@ -11,12 +11,12 @@ from pa_sakha_evals.gate import compare, measure
 
 
 def test_every_area_has_the_same_number_of_facts_in_each_language() -> None:
-    assert len({c.id for c in CASES}) == len(CASES) == 144
+    assert len({c.id for c in CASES}) == len(CASES) == 216
     per = Counter((c.style, c.area) for c in CASES)
     assert set(per.values()) == {8} and {area for _, area in per} == set(AREAS)
-    assert len({(c.style, c.predicate, c.value) for c in CASES}) == 144  # no fact twice
+    assert len({(c.style, c.predicate, c.value) for c in CASES}) == 216  # no fact twice
     dealt = batches()
-    assert [len(b) for b in dealt] == [BATCH] * 8
+    assert [len(b) for b in dealt] == [BATCH] * 12
     assert all(len({c.style for c in b}) == 1 and len({c.area for c in b}) > 5 for b in dealt)
     assert dealt == batches()  # the same batches every run
 
@@ -38,10 +38,11 @@ async def test_the_gate_runs_the_suite_and_reports_each_language() -> None:
 
     model = FunctionModel(files_everything_as_work, model_name="gpt-6-luna")
     now = await measure(lambda tier: model, load_registry(), suites=["areas"], trials=1)
-    assert len(now.outcomes) == 144 and set(now.meta.cases["areas"]) == {c.id for c in CASES}
+    assert len(now.outcomes) == 216 and set(now.meta.cases["areas"]) == {c.id for c in CASES}
     lines = compare(None, now).lines
     assert [line.split()[:2] for line in lines if line.startswith("areas.")] == [
         ["areas.accuracy", "0.111"],
         ["areas.en", "0.111"],
         ["areas.ne_mix", "0.111"],
+        ["areas.ne_deva", "0.111"],
     ]
