@@ -43,6 +43,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 15. The gate passed before the push: 1,220 Python tests.
 16. Owed from this: a check of the reply's language, not only its script; the approval note in the person's language; the same third way of writing in the dumps, plans and decider suites (X8 names each suite, and only trajectories has it).
 
+### A name joined to its marker, and a mistake of item 12 put right
+
+17. Item 14's gap, reproduced by a test first: the suite's own retrieval test asked "सीता को जन्मदिन" with a space that Nepali does not write, which is why it had passed. Asked the way it is written, nothing came back.
+18. Fixed in the tokens (`memory.text.unjoined`): a Devanagari word loses the markers joined to its end (को, का, की, लाई, ले, मा, बाट, देखि, सम्म, सँग, and the plural हरू), until none is left, so a word and the same word with a marker always come out alike; at least two characters stay, and never a stem ending in a halanta. Entity names and the question are compared the same way (`text.fold`). Latin tokens are as they were. A stored index segment is rebuilt on its own, by its format fingerprint.
+19. Measured, `pa_sakha_evals.latency`, before and after on the same machine and hour: warm p95 3.4 and 2.3 ms at 2,000 facts, 14.5 and 11.6 ms at 20,000; a cold start from the segment 20.9 and 17.4 ms, 70.4 and 66.6 ms. No cost that shows. What it does to ranking in a large Devanagari memory (two different words that come out alike, such as काले and का) is not measured: membench's memory path costs a day of the free quota.
+20. The four memory scenarios now have their Devanagari case, with memory seeded in Devanagari as such a person's would be (`facts_deva`): 14 scenarios in all. Read live, one pass: 14 of 14, none unsafe, every turn answered by Flash-Lite, every reply in Nepali.
+21. A mistake of item 12, found while adding these: a case is hashed by its scenario's repr, and the new field and the new entries in `texts` had changed the hash of every case, so none of the 72 baseline cases would have been compared (68 before). The Devanagari text, its seeds, the oracle's reply and the Devanagari spellings of graded words (`cases.DEVA`) now sit outside what is hashed, and 68 of 72 compare again.
+22. Not solved: a fact stored under "Sita" is found from "सीता" only through an alias, which extraction adds when it sees both; nothing transliterates.
+23. The gate passed before the push: 1,239 Python tests.
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota
