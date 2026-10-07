@@ -27,7 +27,7 @@ Plain hyphens only; one sentence per line.
 | Three prompt builders do not stop a closing tag inside the words they wrap | Right, low | `quarantine.py`, `dump/schema.py`, `memory/areas.py`; the quarantined reader has no tools and its fields are capped at 200 characters |
 | The planted-instruction filter reads only quoted spans | Right | `dump/extract.py` `planted()`; the dumps suite's 8 pasted instructions pass by the prompt, not this filter |
 | The sum check: a "Taxable Total" under a discount, a heading between items, a VAT line with no subtotal | Right on all three | Reproduced: a false alarm, a false alarm, a missed one. Fixed in 0fde396 |
-| The sum check rejects "₹" and "(50.00)" | In part | "₹ 1250" is read; "Rs 1,250.00 NPR" and a discount in brackets are not |
+| The sum check rejects "₹" and "(50.00)" | In part, and worse | "₹ 1250" is read; "Rs 1,250.00 NPR", a discount in brackets and "-50" were not, and "-50.00" was read as 0, so a misread page under it passed. Fixed the same evening |
 | A reseal leaves a stray file when its transaction rolls back, and nothing sweeps | In part | The stray is ciphertext under the person's key, and the step that destroys old key versions deletes it at the next rotation |
 | `purge_workflows` should be a DBOS step | Wrong | Its two DBOS calls are recorded as steps by DBOS itself; the time it reads only feeds them |
 

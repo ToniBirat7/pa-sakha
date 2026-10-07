@@ -171,3 +171,21 @@ def test_a_utility_bill_with_charges_reads_no_header_past_its_address() -> None:
 def test_a_page_written_out_twice_is_read_from_its_last_copy() -> None:
     once = "Shop\nRice 1,195\nDal 480\nSugar 580\nTotal 2,255"
     assert mismatch(once + "\n" + once.replace("2,255", "2,25")) == Sum(Decimal(2255), Decimal(225))
+
+
+@pytest.mark.parametrize("off", ["Discount -50.00", "Discount (50.00)", "Coupon -50"])
+def test_an_amount_written_as_taken_off(off: str) -> None:
+    page = f"Momo 300\nTea 100\n{off}\nTotal 350"
+    assert mismatch(page) is None
+    assert mismatch(page.replace("Total 350", "Total 450")) == Sum(Decimal(350), Decimal(450))
+
+
+def test_a_currency_after_the_total() -> None:
+    page = "Momo 300\nTea 100\nTotal 400.00 NPR"
+    assert mismatch(page) is None
+    assert mismatch(page.replace("400.00", "900.00")) == Sum(Decimal(400), Decimal("900.00"))
+
+
+def test_a_count_in_brackets_and_a_refund_are_not_taken_off() -> None:
+    assert mismatch("Momo 300 (2)\nTea 100\nCoke 80\nTotal 180") is None
+    assert mismatch("Momo 300\nTea 100\nTotal (400.00)") is None

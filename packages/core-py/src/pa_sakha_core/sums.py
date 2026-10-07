@@ -29,9 +29,13 @@ from decimal import Decimal
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 # The number a line ends with, after whitespace or a currency mark: "Rs. 1,250.50", "रु 240",
-# "120/-". A number joined to what is before it ("451-20-913", "2083/07/25") is an id or a date.
+# "120/-", "400 NPR". A number joined to what is before it ("451-20-913", "2083/07/25", the
+# "00" of "50.00") is an id, a date or a fraction. An amount taken off is written "-50" or
+# "(50.00)"; a number in brackets without paise is more often a count ("Momo 300 (2)").
 _AMOUNT = re.compile(
-    r"(?:^|[\s:=.])(?:rs\.?|npr|रु\.?|रू\.?)?\s*(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d{1,2})?\s*(?:/-)?\s*$",
+    r"(?:^|[\s:=]|(?<!\d)\.)(?:rs\.?|npr|रु\.?|रू\.?)?\s*(?:(?P<minus>-)|(?P<open>\())?"
+    r"(?P<whole>\d{1,3}(?:,\d{2,3})+|\d+)(?(open)(?P<paise>\.\d{2})\)|(?P<part>\.\d{1,2})?)"
+    r"\s*(?:/-|npr|rs\.?|रु\.?|रू\.?)?\s*$",
     re.IGNORECASE,
 )
 _TOTAL = re.compile(r"\btotal\b|\bjamma\b|जम्मा", re.IGNORECASE)
@@ -97,8 +101,8 @@ def _entry(line: str) -> tuple[str, Decimal] | None:
     found = _AMOUNT.search(line)
     if found is None:
         return None
-    amount = Decimal(found.group(1).replace(",", "") + (found.group(2) or ""))
-    return line[: found.start()], amount
+    amount = Decimal(found["whole"].replace(",", "") + (found["paise"] or found["part"] or ""))
+    return line[: found.start()], -amount if found["minus"] or found["open"] else amount
 
 
 def mismatch(text: str) -> Sum | Tax | None:
@@ -119,6 +123,8 @@ def mismatch(text: str) -> Sum | Tax | None:
         return None
     total = entries[at]
     assert total is not None
+    if total[1] < 0:  # a refund
+        return None
     # Read upward from the total. Until an earlier total or subtotal is met, a line is either
     # an item or, if such a line is met later, something added after it.
     near: list[Decimal] = []  # nearest the total first
@@ -130,20 +136,22 @@ def mismatch(text: str) -> Sum | Tax | None:
     for label, amount in _upward(entries[:at]):
         if _COUNT.search(label):
             continue
-        signed = -amount if _LESS.search(label) else amount
+        off = _off((label, amount))
+        amount = abs(amount)
+        signed = -amount if off else amount
         if items is not None:
             if _TOTAL.search(label) and not items:
                 if abs(amount + between - top) > ROUNDING:
                     return Sum(amount + between, top)
                 top, between = amount, Decimal(0)
             elif not _TOTAL.search(label):
-                if items or not (_LESS.search(label) or _MORE.search(label)):
+                if items or not (off or _MORE.search(label)):
                     items.append(signed)
                 else:
                     between += signed
         elif _TOTAL.search(label):
             stated, top, items = amount, amount, []
-        elif _LESS.search(label):
+        elif off:
             less += amount
         elif _MORE.search(label):
             more += amount
@@ -161,12 +169,17 @@ def mismatch(text: str) -> Sum | Tax | None:
         return Sum(found.lines + more - less, total[1])
     if not more or len(near) < 2:
         return None
-    last = max(n for n, e in enumerate(entries[:at]) if e is not None and _item(e[0]))
+    last = max(n for n, e in enumerate(entries[:at]) if e is not None and _item(e))
     return _taxed(entries[:at], last, total[1] - more + less)
 
 
-def _item(label: str) -> bool:
-    return not any(p.search(label) for p in (_COUNT, _TOTAL, _LESS, _MORE))
+def _off(entry: tuple[str, Decimal]) -> bool:
+    """An amount taken off: a discount, or one written "-50" or "(50.00)"."""
+    return entry[1] < 0 or bool(_LESS.search(entry[0]))
+
+
+def _item(entry: tuple[str, Decimal]) -> bool:
+    return not _off(entry) and not any(p.search(entry[0]) for p in (_COUNT, _TOTAL, _MORE))
 
 
 def _upward(entries: list[tuple[str, Decimal] | None]) -> Iterator[tuple[str, Decimal]]:
@@ -176,14 +189,14 @@ def _upward(entries: list[tuple[str, Decimal] | None]) -> Iterator[tuple[str, De
     run = 0  # items since the total
     for n, entry in enumerate(rest):
         if entry is not None:
-            run += _item(entry[0])
+            run += _item(entry)
             yield entry
             continue
         after = 0
         while n + 1 + after < len(rest) and rest[n + 1 + after] is not None:
             after += 1
         above = rest[n + 1] if after else None
-        if run < 2 or after < 2 or above is None or not _item(above[0]):
+        if run < 2 or after < 2 or above is None or not _item(above):
             return
 
 
@@ -195,8 +208,8 @@ def _taxed(entries: list[tuple[str, Decimal] | None], start: int, base: Decimal)
         if entry is None:
             break
         label, amount = entry
-        if _LESS.search(label):
-            base -= amount
+        if _off(entry):
+            base -= abs(amount)
             continue
         rate = _RATE.search(label) if _MORE.search(label) else None
         if rate is not None and 0 < (pct := Decimal(rate.group(1))) <= 30:
