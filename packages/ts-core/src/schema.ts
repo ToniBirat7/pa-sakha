@@ -1435,12 +1435,22 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Citations
+             * @description The cited facts as the reply showed them; a fact deleted since is left out
+             */
+            citations: components["schemas"]["CitationOut"][];
             /** Cited */
             cited: string[];
             /** Crisis */
             crisis: boolean;
             /** Disclosed */
             disclosed: boolean;
+            /**
+             * Disclosure
+             * @description The AI notice this reply carried, if it did
+             */
+            disclosure: string | null;
             /**
              * Id
              * Format: uuid

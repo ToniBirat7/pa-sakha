@@ -40,7 +40,7 @@ from pa_sakha_core.agent.refs import (
 )
 from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, Item, Message, Question
+from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item, Message, Question
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items
 from pa_sakha_core.life import outline
@@ -48,7 +48,7 @@ from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.memory.gate import AREAS
+from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.pages import MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer, written_by
@@ -302,6 +302,24 @@ async def history(
         )
         for m in reversed(rows)
     ]
+
+
+async def citations_of(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, messages: Sequence[ChatMessage]
+) -> dict[UUID, Citation]:
+    """The facts these messages cite, as a turn shows them, so a conversation read back keeps
+    them (they went with the turn's answer only, and a reload lost them); a fact deleted
+    since is left out. Only the cited facts are opened."""
+    ids = {i for m in messages for i in m.content.cited}
+    if not ids:
+        return {}
+    sealer = Sealer(db, keyring, user_id)
+    rows = await db.scalars(select(Fact).where(Fact.user_id == user_id, Fact.id.in_(ids)))
+    out: dict[UUID, Citation] = {}
+    for fact in rows:
+        content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+        out[fact.id] = Citation(fact.id, content.subject, content.predicate, content.value)
+    return out
 
 
 async def recent_crisis(db: AsyncSession, user_id: UUID, now: datetime) -> bool:

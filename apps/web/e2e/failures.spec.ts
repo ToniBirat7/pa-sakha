@@ -224,8 +224,10 @@ test('a long conversation can be read back past its latest page', async ({ page 
     at: '2026-10-05T06:00:00Z',
     text: `message ${n}`,
     cited: [],
+    citations: [],
     nudge_id: null,
     disclosed: false,
+    disclosure: null,
     crisis: false,
   })
   const asked: (string | null)[] = []

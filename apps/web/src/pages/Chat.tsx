@@ -89,6 +89,13 @@ export function Chat() {
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
   // page looks again until then, less often as time passes and not at all while hidden.
   const waiting = !busy && awaitsReply(messages)
+  // What the last reply cited and the AI notice, as the conversation read back has them: the
+  // turn's own answer carries them only until the screen is loaded again.
+  const lastMessage = messages.at(-1)
+  // An API older than the client sends neither field: the screen still draws.
+  const readBack = lastMessage?.citations ?? []
+  const shownCitations = readBack.length ? readBack : citations
+  const notice = disclosure || messages.find((m) => m.disclosure)?.disclosure || ''
   const [gaveUp, setGaveUp] = useState(false)
   // Counted from when the owed message was sent, so coming back does not promise anew.
   const owedSince = Date.parse(messages.at(-1)?.at ?? '')
@@ -257,10 +264,10 @@ export function Chat() {
             <time className="chat-time ps-small" dateTime={m.at}>
               {sentAt(m.at)}
             </time>
-            {m === last && m.role !== 'user' && citations.length ? (
+            {m === last && m.role !== 'user' && shownCitations.length ? (
               <p className="ps-muted ps-small">
                 From what you told me:{' '}
-                {citations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
+                {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
               </p>
             ) : null}
           </li>
@@ -296,7 +303,7 @@ export function Chat() {
         />
       ))}
       <div ref={end} />
-      {disclosure ? <p className="ps-muted ps-small">{disclosure}</p> : null}
+      {notice ? <p className="ps-muted ps-small">{notice}</p> : null}
       {error ? (
         <p role="alert" className="app-error">
           {error}

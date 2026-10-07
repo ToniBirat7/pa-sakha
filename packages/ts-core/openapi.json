@@ -1144,6 +1144,14 @@
             "title": "At",
             "type": "string"
           },
+          "citations": {
+            "description": "The cited facts as the reply showed them; a fact deleted since is left out",
+            "items": {
+              "$ref": "#/components/schemas/CitationOut"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
           "cited": {
             "items": {
               "format": "uuid",
@@ -1159,6 +1167,18 @@
           "disclosed": {
             "title": "Disclosed",
             "type": "boolean"
+          },
+          "disclosure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI notice this reply carried, if it did",
+            "title": "Disclosure"
           },
           "id": {
             "format": "uuid",
@@ -1197,8 +1217,10 @@
           "at",
           "text",
           "cited",
+          "citations",
           "nudge_id",
           "disclosed",
+          "disclosure",
           "crisis"
         ],
         "title": "MessageOut",

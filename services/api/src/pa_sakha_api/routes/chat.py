@@ -15,7 +15,7 @@ from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, S
 from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_api.turns import Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
-from pa_sakha_core.chat import history, take_turn
+from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.shown import Say
@@ -75,8 +75,12 @@ class MessageOut(BaseModel):
     at: datetime
     text: str
     cited: list[UUID]
+    citations: list[CitationOut] = Field(
+        description="The cited facts as the reply showed them; a fact deleted since is left out"
+    )
     nudge_id: UUID | None
     disclosed: bool
+    disclosure: str | None = Field(description="The AI notice this reply carried, if it did")
     crisis: bool
 
 
@@ -180,6 +184,7 @@ async def conversation(
     older than it, so a client can read back as far as the conversation goes."""
     async with user_session(sessions, principal.user_id) as db:
         messages = await history(db, keyring, principal.user_id, limit, before)
+        cites = await citations_of(db, keyring, principal.user_id, messages)
     return [
         MessageOut(
             id=m.id,
@@ -188,8 +193,10 @@ async def conversation(
             at=m.at,
             text=m.content.text,
             cited=m.content.cited,
+            citations=[CitationOut(**asdict(cites[i])) for i in m.content.cited if i in cites],
             nudge_id=m.content.nudge_id,
             disclosed=m.disclosed,
+            disclosure=DISCLOSURE if m.disclosed else None,
             crisis=m.crisis,
         )
         for m in messages

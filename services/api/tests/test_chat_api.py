@@ -24,6 +24,14 @@ async def test_chat_without_provider_keys_saves_and_says_so(api: Api) -> None:
         ("user", False),
         ("assistant", True),
     ]
+    # The AI notice is read back with the reply that carried it, so a reload keeps it.
+    assert [m["disclosure"] for m in messages] == [
+        None,
+        "Sakha is an AI assistant, not a person.",
+        None,
+        None,
+    ]
+    assert all(m["citations"] == [] for m in messages)
     # Read back from the newest: each page is the messages just older than its first one.
     newest = (await api.client.get("/v1/chat?limit=3", headers=headers)).json()
     assert [m["id"] for m in newest] == [m["id"] for m in messages[1:]]

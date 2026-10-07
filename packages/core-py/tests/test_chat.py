@@ -37,6 +37,7 @@ from pa_sakha_core.chat import (
     UNAVAILABLE,
     MessageContent,
     answer_held,
+    citations_of,
     history,
     in_their_way,
     language_of,
@@ -1232,6 +1233,23 @@ async def test_a_nudge_after_a_lost_message_does_not_hide_it_and_the_answer_read
     # lost message itself is only what the user says now.
     assert "We are out of rice" in before and "Noted, rice it is." in before
     assert "Reminder: call the bank." in before and "What should I buy?" not in before
+
+
+async def test_the_facts_a_reply_cited_are_read_back_with_it(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Reading the conversation back shows what a reply cited, not only the turn's answer;
+    a fact deleted since is left out."""
+    user, fact_id = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        content = MessageContent(text="Sita's birthday is on 12 October.", cited=[fact_id, uuid7()])
+        await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "assistant", content, at=NOW
+        )
+        cites = await citations_of(db, keyring, user, await history(db, keyring, user, 5))
+    assert [(c.fact_id, c.subject, c.value) for c in cites.values()] == [
+        (fact_id, "Sita", "12 October")
+    ]
 
 
 async def test_a_lost_message_in_crisis_words_gets_the_crisis_lines_not_send_it_again(

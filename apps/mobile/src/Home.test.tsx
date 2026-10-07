@@ -312,8 +312,10 @@ const message = (id: string, role: string, kind: string, text: string): Schemas[
   text,
   at: '2026-09-30T10:00:00Z',
   cited: [],
+  citations: [],
   nudge_id: null,
   disclosed: false,
+  disclosure: null,
   crisis: false,
 })
 
@@ -666,6 +668,23 @@ describe('Chat', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('keeps what a reply cited and the AI notice when the conversation is read again', async () => {
+    const session = fakeSession(signedIn)
+    const reply = {
+      ...message('a1', 'assistant', 'chat', 'Sita turns 30 on 12 October.'),
+      citations: [{ fact_id: 'f1', subject: 'Sita', predicate: 'birthday', value: '12 October' }],
+      disclosed: true,
+      disclosure: 'Sakha is an AI assistant, not a person.',
+    }
+    jest
+      .mocked(session.conversation)
+      .mockResolvedValue([message('u1', 'user', 'chat', 'When is Sita turning 30?'), reply])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Chat' }))
+    expect(await screen.findByText(/Sita birthday 12 October/)).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
   })
 
   it('says at once that a message from days ago will not be answered', async () => {

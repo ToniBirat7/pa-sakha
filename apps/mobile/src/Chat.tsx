@@ -118,6 +118,13 @@ export function Chat({ session }: { session: ChatSession }) {
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
   // screen looks again until then, less often as time passes and not at all in the background.
   const waiting = !busy && awaitsReply(messages)
+  // What the last reply cited and the AI notice, as the conversation read back has them: the
+  // turn's own answer carries them only until the screen is loaded again.
+  const lastMessage = messages.at(-1)
+  // An API older than the client sends neither field: the screen still draws.
+  const readBack = lastMessage?.citations ?? []
+  const shownCitations = readBack.length ? readBack : citations
+  const notice = disclosure || messages.find((m) => m.disclosure)?.disclosure || ''
   const [gaveUp, setGaveUp] = useState(false)
   // Counted from when the owed message was sent, so coming back does not promise anew.
   const owedSince = Date.parse(messages.at(-1)?.at ?? '')
@@ -258,10 +265,10 @@ export function Chat({ session }: { session: ChatSession }) {
               <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.sm }}>
                 {sentAt(m.at)}
               </Text>
-              {m === last && !mine && citations.length ? (
+              {m === last && !mine && shownCitations.length ? (
                 <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                   From what you told me:{' '}
-                  {citations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
+                  {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
                 </Text>
               ) : null}
             </Bubble>
@@ -292,8 +299,8 @@ export function Chat({ session }: { session: ChatSession }) {
             onSkip={() => void answer(card, [], null, true)}
           />
         ))}
-        {disclosure ? (
-          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{disclosure}</Text>
+        {notice ? (
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{notice}</Text>
         ) : null}
         {error ? (
           <Text

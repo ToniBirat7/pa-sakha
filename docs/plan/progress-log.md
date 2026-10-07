@@ -92,6 +92,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     The sum check was run over all 120 saved page readings before and after: the alarms are the same, and a heading is read past only with two items under it and an item straight above, so a shop's header and a page a reader wrote out twice stay out.
 47. What holds and is not fixed is in the plan as A1 to A8 (the ninth replan); two need a model trial, one needs Hindi wording read by a speaker.
 48. Four of those steps the same evening, none needing a model: the half hour a chat screen looks for a late reply is counted from the message, not from each return to the app, and reading the chat back has the 30-second limit, not a turn's 200 seconds (04e1cdb); Nepali words that end like a marker (काका, काकी, काले) no longer fold into each other (9c2bcdb); a correction answers with the one fact it wrote, not after opening all of them; the decider suite leaves the default gate, since no product code takes the route it grades.
+49. Item 43's owed half: the other six bills read on Qwen as Groq's daily window freed, one every few minutes.
+    All twelve answered: the nine in Latin letters with every field right and no alarm; the three in Devanagari each with misread amounts, and each caught (3 alarms, 3 true, 0 false).
+    One of the three (bill 10) is a reading that loops, writing its lines again and again; the alarm stands, but the sum the note quotes is not a sum of the bill.
+    A reading on Flash-Lite is still owed.
+50. A4 of the ninth replan: the conversation read back now carries what each reply cited and the AI notice it carried, so a reload keeps both; only the cited facts are opened, and a fact deleted since is left out.
+    The first browser run found the screen falling over on messages without the new fields, which an API older than the client would send; it now draws without them.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
