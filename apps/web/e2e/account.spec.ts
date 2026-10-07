@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { confirmAdult, newEmail, newUser, onboard, signIn } from './helpers'
+import { confirmAdult, expect, newEmail, newUser, onboard, signIn, test } from './helpers'
 
 test('crisis words in a capture get the crisis lines, not a sorted list', async ({ page }) => {
   await newUser(page)

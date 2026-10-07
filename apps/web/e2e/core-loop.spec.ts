@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { DUMP, newUser } from './helpers'
+import { DUMP, expect, newUser, test } from './helpers'
 
 // #87 acceptance: a new user signs in, confirms 18+, dumps, sees sorted items, chats and
 // deletes a memory, all in the browser.

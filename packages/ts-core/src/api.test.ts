@@ -4,6 +4,8 @@ import {
   answerWithin,
   CSRF_HEADER,
   createApi,
+  READ_AGAIN_AFTER_MS,
+  readAgain,
   SLOW_ANSWER_WITHIN_MS,
   withinLimit,
 } from './api'
@@ -84,5 +86,66 @@ describe('withinLimit', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('readAgain', () => {
+  function cutOffOnce() {
+    let calls = 0
+    const base: typeof fetch = async () => {
+      calls += 1
+      if (calls === 1) throw new TypeError('Failed to fetch')
+      return new Response('{}')
+    }
+    return { base, calls: () => calls }
+  }
+
+  it('asks for a read cut off by the network once more', async () => {
+    vi.useFakeTimers()
+    try {
+      const { base, calls } = cutOffOnce()
+      const asked = readAgain(base)('http://api.test/v1/items')
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_AFTER_MS)
+      expect((await asked).ok).toBe(true)
+      expect(calls()).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never sends a change twice, and asks a read only once more', async () => {
+    const { base, calls } = cutOffOnce()
+    await expect(readAgain(base)('http://api.test/v1/items', { method: 'POST' })).rejects.toThrow(
+      TypeError,
+    )
+    expect(calls()).toBe(1)
+    vi.useFakeTimers()
+    try {
+      let tries = 0
+      const down: typeof fetch = async () => {
+        tries += 1
+        throw new TypeError('Failed to fetch')
+      }
+      const asked = expect(readAgain(down)('http://api.test/v1/items')).rejects.toThrow(TypeError)
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_AFTER_MS)
+      await asked
+      expect(tries).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not ask again after a timeout', async () => {
+    let tries = 0
+    const late: typeof fetch = async () => {
+      tries += 1
+      const error = new Error('Sakha did not answer in time.')
+      error.name = 'TimeoutError'
+      throw error
+    }
+    await expect(readAgain(late)('http://api.test/v1/items')).rejects.toMatchObject({
+      name: 'TimeoutError',
+    })
+    expect(tries).toBe(1)
   })
 })

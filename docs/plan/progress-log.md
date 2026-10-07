@@ -111,6 +111,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     It goes in after X7's third experiment is read, and the next dumps trial is read with both graders.
 58. Three more ways a real bill ends that left the sum check off, found by trying the forms common on Nepali bills: "Rs. 1,250/- only" and "रु १,२५० मात्र", a note in brackets after the total ("(incl. VAT)"), and a bill whose last line is "Net Amount" rather than a total.
     Each is read now; a number in brackets after the total is still not taken as a note, so "Tea 100 (x2)" is left as it was. No eval page carries these forms. Gate: 1,275 Python tests.
+59. The browser tests that failed "under load" on Day 12 (and two more tonight at a load of 4) were not load: Chrome cuts off every request in flight when the machine's network changes, and another project's Docker container stopping changes it; the page's modules were cut off and it stayed blank for 30 seconds.
+    Reproduced by starting and stopping a container on its own network every few seconds during a run: 8 of 58 failed.
+    Two fixes. The tests load a page again when its code or document was cut off that way, and only then. The shared client (web, Android, desktop) asks for a read cut off by the network once more after a second, inside the same time limit, which is also what a phone moving between Wi-Fi and mobile data needs; a request that sends is never sent twice, and a timeout is not asked again.
+    Under the same churn after both: 0, 1, 0 and 1 failures in four runs; each of the two was a chat send cut off mid-test, which the app shows as not sent and the person sends again under the same id.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 

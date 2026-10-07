@@ -54,6 +54,27 @@ export function withinLimit(base: typeof fetch): typeof fetch {
   }
 }
 
+// A read cut off by the network (a phone moving from Wi-Fi to mobile data, a laptop whose
+// network changes under the browser) is asked once more after this pause.
+export const READ_AGAIN_AFTER_MS = 1_000
+
+/** `fetch` that asks for a read once more when the network failed it. Only a GET, which
+ * changes nothing: a request that sends is never sent twice. A timeout or an abort is not a
+ * network failure and is not asked again. */
+export function readAgain(base: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+    try {
+      return await base(input, init)
+    } catch (error) {
+      if (method.toUpperCase() !== 'GET' || !(error instanceof TypeError)) throw error
+      if (init?.signal?.aborted) throw error
+      await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_AFTER_MS))
+      return base(input, init)
+    }
+  }
+}
+
 export function createApi({ baseUrl, token, fetch: fetchImpl }: ApiOptions): ApiClient {
   const client = createClient<paths>({
     baseUrl,
@@ -61,7 +82,8 @@ export function createApi({ baseUrl, token, fetch: fetchImpl }: ApiOptions): Api
     // The API refuses cookie-authenticated changes without this header (CSRF).
     headers: { [CSRF_HEADER]: '1' },
     // Looked up at each call, so a test that replaces the global fetch is still reached.
-    fetch: withinLimit(fetchImpl ?? ((input, init) => globalThis.fetch(input, init))),
+    // The limit covers the second asking too.
+    fetch: withinLimit(readAgain(fetchImpl ?? ((input, init) => globalThis.fetch(input, init)))),
   })
   if (token) {
     const bearer: Middleware = {

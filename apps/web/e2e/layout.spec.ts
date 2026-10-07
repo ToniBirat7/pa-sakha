@@ -1,6 +1,6 @@
 import { colors } from '@pa-sakha/ui'
-import { expect, type Page, test } from '@playwright/test'
-import { DUMP, newUser } from './helpers'
+import type { Page } from '@playwright/test'
+import { DUMP, expect, newUser, test } from './helpers'
 
 const PAGES = ['Today', 'Chat', 'Memory', 'Settings']
 

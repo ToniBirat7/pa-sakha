@@ -1,4 +1,41 @@
-import { expect, type Page, test } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
+
+/**
+ * Chrome cuts off every request in flight when the machine's network changes, as it does when
+ * another project's Docker container stops: on 2026-10-07 two pages stayed blank for 30
+ * seconds because their modules were cut off. A page whose document, code or styles were cut
+ * off that way is loaded again, up to three times, also when the loading again is cut off;
+ * any other failure still fails the test.
+ */
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    let reloading = false
+    let again = false
+    let left = 3
+    const reload = () => {
+      reloading = true
+      again = false
+      left -= 1
+      page
+        .reload()
+        .catch(() => {})
+        .finally(() => {
+          reloading = false
+          if (again && left > 0) reload()
+        })
+    }
+    page.on('requestfailed', (request) => {
+      const cutOff = request.failure()?.errorText === 'net::ERR_NETWORK_CHANGED'
+      const loads = ['document', 'script', 'stylesheet'].includes(request.resourceType())
+      if (!cutOff || !loads) return
+      if (reloading) again = true
+      else if (left > 0) reload()
+    })
+    await use(page)
+  },
+})
+
+export { expect }
 
 export const DUMP = 'Call Sita didi tomorrow at 9. Idea: a tea stall app.'
 
