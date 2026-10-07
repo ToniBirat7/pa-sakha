@@ -29,16 +29,17 @@ from decimal import Decimal
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 # The number a line ends with, after whitespace or a currency mark: "Rs. 1,250.50", "रु 240",
-# "120/-", "400 NPR". A number joined to what is before it ("451-20-913", "2083/07/25", the
-# "00" of "50.00") is an id, a date or a fraction. An amount taken off is written "-50" or
-# "(50.00)"; a number in brackets without paise is more often a count ("Momo 300 (2)").
+# "120/-", "400 NPR", "1,250/- only", "1250 (incl. VAT)". A number joined to what is before
+# it ("451-20-913", "2083/07/25", the "00" of "50.00") is an id, a date or a fraction. An
+# amount taken off is written "-50" or "(50.00)"; a number in brackets without paise is more
+# often a count ("Momo 300 (2)").
 _AMOUNT = re.compile(
     r"(?:^|[\s:=]|(?<!\d)\.)(?:rs\.?|npr|रु\.?|रू\.?)?\s*(?:(?P<minus>-)|(?P<open>\())?"
     r"(?P<whole>\d{1,3}(?:,\d{2,3})+|\d+)(?(open)(?P<paise>\.\d{2})\)|(?P<part>\.\d{1,2})?)"
-    r"\s*(?:/-|npr|rs\.?|रु\.?|रू\.?)?\s*$",
+    r"\s*(?:/-|npr|rs\.?|रु\.?|रू\.?)?\s*(?:only|matra|मात्र)?\s*(?:\([^()\d]*\))?\s*$",
     re.IGNORECASE,
 )
-_TOTAL = re.compile(r"\btotal\b|\bjamma\b|जम्मा", re.IGNORECASE)
+_TOTAL = re.compile(r"\btotal\b|\bnet\s+amount\b|\bjamma\b|जम्मा", re.IGNORECASE)
 _SUBTOTAL = re.compile(r"\bsub\s*-?\s*total\b|उप\s*-?\s*जम्मा", re.IGNORECASE)
 _LESS = re.compile(r"discount|\bchhut\b|\bchhoot\b|छुट|छूट", re.IGNORECASE)
 _MORE = re.compile(

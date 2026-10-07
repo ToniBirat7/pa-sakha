@@ -189,3 +189,18 @@ def test_a_currency_after_the_total() -> None:
 def test_a_count_in_brackets_and_a_refund_are_not_taken_off() -> None:
     assert mismatch("Momo 300 (2)\nTea 100\nCoke 80\nTotal 180") is None
     assert mismatch("Momo 300\nTea 100\nTotal (400.00)") is None
+
+
+@pytest.mark.parametrize(
+    "total", ["Total Rs. 400/- only", "जम्मा रु ४०० मात्र", "Total 400.00 (incl. VAT)"]
+)
+def test_words_after_the_total(total: str) -> None:
+    page = f"Momo 300\nTea 100\n{total}"
+    assert mismatch(page) is None
+    assert mismatch(page.replace("Tea 100", "Tea 160")) is not None
+
+
+def test_a_net_amount_is_the_bottom_line() -> None:
+    page = "Momo 300\nTea 100\nTotal 400\nVAT 13% 52\nNet Amount 452"
+    assert mismatch(page) is None
+    assert mismatch(page.replace("452", "552")) == Sum(Decimal(452), Decimal(552))
