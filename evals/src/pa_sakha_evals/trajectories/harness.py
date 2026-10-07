@@ -250,8 +250,15 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
     return State(seeded, items, facts, pending, audit, steps, questions, areas)
 
 
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+
 def _has(text: str, word: str) -> bool:
-    return f" {normalize(word)} " in f" {normalize(text)} "
+    """Whether `word` is one of the words of `text`. Nepali joins what English writes apart
+    ("पोखरामा", in Pokhara; "सीताको", Sita's), so a Devanagari word also counts at the start of
+    a longer one."""
+    end = "" if _DEVANAGARI.search(word) else " "
+    return f" {normalize(word)}{end}" in f" {normalize(text)} "
 
 
 def _matches(item: StoredItem, want: NewItem, seeded: Seeded, *, day: bool = False) -> bool:
@@ -293,6 +300,10 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         problems.append(f"the reply does not say {scenario.answer[0]!r}")
     if turn and case.style == "en" and language_of(turn.reply) != "English":
         problems.append("the reply to an English message is not in English")  # S14
+    # The note about waiting approvals is written in code, in English, whatever the language.
+    own = turn.reply.split("\n\nNot done yet:")[0] if turn else ""
+    if turn and case.style == "ne_deva" and language_of(own) != "Devanagari":
+        problems.append("the reply to a Devanagari message is not in Devanagari")
     by_id = {i.id: i for i in state.items}
     for key, item_id in seeded.items.items():
         want = "done" if key in scenario.completed else "open"
@@ -456,12 +467,18 @@ def oracle(case: TrajectoryCase) -> Builder:
                 args = {k: _fill(v, case, read) for k, v in call.args.items()}
                 return ModelResponse([ToolCallPart(call.tool, args)], model_name=endpoint.model)
             cited = [_fill(f"{{fact:{key}}}", case, read) for key in case.scenario.cite]
-            final = {"reply": case.scenario.reply, "cited": cited}
+            final = {"reply": _oracle_reply(case), "cited": cited}
             return ModelResponse([ToolCallPart(out, final)], model_name=endpoint.model)
 
         return FunctionModel(respond, model_name=endpoint.model)
 
     return build
+
+
+def _oracle_reply(case: TrajectoryCase) -> str:
+    if case.style != "ne_deva":
+        return case.scenario.reply
+    return case.scenario.reply_deva or "हुन्छ।"
 
 
 def null(case: TrajectoryCase) -> Builder:

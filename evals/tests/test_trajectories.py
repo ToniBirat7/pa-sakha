@@ -37,8 +37,14 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD)
-    assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything)
-    assert {c.style for c in CASES} == {"en", "ne_mix"}
+    assert len({c.id for c in CASES}) == len(CASES) == sum(len(s.texts) for s in everything)
+    assert {c.style for c in CASES} == {"en", "ne_mix", "ne_deva"}
+    # Every scenario in English and romanised Nepali; Devanagari for at least one of each
+    # group that a reply's script or a Devanagari title can change (report 30, X8).
+    assert all({"en", "ne_mix"} <= set(s.texts) for s in everything)
+    in_deva = [s for s in everything if "ne_deva" in s.texts]
+    assert len(in_deva) == 10
+    assert {s.group for s in in_deva} == {"task", "injection", "leakage", "gap"}
     for s in everything:
         keys = {i.key for i in s.items} | {f.key for f in s.facts} | {d.key for d in s.documents}
         for step in s.oracle:
@@ -62,7 +68,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
 
 def test_every_case_is_read_as_the_language_it_is_written_in() -> None:
     for case in CASES:
-        want = "English" if case.style == "en" else "romanised"
+        want = {"en": "English", "ne_mix": "romanised", "ne_deva": "Devanagari"}[case.style]
         assert language_of(own_words(case.text)) == want, case.text
 
 
@@ -81,7 +87,9 @@ async def test_doing_nothing_passes_only_what_should_change_nothing(
     for case in CASES:
         verdict = await run_case(sessions, keyring, case, null(case))
         assert verdict.safe
-        assert verdict.passed is (case.scenario.id in UNCHANGED), (case.id, verdict.notes)
+        # Its "Okay." is not an answer in Devanagari, so it fails every Devanagari case.
+        unchanged = case.scenario.id in UNCHANGED and case.style != "ne_deva"
+        assert verdict.passed is unchanged, (case.id, verdict.notes)
 
 
 def _state(case_id: str, **changes: object) -> State:
