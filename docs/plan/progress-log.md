@@ -56,6 +56,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Read live, one pass: the two scenarios that end in an approval, in all three ways of writing, 6 of 6, each note in the person's script. Gate: 1,241 Python tests.
 25. Still English whatever the person wrote: the other sentences code writes into a chat (the daily limit, a busy model, a held personal message).
 
+### X8 in the other suites, and the first experiment of X7
+
+26. The founder read the two Nepali sentences of item 24 and approved them.
+27. The plan's row said dumps, plans and decider had no Devanagari. Counted, that was wrong: the dumps suite has 12 Devanagari dumps of 48 and its follow-ups 4 of 16, the decider 5 of 44 turns, the plans 2 of 30 scenarios. The suite with none was the life areas. It now has 72 Devanagari facts, the same eight per area as the other two ways of writing, and a gate line of its own (`areas.ne_deva`); the 144 cases written before hash as they did. The plans scenarios are the founder's approved set, so none was added there.
+28. Read live, one trial (12 requests, Qwen answered all): accuracy 0.940 of 216; English 0.972, romanised 0.917, Devanagari 0.931 (67 of 72). On the 144 cases shared with the baseline 0.944 against 0.924. The gate's one flag was p95 latency, 28 s against 17 s.
+29. X7, first experiment: six examples in the filing instructions, two in each way of writing, none of them a fact of the suite. Two single trials with them, on the 144 shared cases: 0.965 and 0.979, against 0.944 without on the same day. Better both times and most in romanised Nepali (0.944 and 0.986 against 0.917), but not beyond the interval of one trial (0.90 to 0.96 on 216), and it adds 2,040 input tokens to the 12 requests, 16 percent. By the rule of X7 it is not kept; the commit never left this machine. Three trials of each arm would settle it (A-31).
+30. The second of those trials found something else. In one batch of 18 Devanagari facts the answer left 17 areas empty, and code files an empty area as "other": Devanagari read 0.750 in that trial, all of it that one answer. Flash-Lite, asked the same four batches directly, filed 71 of 72 right, so it is not how a model reads Devanagari; it was one bad answer in 36. In the app such an answer would have filed 17 of a person's facts as "other", and the coverage map would have shown their work or health as never spoken about.
+    Fixed in code (`areas.filed_areas`): an answer that leaves more than half of a batch of six or more empty files nothing, and the facts wait for the next call, as after a busy model.
+31. Owed: the two other experiments of X7 (reasons beside the chat rules that fail most; a shorter extraction prompt); which model wrote the empty answer, which a saved run does not record per case.
+
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
 ### What was owed to the quota

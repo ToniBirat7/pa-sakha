@@ -101,6 +101,19 @@ def test_only_the_facts_that_were_asked_about_are_filed() -> None:
     assert filed_areas(out, 3) == {0: "work", 1: "other"}
 
 
+def test_an_answer_that_leaves_most_of_a_batch_empty_files_none_of_it() -> None:
+    def answer(empty: int, count: int) -> Filing:
+        listed = [
+            {"n": n, "about": "x", "area": None if n <= empty else "work"}
+            for n in range(1, count + 1)
+        ]
+        return Filing.model_validate({"facts": listed})
+
+    assert filed_areas(answer(17, 18), 18) == {}
+    assert len(filed_areas(answer(9, 18), 18)) == 18  # half is still an answer
+    assert filed_areas(answer(2, 3), 3) == {0: "other", 1: "other", 2: "work"}  # a small batch
+
+
 async def test_facts_about_the_person_are_filed_and_the_map_shows_them(
     sessions: Sessions, keyring: Keyring
 ) -> None:

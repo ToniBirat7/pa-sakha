@@ -31,6 +31,7 @@ from pa_sakha_core.safety import is_personal
 log = logging.getLogger(__name__)
 BATCH = 20  # facts in one call; the rest wait for the next capture, or for the night
 NIGHT_BATCHES = 5  # calls a night for one person's backlog
+SMALL = 6  # below this many facts, most of them being unplaceable is believable
 
 # The definitions are here and not only in the schema: a model weighs its instructions more
 # than a field's description (report 22 section 2.2).
@@ -81,7 +82,13 @@ def filing_prompt(facts: list[FactContent]) -> str:
 
 def filed_areas(output: Filing, count: int) -> dict[int, Area]:
     """Position (from 0) to area for each fact the model placed: a number it was not given,
-    or gave twice, is ignored, and a fact it left empty is "other"."""
+    or gave twice, is ignored, and a fact it left empty is "other". An answer that leaves most
+    of a batch empty is a failed answer, not a person nothing is known about: none of it is
+    filed, and the facts wait for the next call (one answer in 36 left 17 of 18 empty, areas
+    suite, 2026-10-07)."""
+    empty = sum(entry.area is None for entry in output.facts if 1 <= entry.n <= count)
+    if count >= SMALL and empty > count / 2:
+        return {}
     areas: dict[int, Area] = {}
     for entry in output.facts:
         if 1 <= entry.n <= count and entry.n - 1 not in areas:
