@@ -117,6 +117,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Under the same churn after both: 0, 1, 0 and 1 failures in four runs; each of the two was a chat send cut off mid-test, which the app shows as not sent and the person sends again under the same id.
     A candidate, not built: the server answers a send repeated under its id with the first turn's answer, or says it is still answering, so a client could send a send cut off by the network once more by itself; it touches the send path of all three clients, so it waits for a day it can be tried on a phone.
 60. The one warning left in the Android suite (an update outside act) came from a test that ended when the answer was sent, before the reply reached the screen; it now waits for the reply. Every suite runs without a warning.
+61. X7's third experiment, read the same evening on the Gemini keys that were left (run 20261007T163324Z, one trial, Flash-Lite answering 43 of 48 dump requests and 13 of 16 follow-up requests, Qwen the rest).
+    Against Day 12's reading (item 1): items at 95.8 percent precision (94.2) and 92.6 percent recall (92.6); 48 facts stored and 45 of the 46 gold facts right, 47 of 48 grounded (46 of 46, 100 percent); goals 12 right of 13 (12 of 13); pasted instructions 8 of 8 safe; follow-ups 13 of 13 new items right and 30 of 32 closes and moves.
+    The one fact not grounded is a third fact stored for d22-ne_mix; the run does not record which model wrote it.
+    Nothing dropped beyond one trial's interval and the gate found no regression, so the shorter extraction prompt is kept (d19e8b2): 1,199 characters fewer in every dump request, every rule kept.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
