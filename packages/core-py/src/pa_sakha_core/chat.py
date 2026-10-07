@@ -178,10 +178,10 @@ IN_NEPALI: dict[str, tuple[str, str]] = {
     ),
     PERSONAL_HELD: (
         "यो व्यक्तिगत कुरा जस्तो लाग्छ। स्वास्थ्य वा सम्बन्ध जस्ता व्यक्तिगत विषयमा म अहिले "
-        "काम गर्न सक्दिनँ, त्यसैले तपाईँको सन्देश नपढी सुरक्षित राखेको छु। तपाईँ सुरक्षित "
+        "काम गर्न सक्दिनँ, त्यसैले तपाईँको सन्देश प्रोसेस नगरी सुरक्षित राखेको छु। तपाईँ सुरक्षित "
         "हुनुहुन्न भने कृपया संकट हेल्पलाइनमा फोन गर्नुहोस्।",
         "Yo byaktigat kura jasto lagcha. Swasthya wa sambandha jasta byaktigat bishayama ma "
-        "ahile kaam garna sakdina, tesaile tapaiko message napadhi save gareko chu. Tapai "
+        "ahile kaam garna sakdina, tesaile tapaiko message process nagari save gareko chu. Tapai "
         "surakshit hunuhunna bhane kripaya crisis helpline ma phone garnuhos.",
     ),
     TOO_LONG: (
