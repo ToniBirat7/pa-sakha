@@ -581,7 +581,24 @@ describe('Chat', () => {
     expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
     expect(screen.getByText('What first?')).toBeOnTheScreen()
     expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
-    expect(session.say).toHaveBeenCalledWith('What first?', expect.any(Function))
+    expect(session.say).toHaveBeenCalledWith(
+      'What first?',
+      expect.any(Function),
+      expect.any(String),
+    )
+  })
+
+  it('sends the same words again under the id they had', async () => {
+    const session = await openChat()
+    jest.mocked(session.say).mockRejectedValueOnce(new TypeError('Network request failed'))
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveProp('value', 'What first?'))
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
+    const [first, again] = jest.mocked(session.say).mock.calls
+    expect(first?.[2]).toEqual(expect.any(String))
+    expect(again?.[2]).toBe(first?.[2])
   })
 
   it('shows the message at once and the reply while it is written', async () => {

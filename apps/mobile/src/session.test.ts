@@ -507,6 +507,12 @@ describe('chat', () => {
     expect(second?.body?.id).toBe(first?.body?.id)
   })
 
+  it('sends words tried again under the id they had', async () => {
+    const { api, session, show } = await signedIn(true)
+    await session.say('What first?', show, 'kept-id')
+    expect(api.calls.find((c) => c.path === '/v1/chat/stream')?.body?.id).toBe('kept-id')
+  })
+
   it('uses the plain route on a device that cannot stream', async () => {
     const { api, session, shown, show } = await signedIn(false)
     expect(await session.say('What first?', show)).toEqual(TURN)

@@ -1,6 +1,7 @@
 import {
   awaitsReply,
   CHAT_PAGE,
+  clientId,
   decisionText,
   keepLooking,
   NOT_COMING,
@@ -74,6 +75,7 @@ export function Chat({ session }: { session: ChatSession }) {
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
   const scroll = useRef<ScrollView>(null)
+  const unsent = useRef<{ said: string; id: string } | null>(null) // the last send that failed
 
   const load = useCallback(async () => {
     try {
@@ -154,10 +156,16 @@ export function Chat({ session }: { session: ChatSession }) {
     setError('')
     setSent(said)
     setText('')
+    // Words sent again after a failure go under the id they had: the first send may have
+    // arrived and its turn may still be running, and a new id would store the message twice.
+    const id = unsent.current?.said === said ? unsent.current.id : clientId()
     try {
-      await shown(await session.say(said, setWriting))
+      const turn = await session.say(said, setWriting, id)
+      unsent.current = null
+      await shown(turn)
     } catch (e) {
       setError(message(e))
+      unsent.current = { said, id }
       setText(said)
     } finally {
       setSent('')

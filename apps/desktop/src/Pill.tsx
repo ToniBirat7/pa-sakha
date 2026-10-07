@@ -18,6 +18,17 @@ export function Pill() {
   const [given, setGiven] = useState('') // kept earlier, refused since: back in the box
   const recorder = useRef<HTMLDivElement>(null)
   const keeper = useRef<HTMLDivElement>(null)
+  // The hide after a capture, put off while the person is back at the pill: shown again, a
+  // key pressed or a file dropped within the moment the note stays up.
+  const hiding = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const stay = useCallback(() => clearTimeout(hiding.current), [])
+  const tuckAway = () => {
+    stay()
+    hiding.current = setTimeout(() => {
+      setNote('')
+      void native.hide()
+    }, SHOWN_FOR_MS)
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -30,17 +41,20 @@ export function Pill() {
   useEffect(() => {
     void refresh()
     const shown = listen('pill-shown', () => {
+      stay()
       setNote('')
       setRecording(false)
       setDropped(null)
       void refresh()
     })
     const hotkey = listen('pill-hotkey', () => {
+      stay()
       setNote('')
       setRecording(true)
       void refresh()
     })
     const refused = listen<string>('pill-refused', ({ payload }) => {
+      stay()
       setRecording(false)
       setDropped(null)
       setGiven(payload)
@@ -50,6 +64,7 @@ export function Pill() {
     const drop = getCurrentWebview().onDragDropEvent(({ payload }) => {
       setOver(payload.type === 'enter' || payload.type === 'over')
       if (payload.type !== 'drop' || payload.paths.length === 0) return
+      stay()
       setDropped(payload.paths[0] ?? null)
       setMine(false)
       setNote(payload.paths.length > 1 ? 'One file at a time: this is the first.' : '')
@@ -59,8 +74,9 @@ export function Pill() {
       void hotkey.then((stop) => stop())
       void refused.then((stop) => stop())
       void drop.then((stop) => stop())
+      stay()
     }
-  }, [refresh])
+  }, [refresh, stay])
 
   useEffect(() => {
     if (recording) recorder.current?.focus()
@@ -108,10 +124,7 @@ export function Pill() {
     try {
       const dump = await native.capture(text)
       setNote(dump.message)
-      setTimeout(() => {
-        setNote('')
-        void native.hide()
-      }, SHOWN_FOR_MS)
+      tuckAway()
     } catch (e) {
       setNote(String(e))
       throw e // keeps the text in the box
@@ -127,10 +140,7 @@ export function Pill() {
     try {
       setNote(keptNote(await native.upload(dropped, mine), fileName(dropped)))
       setDropped(null)
-      setTimeout(() => {
-        setNote('')
-        void native.hide()
-      }, SHOWN_FOR_MS)
+      tuckAway()
     } catch (e) {
       setNote(String(e))
     } finally {
@@ -139,6 +149,7 @@ export function Pill() {
   }
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') stay()
     if (recording) void record(event)
     else if (dropped && event.key === 'Enter' && !(event.target instanceof HTMLButtonElement))
       void keep()

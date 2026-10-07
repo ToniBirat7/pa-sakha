@@ -183,9 +183,20 @@ async fn access(state: &AppState, session: &mut Session) -> Result<String, ApiEr
     session.access = Some(tokens.access_token.clone());
     session.adult = state.api.adult(&tokens.access_token).await.unwrap_or(false);
     if session.adult {
-        remember("adult", "1"); // so a start with no connection still takes a capture
+        keep_adult(true);
     }
     Ok(tokens.access_token)
+}
+
+/// What a start with no connection reads to know the person confirmed their age, so it still
+/// takes a capture: written whenever the answer is known, not only on a refresh, or the first
+/// start after signing in and confirming came up offline asking again with no way to answer.
+fn keep_adult(adult: bool) {
+    if adult {
+        remember("adult", "1");
+    } else {
+        forget("adult");
+    }
 }
 
 async fn current(app: &AppHandle, state: &AppState) -> Status {
@@ -280,6 +291,7 @@ async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<Status, S
     if let Some(device) = &tokens.device_id {
         remember("device", device);
     }
+    keep_adult(tokens.adult_confirmed); // the person signing in may not be the last one
     *state.session.lock().await = Session {
         access: Some(tokens.access_token),
         adult: tokens.adult_confirmed,
@@ -300,6 +312,7 @@ async fn confirm_adult(app: AppHandle, state: State<'_, AppState>) -> Result<Sta
         let token = access(&state, &mut session).await.map_err(message)?;
         state.api.confirm_adult(&token).await.map_err(message)?;
         session.adult = true;
+        keep_adult(true);
     }
     Ok(current(&app, &state).await)
 }

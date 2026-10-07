@@ -272,12 +272,14 @@ export class Session {
    * turn returned replaces it. A reply held while every model is busy comes later as a
    * `chat:late` message in the conversation, and so does the answer to a turn that broke
    * (null). When the stream cannot be opened or read to its end, the message goes to the
-   * plain route under the same id, which starts no second turn (ADR 0030). */
+   * plain route under the same id, which starts no second turn (ADR 0030). Words sent again
+   * after a failure pass the `id` they had, for the same reason. */
   async say(
     text: string,
     show: (written: string) => void = () => {},
+    id: string = clientId(),
   ): Promise<Schemas['TurnOut'] | null> {
-    const body = { text, timezone: this.platform.timezone(), id: clientId() }
+    const body = { text, timezone: this.platform.timezone(), id }
     const opened = await this.authed(() =>
       this.api.POST('/v1/chat/stream', { body, parseAs: 'stream', fetch: this.platform.streams }),
     ).catch(() => null)
