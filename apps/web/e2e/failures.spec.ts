@@ -35,6 +35,28 @@ test('a capture with no connection keeps its words and says so', async ({ page }
   await expect(page.getByLabel('Capture')).toHaveValue(DUMP)
 })
 
+test('a capture sent again after a lost connection goes under the id it had', async ({ page }) => {
+  await newUser(page)
+  const ids: string[] = []
+  await page.route('**/v1/dumps', async (route) => {
+    ids.push(route.request().postDataJSON().id)
+    await route.fetch() // it arrives and is stored; only the answer is lost
+    await route.abort()
+  })
+  await page.getByLabel('Capture').fill(DUMP)
+  await page.getByLabel('Capture').press('Enter')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByLabel('Capture')).toHaveValue(DUMP)
+  expect(ids).toHaveLength(2)
+
+  await page.unroute('**/v1/dumps')
+  const sent = page.waitForRequest('**/v1/dumps')
+  await page.getByLabel('Capture').press('Enter')
+  ids.push((await sent).postDataJSON().id)
+  expect(new Set(ids).size).toBe(1)
+  await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
+})
+
 test('a message sent again after a lost connection goes under the id it had', async ({ page }) => {
   await newUser(page)
   await page.getByRole('link', { name: 'Chat' }).click()

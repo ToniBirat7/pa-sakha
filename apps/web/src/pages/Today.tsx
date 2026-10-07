@@ -16,7 +16,7 @@ import {
 } from '@pa-sakha/ts-core'
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { Link } from '../router'
 
 type Item = Schemas['ItemOut']
@@ -38,6 +38,7 @@ export function Today() {
   const [busy, setBusy] = useState(false)
   const [sending, setSending] = useState(false) // a link or a file is on its way
   const changing = useRef(new Set<string>())
+  const unsent = useRef<{ text: string; id: string } | null>(null) // a capture that failed
   const [error, setError] = useState('')
   const [unloaded, setUnloaded] = useState('') // what a load could not get
   const [undone, setUndone] = useState('')
@@ -98,11 +99,17 @@ export function Today() {
     setBusy(true)
     setError('')
     setUndone('')
+    // Words sent again after a failure go under the id they had: the first send may have
+    // arrived, and a new id would store the capture twice.
+    const id = unsent.current?.text === text ? unsent.current.id : clientId()
     try {
       // A dropped connection sends the same id again, so it is still one capture.
-      const kept = await sendOnce((id) =>
-        must(api.POST('/v1/dumps', { body: { text, timezone: zone, id } })),
+      const kept = await sendOnce(
+        (id) => must(api.POST('/v1/dumps', { body: { text, timezone: zone, id } })),
+        800,
+        id,
       )
+      unsent.current = null
       // From here it is stored. A failure while watching it be sorted is not a failed
       // capture: the box must not keep the words, or sending them again makes a second one.
       try {
@@ -113,6 +120,7 @@ export function Today() {
       }
     } catch (e) {
       setError(errorText(e))
+      unsent.current = { text, id }
       throw e // the capture box keeps the words when its handler fails
     } finally {
       setBusy(false)
