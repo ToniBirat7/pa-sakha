@@ -130,8 +130,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 65. One reply of A1's trial cited "r1>" for a fact shown as "[r1]", and the citation was dropped as made up. A ref now loses brackets of any kind before it is looked up (`agent.refs.bare`), in citations and in tool arguments alike.
 66. Item 59's candidate was already built: `sendOnce` sends a message or a capture once more under the same id when no answer came, on the web and Android, and the desktop pill does the same in Rust. Item 59 was wrong to call it not built.
     Looking for it found one gap: on the web, a capture sent again by hand after that went under a new id, so one that had arrived was stored twice. Reproduced with a browser test that lets the capture reach the API and cuts the answers off; it now keeps its id, as a message does.
-    Not changed: the pause before the resend is 800 ms where a read waits a second. Whether a network change outlasts 800 ms and cuts both tries is not reproduced.
+    Not changed: the pause before the resend is 800 ms where a read waits a second. Whether a network change outlasts 800 ms and cuts both tries is not reproduced: the browser suite run while a container came and went every four seconds passed 60 of 60.
 67. Not changed, with the reason: the trajectories harness runs the chat on the paid registry while the gate's model comes from the free one, so the meter cannot price the answering model and warns on every case. Moving it to the free registry would also give each turn seven chain entries where it has three, so a request that fails would be tried more often under rate limits; that changes what the suite measures and goes with the next baseline.
+
+### End of day
+
+- Main at the commit after 5ac83a8; every held branch merged and deleted; tests 1,289 Python, 60 browser, 90 Android, 55 shared client, 18 Rust.
+- Resume here, in order, after the reset (about 12:45 Kathmandu time):
+    1. The twelve itemised bills on Flash-Lite: `python -m pa_sakha_evals.documents written --itemised --endpoint flash_lite` (X9).
+    2. One dumps trial read with the new grader (item 62), against item 61.
+    3. One trajectories trial streamed on rested keys for the streamed latency read still owed (Day 11 item 24).
+    4. With the next baseline: the trajectories harness on the free registry (item 67).
+    5. Without quota: the Nepali and Hindi check measured on the app's own replies before the app uses it (item 64, A3); the resend pause only if a run shows both tries cut (item 66).
+- The founder's own items are unchanged: the NVIDIA opt-out letter by 2026-11-01, a billed Gemini key for three-trial runs, the Windows hour, a phone run, two weeks of daily use, interviews.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
