@@ -827,6 +827,9 @@ describe('Questions', () => {
         false,
       ),
     )
+    expect(
+      await screen.findByText('Done: The dentist on Tuesday, The call with Aama.'),
+    ).toBeOnTheScreen()
   })
 
   it('skips a question without saying anything', async () => {
