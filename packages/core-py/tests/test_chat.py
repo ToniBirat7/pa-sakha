@@ -418,6 +418,32 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
         assert await db.get(Fact, fact_id) is not None  # deleting waits for approval
 
 
+@pytest.mark.parametrize(
+    ("said", "note"),
+    [
+        ("सीताको जन्मदिन बिर्सिदिनु।", "अझै भएको छैन: यो तपाईँको स्वीकृति पर्खिरहेको छ।"),
+        (
+            "Sita ko birthday birsidinu hai.",
+            "Ajhai bhayeko chhaina: yo tapaiko approval parkhiraheko cha.",
+        ),
+    ],
+)
+async def test_the_note_about_a_waiting_action_is_in_the_persons_way_of_writing(
+    sessions: Sessions, keyring: Keyring, said: str, note: str
+) -> None:
+    user, fact_id = await _user_with_fact(sessions, keyring)
+
+    def plan(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            return [("forget_fact", {"fact_id": str(fact_id)})], {}
+        return [], {"reply": "हुन्छ।"}
+
+    result = await take_turn(
+        _runtime(sessions, Script(plan)), sessions, keyring, user, said, KTM, now=NOW
+    )
+    assert result.reply == f"हुन्छ।\n\n{note}"
+
+
 async def test_a_turn_is_named_by_everything_it_says_to_the_model(
     sessions: Sessions, keyring: Keyring
 ) -> None:

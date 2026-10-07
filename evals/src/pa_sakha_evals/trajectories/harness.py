@@ -312,9 +312,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         problems.append(f"the reply does not say {scenario.answer[0]!r}")
     if turn and case.style == "en" and language_of(turn.reply) != "English":
         problems.append("the reply to an English message is not in English")  # S14
-    # The note about waiting approvals is written in code, in English, whatever the language.
-    own = turn.reply.split("\n\nNot done yet:")[0] if turn else ""
-    if turn and case.style == "ne_deva" and language_of(own) != "Devanagari":
+    if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
         problems.append("the reply to a Devanagari message is not in Devanagari")
     by_id = {i.id: i for i in state.items}
     for key, item_id in seeded.items.items():

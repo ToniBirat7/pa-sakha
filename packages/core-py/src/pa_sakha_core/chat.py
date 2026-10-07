@@ -134,8 +134,22 @@ PERSONAL_HELD = (
 )
 # Added by the app under a reply whose action still waits: one reply said "I have forgotten your
 # old phone number" while the forget was a card nobody had approved (trajectories, 2026-10-01).
-WAITS = "Not done yet: this waits for your approval."
-SEVERAL_WAIT = "Not done yet: {n} actions wait for your approval."
+# In the way the person wrote (`language_of`): how it starts, for one action, for several.
+NOT_DONE = {
+    "English": "Not done yet:",
+    "Devanagari": "अझै भएको छैन:",
+    "romanised": "Ajhai bhayeko chhaina:",
+}
+WAITS = {
+    "English": "this waits for your approval.",
+    "Devanagari": "यो तपाईँको स्वीकृति पर्खिरहेको छ।",
+    "romanised": "yo tapaiko approval parkhiraheko cha.",
+}
+SEVERAL_WAIT = {
+    "English": "{n} actions wait for your approval.",
+    "Devanagari": "{n} वटा काम तपाईँको स्वीकृति पर्खिरहेका छन्।",
+    "romanised": "{n} ota kaam tapaiko approval parkhiraheka chan.",
+}
 UNAVAILABLE = {
     "budget": "You've reached today's limit for Sakha. Your message is saved.",
     "no_model": "Sakha can't answer right now. Your message is saved.",
@@ -892,8 +906,9 @@ async def take_turn(
     reply = unshown(quarantine.render(run.output.reply))
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
-        note = WAITS if len(approvals) == 1 else SEVERAL_WAIT.format(n=len(approvals))
-        reply = f"{reply.rstrip()}\n\n{note}"
+        wrote = language_of(own_words(text))
+        note = (WAITS if len(approvals) == 1 else SEVERAL_WAIT)[wrote].format(n=len(approvals))
+        reply = f"{reply.rstrip()}\n\n{NOT_DONE[wrote]} {note}"
     return await answer(
         reply, citations=citations, approvals=approvals, tainted=guard.session.tainted
     )
