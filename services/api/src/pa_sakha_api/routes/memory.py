@@ -25,6 +25,7 @@ from pa_sakha_core.rights import (
     delete_event,
     export,
     export_markdown,
+    fact_view,
     knowledge,
     why,
 )
@@ -141,8 +142,9 @@ async def correct_fact(
         outcome = await correct(session, keyring, principal.user_id, fact_id, body.value)
         if outcome.fact_id is None:
             raise _missing("fact")
-        facts = await knowledge(session, keyring, principal.user_id)
-    return next(f for f in facts if f.id == outcome.fact_id)
+        view = await fact_view(session, keyring, principal.user_id, outcome.fact_id)
+    assert view is not None  # written in this transaction
+    return view
 
 
 @router.delete("/v1/memory/facts/{fact_id}", status_code=status.HTTP_204_NO_CONTENT)

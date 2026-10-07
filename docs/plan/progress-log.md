@@ -91,6 +91,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 46. Fixed (0fde396): three gaps in the sum check (a false alarm on a taxable total under a discount, a false alarm on a heading between items, a missed tax line with no subtotal); the stale-value check before an add compared words without taking off joined Nepali markers, so "हरिलाई बुटवलमा" did not meet Hari in Butwal; the trajectories grader passed a Devanagari reply in Hindi, which Flash-Lite gave once on Day 1.
     The sum check was run over all 120 saved page readings before and after: the alarms are the same, and a heading is read past only with two items under it and an item straight above, so a shop's header and a page a reader wrote out twice stay out.
 47. What holds and is not fixed is in the plan as A1 to A8 (the ninth replan); two need a model trial, one needs Hindi wording read by a speaker.
+48. Four of those steps the same evening, none needing a model: the half hour a chat screen looks for a late reply is counted from the message, not from each return to the app, and reading the chat back has the 30-second limit, not a turn's 200 seconds (04e1cdb); Nepali words that end like a marker (काका, काकी, काले) no longer fold into each other (9c2bcdb); a correction answers with the one fact it wrote, not after opening all of them; the decider suite leaves the default gate, since no product code takes the route it grades.
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 

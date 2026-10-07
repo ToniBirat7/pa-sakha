@@ -101,7 +101,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C1, C2, C3 in progress; C4 to C6 not started | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 12 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,259 Python, 58 browser, 88 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
+| Tests | 1,262 Python, 58 browser, 89 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -282,18 +282,18 @@ Not on the track, with the reason in report 30 section 5: an automatic prompt op
 
 The founder passed on a second assistant's audit and asked for it to be checked and the plan revised; the check is the [review of the Day 12 audit](../research/review-of-the-day-12-audit.md).
 Nothing in the strategy moves: the brain gate still waits on quota, a clinician and the founder's two weeks.
-Eight defects it named were real and are fixed (1360b60, 0fde396).
+Eight defects it named were real and are fixed (1360b60, 0fde396); A2, A5 and parts of A6 and A7 followed the same evening.
 What it found that holds and is not fixed is added below, in order of what it costs a person; each code step is reproduced by a test first, and a step that changes what a model reads is run on its suite first (ADR 0027).
 
 | Step | What | Gate | State |
 |---|---|---|---|
 | A1 | A person named in chat gets the other spellings the person used for them, as in a dump, so "सीता" finds "Sita" | Trajectories, Devanagari and romanised cases; pinned tool hashes change in one reviewed commit | Not started: it changes the arguments of two tools |
-| A2 | Short Nepali words that fold into each other (काका, काकी and काले to "का"): measure first on the memory cases, then keep such stems whole | No model for the count | Not started |
+| A2 | Short Nepali words that fold into each other (काका, काकी and काले to "का") | No model for the count | Done 2026-10-07 (9c2bcdb): a stem that is itself a marker is not left. Measured first: none of the 912 Devanagari words in the eval data met another this way, so no suite moves |
 | A3 | The fixed sentences for a Hindi writer in Hindi, not Nepali; a wider romanised word list | Unit tests; Hindi wording read by a Hindi speaker before it ships | Not started: the wording is a founder item |
 | A4 | Citations and the disclosure line kept on reload: the list route returns what a citation shows | API and browser tests, jest | Not started |
-| A5 | The chat client's look for a late reply bounded by the message's age; reading the chat back under the 30-second limit | ts-core tests | Not started |
-| A6 | The stale-value check reads only the replaced facts whose chain ends in a current one, and a correction builds the view of one fact, not all | A timing at 2,000 and 20,000 facts before and after | Not started; measure first |
-| A7 | Plans and documents in the gate; the decider suite out of it while no product code routes by it | The gate's own tests | Not started |
+| A5 | The chat client's look for a late reply bounded by the message's age; reading the chat back under the 30-second limit | ts-core tests | Done 2026-10-07 (04e1cdb): the half hour is counted from the message, a message days old says at once it was not answered, and only a request that sends gets the long limit |
+| A6 | A correction builds the view of one fact, not all; the stale-value check reads fewer replaced facts | A timing before and after | Correction done 2026-10-07 (the 1.3 s at 20,000 facts of report 29 G6 opened every fact for one). The stale-value check: the reorder the audit proposed saves little, since most replaced facts have a current one; left until a timing shows it matters |
+| A7 | Plans and documents in the gate; the decider suite out of it while no product code routes by it | The gate's own tests | The decider suite is out of the default run (44 model calls a trial saved), runnable by name. Plans and documents stay separate commands: documents needs the vision route, which the free keys carry for one model |
 | A8 | A closing tag inside wrapped words removed in the three prompt builders that do not yet do it | Unit tests; prompt hashes move | Not started; low |
 
 Known and left, with the reason in the review: PDFium in the API process, a stray sealed file until the next rotation, concurrent turns of one person over the daily cap, values never checked against their own quote in the dump grader.

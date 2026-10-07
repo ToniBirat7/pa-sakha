@@ -79,8 +79,11 @@ SUITES: tuple[Suite, ...] = (
     "dumps", "followups", "decider", "areas", "membench", "memory", "trajectories"
 )  # fmt: skip
 # `memory` runs Sakha's own memory path on SakhaMemBench (about 830 model calls a trial), too
-# many for the free keys three times a run; it runs when named with --suite.
-DEFAULT_SUITES: tuple[Suite, ...] = tuple(s for s in SUITES if s != "memory")
+# many for the free keys three times a run; it runs when named with --suite. So does
+# `decider`: it grades the turn route (`TurnRoute`, 44 calls a trial), which no product code
+# takes while chat runs on one tier (`chat.CHAT_TIER`), so it spent quota on nothing the app
+# does (the review of the Day 12 audit).
+DEFAULT_SUITES: tuple[Suite, ...] = tuple(s for s in SUITES if s not in ("memory", "decider"))
 TIER: dict[Suite, str] = {
     "dumps": "fast",
     "followups": "fast",

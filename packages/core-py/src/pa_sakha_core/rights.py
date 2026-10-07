@@ -154,6 +154,19 @@ async def knowledge(
     return views
 
 
+async def fact_view(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID
+) -> FactView | None:
+    """One fact as the memory list shows it, without opening the rest (a correction answered
+    with the whole list opened every fact: 1.3 s at 20,000, report 29 G6)."""
+    fact = await session.get(Fact, fact_id)
+    if fact is None:
+        return None
+    sealer = Sealer(session, keyring, user_id)
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    return _view(fact, content, await _names(sealer, session, [fact]))
+
+
 async def why(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID) -> Why | None:
     """The fact, the user's own words it came from, and every change to it."""
     fact = await session.get(Fact, fact_id)

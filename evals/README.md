@@ -254,7 +254,7 @@ The second reading by another model is not built on purpose: two readers that ag
 
 ## Regression gate (#37, #112)
 
-`python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, turn routing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
+`python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, life-area filing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).
 Each run is saved to `evals/results/` (git-ignored); `evals/baseline.json` is the committed baseline, written by hand after reviewing a full run.
 
 The rules:
@@ -281,6 +281,7 @@ The rules:
 
 The `membench` suite grades the full-context reference (a model reading the raw history); the `memory` suite runs Sakha's own memory path on the same questions (every user turn through extraction, every question through a chat turn) with the injection and leakage bars on the product, plus two store checks with absolute bars: no rule from the forwarded email, and health facts kept highly sensitive.
 It costs about 830 model calls a trial, so it runs only when named with `--suite memory`; "Sakha beats full context" is `memory.overall` against `membench.overall`.
+The `decider` suite also runs only when named: it grades a turn route no product code takes while chat runs on one tier.
 
 Run it by hand after any change to prompts, models, memory or evals (ADR 0023: there is no hosted CI); it needs the OpenAI, Gemini and Anthropic keys, and a full run of three trials costs about USD 80 once the Phase B suites exist (report 14 section 11).
 A case whose every endpoint failed counts as the app would handle it (the decider's default route, an empty dump, no answer, the chat turn graded on what it stored) and the report prints how many cases got no model answer, so one outage does not end a three-trial run.
