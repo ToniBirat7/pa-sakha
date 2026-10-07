@@ -515,8 +515,10 @@ async def run_areas(model: Model, limit: int | None, trial: int) -> list[Outcome
     for number, batch in enumerate(area_batches()[:limit]):
         if not any(wanted("areas", trial, case.id) for case in batch):
             continue
+        answered: list[str] = []
         try:
-            areas, errors = area_filed(batch, await ask_areas(model, batch)), 0.0
+            filing, name = await ask_areas(model, batch)
+            areas, errors, answered = area_filed(batch, filing), 0.0, [name] if name else []
         except MODEL_FAILURES as exc:  # the app leaves the facts unfiled and tries again later
             areas, errors = [None] * len(batch), failed(exc)
         # A wrong label is kept with the outcome: a batch that goes wrong whole (one did on
@@ -526,6 +528,7 @@ async def run_areas(model: Model, limit: int | None, trial: int) -> list[Outcome
                 suite="areas", case=case.id, cluster=f"b{number}", group=case.style, trial=trial,
                 counts={"right": float(area == case.area), "cases": 1.0, "errors": errors},
                 notes=[] if area == case.area else [f"filed {area or 'nowhere'}, not {case.area}"],
+                models=answered,
             )
             for case, area in zip(batch, areas, strict=True)
         ]  # fmt: skip

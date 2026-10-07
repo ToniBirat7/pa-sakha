@@ -39,6 +39,7 @@ async def test_the_gate_runs_the_suite_and_reports_each_language() -> None:
     model = FunctionModel(files_everything_as_work, model_name="gpt-6-luna")
     now = await measure(lambda tier: model, load_registry(), suites=["areas"], trials=1)
     assert len(now.outcomes) == 216 and set(now.meta.cases["areas"]) == {c.id for c in CASES}
+    assert all(o.models == ["gpt-6-luna"] for o in now.outcomes)  # who filed each batch
     lines = compare(None, now).lines
     assert [line.split()[:2] for line in lines if line.startswith("areas.")] == [
         ["areas.accuracy", "0.111"],

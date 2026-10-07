@@ -339,10 +339,11 @@ def oracle(batch: list[AreaCase]) -> Filing:
     return Filing.model_validate({"facts": listed})
 
 
-async def ask(model: Model, batch: list[AreaCase]) -> Filing:
-    """The app's filing agent and prompt on a real model (synthetic facts only, A-15)."""
+async def ask(model: Model, batch: list[AreaCase]) -> tuple[Filing, str]:
+    """The app's filing agent and prompt on a real model (synthetic facts only, A-15), and
+    the name of the model that answered."""
     run = await filing_agent().run(filing_prompt([c.fact for c in batch]), model=model)
-    return run.output
+    return run.output, run.response.model_name or ""
 
 
 def filed(batch: list[AreaCase], output: Filing) -> list[str | None]:
