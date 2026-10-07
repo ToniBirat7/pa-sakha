@@ -89,6 +89,13 @@ REFS: dict[str, JsonValue] = {"refs": True}
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
+# A person's name in the other ways of writing it, so a name said in Devanagari meets the same
+# name in Latin letters later (ADR 0024, as a dump gives it); the resolver keeps people apart
+# when these point at several of them.
+Spelling = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+ALIASES = "The same name in the other forms the user may write it: Devanagari, romanised, English"
+
+
 class AddItem(BaseModel):
     title: Title = Field(description="What it is, in the user's own words and language")
     kind: Literal["task", "note"] = Field(
@@ -104,6 +111,7 @@ class AddItem(BaseModel):
     person: str | None = Field(
         default=None, max_length=100, description="The person it involves, when one is named"
     )
+    person_aliases: list[Spelling] = Field(default_factory=list, max_length=4, description=ALIASES)
     parent_id: UUID | None = Field(
         default=None, description="The goal, project, milestone or routine it serves"
     )
@@ -155,6 +163,7 @@ class CompleteItem(BaseModel):
 
 class RememberFact(BaseModel):
     subject: str = Field(max_length=100, description='"me" for the user, or a name')
+    subject_aliases: list[Spelling] = Field(default_factory=list, max_length=4, description=ALIASES)
     predicate: str = Field(
         max_length=100, description='What about them, for example "birthday", "lives in", "likes"'
     )
@@ -357,7 +366,9 @@ def user_tools(
                 return f"Not added: {exc}."
             sealer = Sealer(db, keyring, user_id)
             person_id = (
-                await resolve_entity(sealer, db, args.person, "person") if args.person else None
+                await resolve_entity(sealer, db, args.person, "person", tuple(args.person_aliases))
+                if args.person
+                else None
             )
             if same := await same_again(
                 db, sealer, args.kind, args.parent_id, args.title,
@@ -446,6 +457,7 @@ def user_tools(
                                 domain=args.domain, sensitivity=args.sensitivity),
             trust="user_direct",
             confidence=1.0,
+            subject_aliases=() if subject == SELF else tuple(args.subject_aliases),
         )  # fmt: skip
         async with user_session(sessions, user_id) as db:
             outcome = await remember(db, keyring, user_id, candidate, actor="user")

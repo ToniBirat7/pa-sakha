@@ -1369,6 +1369,28 @@ async def test_an_item_with_a_value_memory_replaced_is_not_added_and_the_answer_
         assert list(await db.scalars(select(Item))) == []
 
 
+async def test_a_person_named_in_chat_is_found_by_their_other_spellings(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A task about "सीता" with "Sita" given as her other spelling, then a fact about "Sita":
+    one person, as when a dump names her (ADR 0024)."""
+    user = await create_account(sessions, keyring)
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, KTM, now=NOW)}
+    await tools["add_item"].run(
+        tools["add_item"].args(title="सीतालाई फोन गर्ने", person="सीता", person_aliases=["Sita"])
+    )
+    fact = tools["remember_fact"].args(
+        subject="Sita", predicate="birthday", value="12 October", domain="relationships",
+        sensitivity="low", subject_aliases=["सीता"],
+    )  # fmt: skip
+    await tools["remember_fact"].run(fact)
+    async with user_session(sessions, user) as db:
+        (item,) = await db.scalars(select(Item))
+        (stored,) = await db.scalars(select(Fact))
+    assert item.person_entity_id is not None
+    assert stored.subject_entity_id == item.person_entity_id
+
+
 async def test_a_replaced_value_is_found_with_a_marker_joined_to_it(
     sessions: Sessions, keyring: Keyring
 ) -> None:
