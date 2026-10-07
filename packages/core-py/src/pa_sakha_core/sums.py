@@ -9,13 +9,21 @@ little, so only the failure is reported.
 The reading is plain text, one line of the page per line. A line's amount is the number it
 ends with; a reader that writes a label on one line and its amount alone on the next is read
 as one line. The lines counted are the unbroken run of such lines straight above the total,
-so a page with one amount and no lines (most utility bills) is left alone.
+so a page with one amount and no lines (most utility bills) is left alone. Once that run has
+two lines, a line with no amount (a heading such as "Drinks") is read past when two lines or
+more with amounts are above it, as more items are; a shop's header line with one number is
+not.
+
+A bill often takes a discount off its subtotal and states what is left ("Taxable Total")
+before the tax: the items are checked against the topmost of those totals, and each total
+under it against the one above, less the discount and plus the charges between them.
 
 A tax line that names its rate under a subtotal carries a second check: a misread tax with
 the total misread to match adds up, but the tax is then not its rate of what it is on.
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -117,39 +125,72 @@ def mismatch(text: str) -> Sum | Tax | None:
     items: list[Decimal] | None = None  # the lines above a subtotal, once one is met
     more = less = Decimal(0)
     stated: Decimal | None = None  # a subtotal, or an earlier total before tax or discount
-    for entry in reversed(entries[:at]):
-        if entry is None:
-            break
-        label, amount = entry
+    top = Decimal(0)  # the topmost of the totals over the items, once one is met
+    between = Decimal(0)  # charges less discounts between `top` and the total under it
+    for label, amount in _upward(entries[:at]):
         if _COUNT.search(label):
             continue
-        if _TOTAL.search(label):
-            if stated is None:
-                stated, items = amount, []
+        signed = -amount if _LESS.search(label) else amount
+        if items is not None:
+            if _TOTAL.search(label) and not items:
+                if abs(amount + between - top) > ROUNDING:
+                    return Sum(amount + between, top)
+                top, between = amount, Decimal(0)
+            elif not _TOTAL.search(label):
+                if items or not (_LESS.search(label) or _MORE.search(label)):
+                    items.append(signed)
+                else:
+                    between += signed
+        elif _TOTAL.search(label):
+            stated, top, items = amount, amount, []
         elif _LESS.search(label):
             less += amount
         elif _MORE.search(label):
             more += amount
         else:
-            (near if items is None else items).append(amount)
+            near.append(amount)
     if stated is not None and items is not None:
         after = stated + sum(near, Decimal(0)) + more - less
         if abs(after - total[1]) > ROUNDING:
             return Sum(after, total[1])
-        return _against(items, {stated}) or _taxed(entries[:at], stated)
+        start = max(n for n, e in enumerate(entries[:at]) if e is not None and _TOTAL.search(e[0]))
+        return _against(items, {top - between}) or _taxed(entries[:at], start, stated)
     # Tax is either shown inside the prices or added on.
     found = _against(near, {total[1], total[1] - more + less})
-    return found and Sum(found.lines + more - less, total[1])
+    if found is not None:
+        return Sum(found.lines + more - less, total[1])
+    if not more or len(near) < 2:
+        return None
+    last = max(n for n, e in enumerate(entries[:at]) if e is not None and _item(e[0]))
+    return _taxed(entries[:at], last, total[1] - more + less)
 
 
-def _taxed(entries: list[tuple[str, Decimal] | None], stated: Decimal) -> Tax | None:
-    """Each tax line under the subtotal that names its rate, against that rate of what is
-    above it: the subtotal and any charge added before it (VAT is on the service charge too).
-    A rate taken inside the amount is accepted as well."""
-    start = max(
-        n for n, e in enumerate(entries) if e is not None and _TOTAL.search(e[0])
-    )  # the subtotal, or an earlier total
-    base = stated
+def _item(label: str) -> bool:
+    return not any(p.search(label) for p in (_COUNT, _TOTAL, _LESS, _MORE))
+
+
+def _upward(entries: list[tuple[str, Decimal] | None]) -> Iterator[tuple[str, Decimal]]:
+    """The lines with amounts read upward from the total, past a heading between items: one
+    with two items under it and an item and another amount straight above it."""
+    rest = entries[::-1]
+    run = 0  # items since the total
+    for n, entry in enumerate(rest):
+        if entry is not None:
+            run += _item(entry[0])
+            yield entry
+            continue
+        after = 0
+        while n + 1 + after < len(rest) and rest[n + 1 + after] is not None:
+            after += 1
+        above = rest[n + 1] if after else None
+        if run < 2 or after < 2 or above is None or not _item(above[0]):
+            return
+
+
+def _taxed(entries: list[tuple[str, Decimal] | None], start: int, base: Decimal) -> Tax | None:
+    """Each tax line after `start` (the subtotal, or the last item) that names its rate,
+    against that rate of what is above it: `base` and any charge added before it (VAT is on
+    the service charge too). A rate taken inside the amount is accepted as well."""
     for entry in entries[start + 1 :]:
         if entry is None:
             break

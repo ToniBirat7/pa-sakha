@@ -1290,11 +1290,16 @@ async def test_a_model_that_goes_round_in_circles_is_stopped_and_the_person_is_t
     assert [m.content.text for m in log][-1] == TOO_LONG  # answered: no sweep runs it again
 
 
-async def _hari_moved(sessions: Sessions, keyring: Keyring) -> UUID:
+async def _hari_moved(
+    sessions: Sessions,
+    keyring: Keyring,
+    hari: str = "Hari",
+    cities: tuple[str, str] = ("Butwal", "Pokhara"),
+) -> UUID:
     user = await create_account(sessions, keyring)
     async with user_session(sessions, user) as db:
-        for city in ("Butwal", "Pokhara"):  # the second replaces the first
-            content = FactContent(subject="Hari", predicate="lives in", value=city)
+        for city in cities:  # the second replaces the first
+            content = FactContent(subject=hari, predicate="lives in", value=city)
             await remember(
                 db, keyring, user,
                 Candidate(kind="biographical", content=content, trust="user_direct",
@@ -1344,6 +1349,19 @@ async def test_an_item_with_a_value_memory_replaced_is_not_added_and_the_answer_
     assert len(seen) == 1 and "Pokhara" in seen[0] and "remember_fact" in seen[0]
     async with user_session(sessions, user) as db:
         assert list(await db.scalars(select(Item))) == []
+
+
+async def test_a_replaced_value_is_found_with_a_marker_joined_to_it(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Nepali joins its markers to the word: "हरिलाई बुटवलमा" is Hari and Butwal."""
+    user = await _hari_moved(sessions, keyring, "हरि", ("बुटवल", "पोखरा"))
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, KTM, now=NOW)}
+    add = tools["add_item"]
+    assert add.check is not None
+    stale = await add.check(add.args(title="शनिबार हरिलाई बुटवलमा भेट्ने"))
+    assert stale is not None and stale.startswith(STALE) and "पोखरा" in stale
+    assert await add.check(add.args(title="शनिबार हरिलाई पोखरामा भेट्ने")) is None
 
 
 async def test_a_write_the_model_says_goes_against_memory_does_not_run(

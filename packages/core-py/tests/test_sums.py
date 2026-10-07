@@ -134,3 +134,40 @@ def test_a_tax_line_that_is_not_its_rate_of_the_subtotal() -> None:
 def test_a_tax_rate_holds_added_on_after_a_service_charge_or_inside_the_subtotal() -> None:
     assert mismatch(WITH_TAX) is None  # VAT on the subtotal and the service charge
     assert mismatch("Shirt 1,130\nBelt 565\nVAT 13% 195\nTotal 1,695") is None  # inside
+
+
+def test_a_taxable_total_under_a_subtotal_and_a_discount() -> None:
+    # The usual Nepali VAT bill: the discount comes off the subtotal before the tax.
+    page = (
+        "Rice 600\nDal 400\nSub Total 1,000\nDiscount 100\nTaxable Total 900\n"
+        "VAT 13% 117\nTotal 1,017"
+    )
+    assert mismatch(page) is None
+    assert mismatch(page.replace("Dal 400", "Dal 460")) == Sum(Decimal(1060), Decimal(1000))
+    assert mismatch(page.replace("Discount 100", "Discount 160")) is not None
+
+
+def test_a_heading_between_the_items() -> None:
+    page = "Food\nMomo 300\nChowmein 200\nDrinks\nCoke 100\nTea 40\nTotal 640"
+    assert mismatch(page) is None
+    assert mismatch(page.replace("Tea 40", "Tea 90")) == Sum(Decimal(690), Decimal(640))
+    # A shop's header with one number above a heading is not part of the sum.
+    assert mismatch("Bill No 48213\nDate today\n" + page) is None
+
+
+def test_a_tax_line_with_no_subtotal_that_is_not_its_rate() -> None:
+    found = mismatch("Shirt 600\nBelt 400\nVAT 13% 200\nTotal 1,200")
+    assert found == Tax(13, Decimal(1000), Decimal(200))
+
+
+def test_a_utility_bill_with_charges_reads_no_header_past_its_address() -> None:
+    page = (
+        "Meter 451\nCustomer 12\nKathmandu ward four\n"
+        "Energy charge 1,100\nService charge 100\nTotal 1,200"
+    )
+    assert mismatch(page) is None
+
+
+def test_a_page_written_out_twice_is_read_from_its_last_copy() -> None:
+    once = "Shop\nRice 1,195\nDal 480\nSugar 580\nTotal 2,255"
+    assert mismatch(once + "\n" + once.replace("2,255", "2,25")) == Sum(Decimal(2255), Decimal(225))

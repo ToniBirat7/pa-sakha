@@ -49,7 +49,7 @@ from pa_sakha_core.memory.store import (
     remember,
     resolve_entity,
 )
-from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
 from pa_sakha_core.sums import mismatch
 
@@ -302,13 +302,14 @@ def user_tools(
         have moved to Pokhara, a model that had just said so still added the visit in Butwal
         (trajectories, 2026-10-01; report 23): saying and doing come apart, so the doing is
         checked here. A person who says it changed back is heard through remember_fact, after
-        which the value is the current one again."""
-        said = f" {normalize(title)} "
+        which the value is the current one again. Words are compared folded, so a Nepali
+        marker joined to a name or a place ("हरिलाई बुटवलमा") does not hide it."""
+        said = f" {fold(title)} "
         async with user_session(sessions, user_id) as db:
             sealer = Sealer(db, keyring, user_id)
             for old in await load_facts(sealer, db, ("superseded",)):
-                was = normalize(old.content.value)
-                about = normalize(old.content.subject)
+                was = fold(old.content.value)
+                about = fold(old.content.subject)
                 if len(was) < 3 or f" {was} " not in said:
                     continue
                 if old.content.subject != SELF and f" {about} " not in said:
@@ -319,7 +320,7 @@ def user_tools(
                 if current is None or current.status != "active":
                     continue
                 now_is = await sealer.open(FactContent, "facts", current.id, current.content)
-                if normalize(now_is.value) == was or f" {normalize(now_is.value)} " in said:
+                if fold(now_is.value) == was or f" {fold(now_is.value)} " in said:
                     continue
                 return (
                     f'{STALE} "{old.content.value}", and what you know now is '

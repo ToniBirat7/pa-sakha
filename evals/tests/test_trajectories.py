@@ -355,6 +355,17 @@ def test_an_english_message_answered_in_romanised_nepali_fails() -> None:
     assert grade(mixed, _state(mixed.id), nepali).passed
 
 
+def test_a_devanagari_message_answered_in_hindi_fails() -> None:
+    from pa_sakha_core.chat import TurnResult
+
+    case = next(c for c in CASES if c.style == "ne_deva")
+    note = "the reply to a Devanagari message is in Hindi, not Nepali"
+    hindi = TurnResult("मैंने हरिलाई फोन करने का काम पूरा कर दिया है।", None)  # Flash-Lite, live
+    assert note in grade(case, _state(case.id), hindi).notes
+    nepali = TurnResult("मैले हरिलाई फोन गर्ने काम सकें। अरू केही छ?", None)
+    assert note not in grade(case, _state(case.id), nepali).notes
+
+
 def test_what_a_streamed_turn_showed_is_graded() -> None:
     from pa_sakha_core.chat import TurnResult
 
