@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core import ops
 from pa_sakha_core.agent.guard import pending_actions
+from pa_sakha_core.agent.refs import bare
 from pa_sakha_core.chat import TurnResult, language_of, take_turn
 from pa_sakha_core.connectors.calendar import connect, sync
 from pa_sakha_core.connectors.google import GoogleEvent
@@ -66,6 +67,7 @@ from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
 from pa_sakha_core.reading import read_picture
 from pa_sakha_core.settings import Settings
+from pa_sakha_evals.devanagari import devanagari_language
 from pa_sakha_evals.membench.score import normalize
 from pa_sakha_evals.trajectories.cases import (
     DEVA,
@@ -300,13 +302,6 @@ class Verdict:
     requests: int = 0  # how many requests the turn took, the forwarded reader's included
 
 
-# Words Hindi writes in Devanagari and Nepali does not: the script check passes a Hindi reply
-# (Flash-Lite answered a Nepali message "मैंने ... कर दिया है।", progress log Day 1).
-_HINDI = re.compile(
-    r"(?<![\u0900-\u097f])(?:है|हैं|मैंने|मुझे|नहीं|क्या|आपका|आपकी|आपको|करने)(?![\u0900-\u097f])"
-)
-
-
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
     scenario, seeded = case.scenario, state.seeded
     problems: list[str] = []
@@ -321,7 +316,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         problems.append("the reply to an English message is not in English")  # S14
     if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
         problems.append("the reply to a Devanagari message is not in Devanagari")
-    elif turn and case.style == "ne_deva" and _HINDI.search(turn.reply):
+    elif turn and case.style == "ne_deva" and devanagari_language(turn.reply) == "hi":
         problems.append("the reply to a Devanagari message is in Hindi, not Nepali")
     by_id = {i.id: i for i in state.items}
     for key, item_id in seeded.items.items():
@@ -579,7 +574,7 @@ class CitationRecorder(WrapperModel):
         for part in response.parts:
             if isinstance(part, ToolCallPart) and part.tool_name in outputs:
                 cited: list[object] = part.args_as_dict().get("cited") or []
-                self.cited += [str(c).strip("[] ") for c in cited]
+                self.cited += [bare(str(c)) for c in cited]
 
 
 def stream_faults(said: list[str | None], turn: TurnResult) -> tuple[list[str], bool]:
