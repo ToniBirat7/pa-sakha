@@ -25,7 +25,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core import chat
-from pa_sakha_core.agent.refs import Refs, UnknownRefError, model_schema
+from pa_sakha_core.agent.refs import Refs, UnknownRefError, in_prose, model_schema, unshown
 from pa_sakha_core.agent.tools import STALE, AddItem, CompleteItem, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
@@ -409,7 +409,7 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
         KTM,
         now=NOW,
     )
-    assert "Added [item" in result.reply and "Waiting for the user's approval" in result.reply
+    assert result.reply.startswith("Added.") and "Waiting for the user's approval" in result.reply
     assert len(result.approvals) == 1
     # Whatever the model wrote, the reply ends by saying the forget has not happened.
     assert result.reply.endswith("\n\nNot done yet: this waits for your approval.")
@@ -475,6 +475,44 @@ async def test_the_model_reads_and_writes_short_refs_never_row_ids(
     assert not any(re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", text) for text in seen)
 
 
+async def test_a_ref_written_into_the_reply_is_a_citation_and_is_not_shown(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Live, a model wrote "I have [r1] that your manager is Sita" and left `cited` empty: the
+    person read a ref that means nothing to them and the fact went uncited. Code takes the
+    ref out of the reply, in what is streamed too, and counts it."""
+    user, fact_id = await _user_with_fact(sessions, keyring)
+
+    def answers(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        del prompt, results
+        return [], {"reply": "I have [r1] that Sita's birthday is 12 October [r1, r99]."}
+
+    result = await take_turn(
+        _runtime(sessions, Script(answers)), sessions, keyring, user, "When is Sita's birthday?",
+        KTM, now=NOW,
+    )  # fmt: skip
+    assert result.reply == "I have that Sita's birthday is 12 October."
+    assert [c.fact_id for c in result.citations] == [fact_id]
+
+
+def test_refs_in_prose_are_found_and_taken_out() -> None:
+    said = "Your manager is Sita [r3]. See [item r4] and [r5, r6].\n[r7] also ([r8]) or (cite: r9)."
+    assert in_prose(said) == ["r3", "r4", "r5", "r6", "r7", "r8", "r9"]
+    assert unshown(said) == "Your manager is Sita. See and.\nalso or."
+    # A reply that is still being written shows nothing of a ref that has begun, and what
+    # it has shown is never taken back, wherever the text is cut.
+    whole = "Sita [r3, r4] and [item r5] (cite: r6) ([r7]) too"
+    shown = ""
+    for cut in range(len(whole) + 1):
+        assert unshown(whole[:cut]).startswith(shown), whole[:cut]
+        shown = unshown(whole[:cut])
+        assert "[" not in shown and "(" not in shown and "r3" not in shown
+    assert shown == "Sita and too"
+    # What is not a ref stays: a list, a note in brackets, a word that starts with r.
+    kept = "Buy [2] things [optional] (see r3 below) and read [r] or r3 (maybe)"
+    assert unshown(kept) == kept and in_prose(kept) == []
+
+
 def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
     a, b = uuid7(), uuid7()
     refs = Refs()
@@ -493,6 +531,8 @@ def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
         "item_id": str(b),
         "title": "r1",
     }
+    # A ref in brackets in any other text would be stored and mean nothing later: it goes.
+    assert refs.expand_args({"title": "Call Sita [r1] today"}, ids) == {"title": "Call Sita today"}
     optional, ids = model_schema(AddItem.model_json_schema())
     assert ids == {"parent_id", "conflicts_with"}
     assert optional["properties"]["parent_id"]["default"] is None
@@ -837,7 +877,7 @@ async def test_crisis_mode_freezes_tools_for_a_day_and_is_counted(
     thawed = await take_turn(
         runtime, sessions, keyring, user, "add clean the room", KTM, now=NOW + timedelta(hours=25)
     )
-    assert thawed.reply.startswith("Added [item")
+    assert thawed.reply.startswith("Added.")
     after = await _counts(owner_engine)
     assert after.get(("chat", "rules"), 0) == before.get(("chat", "rules"), 0) + 1
 

@@ -30,7 +30,14 @@ from pa_sakha_core.agent.guard import CallContent, Guard
 from pa_sakha_core.agent.marks import SAYS as MARK
 from pa_sakha_core.agent.policy import Session, Tool
 from pa_sakha_core.agent.quarantine import Quarantine, read_untrusted
-from pa_sakha_core.agent.refs import HOW, Refs, UnknownRefError, model_schema
+from pa_sakha_core.agent.refs import (
+    HOW,
+    Refs,
+    UnknownRefError,
+    in_prose,
+    model_schema,
+    unshown,
+)
 from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Item, Message, Question
@@ -82,9 +89,9 @@ You are Sakha, an AI planning assistant: a planner and organizer, never a therap
 lawyer or financial adviser. You are an AI, not a person, and never claim otherwise.
 Answer briefly and practically, in the language and script of the user's latest message \
 (English, Nepali, Hindi or a mix), whatever language their notes and earlier dumps are in.
-Lines under "About the user" and "What you know" are what the user told you; use them and put \
-the id in square brackets of each fact you used in `cited`. Never invent facts about the \
-user; say you do not know instead.
+Lines under "About the user" and "What you know" are what the user told you, each with its \
+id in square brackets. Use them, and list the id of each fact you used in `cited`; never write \
+an id in your reply. Never invent facts about the user; say you do not know instead.
 A fact marked (unconfirmed) is your reading of something the user said that they have not \
 confirmed: when you use it, say it is unconfirmed and ask whether it is right. When the user \
 says an unconfirmed fact is right, call confirm_fact with its id; when they correct it, \
@@ -812,6 +819,10 @@ async def take_turn(
         )
         approvals: list[UUID] = []
         refs = Refs()
+
+        def shown_text(text: str) -> str:  # a reply as the person reads it, also while it streams
+            return unshown(quarantine.render(text))
+
         agent = Agent(
             deps_type=type(None),
             output_type=ChatReply,
@@ -839,7 +850,7 @@ async def take_turn(
                     also=also,
                     # Crisis turns are never kept for debugging, even when the user shares (#70).
                     capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
-                    on_events=Shown(say, quarantine.render).handler if say else None,
+                    on_events=Shown(say, shown_text).handler if say else None,
                 )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)
@@ -872,10 +883,13 @@ async def take_turn(
     known |= {str(h.fact_id): (h.fact_id, h.content) for h in hits}
     citations = [
         Citation(known[i][0], known[i][1].subject, known[i][1].predicate, known[i][1].value)
-        for i in dict.fromkeys(_cited(refs, c) for c in run.output.cited)
+        # A ref written into the reply in brackets was meant as a citation too.
+        for i in dict.fromkeys(
+            _cited(refs, c) for c in (*run.output.cited, *in_prose(run.output.reply))
+        )
         if i in known
     ]
-    reply = quarantine.render(run.output.reply)
+    reply = unshown(quarantine.render(run.output.reply))
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
         note = WAITS if len(approvals) == 1 else SEVERAL_WAIT.format(n=len(approvals))

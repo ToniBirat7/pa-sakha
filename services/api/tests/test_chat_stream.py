@@ -167,7 +167,8 @@ async def test_the_reply_is_streamed_as_it_is_written(slow: tuple[Api, Slow]) ->
         json={"text": "Plan my morning", "timezone": KTM, "id": str(uuid4())},
     )
     *texts, (last, turn) = events(stream.text)
-    assert texts == [("text", {"add": "Start with "}), ("text", {"add": "the report."})]
+    # Whitespace at the end of what is written so far waits for the next piece (`refs.unshown`).
+    assert texts == [("text", {"add": "Start with"}), ("text", {"add": " the report."})]
     assert last == "done" and turn["reply"] == "Start with the report."
 
 

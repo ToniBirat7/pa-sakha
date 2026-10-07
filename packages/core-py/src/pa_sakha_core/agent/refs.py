@@ -15,6 +15,20 @@ from typing import Any, cast
 
 UUID_TEXT = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
 REF = re.compile(r"r[1-9]\d*")
+# A ref as a model copies it into its prose, with the space before it: "[r3]", "[r3, r7]",
+# "[item r4]", and in round brackets "([r3])" or "(cite: r3)". Then one still being written
+# at the end of a reply that is streaming.
+_REFS = r"r[1-9]\d*(?:\s*,\s*r[1-9]\d*)*"
+_MARK = rf"\[\s*(?:[a-z]+\s+)?({_REFS})\s*\]"
+_ROUND = rf"\(\s*(?:[a-z]+:?\s+)?(?:\[\s*)?({_REFS})(?:\s*\])?\s*\)"
+_IN_PROSE = re.compile(
+    rf"[ \t]*{_ROUND}|^{_MARK}[ \t]*|[ \t]*{_MARK}", re.MULTILINE | re.IGNORECASE
+)
+_OPEN = re.compile(
+    r"[ \t]*(?:\((?:\s*[a-z]*:?\s*)?(?:\[\s*)?(?:r\d*[\s,]*)*\]?\s*"
+    r"|\[\s*[a-z]*\s*(?:r\d*[\s,]*)*)$",
+    re.IGNORECASE,
+)
 # Said in a tool's schema where an argument is an id, in place of `format: uuid`.
 HOW = 'An id as shown to you, such as "r12"'
 
@@ -51,8 +65,17 @@ class Refs:
         return self._long[ref]
 
     def expand_args(self, args: dict[str, Any], ids: frozenset[str]) -> dict[str, Any]:
-        """`args` with the refs in its id arguments (`ids`, from `model_schema`) mapped back."""
-        return {name: self._mapped(value) if name in ids else value for name, value in args.items()}
+        """`args` with the refs in its id arguments (`ids`, from `model_schema`) mapped back.
+        A ref copied into any other text (a title, a question) is taken out: it would be
+        stored, and it names nothing once the run is over."""
+        return {
+            name: self._mapped(value)
+            if name in ids
+            else unshown(value)
+            if isinstance(value, str)
+            else value
+            for name, value in args.items()
+        }
 
     def _mapped(self, value: Any) -> Any:
         if isinstance(value, str):
@@ -61,6 +84,22 @@ class Refs:
             entries = cast(list[Any], value)
             return [self._long.get(e.strip("[] "), e) if isinstance(e, str) else e for e in entries]
         return value
+
+
+def in_prose(text: str) -> list[str]:
+    """The refs a model wrote into its prose in brackets, in order: it meant to cite them."""
+    return [
+        ref
+        for found in _IN_PROSE.finditer(text)
+        for ref in REF.findall(next(g for g in found.groups() if g))
+    ]
+
+
+def unshown(text: str) -> str:
+    """`text` as a person may read it: a ref means nothing to them, so the bracketed ones
+    are taken out. Whitespace at the end goes too, so that the text shown while a reply is
+    still being written only ever grows ("manager", then "manager." once "[r3]." is whole)."""
+    return _OPEN.sub("", _IN_PROSE.sub("", text)).strip()
 
 
 def model_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:

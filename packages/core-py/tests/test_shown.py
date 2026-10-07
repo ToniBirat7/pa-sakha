@@ -103,6 +103,17 @@ async def test_a_reply_is_said_as_it_is_written(sessions: Sessions, keyring: Key
         assert len(list(await db.scalars(select(ModelCall)))) == 1
 
 
+async def test_a_ref_in_the_reply_is_never_said(sessions: Sessions, keyring: Keyring) -> None:
+    """A model that copies a fact's ref into its prose (`agent.refs.unshown`): the person is
+    shown none of it, piece by piece or whole, and nothing shown is taken back."""
+    reply = "I have [r1] that your manager is Sita [r1, r2]. Is that right?"
+    model = Streamed({"risk": "none", "reply": reply}, size=3)
+    said, final, _ = await _turn(sessions, keyring, model)
+    assert None not in said and not any("[" in s or "]" in s for s in said if s)
+    assert "".join(s for s in said if s) == final.reply
+    assert final.reply == "I have that your manager is Sita. Is that right?"
+
+
 async def test_a_reply_the_model_flags_as_crisis_is_never_said(
     sessions: Sessions, keyring: Keyring
 ) -> None:
