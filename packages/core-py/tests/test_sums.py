@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from pa_sakha_core.sums import Sum, mismatch
+from pa_sakha_core.sums import Sum, Tax, mismatch
 
 RECEIPT = """Bhatbhateni Supermarket
 Bill No 48213
@@ -109,3 +109,28 @@ def test_a_count_of_items_is_not_money() -> None:
 )
 def test_a_page_with_nothing_to_check_says_nothing(page: str) -> None:
     assert mismatch(page) is None
+
+
+def test_a_label_and_its_amount_on_two_lines() -> None:
+    # A reader wrote each label on its own line and the amount under it (Qwen, 2026-10-07).
+    page = "गण्डकी मेडिकल हल\nटुथपेस्ट\nर १,१९५\nचामल ५ केजी\nर ४८०\nचिनी १ केजी\nर ५८०\nजम्मा\nर २,१६५"
+    assert mismatch(page) == Sum(Decimal(2255), Decimal(2165))
+    assert mismatch(page.replace("र २,१६५", "र २,२५५")) is None
+
+
+def test_a_tax_line_that_is_not_its_rate_of_the_subtotal() -> None:
+    # The VAT misread and the total misread with it: the sum works out, the rate does not.
+    page = (
+        "बिस्कुट रु ३०\nअण्डा १ केट रु ३०५\nदाल २ केजी रु १,३१५\nउप-जम्मा रु १,६५०\n"
+        "भ्याट १३% रु ११४.५०\nकुल जम्मा रु १,७६४.५०"
+    )
+    found = mismatch(page)
+    assert isinstance(found, Tax) and found == Tax(13, Decimal(1650), Decimal("114.50"))
+    assert "214.50" in found.note() and "114.50" in found.note()
+    right = page.replace("११४.५०", "२१४.५०").replace("१,७६४.५०", "१,८६४.५०")
+    assert mismatch(right) is None
+
+
+def test_a_tax_rate_holds_added_on_after_a_service_charge_or_inside_the_subtotal() -> None:
+    assert mismatch(WITH_TAX) is None  # VAT on the subtotal and the service charge
+    assert mismatch("Shirt 1,130\nBelt 565\nVAT 13% 195\nTotal 1,695") is None  # inside

@@ -7,8 +7,12 @@ without knowing which. Nothing here corrects a number, and a sum that works out 
 little, so only the failure is reported.
 
 The reading is plain text, one line of the page per line. A line's amount is the number it
-ends with. The lines counted are the unbroken run of such lines straight above the total, so
-a page with one amount and no lines (most utility bills) is left alone.
+ends with; a reader that writes a label on one line and its amount alone on the next is read
+as one line. The lines counted are the unbroken run of such lines straight above the total,
+so a page with one amount and no lines (most utility bills) is left alone.
+
+A tax line that names its rate under a subtotal carries a second check: a misread tax with
+the total misread to match adds up, but the tax is then not its rate of what it is on.
 """
 
 import re
@@ -30,6 +34,7 @@ _MORE = re.compile(
 )
 # "Total items 4" counts things, not money.
 _COUNT = re.compile(r"\bqty\b|quantity|\bitems?\b|\bpcs\b|संख्या|थान", re.IGNORECASE)
+_RATE = re.compile(r"(\d{1,2}(?:\.\d{1,2})?)\s*%")
 # A total rounded to the rupee is common, so a difference this small is not a misreading.
 ROUNDING = Decimal(1)
 
@@ -49,6 +54,37 @@ class Sum:
         )
 
 
+@dataclass(frozen=True)
+class Tax:
+    """A tax line beside what its rate of the amount above it comes to, when they disagree."""
+
+    rate: Decimal | int
+    base: Decimal
+    read: Decimal
+
+    def note(self) -> str:
+        want = (self.base * Decimal(self.rate) / 100).quantize(Decimal("0.01"))
+        return (
+            f"(The tax read from this picture is {self.read:,}, but {self.rate}% of "
+            f"{self.base:,} is {want:,}. So the tax, and the total with it, may be misread. "
+            "Tell the user the tax line does not match its rate, and do not give the total as "
+            "certain.)"
+        )
+
+
+def _joined(lines: list[str]) -> list[str]:
+    """A label alone on its line and its amount alone on the next, as one line."""
+    out: list[str] = []
+    for line in lines:
+        found = _entry(line)
+        alone = found is not None and len(found[0].strip()) <= 2
+        if alone and out and _entry(out[-1]) is None:
+            out[-1] = f"{out[-1]} {line}"
+        else:
+            out.append(line)
+    return out
+
+
 def _entry(line: str) -> tuple[str, Decimal] | None:
     found = _AMOUNT.search(line)
     if found is None:
@@ -57,10 +93,12 @@ def _entry(line: str) -> tuple[str, Decimal] | None:
     return line[: found.start()], amount
 
 
-def mismatch(text: str) -> Sum | None:
-    """The disagreement between a bill's lines and its total, or None: when they agree, and
-    when the text has no total with at least two amounts straight above it."""
-    entries = [_entry(line) for line in text.translate(_DIGITS).splitlines() if line.strip()]
+def mismatch(text: str) -> Sum | Tax | None:
+    """The disagreement between a bill's lines and its total, or between a tax line and its
+    rate; None when they agree, and when the text has no total with at least two amounts
+    straight above it."""
+    lines = _joined([line for line in text.translate(_DIGITS).splitlines() if line.strip()])
+    entries = [_entry(line) for line in lines]
     at = next(
         (
             n
@@ -98,10 +136,34 @@ def mismatch(text: str) -> Sum | None:
         after = stated + sum(near, Decimal(0)) + more - less
         if abs(after - total[1]) > ROUNDING:
             return Sum(after, total[1])
-        return _against(items, {stated})
+        return _against(items, {stated}) or _taxed(entries[:at], stated)
     # Tax is either shown inside the prices or added on.
     found = _against(near, {total[1], total[1] - more + less})
     return found and Sum(found.lines + more - less, total[1])
+
+
+def _taxed(entries: list[tuple[str, Decimal] | None], stated: Decimal) -> Tax | None:
+    """Each tax line under the subtotal that names its rate, against that rate of what is
+    above it: the subtotal and any charge added before it (VAT is on the service charge too).
+    A rate taken inside the amount is accepted as well."""
+    start = max(
+        n for n, e in enumerate(entries) if e is not None and _TOTAL.search(e[0])
+    )  # the subtotal, or an earlier total
+    base = stated
+    for entry in entries[start + 1 :]:
+        if entry is None:
+            break
+        label, amount = entry
+        if _LESS.search(label):
+            base -= amount
+            continue
+        rate = _RATE.search(label) if _MORE.search(label) else None
+        if rate is not None and 0 < (pct := Decimal(rate.group(1))) <= 30:
+            added, inside = base * pct / 100, base * pct / (100 + pct)
+            if min(abs(added - amount), abs(inside - amount)) > ROUNDING:
+                return Tax(int(pct) if pct == int(pct) else pct, base, amount)
+        base += amount
+    return None
 
 
 def _against(items: list[Decimal], wanted: set[Decimal]) -> Sum | None:
