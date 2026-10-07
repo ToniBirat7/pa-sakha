@@ -52,6 +52,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 21. A mistake of item 12, found while adding these: a case is hashed by its scenario's repr, and the new field and the new entries in `texts` had changed the hash of every case, so none of the 72 baseline cases would have been compared (68 before). The Devanagari text, its seeds, the oracle's reply and the Devanagari spellings of graded words (`cases.DEVA`) now sit outside what is hashed, and 68 of 72 compare again.
 22. Not solved: a fact stored under "Sita" is found from "सीता" only through an alias, which extraction adds when it sees both; nothing transliterates.
 23. The gate passed before the push: 1,239 Python tests.
+24. The note code adds under a reply whose action still waits is now written the way the person wrote (`chat.NOT_DONE`, `WAITS`, `SEVERAL_WAIT`): Devanagari, romanised Nepali or English, chosen as the reply's language is. The Nepali wording is mine and no native reader has checked it; the founder should read the two sentences. The grader checks the script of the whole reply now, note included.
+    Read live, one pass: the two scenarios that end in an approval, in all three ways of writing, 6 of 6, each note in the person's script. Gate: 1,241 Python tests.
+25. Still English whatever the person wrote: the other sentences code writes into a chat (the daily limit, a busy model, a held personal message).
 
 ## 2026-10-05 - Day 11: three owed measurements, pictures kept and read, a summary checked
 
