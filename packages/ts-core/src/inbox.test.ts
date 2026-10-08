@@ -59,7 +59,10 @@ describe('inboxEntries', () => {
 
   it('says what a yes, a no and nothing each do', () => {
     const waiting = {
-      questions: [{ id: 'q1', question: 'Which one?' }],
+      questions: [
+        { id: 'q1', question: 'Which one?' },
+        { id: 'q2', question: 'Which of these are right?', ritual: true },
+      ],
       approvals: [{ id: 'a1', tool: 'send_message', names: {} }],
       to_confirm: [
         { id: 'f1', subject: 'you', predicate: 'p', value: 'v', replaces: null },
@@ -68,6 +71,7 @@ describe('inboxEntries', () => {
     } as unknown as Schemas['InboxOut']
     expect(inboxEntries(waiting).map((e) => e.outcome)).toEqual([
       'Answered, Sakha goes on with it. Skipped, or left for three days, it works with what it has.',
+      'The ones you choose are kept as true. The rest stay as things Sakha is not sure of.',
       'Approved, Sakha does it. Rejected, or left for a day, nothing is done.',
       'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.',
       'Kept, it replaces Pokhara. Forgotten, Pokhara stays.',

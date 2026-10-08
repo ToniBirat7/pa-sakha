@@ -22,10 +22,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.policy import Tool
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Question
+from pa_sakha_core.db.models import Fact, Question
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.memory.gate import AREAS
-from pa_sakha_core.memory.store import Sealer
+from pa_sakha_core.memory.gate import AREAS, FactContent
+from pa_sakha_core.memory.store import Sealer, StoredFact, confirm
 from pa_sakha_core.memory.text import normalize
 
 QUESTION_TTL = timedelta(days=3)
@@ -61,6 +61,9 @@ class QuestionContent(BaseModel):
     multi: bool = False
     chosen: list[str] = []
     other: str | None = None
+    # A card that asks whether facts are right: the fact behind each option, in order. Code
+    # keeps the chosen ones as true when it is answered, with no turn (`ask_to_confirm`).
+    facts: list[UUID] = []
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class OpenQuestion:
     multi: bool
     tainted: bool
     expires_at: datetime
+    ritual: bool = False  # raised by a ritual: not one of the three that may wait (A-39)
 
 
 @dataclass(frozen=True)
@@ -123,7 +127,7 @@ def ask_tool(
             waiting = await open_questions(db, keyring, user_id, now=now)
         if any(normalize(q.question) == normalize(args.question) for q in waiting):
             return "that question is already waiting for the user"
-        if len(waiting) >= MAX_OPEN:
+        if len([q for q in waiting if not q.ritual]) >= MAX_OPEN:
             return f"{MAX_OPEN} questions already wait for the user: ask no more for now"
         return None
 
@@ -344,12 +348,18 @@ async def ask_about_area(
         return None
     rows = (
         await db.execute(
-            select(Question.area, Question.status, Question.expires_at, Question.created_at)
+            select(
+                Question.area,
+                Question.status,
+                Question.expires_at,
+                Question.created_at,
+                Question.ritual,
+            )
             .where(Question.user_id == user_id)
             .where((Question.status == "open") | Question.area.is_not(None))
         )
     ).all()
-    waiting = [r for r in rows if r.status == "open" and r.expires_at > now]
+    waiting = [r for r in rows if r.status == "open" and r.expires_at > now and not r.ritual]
     if len(waiting) >= MAX_OPEN:
         return None
     asked = {
@@ -397,7 +407,14 @@ async def open_questions(
         c = await sealer.open(QuestionContent, "questions", row.id, row.content)
         cards.append(
             OpenQuestion(
-                row.id, c.header, c.question, c.options, c.multi, row.tainted, row.expires_at
+                row.id,
+                c.header,
+                c.question,
+                c.options,
+                c.multi,
+                row.tainted,
+                row.expires_at,
+                row.ritual,
             )
         )
     return cards
@@ -453,7 +470,73 @@ async def settle(
         )
         if claimed is None or answer.skip:  # another device answered first, or nothing said
             continue
+        if content.facts:  # facts to confirm: code keeps the chosen ones, no turn is needed
+            await _confirm_chosen(db, keyring, user_id, sealer, content)
+            if content.other:  # what else they wrote is theirs to say, as for any card
+                said.append(f"Q: {content.question}\nA: {content.other}")
+            continue
         given = ", ".join([*content.chosen, *([content.other] if content.other else [])])
         said.append(f"Q: {content.question}\nA: {given}")
         tainted = tainted or row.tainted
     return Said("\n\n".join(said), tainted) if said else None
+
+
+async def _confirm_chosen(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, sealer: Sealer, content: QuestionContent
+) -> None:
+    """The person tapped these as right. Each is kept as true while it still waits; one that
+    needs a second step (A-61) was never offered, and is checked again here."""
+    by_label = dict(zip(content.options, content.facts, strict=True))
+    for label in content.chosen:
+        fact = await db.get(Fact, by_label[label])
+        if fact is None or fact.status not in ("pending", "conflict"):
+            continue
+        said = await sealer.open(FactContent, "facts", fact.id, fact.content)
+        if not said.needs_second_step:
+            await confirm(db, keyring, user_id, fact.id)
+
+
+EVENING_HEADER, EVENING_QUESTION = "Is this right?", "Which of these are right?"
+
+
+async def ask_to_confirm(
+    db: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    facts: list[StoredFact],
+    *,
+    now: datetime | None = None,
+) -> UUID | None:
+    """A ritual's card of facts read from what the person said, to keep with a tap: the ones
+    they choose are confirmed by code when they answer, the rest stay as they are. A fact that
+    needs a second step is left out (A-61). Raised by a ritual, so it is not one of the three
+    questions that may wait (A-39). Inside `user_session`; None when no fact is left to ask."""
+    by_label: dict[str, UUID] = {}
+    for f in facts:
+        label = f"{f.content.subject}: {f.content.predicate} {f.content.value}"
+        if not f.content.needs_second_step and len(by_label) < 4:
+            by_label.setdefault(label, f.row.id)  # the answers offered must differ
+    if not by_label:
+        return None
+    now = now or datetime.now(UTC)
+    question_id = uuid7()
+    content = QuestionContent(
+        header=EVENING_HEADER,
+        question=EVENING_QUESTION,
+        options=list(by_label),
+        multi=True,
+        facts=list(by_label.values()),
+    )
+    db.add(
+        Question(
+            id=question_id,
+            user_id=user_id,
+            tainted=False,
+            created_at=now,
+            expires_at=now + QUESTION_TTL,
+            ritual=True,
+            content=await Sealer(db, keyring, user_id).seal("questions", question_id, content),
+        )
+    )
+    await db.flush()
+    return question_id

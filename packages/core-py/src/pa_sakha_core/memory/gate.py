@@ -62,6 +62,11 @@ class FactContent(BaseModel):
     domain: str = "general"
     sensitivity: Sensitivity = "low"
 
+    @property
+    def needs_second_step(self) -> bool:
+        """A-39 and A-61: kept as true only from a step that shows it in full, never one tap."""
+        return self.sensitivity == "high" or self.domain in ("health", "money")
+
     @model_validator(mode="after")
     def _health_and_money_are_high(self) -> FactContent:
         """The model's rating is a floor we raise, never lower: health and money are high."""

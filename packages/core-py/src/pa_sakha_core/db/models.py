@@ -545,6 +545,8 @@ class Question(Base):
     turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
     # The life area a question raised by code is about (migration 0040); empty otherwise.
     area: Mapped[str | None] = mapped_column(Text)
+    # Raised by a ritual (migration 0044): outside the three that may wait at once (A-39).
+    ritual: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 CardKind = Literal["question", "approval", "fact"]

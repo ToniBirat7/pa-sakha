@@ -37,6 +37,7 @@ export type InboxEntry = {
 // is not sure of (memory.retrieve).
 const ASKED =
   'Answered, Sakha goes on with it. Skipped, or left for three days, it works with what it has.'
+const TAPPED = 'The ones you choose are kept as true. The rest stay as things Sakha is not sure of.'
 const ACTION = 'Approved, Sakha does it. Rejected, or left for a day, nothing is done.'
 const UNSURE =
   'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.'
@@ -49,7 +50,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
       kind: 'question' as const,
       id: q.id,
       text: q.question,
-      outcome: ASKED,
+      outcome: q.ritual ? TAPPED : ASKED,
       where: 'chat' as const,
     })),
     ...inbox.approvals.map((a) => {

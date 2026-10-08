@@ -1580,6 +1580,11 @@ export interface components {
             options: string[];
             /** Question */
             question: string;
+            /**
+             * Ritual
+             * @default false
+             */
+            ritual?: boolean;
             /** Tainted */
             tainted: boolean;
         };

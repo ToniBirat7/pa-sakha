@@ -51,7 +51,7 @@ from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.retrieve import Hit, told
 from pa_sakha_core.memory.store import Sealer, StoredFact, load_facts
-from pa_sakha_core.questions import ask_about_area
+from pa_sakha_core.questions import ask_about_area, ask_to_confirm
 from pa_sakha_core.safety import is_personal
 
 log = logging.getLogger(__name__)
@@ -490,6 +490,8 @@ async def run_ritual(
         if claimed is None:
             return None
         await post_message(db, sealer, user_id, f"ritual:{kind}", content.text, now, clean=clean)
+        if to_confirm:  # the same facts as a card, kept with a tap (#121)
+            await ask_to_confirm(db, keyring, user_id, to_confirm, now=now)
     if kind == "morning":
         await _ask_with_the_plan(sessions, keyring, user_id, now)
     return ritual_id

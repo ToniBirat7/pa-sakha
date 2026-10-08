@@ -29,6 +29,7 @@ class QuestionCard(BaseModel):
     multi: bool
     tainted: bool  # asked in a turn that had read content the user did not write
     expires_at: datetime
+    ritual: bool = False  # the evening's card of facts: the ones chosen are kept as true
 
 
 class AnswerIn(BaseModel):

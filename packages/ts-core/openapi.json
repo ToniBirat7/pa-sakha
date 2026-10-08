@@ -1422,6 +1422,11 @@
             "title": "Question",
             "type": "string"
           },
+          "ritual": {
+            "default": false,
+            "title": "Ritual",
+            "type": "boolean"
+          },
           "tainted": {
             "title": "Tainted",
             "type": "boolean"

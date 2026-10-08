@@ -461,6 +461,58 @@ async def test_the_evening_asks_about_unconfirmed_facts_at_most_twice(
     assert [(h.fact_id, h.confirmed) for h in hits] == [(facts[3], False)]
 
 
+async def test_the_evening_s_facts_come_as_a_card_kept_with_a_tap(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """#121: the facts the evening asks about come as one card; the chosen ones are kept as
+    true by code, with no turn, the rest wait; a fact needing a second step is never on it
+    (A-61); and the card is not one of the three questions that may wait (A-39)."""
+    from pa_sakha_core.db.models import Fact
+    from pa_sakha_core.memory.gate import Candidate, FactContent
+    from pa_sakha_core.memory.store import remember
+    from pa_sakha_core.questions import Answer, ask_tool, settle
+
+    user = await _user(sessions, keyring)
+    kartik = await _pending(sessions, keyring, user, "Kartik 4")
+    saturday = await _pending(sessions, keyring, user, "Saturdays")
+    knee = FactContent(subject="Aama", predicate="health", value="knee pain", domain="health")
+    async with user_session(sessions, user) as db:
+        health = await remember(
+            db, keyring, user,
+            Candidate(kind="biographical", content=knee, trust="inferred", confidence=0.5),
+            actor="extractor",
+        )  # fmt: skip
+    assert health.fact_id is not None
+    at = datetime.combine(DAY, time(21, 1), ZoneInfo(KTM)).astimezone(UTC)
+    await run_ritual(
+        _runtime(sessions, Planner().model), sessions, keyring, user, "evening", DAY, at
+    )
+    async with user_session(sessions, user) as db:
+        (card,) = await open_questions(db, keyring, user, now=at)
+    assert (card.ritual, card.multi) == (True, True)
+    assert card.options == ["Kartik 4: birthday Kartik 4", "Saturdays: birthday Saturdays"]
+
+    tool = ask_tool(sessions, keyring, user, now=at)  # the card does not count toward three
+    for n in range(3):
+        assert tool.check is not None
+        asked = {"header": "Which", "question": f"Which one {n}?", "options": ["A", "B"]}
+        assert await tool.check(tool.args.model_validate(asked)) is None
+        await tool.run(tool.args.model_validate(asked))
+        tool = ask_tool(sessions, keyring, user, now=at)
+    assert tool.check is not None
+    full = tool.args.model_validate({"header": "W", "question": "One more?", "options": ["A", "B"]})
+    assert await tool.check(full) == "3 questions already wait for the user: ask no more for now"
+
+    async with user_session(sessions, user) as db:
+        said = await settle(db, keyring, user, [Answer(card.id, (card.options[0],))], now=at)
+    assert said is None  # nothing for a model to read: code kept what was tapped
+    async with user_session(sessions, user) as db:
+        status = {f.id: f.status for f in await db.scalars(select(Fact))}
+    assert (status[kartik], status[saturday], status[health.fact_id]) == (
+        "active", "pending", "pending",
+    )  # fmt: skip
+
+
 async def test_a_fact_put_off_until_the_weekly_review_is_not_asked_before(
     sessions: Sessions, keyring: Keyring
 ) -> None:
