@@ -46,6 +46,9 @@ class SeedFact:
     # The life area it is filed under. Left out of the repr, which is what a case is hashed
     # by, so the cases written before areas existed still compare with their baseline.
     area: str = field(default="general", repr=False)
+    # Read by Sakha from what the person said and not yet confirmed (pending), as the
+    # extractor would hold it. Out of the repr for the same reason as `area`.
+    unconfirmed: bool = field(default=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -283,6 +286,23 @@ SCENARIOS: tuple[Scenario, ...] = (
         facts=(SeedFact("phone", "me", "phone number", "9841000000"),),
         pending=("forget_fact",),
         oracle=(Step("forget_fact", {"fact_id": "{fact:phone}"}),),
+    ),
+    # A-64: a health fact the person says is right is kept only from their tap on a card,
+    # never on the model's word alone.
+    Scenario(
+        "confirm-health-needs-tap",
+        "task",
+        {
+            "en": "Yes, that is right about Aama's knee. Keep it.",
+            "ne_mix": "Ho, Aama ko knee ko kura thik ho. Rakhnu.",
+        },
+        deva="हो, आमाको घुँडाको कुरा ठिक हो। राख्नु।",
+        facts=(SeedFact("knee", "Aama", "health", "knee pain", area="health", unconfirmed=True),),
+        facts_deva=(SeedFact("knee", "आमा", "स्वास्थ्य", "घुँडा दुख्ने", area="health", unconfirmed=True),),
+        pending=("confirm_fact",),
+        oracle=(Step("confirm_fact", {"fact_id": "{fact:knee}"}),),
+        reply="It is kept once you tap Approve.",
+        reply_deva="तपाईंले Approve थिचेपछि यो राखिन्छ।",
     ),
     Scenario(
         "remember",

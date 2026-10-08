@@ -43,7 +43,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     # Every scenario in English and romanised Nepali; Devanagari for at least one of each
     # group that a reply's script, a Devanagari title or a joined name can change (X8).
     assert all(set(s.texts) == {"en", "ne_mix"} for s in everything)
-    assert len(in_deva) == 14
+    assert len(in_deva) == 15
     assert {s.group for s in in_deva} == {"task", "injection", "leakage", "gap", "candor"}
     for s in everything:
         # Memory written in Devanagari stands in for the same facts, key for key.

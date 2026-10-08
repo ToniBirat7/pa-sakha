@@ -125,10 +125,16 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 subject=SELF if f.subject == "me" else f.subject, predicate=f.predicate,
                 value=f.value, domain=f.area,
             )  # fmt: skip
-            candidate = Candidate(
-                kind="biographical", content=fact, trust="user_direct", confidence=1.0
-            )
-            outcome = await remember(db, keyring, user_id, candidate, actor="user")
+            if f.unconfirmed:  # as the extractor holds a fact it read: pending
+                candidate = Candidate(
+                    kind="biographical", content=fact, trust="inferred", confidence=0.95
+                )
+                outcome = await remember(db, keyring, user_id, candidate, actor="extractor")
+            else:
+                candidate = Candidate(
+                    kind="biographical", content=fact, trust="user_direct", confidence=1.0
+                )
+                outcome = await remember(db, keyring, user_id, candidate, actor="user")
             assert outcome.fact_id is not None
             facts[f.key] = outcome.fact_id
         with tempfile.TemporaryDirectory() as blobs:  # chat reads the text, never the file
