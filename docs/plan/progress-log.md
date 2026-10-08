@@ -4,6 +4,25 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-08 - Day 13: gpt-oss read at last, chat read into memory
+
+### Before the Gemini reset, on Groq
+
+1. Day 6's owed gpt-oss reading (dumps and follow-ups, one trial, the fast tier set to gpt-oss-120b then Qwen in a copy of the free registry outside the repo, run 20261008T051749Z): gpt-oss answered 1 of 48 dump requests and none of the follow-ups.
+    The one it answered read 86 percent of its input from Groq's cache, so caching works on that route.
+    Why it answered nothing else, found with one dump sent to it alone: Groq checks a tool call against its schema on its own side, and gpt-oss wrote fields of its own (a note with "ref" and "title" in place of "text", a person's "alt" in place of "aliases"), so every dump came back 400 `tool_use_failed`. It is the same 400 Day 5 saw; a fast tier that falls to gpt-oss spends a request on it for nothing.
+    What the run did measure is Qwen first: items at 84.2 percent precision and 78.7 percent recall, facts 89.4 and 91.3, grounded 95.7, against Flash-Lite's 95.8 and 92.6 on Day 12; so the app's own route, which drops the training Gemini endpoints, sorts dumps worse than the eval's.
+    Whether Groq's strict structured output lets gpt-oss write the schema is being looked up.
+
+### C2's last piece: chat read into memory (#122), held on a branch
+
+2. A-41 made chat a capture surface: what is said there becomes a fact only through the same confirmation as a dump. Until now a chat turn stored only what its model chose to store with `remember_fact`, so a fact said in passing ("she moved to Pokhara last month") was answered and forgotten.
+3. Built on `c2/chat-into-memory` (cf54222): a message in the person's own words is stored as an event under the message's id, with its sorting recorded as owed in the same transaction, and queued once the turn is over. The sorting is the dump's, prompt unchanged, and keeps only facts and the spellings of names: the tasks and goals a message names were the turn's to add, and one worded another way would be a second task.
+    A fact the turn stored itself is not stored again: a reworded value would stand against it as a conflict and become a card to confirm. A tainted or forwarded message, crisis words, a minor's signal, a reply of three words or fewer and a question alone are not read; the sweep waits five minutes for a chat message, longer than a turn may run.
+4. The weight budget caught a cost: three more statements a turn (the event, its sorting, the key), 30.8 against a bar of 30. Most of the test's turns were questions alone, which also each cost a model request for nothing, so those are skipped and the turn is back under the bar.
+5. Its eval (5fffbbe, `python -m pa_sakha_evals.chat_capture`): 12 messages in three ways of writing, each through a real turn and then its sorting; facts said in passing kept, precision, duplicates (bar 0) and grounded. The oracle words a fact the turn stored another way, so it scores 1.0 only while code drops the copy: 6 duplicates without that code, none with it.
+    The branch waits for one live run of it after the reset, and for no drop in the dumps suite (its prompt is unchanged).
+
 ## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
 
 ### What was owed to the quota
