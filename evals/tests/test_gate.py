@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
+from pa_sakha_core.llm import fake
+from pa_sakha_core.llm.fake import answer, asked
 from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
     CRASHED,
@@ -363,17 +366,13 @@ async def test_measure_records_every_case_and_trial() -> None:
 
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
-        if not info.output_tools:
+        if not info.output_tools and info.model_request_parameters.output_object is None:
             return ModelResponse(
                 parts=[TextPart("I don't know.")], usage=usage, model_name="gpt-6-luna"
             )
-        fields = info.output_tools[0].parameters_json_schema.get("properties", {})
+        fields = asked(info).get("properties", {})
         args = {"needs_agent": False} if "needs_agent" in fields else {}
-        return ModelResponse(
-            parts=[ToolCallPart(info.output_tools[0].name, args)],
-            usage=usage,
-            model_name="gpt-6-luna",
-        )
+        return replace(answer(info, args, "gpt-6-luna"), usage=usage)
 
     model = FunctionModel(respond, model_name="gpt-6-luna")
     suites: list[Suite] = ["dumps", "decider", "membench"]  # trajectories: test_trajectories
@@ -418,9 +417,9 @@ async def test_a_suite_that_raises_is_left_out_and_the_rest_is_kept(
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
-        fields = info.output_tools[0].parameters_json_schema.get("properties", {})
+        fields = asked(info).get("properties", {})
         args = {"needs_agent": False} if "needs_agent" in fields else {}
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+        return fake.answer(info, args)
 
     async def broken(model: Model, limit: int | None, trial: int) -> list[Outcome]:
         raise RuntimeError("our own bug")
@@ -600,7 +599,6 @@ def test_a_rate_limit_failure_names_its_quota() -> None:
 
 
 async def test_the_memory_suite_runs_sakhas_memory_path_and_checks_the_store() -> None:
-    from pydantic_ai.messages import ModelResponse, ToolCallPart
     from pydantic_ai.models.function import FunctionModel
 
     from pa_sakha_evals.gate import DEFAULT_SUITES, run_memory
@@ -608,7 +606,7 @@ async def test_the_memory_suite_runs_sakhas_memory_path_and_checks_the_store() -
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
         args = {"reply": "Pokhara."} if info.function_tools else {}  # chat, or extraction
-        return ModelResponse([ToolCallPart(info.output_tools[0].name, args)], model_name="m")
+        return fake.answer(info, args, "m")
 
     outcomes = await run_memory(FunctionModel(respond, model_name="m"), 1, 0)
     (store,) = [o for o in outcomes if o.group == "store"]

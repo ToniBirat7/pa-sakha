@@ -10,7 +10,6 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    ToolCallPart,
     UserPromptPart,
 )
 from pydantic_ai.models import Model
@@ -48,6 +47,7 @@ from pa_sakha_core.dump.schema import (
     build_prompt,
 )
 from pa_sakha_core.life import outline
+from pa_sakha_core.llm.fake import answer
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import MissingApiKeyError, Router
@@ -99,10 +99,7 @@ class Fake:
                 for part in message.parts
                 if isinstance(part, UserPromptPart) and isinstance(part.content, str)
             )
-            return ModelResponse(
-                parts=[ToolCallPart(info.output_tools[0].name, self.output)],
-                model_name=endpoint.model,
-            )
+            return answer(info, self.output, endpoint.model)
 
         return FunctionModel(respond, model_name=endpoint.model)
 

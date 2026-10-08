@@ -1,9 +1,10 @@
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.llm.fake import answer
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -17,9 +18,8 @@ Sessions = async_sessionmaker[AsyncSession]
 def _builder(endpoint: Endpoint) -> Model:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
-        out = info.output_tools[0].name
         args = {"reply": "Pokhara."} if info.function_tools else {}  # chat, or extraction
-        return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
+        return answer(info, args, endpoint.model)
 
     return FunctionModel(respond, model_name=endpoint.model)
 

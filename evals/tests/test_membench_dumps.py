@@ -5,12 +5,12 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    ToolCallPart,
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pa_sakha_core.dump.schema import DumpExtraction, FactOut, GoalOut, NoteOut, TaskOut
+from pa_sakha_core.llm.fake import answer
 from pa_sakha_core.safety import is_crisis, is_personal
 from pa_sakha_evals.membench.dump_eval import (
     PRECISION_BAR,
@@ -127,7 +127,7 @@ async def test_the_model_system_uses_the_app_prompt() -> None:
             for part in message.parts
             if isinstance(part, UserPromptPart) and isinstance(part.content, str)
         )
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, expected)])
+        return answer(info, expected)
 
     report = await evaluate_dumps(ModelDumps(FunctionModel(respond)), [case])
     assert report.overall.precision == 1.0 >= PRECISION_BAR

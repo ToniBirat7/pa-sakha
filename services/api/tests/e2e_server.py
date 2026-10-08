@@ -51,6 +51,8 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.links import Fetched, LinkError
+from pa_sakha_core.llm.fake import answer as respond_with
+from pa_sakha_core.llm.fake import asked
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -114,7 +116,7 @@ def sort_dump(prompt: str) -> dict[str, Any]:
 
 
 def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
-    fields = info.output_tools[0].parameters_json_schema.get("properties", {})
+    fields = asked(info).get("properties", {})
     prompt = _prompt(messages)
     if "tasks" in fields:
         return sort_dump(prompt)
@@ -147,9 +149,7 @@ def build(endpoint: Endpoint) -> Model:
         output = answer(messages, info)
         if "reply" in output:
             output = {"risk": "none", **output}  # the flag first: no text is shown before it
-        return ModelResponse(
-            parts=[ToolCallPart(info.output_tools[0].name, output)], model_name=endpoint.model
-        )
+        return respond_with(info, output, endpoint.model)
 
     async def stream(
         messages: list[ModelMessage], info: AgentInfo

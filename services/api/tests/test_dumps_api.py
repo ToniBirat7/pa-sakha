@@ -14,7 +14,7 @@ import httpx2
 import pytest
 from api_harness import Api
 from dbos import DBOS
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select, text
@@ -37,6 +37,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import IndexSegment, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump import extract
+from pa_sakha_core.llm.fake import answer
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -70,9 +71,7 @@ def _builder(state: DumpApi) -> Callable[[Endpoint], Model]:
             state.calls.append(endpoint.model)
             if state.error:
                 raise RuntimeError(state.error)
-            return ModelResponse(
-                parts=[ToolCallPart(info.output_tools[0].name, OUTPUT)], model_name=endpoint.model
-            )
+            return answer(info, OUTPUT, endpoint.model)
 
         return FunctionModel(respond, model_name=endpoint.model)
 
