@@ -1,5 +1,6 @@
 """Talking to Sakha (#86). The turn logic, with its safety order, is `pa_sakha_core.chat`."""
 
+import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
@@ -19,6 +20,8 @@ from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.shown import Say
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
@@ -102,6 +105,12 @@ async def run_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
         forwarded=forwarded, tainted=tainted, client_id=client_id, say=say,
     )  # fmt: skip
+    if result.capture is not None:
+        try:
+            await workflows.enqueue_extraction(principal.user_id, result.capture, timezone)
+        except Exception as exc:
+            # Recorded as owed with the message: the replay sweep queues it (report 29, L3).
+            log.error("a chat message's sorting was not queued: %s", type(exc).__name__)
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
         await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))

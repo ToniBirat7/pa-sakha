@@ -383,6 +383,10 @@ def test_replays_wait_until_the_reason_they_stopped_is_gone() -> None:
     assert not due_for_replay(busy_now, now, can_route)
     assert routes == [True, False]
     assert not due_for_replay(_row(**held, reason="something new"), now, can_route)
+    # A chat message waits out its turn, which may run three minutes, before it is sorted.
+    chat = _row(**held, reason="queued_chat", finished_at=now - timedelta(minutes=3))
+    assert not due_for_replay(chat, now, can_route)
+    assert due_for_replay(chat, now + timedelta(minutes=2), can_route)
 
 
 def _permissive(sessions: Sessions, fake: Fake) -> LlmRuntime:

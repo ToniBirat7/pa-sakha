@@ -19,13 +19,15 @@ async def append_event(
     text: str,
     occurred_at: datetime | None = None,
     client_id: UUID | None = None,
+    event_id: UUID | None = None,
 ) -> UUID:
     """Append an immutable raw event with its text sealed under the user's current key.
     `occurred_at` is when it happened, if not now (an import, a replayed history). Characters
     nobody can see are left out: the user vouches for what they saw, not for what was hidden
-    in something they pasted."""
+    in something they pasted. `event_id` is given when the event is another row's text read
+    again, a chat message's, so that what the turn wrote is found from the event."""
     text, _ = visible(text)
-    event_id = uuid7()
+    event_id = event_id or uuid7()
     version, dek = await keyring.current(session, user_id)
     content = seal(
         dek, version, text.encode(), aad=field_aad(user_id, "events", "content", event_id)

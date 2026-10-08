@@ -23,6 +23,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Direction, Event, Extraction, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
+    CHAT_QUEUED,
     QUEUED,
     ItemContent,
     load_items,
@@ -169,7 +170,7 @@ async def _again(
 async def _state(session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID) -> DumpOut:
     row = await session.get(Extraction, event_id)
     items = await load_items(session, keyring, user_id, event_id=event_id)
-    if row is None or (row.status, row.reason) == ("held", QUEUED):
+    if row is None or (row.status == "held" and row.reason in (QUEUED, CHAT_QUEUED)):
         return DumpOut(id=event_id, status="queued", message="Got it.")
     result = result_of(row)
     if result.status == "paused":

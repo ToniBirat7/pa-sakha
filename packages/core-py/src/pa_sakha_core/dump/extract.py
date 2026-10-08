@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,7 @@ from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
     ACTIONABLE_KINDS,
+    AuditEntry,
     Direction,
     Event,
     Extraction,
@@ -254,6 +255,8 @@ def due_for_replay(row: Replayable, now: datetime, can_route: Callable[[bool], b
             return now - row.finished_at >= RETRY_BUSY_AFTER
         case "queued":
             return now - row.finished_at >= RETRY_QUEUED_AFTER
+        case "queued_chat":
+            return now - row.finished_at >= RETRY_CHAT_AFTER
         case _:
             return False
 
@@ -302,10 +305,14 @@ async def record_paused(
 
 QUEUED = "queued"
 RETRY_QUEUED_AFTER = timedelta(minutes=2)
+# A chat message is sorted after its turn, which may run for three minutes
+# (`chat.TURN_DEADLINE`): sorted sooner, it could not see what the turn stored.
+CHAT_QUEUED = "queued_chat"
+RETRY_CHAT_AFTER = timedelta(minutes=5)
 
 
 async def record_queued(
-    session: AsyncSession, user_id: UUID, event_id: UUID, timezone: str
+    session: AsyncSession, user_id: UUID, event_id: UUID, timezone: str, reason: str = QUEUED
 ) -> None:
     """Written with the capture, in its transaction: this event is to be sorted. The capture
     is committed before its sorting is queued, and when the queueing failed there was no
@@ -317,12 +324,49 @@ async def record_queued(
             event_id=event_id,
             user_id=user_id,
             status="held",
-            reason=QUEUED,
+            reason=reason,
             timezone=timezone,
             attempts=0,
         )
     )
     await session.flush()
+
+
+CHAT = "chat"  # an event that is a person's chat message, read again for memory (A-41)
+
+
+class _Called(BaseModel):
+    """The arguments of a tool call, as an audit row seals them (`agent.guard.CallContent`)."""
+
+    args: dict[str, Any]
+
+
+async def said_in_chat(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, turn_id: UUID, out: DumpExtraction
+) -> DumpExtraction:
+    """What a chat message adds to memory: the facts said in passing, and the spellings of
+    the names in them. The turn's own tools did what the person asked, and an item or goal
+    worded another way here would be a second one; a fact the turn stored is not stored
+    again, since a reworded value would stand against it as a conflict."""
+    sealer = Sealer(session, keyring, user_id)
+    stored: set[tuple[str, str]] = set()
+    entries = await session.scalars(
+        select(AuditEntry).where(
+            AuditEntry.user_id == user_id,
+            AuditEntry.turn_id == turn_id,
+            AuditEntry.outcome == "executed",
+            AuditEntry.tool == "remember_fact",
+        )
+    )
+    for entry in entries:
+        args = (await sealer.open(_Called, "audit_log", entry.id, entry.content)).args
+        names = [str(args.get("subject") or ""), *map(str, args.get("subject_aliases") or [])]
+        for name in names:
+            stored.add((normalize(name), normalize(str(args.get("predicate") or ""))))
+    facts = [
+        f for f in out.facts if (normalize(f.person or "me"), normalize(f.predicate)) not in stored
+    ]
+    return DumpExtraction(facts=facts, people=out.people)
 
 
 async def extract_event(
@@ -343,7 +387,7 @@ async def extract_event(
         if event is None:
             return Result("skipped", "missing_event", dict.fromkeys(COUNTS, 0))
         text = await read_event_text(session, keyring, event_id) or ""
-        trust, spoken_at = event.trust, event.occurred_at
+        trust, spoken_at, source = event.trust, event.occurred_at, event.source
         loaded = await load_items(session, keyring, user_id)
         open_items = [p for p in loaded if p[0].kind in LISTED_KINDS][-OPEN_IN_PROMPT:]
         open_items += [p for p in loaded if p[0].kind == "note"][-NOTES_IN_PROMPT:]
@@ -375,9 +419,12 @@ async def extract_event(
             raise
         return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
+        output = run.output
+        if source == CHAT:
+            output = await said_in_chat(session, keyring, user_id, event_id, output)
         with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS, *EXTRACT_WORDS):
             counts, goals = await _apply(
-                session, keyring, user_id, event_id, text, zone, run.output, open_items
+                session, keyring, user_id, event_id, text, zone, output, open_items
             )
         # In this transaction: proposed after it, the goals of a capture were lost when the
         # process ended in between, since nothing sorts a finished capture again (L4).

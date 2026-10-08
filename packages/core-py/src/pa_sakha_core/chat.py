@@ -39,10 +39,18 @@ from pa_sakha_core.agent.refs import (
     unshown,
 )
 from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
+from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item, Message, Question
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items
+from pa_sakha_core.dump.extract import (
+    CHAT,
+    CHAT_QUEUED,
+    ItemContent,
+    kind_word,
+    load_items,
+    record_queued,
+)
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import schema_words
@@ -258,6 +266,8 @@ class TurnResult:
     citations: list[Citation] = field(default_factory=list[Citation])
     approvals: list[UUID] = field(default_factory=list[UUID])
     tainted: bool = False  # the turn read content the person did not write
+    # The message as an event owed a sorting into memory (A-41): queued once the turn is over.
+    capture: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -742,6 +752,23 @@ def _before(past: list[ChatMessage], late: bool) -> list[ChatMessage]:
     ]
 
 
+SHORT = 3  # words: "ok", "thank you", "yes do it" tell memory nothing
+_SENTENCE_END = re.compile(r"[.!?।\n]")
+
+
+def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:
+    """Whether a person's message is read into memory as a capture is (A-41): only their own
+    words, never ones someone else may have steered or sent along, and not a short reply or
+    a question alone ("When is Sita's birthday?"), which tell it nothing and would each cost
+    a model request. Crisis language and a minor's signal stop it here as they stop a dump."""
+    said = text.strip()
+    if tainted or forwarded is not None or len(said.split()) <= SHORT:
+        return False
+    if said.endswith("?") and not _SENTENCE_END.search(said[:-1]):
+        return False
+    return not is_crisis(text) and not is_minor_signal(text)
+
+
 async def take_turn(
     runtime: LlmRuntime,
     sessions: async_sessionmaker[AsyncSession],
@@ -772,6 +799,7 @@ async def take_turn(
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
     if forwarded is not None:
         forwarded, _ = visible(forwarded)
+    capture: UUID | None = None
     try:
         async with user_session(sessions, user_id) as db:
             if client_id is not None and (
@@ -789,6 +817,12 @@ async def take_turn(
                     at=now,
                     client_id=client_id,
                 )
+                if read_for_memory(text, forwarded, tainted):  # under the message's own id
+                    capture = await append_event(
+                        db, keyring, user_id, source=CHAT, trust="user_direct", text=text,
+                        occurred_at=now, event_id=turn_id,
+                    )  # fmt: skip
+                    await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
     except IntegrityError:  # the same id arrived twice at once: the other arrival answers
         return TurnResult(STILL_ANSWERING, None, held=True)
     disclosure = DISCLOSURE if disclose else None
@@ -816,7 +850,7 @@ async def take_turn(
                 crisis=flags.get("crisis", False),
                 kind=kind,
             )
-        return TurnResult(reply, disclosure, **flags)
+        return TurnResult(reply, disclosure, capture=capture, **flags)
 
     if is_crisis(text) or (forwarded is not None and is_crisis(forwarded)):
         async with user_session(sessions, user_id) as db:

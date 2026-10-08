@@ -34,7 +34,7 @@ from pa_sakha_api.workflows import (
 from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import IndexSegment, User
+from pa_sakha_core.db.models import Event, IndexSegment, Item, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump import extract
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -70,8 +70,11 @@ def _builder(state: DumpApi) -> Callable[[Endpoint], Model]:
             state.calls.append(endpoint.model)
             if state.error:
                 raise RuntimeError(state.error)
+            # A chat turn (it has tools) only replies; the extraction gets the dump's output.
+            reply: dict[str, Any] = {"reply": "Noted.", "cited": []}
+            output = reply if info.function_tools else OUTPUT
             return ModelResponse(
-                parts=[ToolCallPart(info.output_tools[0].name, OUTPUT)], model_name=endpoint.model
+                parts=[ToolCallPart(info.output_tools[0].name, output)], model_name=endpoint.model
             )
 
         return FunctionModel(respond, model_name=endpoint.model)
@@ -369,6 +372,24 @@ async def test_a_capture_whose_queueing_failed_is_sorted_by_the_replay_sweep(
         "done",
         "Got it: 1 task, 1 note.",
     )
+
+
+async def test_a_chat_message_is_sorted_for_memory_after_its_turn(dumps: DumpApi) -> None:
+    """Chat is a capture surface (A-41): the person's message is sorted once the turn is
+    over, and only for facts; the tasks it names were the turn's to add."""
+    headers = await dumps.api.adult("user_who_chats")
+    response = await dumps.api.client.post(
+        "/v1/chat", headers=headers, json={"text": DUMP, "timezone": KTM}
+    )
+    assert response.status_code == 200, response.text
+    user = await find_identity(dumps.sessions, PROVIDER, "user_who_chats")
+    assert user is not None
+    async with user_session(dumps.sessions, user) as db:
+        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+    done = await _settled(dumps.api, headers, str(said))
+    assert (done["status"], done["message"]) == ("done", "Got it. Nothing to sort out.")
+    async with user_session(dumps.sessions, user) as db:
+        assert list(await db.scalars(select(Item.id))) == []
 
 
 async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> None:
