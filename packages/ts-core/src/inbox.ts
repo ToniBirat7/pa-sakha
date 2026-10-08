@@ -26,9 +26,21 @@ export type InboxEntry = {
   kind: Schemas['LaterIn']['kind']
   id: string
   text: string
+  /** What a yes, a no and nothing each do, written by code, never by a model (C1). */
+  outcome: string
   /** Where the card is answered. */
   where: 'chat' | 'memory'
 }
+
+// Each as the API holds it: a question closes after three days (questions.QUESTION_TTL), an
+// action after a day (guard.APPROVAL_TTL), and a fact not confirmed is used only as one Sakha
+// is not sure of (memory.retrieve).
+const ASKED =
+  'Answered, Sakha goes on with it. Skipped, or left for three days, it works with what it has.'
+const ACTION = 'Approved, Sakha does it. Rejected, or left for a day, nothing is done.'
+const UNSURE =
+  'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.'
+const instead = (old: string) => `Kept, it replaces ${old}. Forgotten, ${old} stays.`
 
 /** One line per waiting card, each of which can be put off with "Not now" (A-60). */
 export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
@@ -37,6 +49,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
       kind: 'question' as const,
       id: q.id,
       text: q.question,
+      outcome: ASKED,
       where: 'chat' as const,
     })),
     ...inbox.approvals.map((a) => {
@@ -45,6 +58,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
         kind: 'approval' as const,
         id: a.id,
         text: `Approve: ${a.tool.replaceAll('_', ' ')}${named.length ? ` (${named.join(', ')})` : ''}`,
+        outcome: ACTION,
         where: 'chat' as const,
       }
     }),
@@ -52,6 +66,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
       kind: 'fact' as const,
       id: f.id,
       text: `${f.subject}, ${f.predicate}: ${f.value}`,
+      outcome: f.replaces ? instead(f.replaces) : UNSURE,
       where: 'memory' as const,
     })),
   ]

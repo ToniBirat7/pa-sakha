@@ -180,7 +180,7 @@ async def _held(
         else Fact.subject_entity_id.in_(named),
     )
     held: dict[tuple[UUID | None, str], str] = {}
-    for fact in await session.scalars(query.order_by(Fact.recorded_at)):
+    for fact in await session.scalars(query.order_by(Fact.recorded_at, Fact.id)):
         content = await sealer.open(FactContent, "facts", fact.id, fact.content)
         key = (fact.subject_entity_id, normalize(content.predicate))
         if key in wanted:
@@ -342,12 +342,12 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
             extraction=statuses.get(e.id),
         )
         for e in await session.scalars(
-            select(Event).where(Event.user_id == user_id).order_by(Event.occurred_at)
+            select(Event).where(Event.user_id == user_id).order_by(Event.occurred_at, Event.id)
         )
     ]
     items: list[ExportedItem] = []
     for item in await session.scalars(
-        select(Item).where(Item.user_id == user_id).order_by(Item.created_at)
+        select(Item).where(Item.user_id == user_id).order_by(Item.created_at, Item.id)
     ):
         c = await sealer.open(ItemContent, "items", item.id, item.content)
         items.append(
@@ -378,7 +378,9 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
             history[v.fact_id].append(await _change(sealer, v))
     entities = [
         ExportedEntity(id=e.id, type=e.type, name=c.name, aliases=c.aliases)
-        for e in await session.scalars(select(Entity).where(Entity.user_id == user_id))
+        for e in await session.scalars(
+            select(Entity).where(Entity.user_id == user_id).order_by(Entity.id)
+        )
         for c in [await sealer.open(EntityContent, "entities", e.id, e.content)]
     ]
     messages: list[ExportedMessage] = []

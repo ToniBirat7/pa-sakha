@@ -251,19 +251,28 @@ export function Today() {
         <Card title="Needs you" tone="accent" label="Needs you">
           {waits.chat ? (
             <p>
-              {waits.chat} <Link to="/chat">Answer in Chat</Link>
+              {waits.chat}{' '}
+              <Link className="app-link" to="/chat">
+                Answer in Chat
+              </Link>
             </p>
           ) : null}
           {waits.memory ? (
             <p>
-              {waits.memory} <Link to="/memory">Check in Memory</Link>
+              {waits.memory}{' '}
+              <Link className="app-link" to="/memory">
+                Check in Memory
+              </Link>
             </p>
           ) : null}
           <ul className="ps-list">
             {inbox
               ? inboxEntries(inbox).map((entry) => (
                   <li key={entry.id} className="app-waiting">
-                    <span>{entry.text}</span>
+                    <span>
+                      {entry.text}
+                      <span className="ps-muted ps-small app-outcome">{entry.outcome}</span>
+                    </span>
                     <Button
                       variant="ghost"
                       aria-label={`Not now: ${entry.text}`}

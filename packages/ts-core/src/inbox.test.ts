@@ -42,13 +42,35 @@ describe('inboxEntries', () => {
         { id: 'a1', tool: 'forget_fact', names: { fact_id: 'Aama, health' } },
         { id: 'a2', tool: 'send_message', names: {} },
       ],
-      to_confirm: [{ id: 'f1', subject: 'you', predicate: 'may prefer', value: 'mornings' }],
+      to_confirm: [
+        { id: 'f1', subject: 'you', predicate: 'may prefer', value: 'mornings', replaces: null },
+        { id: 'f2', subject: 'you', predicate: 'lives in', value: 'Butwal', replaces: 'Pokhara' },
+      ],
     } as unknown as Schemas['InboxOut']
-    expect(inboxEntries(waiting)).toEqual([
+    const entries = inboxEntries(waiting)
+    expect(entries.map(({ outcome: _, ...entry }) => entry)).toEqual([
       { kind: 'question', id: 'q1', text: 'Which meeting should I move?', where: 'chat' },
       { kind: 'approval', id: 'a1', text: 'Approve: forget fact (Aama, health)', where: 'chat' },
       { kind: 'approval', id: 'a2', text: 'Approve: send message', where: 'chat' },
       { kind: 'fact', id: 'f1', text: 'you, may prefer: mornings', where: 'memory' },
+      { kind: 'fact', id: 'f2', text: 'you, lives in: Butwal', where: 'memory' },
+    ])
+  })
+
+  it('says what a yes, a no and nothing each do', () => {
+    const waiting = {
+      questions: [{ id: 'q1', question: 'Which one?' }],
+      approvals: [{ id: 'a1', tool: 'send_message', names: {} }],
+      to_confirm: [
+        { id: 'f1', subject: 'you', predicate: 'p', value: 'v', replaces: null },
+        { id: 'f2', subject: 'you', predicate: 'lives in', value: 'Butwal', replaces: 'Pokhara' },
+      ],
+    } as unknown as Schemas['InboxOut']
+    expect(inboxEntries(waiting).map((e) => e.outcome)).toEqual([
+      'Answered, Sakha goes on with it. Skipped, or left for three days, it works with what it has.',
+      'Approved, Sakha does it. Rejected, or left for a day, nothing is done.',
+      'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.',
+      'Kept, it replaces Pokhara. Forgotten, Pokhara stays.',
     ])
   })
 })

@@ -42,6 +42,7 @@ test('a card put off leaves Today and stays in Memory', async ({ page }) => {
 
   const needs = page.getByRole('region', { name: 'Needs you' })
   await expect(needs.getByText('Dai, health: a bad back')).toBeVisible()
+  await expect(needs.getByText(/^Confirmed, Sakha holds it as true\./)).toBeVisible()
   await needs.getByRole('button', { name: 'Not now: Dai, health: a bad back' }).click()
   await expect(page.getByRole('status')).toHaveText(/^Put off\. It comes back \w+day /)
   await expect(needs).toHaveCount(0)

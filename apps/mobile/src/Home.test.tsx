@@ -800,6 +800,7 @@ describe('Questions', () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
     const notNow = await screen.findByRole('button', { name: 'Not now: you, runs on: Saturdays' })
+    expect(screen.getByText(/^Confirmed, Sakha holds it as true\./)).toBeOnTheScreen()
     fireEvent.press(notNow)
     expect(await screen.findByText(/^Put off\. It comes back Sunday /)).toBeOnTheScreen()
     expect(session.later).toHaveBeenCalledWith('fact', 'f2')

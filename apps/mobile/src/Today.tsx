@@ -283,9 +283,12 @@ export function Today({
               key={entry.id}
               style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
             >
-              <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
-                {entry.text}
-              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: color.text, fontSize: font.size.md }}>{entry.text}</Text>
+                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                  {entry.outcome}
+                </Text>
+              </View>
               <Button
                 variant="quiet"
                 label="Not now"
