@@ -110,6 +110,18 @@ The gate runs it as the `followups` suite.
 .venv/bin/python -m pa_sakha_evals.membench dumps --followups --system model
 ```
 
+### Chat read into memory v0 (C2, #122)
+
+12 chat messages, 4 per style, each put through one real turn and then the sorting of that message, as the app does after a turn (A-41).
+Ten facts are said in passing and should be kept; three are asked to be remembered, which the turn stores, so the sorting must not store them again or file them as a conflict; two messages say nothing memory needs.
+Graded on facts kept, precision over what memory holds, duplicates (bar 0) and numbers grounded in the message.
+The oracle words a fact the turn stored another way when it sorts, so a second copy would show.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.chat_capture --system oracle   # 10 of 10 kept, 13 of 13, duplicates 0
+.venv/bin/python -m pa_sakha_evals.chat_capture --system model
+```
+
 ## Decider turn routing v0
 
 Scores the first typed decision (`pa_sakha_core.llm.decisions.TurnRoute`, #36): does a message need the agent tier, or is the fast tier enough?

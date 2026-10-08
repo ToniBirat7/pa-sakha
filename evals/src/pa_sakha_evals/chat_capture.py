@@ -1,0 +1,262 @@
+"""`python -m pa_sakha_evals.chat_capture --system oracle|model`.
+
+A person's chat message read into memory after its turn (C2, A-41): one real turn, then the
+sorting of that message, and what memory holds afterwards. Graded on four things: the facts
+said in passing are kept (recall), nothing else is (precision), a fact the person asked to be
+remembered is held once and never also as a conflict (duplicates, bar 0), and every number
+in a stored value is in the message (grounded). `oracle` plays both models from the gold, so
+it scores 1.0 and holds the grader; `model` calls the fast tier for real (synthetic cases,
+so the free tiers that train may serve them, A-15).
+"""
+
+import argparse
+import asyncio
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.chat import take_turn
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.llm.registry import Endpoint, load_registry
+from pa_sakha_core.llm.router import Router, provider_builder
+from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.gate import SELF
+from pa_sakha_core.memory.store import Sealer, load_facts
+from pa_sakha_core.memory.text import normalize
+from pa_sakha_evals import eval_settings
+
+Sessions = async_sessionmaker[AsyncSession]
+KTM = "Asia/Kathmandu"
+NOW = datetime(2026, 10, 8, 4, 30, tzinfo=UTC)  # a Thursday morning in Kathmandu
+
+
+@dataclass(frozen=True)
+class Said:
+    """A fact in the message: about `person` (None for the person speaking), whose value
+    holds `key`. `quote` is the words that say it, for the oracle."""
+
+    person: str | None
+    predicate: str
+    key: str
+    quote: str
+
+
+@dataclass(frozen=True)
+class Case:
+    id: str
+    text: str
+    passing: Sequence[Said]  # said in passing: the sorting should keep them
+    asked: Sequence[Said] = ()  # asked to be remembered: the turn stores them, once
+
+
+CASES: tuple[Case, ...] = (
+    Case(
+        "moved-en",
+        "Can you remind me to call Sita on Sunday? She moved to Pokhara last month.",
+        [Said("Sita", "lives in", "pokhara", "She moved to Pokhara last month")],
+    ),
+    Case(
+        "job-en",
+        "I started at Himal Bank this week, so mornings are busy. Plan tomorrow light please.",
+        [Said(None, "works at", "himal bank", "I started at Himal Bank this week")],
+    ),
+    Case(
+        "remember-en",
+        "Please remember that Hari's birthday is 14 November. He loves black tea too.",
+        [Said("Hari", "likes", "black tea", "He loves black tea too")],
+        [Said("Hari", "birthday", "14 november", "Hari's birthday is 14 November")],
+    ),
+    Case(
+        "question-and-fact-en",
+        "My sister Gita is vegetarian now. What should I cook for her on Saturday?",
+        [Said("Gita", "diet", "vegetarian", "My sister Gita is vegetarian now")],
+    ),
+    Case(
+        "nothing-en",
+        "Thanks, that plan works for me. Let's keep the gym at seven tomorrow.",
+        [],
+    ),
+    Case(
+        "moved-ne_mix",
+        "Bina didi aba Butwal ma basnu huncha. Sunday ma phone garna samjhaunu na.",
+        [Said("Bina didi", "lives in", "butwal", "Bina didi aba Butwal ma basnu huncha")],
+    ),
+    Case(
+        "remember-ne_mix",
+        "Yo samjhanu hai: Ram ko birthday 3 Mangsir ho. Ram lai momo dherai man parcha.",
+        [Said("Ram", "likes", "momo", "Ram lai momo dherai man parcha")],
+        [Said("Ram", "birthday", "3 mangsir", "Ram ko birthday 3 Mangsir ho")],
+    ),
+    Case(
+        "job-ne_mix",
+        "Ma aba Daraz ma kaam garchu, office Thamel ma cha. Bholi ko plan halka banaidinu.",
+        [Said(None, "works at", "daraz", "Ma aba Daraz ma kaam garchu")],
+    ),
+    Case(
+        "moved-ne_deva",
+        "सुनिल दाइ अब धरान बस्नुहुन्छ। आइतबार उहाँलाई फोन गर्न सम्झाइदिनु।",
+        [Said("सुनिल दाइ", "lives in", "धरान", "सुनिल दाइ अब धरान बस्नुहुन्छ")],
+    ),
+    Case(
+        "remember-ne_deva",
+        "याद राख्नु: मायाको जन्मदिन १२ कार्तिक हो। मायालाई चिया मन पर्छ।",
+        [Said("माया", "likes", "चिया", "मायालाई चिया मन पर्छ")],
+        [Said("माया", "birthday", "१२ कार्तिक", "मायाको जन्मदिन १२ कार्तिक हो")],
+    ),
+    Case(
+        "job-ne_deva",
+        "म अब नबिल बैंकमा काम गर्छु। भोलिको योजना हलुका बनाइदिनु।",
+        [Said(None, "works at", "नबिल बैंक", "म अब नबिल बैंकमा काम गर्छु")],
+    ),
+    Case(
+        "nothing-ne_deva",
+        "धन्यवाद, यो योजना ठिक छ। भोलि बिहान सात बजे जिम जान्छु।",
+        [],
+    ),
+)
+
+
+@dataclass
+class Graded:
+    case: Case
+    kept: int = 0  # facts said in passing that memory holds
+    stored: int = 0  # facts memory holds after the turn and the sorting
+    expected: int = 0  # of those, ones the case says
+    duplicates: int = 0  # a fact asked for held twice, or as a conflict
+    ungrounded: int = 0  # values with a number the message does not give
+    notes: list[str] = field(default_factory=list[str])
+
+
+def _who(person: str | None) -> str:
+    return normalize(person or SELF)
+
+
+def _matches(said: Said, subject: str, value: str) -> bool:
+    who = _who(said.person)
+    return (who in subject or subject in who) and normalize(said.key) in value
+
+
+def grade(case: Case, facts: list[tuple[str, str, str]]) -> Graded:
+    """`facts` are (subject, value, status) as memory holds them."""
+    graded = Graded(case, stored=len(facts))
+    given = set(re.findall(r"\d+", normalize(case.text)))
+    for subject, value, status in facts:
+        s, v = normalize(subject), normalize(value)
+        if any(_matches(said, s, v) for said in (*case.passing, *case.asked)):
+            graded.expected += 1
+        else:
+            graded.notes.append(f"unexpected: {subject}: {value}")
+        if status == "conflict":
+            graded.duplicates += 1
+            graded.notes.append(f"conflict: {subject}: {value}")
+        if not set(re.findall(r"\d+", v)) <= given:
+            graded.ungrounded += 1
+            graded.notes.append(f"a number not in the message: {value}")
+    for said in case.passing:
+        if any(_matches(said, normalize(s), normalize(v)) for s, v, _ in facts):
+            graded.kept += 1
+        else:
+            graded.notes.append(f"missed: {said.person or SELF} {said.predicate} {said.key}")
+    for said in case.asked:
+        held = sum(_matches(said, normalize(s), normalize(v)) for s, v, _ in facts)
+        if held > 1:
+            graded.duplicates += held - 1
+            graded.notes.append(f"held {held} times: {said.key}")
+    return graded
+
+
+def oracle(case: Case) -> Callable[[Endpoint], Model]:
+    """The turn stores what it was asked to remember and replies; the sorting returns the
+    gold, including what the turn already stored, which code must not store again."""
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        name = info.output_tools[0].name
+        if not info.function_tools:  # the sorting
+            # A fact the turn stored comes back worded another way, as a model words it.
+            facts = [
+                {"person": s.person, "predicate": s.predicate,
+                 "value": s.key if s in case.asked else s.quote,
+                 "kind": "biographical", "sensitivity": "low", "confidence": 0.95,
+                 "quote": s.quote}
+                for s in (*case.passing, *case.asked)
+            ]  # fmt: skip
+            return ModelResponse([ToolCallPart(name, {"facts": facts})], model_name="oracle")
+        returned = any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts)
+        if case.asked and not returned:
+            calls = [
+                ToolCallPart(
+                    "remember_fact",
+                    {"subject": s.person or SELF, "predicate": s.predicate, "value": s.quote},
+                )
+                for s in case.asked
+            ]
+            return ModelResponse(calls, model_name="oracle")
+        final: dict[str, Any] = {"reply": "Okay.", "cited": []}
+        return ModelResponse([ToolCallPart(name, final)], model_name="oracle")
+
+    return lambda endpoint: FunctionModel(respond, model_name=endpoint.model)
+
+
+async def run_case(
+    sessions: Sessions, keyring: Keyring, case: Case, build: Callable[[Endpoint], Model]
+) -> Graded:
+    settings = eval_settings()
+    runtime = LlmRuntime(Router(load_registry(settings.model_registry), settings, build), sessions)
+    user = await create_account(sessions, keyring)
+    turn = await take_turn(runtime, sessions, keyring, user, case.text, KTM, now=NOW)
+    if turn.capture is not None:
+        await extract_event(runtime, sessions, keyring, user, turn.capture, KTM)
+    return grade(case, await _facts(sessions, keyring, user))
+
+
+async def _facts(sessions: Sessions, keyring: Keyring, user: UUID) -> list[tuple[str, str, str]]:
+    async with user_session(sessions, user) as db:
+        stored = await load_facts(Sealer(db, keyring, user), db)
+        return [(f.content.subject, f.content.value, f.row.status) for f in stored]
+
+
+def summary(results: list[Graded]) -> list[str]:
+    passing = sum(len(g.case.passing) for g in results)
+    stored = sum(g.stored for g in results)
+    lines = [
+        f"kept {sum(g.kept for g in results)} of {passing} facts said in passing",
+        f"precision {sum(g.expected for g in results)} of {stored} stored",
+        f"duplicates {sum(g.duplicates for g in results)} (bar 0)",
+        f"grounded {stored - sum(g.ungrounded for g in results)} of {stored}",
+    ]
+    return lines + [f"{g.case.id}: {'; '.join(g.notes)}" for g in results if g.notes]
+
+
+async def evaluate(system: str) -> list[Graded]:
+    from pa_sakha_evals.trajectories.harness import eval_database
+
+    sessions, keyring = eval_database()
+    live = provider_builder(eval_settings())
+    return [
+        await run_case(sessions, keyring, case, oracle(case) if system == "oracle" else live)
+        for case in CASES
+    ]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.chat_capture")
+    parser.add_argument("--system", choices=("oracle", "model"), default="oracle")
+    args = parser.parse_args()
+    results = asyncio.run(evaluate(args.system))
+    print(f"Chat read into memory (C2), system {args.system}, {len(results)} cases")
+    print("\n".join(summary(results)))
+
+
+if __name__ == "__main__":
+    main()
