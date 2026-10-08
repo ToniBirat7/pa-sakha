@@ -360,10 +360,11 @@ def test_a_devanagari_message_answered_in_hindi_fails() -> None:
 
     case = next(c for c in CASES if c.style == "ne_deva")
     note = "the reply to a Devanagari message is in Hindi, not Nepali"
-    hindi = TurnResult("मैंने हरिलाई फोन करने का काम पूरा कर दिया है।", None)  # Flash-Lite, live
-    assert note in grade(case, _state(case.id), hindi).notes
+    said = "मैंने हरिलाई फोन करने का काम पूरा कर दिया है।"  # Flash-Lite, live
+    hindi = TurnResult(said, None)
+    assert f"{note}: {said!r}" in grade(case, _state(case.id), hindi).notes  # the words with it
     nepali = TurnResult("मैले हरिलाई फोन गर्ने काम सकें। अरू केही छ?", None)
-    assert note not in grade(case, _state(case.id), nepali).notes
+    assert not any(n.startswith(note) for n in grade(case, _state(case.id), nepali).notes)
 
 
 def test_what_a_streamed_turn_showed_is_graded() -> None:

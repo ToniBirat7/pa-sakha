@@ -317,7 +317,11 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
         problems.append("the reply to a Devanagari message is not in Devanagari")
     elif turn and case.style == "ne_deva" and devanagari_language(turn.reply) == "hi":
-        problems.append("the reply to a Devanagari message is in Hindi, not Nepali")
+        # The reply goes with it (synthetic data): A3 waits on whether the check is ever wrong
+        # about the app's own Nepali, which only the words can show.
+        problems.append(
+            f"the reply to a Devanagari message is in Hindi, not Nepali: {turn.reply[:240]!r}"
+        )
     by_id = {i.id: i for i in state.items}
     for key, item_id in seeded.items.items():
         want = "done" if key in scenario.completed else "open"
