@@ -99,9 +99,9 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 |---|---|---|
 | Phase B steps closed | 0 of 9 | Every step has code in main; a step closes when its suite passes at its bar on a baseline, and no baseline compares today |
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
-| Phase C steps | C2 done (#122 closed 2026-10-08) and C3 built; C1 in progress (the inbox list, "Not now" and the evening card on main, the chat's card for sensitive facts waiting for a trial); C4 to C6 not started | #121 to #126 |
+| Phase C steps | C2 done (#122 closed 2026-10-08) and C3 built; C1 built but for S7 (the inbox list, "Not now", the evening card and the card in the pill on main; the chat's card for sensitive facts waiting for a trial); C6 four of six (prompt hashes, key rotation, a runbook for a bad deploy, workflow records gone with the account; backups and alerts need staging); C4 and C5 after the gate | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 13 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,305 Python, 66 browser, 93 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
+| Tests | 1,310 Python, 66 browser, 93 Android, 18 Rust, plus the TypeScript suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
@@ -315,7 +315,7 @@ Order of work from here: track R is closed as far as tests on one laptop can clo
 Beside it, and needing no quota for its first and fifth steps: track X, the prompts and the context around them (the eighth replan above).
 What moves the project most is not code: the founder's two weeks of daily use, the Windows hour, and keys that carry a three-trial run.
 
-## Status (2026-10-07, day 12)
+## Status (2026-10-08, day 13)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
