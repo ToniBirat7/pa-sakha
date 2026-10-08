@@ -67,6 +67,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then the plans reading of `x11b/gptoss-native` with gpt-oss alone in the fast tier (`pa_sakha_evals.plans --system model`, a registry copy outside the repo), on a day Groq's 200,000 tokens for that model are unspent; merge if the plans keep the hard constraints and come from the model.
 - Not built, on purpose: the candor check in code for a date or amount that differs from a stored fact. A different number or date about the same person is often a new task, not a contradiction, and acting on a false premise has not shown up in recent trials; it waits for pooled trials (report 23).
 - `x11/native-extraction` failed its bar and is kept only for reference.
+- Code while the trials run: the evening "Did I get these right?" as one sheet (#121; report 18 section 7.6). Designed so nothing a model reads changes: the evening text and the chat's "yes, all right" path stay; beside them code raises a multi-select card of the same facts (none needing a second step, A-61), whose answer confirms the chosen facts in code without a turn and leaves the rest pending. It needs a marker for a card code raised and acts on, and the counts of waiting questions (`ask_user`'s limit, the area card) must leave ritual cards out, as A-39 exempts rituals. Goal steps stay one card each (A-39).
+- End of Day 13: main at the commit after eb7cdd0; tests 1,304 Python, 64 browser, 93 Android, 59 shared client, 18 Rust; held branches `a64/sensitive-confirm-card` and `x11b/gptoss-native` (both rebased), `x11/native-extraction` for reference; #122 closed.
 
 ## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
 
