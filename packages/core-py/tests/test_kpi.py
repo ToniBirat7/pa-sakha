@@ -250,3 +250,34 @@ async def test_ops_health_counts_failures_and_daily_cap_headroom(db: Db) -> None
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError):  # the reporting role only reads
             await connection.execute(text("DELETE FROM provider_attempts"))
+
+
+async def test_ops_prompts_names_the_hash_a_deploy_brought_in(db: Db, keyring: Keyring) -> None:
+    """After a bad deploy the operator needs the new prompt hash to send its facts back
+    (ADR 0030), read as the reporting role from metadata alone."""
+    from pa_sakha_core.ops import prompt_lines, prompts
+
+    async def call(user: UUID, at: datetime, prompt: str | None, version: int = 4) -> None:
+        await _insert(
+            db, "model_calls", id=uuid7(), user_id=user, at=at, tier="plan_probe",
+            endpoint="flash", model="gemini-flash", input_tokens=10, cache_read_tokens=0,
+            cache_write_tokens=0, output_tokens=5, cost_usd=Decimal("0.0001"),
+            registry_version=version, fallback=False, zdr=False, prompt=prompt,
+        )  # fmt: skip
+
+    one = await _user(db, keyring, None, NOW - timedelta(days=30))
+    two = await _user(db, keyring, None, NOW - timedelta(days=30))
+    await call(one, NOW - timedelta(days=20), "oldhash")  # in use long before the window
+    await call(one, NOW - timedelta(hours=30), "oldhash")
+    await call(one, NOW - timedelta(hours=3), "newhash", version=5)
+    await call(two, NOW - timedelta(hours=2), "newhash", version=5)
+    await call(two, NOW - timedelta(days=9), "gonehash")  # not used in the window
+    async with db.reporting.connect() as connection:
+        uses = [u for u in await prompts(connection, 48, NOW) if u.tier == "plan_probe"]
+    assert [(u.prompt, u.registry_version, u.calls, u.people) for u in uses] == [
+        ("newhash", 5, 2, 2),
+        ("oldhash", 4, 1, 1),
+    ]
+    assert uses[1].first_seen == NOW - timedelta(days=20)
+    shown = "\n".join(prompt_lines(uses, 48))
+    assert "plan_probe registry 5 prompt newhash: first seen 2026-09-28 09:00 UTC, 2 calls" in shown

@@ -6,6 +6,12 @@ key slot, the last 24 hours of requests and tokens against the provider's daily 
 registry. A slot at 80% of a cap is a warning, at 100% it is full. `--check` exits 1 on a
 warning, so a cron job or a monitor can alert. Runs as the reporting role, like the KPIs.
 The API runs the same check hourly (`workflows.provider_watch`) and logs each alert.
+
+`python -m pa_sakha_core.ops prompts [--hours 48]` prints, per tier, each registry version and
+prompt hash that model calls ran under in the window, when it was first seen at all, and its
+calls and people in the window: after a bad deploy, the new hash is the writer to send back
+(`memory.revert`, docs/architecture/after-a-bad-model-deploy.md). From `model_calls`, which
+holds no content.
 """
 
 import argparse
@@ -71,6 +77,51 @@ _SLOTS = """
       FROM provider_attempts WHERE at > :day
      GROUP BY endpoint, slot ORDER BY endpoint, slot
 """
+
+
+@dataclass(frozen=True)
+class PromptUse:
+    tier: str
+    registry_version: int
+    prompt: str | None  # None for calls made before hashes were recorded (migration 0031)
+    first_seen: datetime  # ever, not in the window: a hash older than the deploy is not new
+    calls: int  # in the window
+    people: int  # in the window
+
+
+# The ledger keeps 13 months (`retire_old_ledger`), so "first seen" reaches that far back.
+_PROMPTS = """
+    SELECT tier, registry_version, prompt, min(at) AS first_seen,
+           count(*) FILTER (WHERE at > :since) AS calls,
+           count(DISTINCT user_id) FILTER (WHERE at > :since) AS people
+      FROM model_calls
+     GROUP BY tier, registry_version, prompt
+    HAVING max(at) > :since
+     ORDER BY tier, first_seen DESC
+"""
+
+
+async def prompts(
+    db: AsyncConnection | AsyncSession, hours: int = 48, now: datetime | None = None
+) -> list[PromptUse]:
+    now = now or datetime.now(UTC)
+    rows = await db.execute(text(_PROMPTS), {"since": now - timedelta(hours=hours)})
+    return [
+        PromptUse(r.tier, r.registry_version, r.prompt, r.first_seen, r.calls, r.people)
+        for r in rows
+    ]
+
+
+def prompt_lines(uses: list[PromptUse], hours: int) -> list[str]:
+    out = [f"Prompts that model calls ran under, last {hours} hours (newest first per tier)"]
+    for u in uses:
+        name = u.prompt or "no hash recorded"
+        first = u.first_seen.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        out.append(
+            f"  {u.tier} registry {u.registry_version} prompt {name}: first seen {first}, "
+            f"{u.calls} calls, {u.people} people"
+        )
+    return out
 
 
 def caps(registry: Registry) -> dict[str, tuple[int | None, int | None]]:
@@ -156,13 +207,28 @@ async def _main(hours: int, check: bool) -> int:
     return 1 if check and alerts(endpoints, slots) else 0
 
 
+async def _prompts(hours: int) -> int:
+    engine = reporting_engine(Settings())
+    try:
+        async with engine.connect() as db:
+            uses = await prompts(db, hours)
+    finally:
+        await engine.dispose()
+    print("\n".join(prompt_lines(uses, hours)))
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_core.ops")
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("health", help="provider health and daily-cap headroom")
     report.add_argument("--hours", type=int, default=24)
     report.add_argument("--check", action="store_true", help="exit 1 when something needs a look")
+    named = commands.add_parser("prompts", help="registry versions and prompt hashes in use")
+    named.add_argument("--hours", type=int, default=48)
     args = parser.parse_args()
+    if args.command == "prompts":
+        sys.exit(asyncio.run(_prompts(args.hours)))
     sys.exit(asyncio.run(_main(args.hours, args.check)))
 
 
