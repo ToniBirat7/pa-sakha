@@ -23,6 +23,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 5. Its eval (5fffbbe, `python -m pa_sakha_evals.chat_capture`): 12 messages in three ways of writing, each through a real turn and then its sorting; facts said in passing kept, precision, duplicates (bar 0) and grounded. The oracle words a fact the turn stored another way, so it scores 1.0 only while code drops the copy: 6 duplicates without that code, none with it.
     The branch waits for one live run of it after the reset, and for no drop in the dumps suite (its prompt is unchanged).
 
+### The next slices of C1 and C3, designed while the runs wait
+
+6. C3's one unbuilt piece, the coverage map in the morning planner's prompt, is not built, with the reason: items carry no life area, so the plan cannot weigh one area over another, and its only free text is a reason of 120 characters. All the map would change is which empty area the morning card asks about, which code already picks in a fixed order, and judging that pick would need a new reference label from the founder on each of the 30 scenarios. The map stays on the chat side, as ADR 0029 argues; C3 is done there.
+7. C1's next slice is designed: the inbox endpoint exists and only feeds a count, so its cards become one list on web and Android, each with a line code writes on what happens if the person says yes, no or nothing, and a fact is confirmed in place. Two gaps came out of it: a fact in conflict with an older one is shown nowhere, and a health or money fact is confirmed with one tap where A-39 asks for a deliberate step.
+    The founder settled the four choices it raised (A-60 to A-63): "Not now" brings a card back at the next ritual, twice at most; a health or money fact takes a second step; facts in conflict join the inbox with both values; a question put off still counts toward three a day. No prompt changes, so no model trial is owed.
+
 ## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
 
 ### What was owed to the quota
