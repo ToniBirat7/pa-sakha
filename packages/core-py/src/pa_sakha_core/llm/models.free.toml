@@ -98,7 +98,6 @@ model = "openai/gpt-oss-20b"
 price = { input = "0", output = "0" }
 context_window = 131_072
 timeout_s = 60
-native_output = true
 zdr = true
 retention_days = 0
 limits = { rpm = 30, rpd = 1000, tpm = 8000, tpd = 200000 }
