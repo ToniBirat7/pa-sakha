@@ -67,6 +67,7 @@ async def workos_webhook(
         user_id = await find_identity(sessions, PROVIDER, subject)
         if user_id is not None:  # None: already deleted, here or through DELETE /v1/me
             await delete_account(sessions, keyring, user_id)
+            await workflows.forget_owner(user_id)
             await asyncio.to_thread(blobs.delete_user, user_id)
     return Received(received=True)
 

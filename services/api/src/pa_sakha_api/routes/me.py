@@ -50,6 +50,7 @@ async def delete_me(
     """
     owed = (principal.subject, principal.session_id)
     await delete_account(sessions, keyring, principal.user_id, owed=owed)
+    await workflows.forget_owner(principal.user_id)
     try:  # unreadable already; now gone from disk too
         await asyncio.to_thread(blobs.delete_user, principal.user_id)
     finally:  # whatever the disk says: a second try would find no account to act for

@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
-from dbos import DBOS, SetEnqueueOptions, SetWorkflowID
+from dbos import DBOS, DBOSContextSetAuth, SetEnqueueOptions, SetWorkflowID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
@@ -180,8 +180,18 @@ async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     return status
 
 
+def _theirs(user_id: UUID | str) -> DBOSContextSetAuth:
+    """A workflow about one person is recorded as theirs (DBOS's `authenticated_user`, a user
+    id and nothing else), so deleting their account finds it (`forget_workflows`)."""
+    return DBOSContextSetAuth(str(user_id), None)
+
+
 async def _enqueue_memory(workflow_id: str, user_id: str, func: Any, *args: str) -> None:
-    with SetWorkflowID(workflow_id), SetEnqueueOptions(queue_partition_key=user_id):
+    with (
+        SetWorkflowID(workflow_id),
+        SetEnqueueOptions(queue_partition_key=user_id),
+        _theirs(user_id),
+    ):
         await DBOS.enqueue_workflow_async(MEMORY_QUEUE, func, *args)
 
 
@@ -303,10 +313,10 @@ async def ritual_sweep(scheduled_at: datetime, context: object) -> None:
     slot = int(scheduled_at.timestamp() // RETRY_SLOT)
     rituals, reminders = await find_due()
     for user_id, kind, day in rituals:
-        with SetWorkflowID(f"ritual-{user_id}-{kind}-{day}-{slot}"):
+        with SetWorkflowID(f"ritual-{user_id}-{kind}-{day}-{slot}"), _theirs(user_id):
             await DBOS.enqueue_workflow_async(QUEUE, ritual, user_id, kind, day)
     for user_id, item_id, remind_at, timezone in reminders:
-        with SetWorkflowID(f"reminder-{item_id}-{remind_at}-{slot}"):
+        with SetWorkflowID(f"reminder-{item_id}-{remind_at}-{slot}"), _theirs(user_id):
             await DBOS.enqueue_workflow_async(
                 QUEUE, reminder, user_id, item_id, remind_at, timezone
             )
@@ -455,7 +465,7 @@ async def calendar(user_id: str) -> str:
 
 async def enqueue_calendar_sync(user_id: UUID, key: str) -> None:
     """One sync per user and key: pushes within a minute, or one sweep slot, coalesce."""
-    with SetWorkflowID(f"calendar-{user_id}-{key}"):
+    with SetWorkflowID(f"calendar-{user_id}-{key}"), _theirs(user_id):
         await DBOS.enqueue_workflow_async(QUEUE, calendar, str(user_id))
 
 
@@ -502,7 +512,7 @@ async def picture(user_id: str, attachment_id: str) -> str:
 
 async def enqueue_picture(user_id: UUID, attachment_id: UUID, key: str = "added") -> None:
     """One reading per picture and key: the upload's, or one sweep slot's."""
-    with SetWorkflowID(f"picture-{attachment_id}-{key}"):
+    with SetWorkflowID(f"picture-{attachment_id}-{key}"), _theirs(user_id):
         await DBOS.enqueue_workflow_async(QUEUE, picture, str(user_id), str(attachment_id))
 
 
@@ -672,14 +682,48 @@ async def unanswered_sweep(scheduled_at: datetime, context: object) -> None:
     message's, so two sweeps, or two instances, start one answer."""
     del scheduled_at, context
     for user_id, message_id, timezone in await find_unanswered():
-        with SetWorkflowID(f"turn-{message_id}"):
+        with SetWorkflowID(f"turn-{message_id}"), _theirs(user_id):
             await DBOS.enqueue_workflow_async(WAIT_QUEUE, finish_turn, user_id, timezone)
 
 
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
-    with SetWorkflowID(f"late-{user_id}-{key}"):
+    with SetWorkflowID(f"late-{user_id}-{key}"), _theirs(user_id):
         await DBOS.enqueue_workflow_async(WAIT_QUEUE, late_answer, str(user_id), timezone)
+
+
+# What a workflow can still be doing; anything else has stopped and only its record is left.
+_UNDER_WAY = ("ENQUEUED", "PENDING", "DELAYED")
+
+
+async def forget_workflows(user_id: UUID) -> int:
+    """At account deletion: the person's workflows that are still to run are cancelled, and
+    the records of all that have stopped are deleted, so their user id leaves schema `dbos`
+    with the account rather than `WORKFLOWS_KEPT` later. One running at that moment is
+    cancelled at its next step and its record goes with the 30-day purge. Returns how many
+    records were deleted."""
+    theirs = str(user_id)
+    mine = await DBOS.list_workflows_async(user=theirs, load_input=False, load_output=False)
+    under_way = [w.workflow_id for w in mine if w.status in _UNDER_WAY]
+    if under_way:
+        await DBOS.cancel_workflows_async(under_way)
+    # Read again: one may have started between the list and the cancel.
+    after = await DBOS.list_workflows_async(user=theirs, load_input=False, load_output=False)
+    stopped = [w.workflow_id for w in after if w.status != "PENDING"]
+    if stopped:
+        await DBOS.delete_workflows_async(stopped)
+    return len(stopped)
+
+
+async def forget_owner(user_id: UUID) -> None:
+    """`forget_workflows` from a deletion request: the account is already gone, so a fault
+    here is logged and left to the 30-day purge, never answered as a failed deletion."""
+    if not running():
+        return
+    try:
+        await forget_workflows(user_id)
+    except Exception as exc:
+        log.warning("deleted account's workflows left to the purge: %s", type(exc).__name__)
 
 
 async def enqueue_workos_deletion(subject: str, session_id: str) -> None:

@@ -8,7 +8,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,6 +87,15 @@ async def _until(check: Callable[[], bool], seconds: float = 15) -> None:
     raise AssertionError("condition never held")
 
 
+async def _until_async(check: Callable[[], Awaitable[bool]], seconds: float = 10) -> None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if await check():
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("condition never held")
+
+
 async def test_deleting_the_account_cuts_off_tokens_and_deletes_the_workos_user(
     deleting: Api,
 ) -> None:
@@ -99,6 +108,44 @@ async def test_deleting_the_account_cuts_off_tokens_and_deletes_the_workos_user(
     assert (await deleting.client.post("/v1/auth/native/refresh", json=refresh)).status_code == 401
     await _until(lambda: "user_leaving" in deleting.workos.deleted)
     assert "session_user_leaving" in deleting.workos.revoked
+
+
+async def test_deleting_the_account_deletes_its_workflow_records(
+    deleting: Api,
+    sessions: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """A finished workflow's record names its person by id (ADR 0030); deleting the account
+    deletes those records then, not 30 days later with the purge."""
+    from dbos import DBOS
+
+    headers = await deleting.adult("user_with_workflows")
+    user = await find_identity(sessions, PROVIDER, "user_with_workflows")
+    assert user is not None
+    await workflows.enqueue_calendar_sync(user, "before-deletion")  # finishes at once
+    await asyncio.wait_for(DBOS.get_result_async(f"calendar-{user}-before-deletion"), 10)
+    monkeypatch.setattr(workflows, "LATE_EVERY", 1.5)
+    await workflows.enqueue_late_answer(user, "UTC", "before-deletion")
+    late = f"late-{user}-before-deletion"
+
+    async def asleep() -> bool:
+        (status,) = await DBOS.list_workflows_async(workflow_ids=[late])
+        return status.status == "PENDING"
+
+    await _until_async(asleep)  # started and sleeping: under way when the account goes
+    theirs = {w.workflow_id for w in await DBOS.list_workflows_async(user=str(user))}
+    assert theirs == {f"calendar-{user}-before-deletion", f"late-{user}-before-deletion"}
+
+    assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert await DBOS.list_workflows_async(user=str(user)) == []
+    await _until(lambda: "user_with_workflows" in deleting.workos.deleted)  # not one of theirs
+    # The cancelled sleeper wakes with its record gone: it stops, quietly (DBOS logs to
+    # stderr, not through logging's root).
+    capfd.readouterr()
+    await asyncio.sleep(2.5)
+    said = capfd.readouterr().err
+    assert "Traceback" not in said and "WARNING" not in said and "ERROR" not in said, said
 
 
 async def test_a_workos_outage_is_retried_until_it_passes_and_alerts_once(
