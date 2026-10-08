@@ -19,7 +19,7 @@ export PA_SAKHA_LOCAL_ROOT_KEY PA_SAKHA_COOKIE_SECRET
 web=http://localhost:8080
 fail() { echo "FAIL: $*" >&2; "${compose[@]}" logs --tail 50 >&2; exit 1; }
 for _ in $(seq 1 180); do  # migrations, then the API's health check, then the web proxy
-  curl -fsS -o /dev/null "$web/" && break
+  curl -fs -o /dev/null "$web/" && break  # quiet: the first tries fail until the proxy is up
   sleep 1
 done
 
