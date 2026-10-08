@@ -15,7 +15,8 @@ holds no content.
 
 `python -m pa_sakha_core.ops levels [--hours 24] [--check]` prints three service levels
 (migration 0046): chat messages answered in their own turn, captures sorted within five
-minutes, morning and evening rituals made within fifteen minutes of their hour; each against
+minutes, morning and evening rituals due that were made within fifteen minutes of their hour
+(one never made is missed); each against
 its target, and `--check` exits 1 when one is below it. Counts only, across everyone.
 """
 
@@ -167,7 +168,7 @@ def level_lines(found: list[Level], hours: int) -> list[str]:
     said = {
         "turn": "chat messages answered in their own turn",
         "capture": "captures sorted within five minutes",
-        "ritual": "rituals made within fifteen minutes of their hour",
+        "ritual": "rituals due made within fifteen minutes of their hour",
     }
     out = [f"Service levels, last {hours} hours"]
     for level in found:

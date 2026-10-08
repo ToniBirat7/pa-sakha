@@ -117,7 +117,7 @@ async def test_deleting_the_account_deletes_its_workflow_records(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     """A finished workflow's record names its person by id (ADR 0030); deleting the account
-    deletes those records then, not 30 days later with the purge."""
+    deletes those records then, not 30 days later with the purge, and cancels what runs."""
     from dbos import DBOS
 
     headers = await deleting.adult("user_with_workflows")
@@ -138,7 +138,10 @@ async def test_deleting_the_account_deletes_its_workflow_records(
     assert theirs == {f"calendar-{user}-before-deletion", f"late-{user}-before-deletion"}
 
     assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
-    assert await DBOS.list_workflows_async(user=str(user)) == []
+    # The finished sync's record is gone; the sleeper, running when the account went, is
+    # cancelled and its record left to the 30-day purge.
+    left = await DBOS.list_workflows_async(user=str(user))
+    assert [(w.workflow_id, w.status) for w in left] == [(late, "CANCELLED")]
     await _until(lambda: "user_with_workflows" in deleting.workos.deleted)  # not one of theirs
     # The cancelled sleeper wakes with its record gone: it stops, quietly (DBOS logs to
     # stderr, not through logging's root).

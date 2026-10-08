@@ -64,6 +64,7 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
   A change to the steps of an existing workflow must go behind a named patch.
 - Workflow records no longer outlive the person by 30 days (problem 8): a workflow about one person is recorded as theirs (the engine's `authenticated_user`, a user id only), and deleting the account cancels what is still to run and deletes the records of all that stopped (2026-10-08).
   One running at that very moment is cancelled at its next step and its record goes with the 30-day purge.
+  So do the sweeps' own records, whose step outputs list the user ids they queued: the person's id is gone from them only after 30 days, as from backups.
 - A turn cut short is finished (migration 0028): every five minutes a sweep finds the messages that got no reply after five minutes, through a lookup that returns ids and a time zone and no content, and a workflow keyed by the message id answers each as a late reply, the way a message held for a busy model is answered.
   A message older than an hour, or one that came with forwarded content (never stored), gets a plain "I did not get to answer this message. Please send it again."
   This is not the decision's "a turn runs as a workflow": the normal path is unchanged, and only the turn that died is run again.

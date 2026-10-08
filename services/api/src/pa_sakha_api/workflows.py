@@ -711,18 +711,22 @@ _UNDER_WAY = ("ENQUEUED", "PENDING", "DELAYED")
 
 async def forget_workflows(user_id: UUID) -> int:
     """At account deletion: the person's workflows that are still to run are cancelled, and
-    the records of all that have stopped are deleted, so their user id leaves schema `dbos`
-    with the account rather than `WORKFLOWS_KEPT` later. One running at that moment is
-    cancelled at its next step and its record goes with the 30-day purge. Returns how many
-    records were deleted."""
+    the records of those that had stopped or not started are deleted, so their own workflow
+    records leave schema `dbos` with the account rather than `WORKFLOWS_KEPT` later. One
+    running at that moment is cancelled at its next step and its record is left to the
+    purge: deleting it under a step that is still working makes DBOS fail to write the
+    step's result. Not reached here, and left to the purge too: the sweeps' own records,
+    whose step outputs list the user ids they queued. Returns how many records went."""
     theirs = str(user_id)
     mine = await DBOS.list_workflows_async(user=theirs, load_input=False, load_output=False)
     under_way = [w.workflow_id for w in mine if w.status in _UNDER_WAY]
     if under_way:
         await DBOS.cancel_workflows_async(under_way)
-    # Read again: one may have started between the list and the cancel.
+    # Cancelling marks a running one as cancelled at once; it was running if either list
+    # saw it so (one may have started between the two).
     after = await DBOS.list_workflows_async(user=theirs, load_input=False, load_output=False)
-    stopped = [w.workflow_id for w in after if w.status != "PENDING"]
+    running = {w.workflow_id for w in [*mine, *after] if w.status == "PENDING"}
+    stopped = [w.workflow_id for w in after if w.workflow_id not in running]
     if stopped:
         await DBOS.delete_workflows_async(stopped)
     return len(stopped)

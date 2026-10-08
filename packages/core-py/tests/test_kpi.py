@@ -292,7 +292,17 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
 
     later = datetime(2026, 12, 1, 12, tzinfo=UTC)
     at = datetime(2026, 12, 1, 3, tzinfo=UTC)
+    # The module's other people have rituals on too: what this test adds is read as a change.
+    async with db.reporting.connect() as connection:
+        before = {f.name: (f.met, f.total) for f in await ops.levels(connection, 24, later)}
     user = await _user(db, keyring, "Asia/Kathmandu", at - timedelta(days=30))
+    await _user(db, keyring, "Asia/Kathmandu", at - timedelta(days=30))  # no ritual made
+    joined = await _user(db, keyring, "Asia/Kathmandu", at - timedelta(days=30))
+    async with db.owner.begin() as connection:  # onboarded after both slots: neither counts
+        await connection.execute(
+            text("UPDATE user_settings SET onboarded_at = :t WHERE user_id = :u"),
+            {"t": datetime(2026, 12, 1, 5, tzinfo=UTC), "u": joined},
+        )
 
     async def said(role: str, when: datetime, kind: str = "chat") -> None:
         await _insert(db, "messages", id=uuid7(), user_id=user, role=role, kind=kind,
@@ -306,20 +316,23 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     await said("user", at + timedelta(hours=3))  # answered
     await said("assistant", at + timedelta(hours=3))
 
-    async def captured(source: str, sorted_after: timedelta | None) -> None:
+    async def captured(source: str, sorted_after: timedelta | None, status: str = "done") -> None:
         event = uuid7()
         await _insert(db, "events", id=event, user_id=user, occurred_at=at, source=source,
                       trust="user_direct", content=b"sealed")  # fmt: skip
         if sorted_after is not None:
-            await _insert(db, "extractions", event_id=event, user_id=user, status="done",
+            await _insert(db, "extractions", event_id=event, user_id=user, status=status,
                           finished_at=at + sorted_after)  # fmt: skip
 
     await captured("desktop", timedelta(minutes=1))
     await captured("app", timedelta(minutes=20))
-    await captured("android", None)
+    await captured("android", timedelta(minutes=1), "held")  # every model busy: not sorted
+    await captured("pilot:user", None)  # stored, never owed a sorting: not counted
     await captured("chat", None)  # a chat message is read later on purpose: not counted
 
-    # 07:30 in Kathmandu is 01:45 UTC; 21:00 the evening before is 15:15 UTC.
+    # Due in the window, for each person: the evening of the 30th (21:00 in Kathmandu is
+    # 15:15 UTC) and the morning of the 1st (07:30 is 01:45 UTC). The first person's morning
+    # came on time and the evening 45 minutes late; the second person got neither.
     morning = datetime(2026, 12, 1, 1, 50, tzinfo=UTC)
     await _ritual(db, user, "morning", date(2026, 12, 1), morning, None)
     await _ritual(db, user, "evening", date(2026, 11, 30), datetime(2026, 11, 30, 16, tzinfo=UTC),
@@ -327,18 +340,17 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
 
     async with db.reporting.connect() as connection:
         found = await ops.levels(connection, 24, later)
-    assert [(f.name, f.met, f.total) for f in found] == [
-        ("turn", 2, 4),
-        ("capture", 1, 3),
-        ("ritual", 1, 2),
-    ]
+    added = [(f.name, f.met - before[f.name][0], f.total - before[f.name][1]) for f in found]
+    assert added == [("turn", 2, 4), ("capture", 1, 3), ("ritual", 1, 4)]
     async with db.sessions() as app:  # the API's hourly watch runs as the app role
         assert await ops.levels(app, 24, later) == found
-    assert not any(f.below for f in found)  # too few cases to judge
+    mine = [ops.Level(name, met, total) for name, met, total in added]
+    assert not any(f.below for f in mine)  # too few cases to judge
     monkeypatch.setattr(ops, "JUDGED_FROM", 2)
-    assert [f.name for f in found if f.below] == ["turn", "capture", "ritual"]
-    shown = "\n".join(ops.level_lines(found, 24))
+    assert [f.name for f in mine if f.below] == ["turn", "capture", "ritual"]
+    shown = "\n".join(ops.level_lines(mine, 24))
     assert "turn: 2 of 4 chat messages answered in their own turn (50.0%, target 99%)" in shown
+    assert "ritual: 1 of 4 rituals due made within fifteen minutes of their hour" in shown
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError, match="permission denied"):
             await connection.execute(text("SELECT status FROM extractions LIMIT 1"))
