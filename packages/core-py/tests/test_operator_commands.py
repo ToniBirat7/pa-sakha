@@ -14,6 +14,7 @@ import pytest
 COMMANDS = {
     "ops": (["pa_sakha_core.ops", "health", "--check"], "Key slots"),
     "ops prompts": (["pa_sakha_core.ops", "prompts"], "Prompts that model calls ran under"),
+    "ops levels": (["pa_sakha_core.ops", "levels"], "Service levels, last 24 hours"),
     # Counting only: without --apply nothing changes and no key is needed.
     "revert": (["pa_sakha_core.memory.revert", "--prompt", "0" * 16], "would send back 0 facts"),
     "kpi": (["pa_sakha_core.kpi", "--weeks", "1"], ""),

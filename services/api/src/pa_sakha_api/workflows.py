@@ -55,7 +55,7 @@ from pa_sakha_core.memory.areas import label_areas, label_backlog
 from pa_sakha_core.memory.pages import compile_pages
 from pa_sakha_core.memory.retrieve import store_index
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
-from pa_sakha_core.ops import alerts, health
+from pa_sakha_core.ops import alerts, health, level_lines, levels
 from pa_sakha_core.reading import READ_TIER, read_picture, unread_pictures
 from pa_sakha_core.rituals import (
     DueReminder,
@@ -604,11 +604,24 @@ async def check_providers() -> int:
     return len(found)
 
 
+@DBOS.step()
+async def check_levels() -> int:
+    async with _get().sessions() as db:
+        found = await levels(db)
+    below = [level for level in found if level.below]
+    for line in level_lines(below, 24)[1:]:  # counts only, never a user
+        log.warning("service level: %s", line.strip())
+    return len(below)
+
+
 @DBOS.workflow()
 async def provider_watch(scheduled_at: datetime, context: object) -> None:
-    """Hourly: the `python -m pa_sakha_core.ops health --check` alerts, as log warnings."""
+    """Hourly: the `python -m pa_sakha_core.ops health --check` and `levels --check` alerts,
+    as log warnings."""
     del scheduled_at, context
     await check_providers()
+    if await DBOS.patch_async("service-levels"):
+        await check_levels()
 
 
 @DBOS.step()

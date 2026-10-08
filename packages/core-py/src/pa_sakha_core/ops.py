@@ -12,6 +12,11 @@ prompt hash that model calls ran under in the window, when it was first seen at 
 calls and people in the window: after a bad deploy, the new hash is the writer to send back
 (`memory.revert`, docs/architecture/after-a-bad-model-deploy.md). From `model_calls`, which
 holds no content.
+
+`python -m pa_sakha_core.ops levels [--hours 24] [--check]` prints three service levels
+(migration 0046): chat messages answered in their own turn, captures sorted within five
+minutes, morning and evening rituals made within fifteen minutes of their hour; each against
+its target, and `--check` exits 1 when one is below it. Counts only, across everyone.
 """
 
 import argparse
@@ -124,6 +129,57 @@ def prompt_lines(uses: list[PromptUse], hours: int) -> list[str]:
     return out
 
 
+# Proposed targets, until the founder sets them (Q-56). A level is judged only on enough cases:
+# below that, one slow turn would read as an outage.
+TARGETS = {"turn": 0.99, "capture": 0.95, "ritual": 0.99}
+JUDGED_FROM = 20
+SETTLE = timedelta(minutes=5)  # the newest cases may still be on their way
+
+
+@dataclass(frozen=True)
+class Level:
+    name: str
+    met: int
+    total: int
+
+    @property
+    def share(self) -> float | None:
+        return self.met / self.total if self.total else None
+
+    @property
+    def below(self) -> bool:
+        share = self.share
+        return self.total >= JUDGED_FROM and share is not None and share < TARGETS[self.name]
+
+
+async def levels(
+    db: AsyncConnection | AsyncSession, hours: int = 24, now: datetime | None = None
+) -> list[Level]:
+    until = (now or datetime.now(UTC)) - SETTLE
+    rows = await db.execute(
+        text("SELECT level, met, total FROM service_levels(:since, :until)"),
+        {"since": until - timedelta(hours=hours), "until": until},
+    )
+    return [Level(r.level, r.met, r.total) for r in rows]
+
+
+def level_lines(found: list[Level], hours: int) -> list[str]:
+    said = {
+        "turn": "chat messages answered in their own turn",
+        "capture": "captures sorted within five minutes",
+        "ritual": "rituals made within fifteen minutes of their hour",
+    }
+    out = [f"Service levels, last {hours} hours"]
+    for level in found:
+        share = f"{level.share:.1%}" if level.share is not None else "-"
+        flag = "  BELOW TARGET" if level.below else ""
+        out.append(
+            f"  {level.name}: {level.met} of {level.total} {said[level.name]} ({share}, "
+            f"target {TARGETS[level.name]:.0%}){flag}"
+        )
+    return out
+
+
 def caps(registry: Registry) -> dict[str, tuple[int | None, int | None]]:
     """ "provider:model": (requests a day, tokens a day), where the registry knows them."""
     return {
@@ -218,6 +274,17 @@ async def _prompts(hours: int) -> int:
     return 0
 
 
+async def _levels(hours: int, check: bool) -> int:
+    engine = reporting_engine(Settings())
+    try:
+        async with engine.connect() as db:
+            found = await levels(db, hours)
+    finally:
+        await engine.dispose()
+    print("\n".join(level_lines(found, hours)))
+    return 1 if check and any(level.below for level in found) else 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_core.ops")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -226,7 +293,12 @@ def main() -> None:
     report.add_argument("--check", action="store_true", help="exit 1 when something needs a look")
     named = commands.add_parser("prompts", help="registry versions and prompt hashes in use")
     named.add_argument("--hours", type=int, default=48)
+    service = commands.add_parser("levels", help="three service levels against their targets")
+    service.add_argument("--hours", type=int, default=24)
+    service.add_argument("--check", action="store_true", help="exit 1 when one is below target")
     args = parser.parse_args()
+    if args.command == "levels":
+        sys.exit(asyncio.run(_levels(args.hours, args.check)))
     if args.command == "prompts":
         sys.exit(asyncio.run(_prompts(args.hours)))
     sys.exit(asyncio.run(_main(args.hours, args.check)))

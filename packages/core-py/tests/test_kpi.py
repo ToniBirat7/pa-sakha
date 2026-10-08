@@ -281,3 +281,64 @@ async def test_ops_prompts_names_the_hash_a_deploy_brought_in(db: Db, keyring: K
     assert uses[1].first_seen == NOW - timedelta(days=20)
     shown = "\n".join(prompt_lines(uses, 48))
     assert "plan_probe registry 5 prompt newhash: first seen 2026-09-28 09:00 UTC, 2 calls" in shown
+
+
+async def test_three_service_levels_counted_without_a_user_in_sight(
+    db: Db, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Report 19 row 20: a turn answered in its turn, a capture sorted in five minutes, a
+    ritual made in fifteen; counts only, from a function the reporting role may call."""
+    from pa_sakha_core import ops
+
+    later = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    at = datetime(2026, 12, 1, 3, tzinfo=UTC)
+    user = await _user(db, keyring, "Asia/Kathmandu", at - timedelta(days=30))
+
+    async def said(role: str, when: datetime, kind: str = "chat") -> None:
+        await _insert(db, "messages", id=uuid7(), user_id=user, role=role, kind=kind,
+                      created_at=when, content=b"sealed")  # fmt: skip
+
+    await said("user", at)  # answered
+    await said("assistant", at)
+    await said("user", at + timedelta(hours=1))  # "I will answer later"
+    await said("assistant", at + timedelta(hours=1), "held")
+    await said("user", at + timedelta(hours=2))  # nothing came before the next message
+    await said("user", at + timedelta(hours=3))  # answered
+    await said("assistant", at + timedelta(hours=3))
+
+    async def captured(source: str, sorted_after: timedelta | None) -> None:
+        event = uuid7()
+        await _insert(db, "events", id=event, user_id=user, occurred_at=at, source=source,
+                      trust="user_direct", content=b"sealed")  # fmt: skip
+        if sorted_after is not None:
+            await _insert(db, "extractions", event_id=event, user_id=user, status="done",
+                          finished_at=at + sorted_after)  # fmt: skip
+
+    await captured("desktop", timedelta(minutes=1))
+    await captured("app", timedelta(minutes=20))
+    await captured("android", None)
+    await captured("chat", None)  # a chat message is read later on purpose: not counted
+
+    # 07:30 in Kathmandu is 01:45 UTC; 21:00 the evening before is 15:15 UTC.
+    morning = datetime(2026, 12, 1, 1, 50, tzinfo=UTC)
+    await _ritual(db, user, "morning", date(2026, 12, 1), morning, None)
+    await _ritual(db, user, "evening", date(2026, 11, 30), datetime(2026, 11, 30, 16, tzinfo=UTC),
+                  None)  # fmt: skip
+
+    async with db.reporting.connect() as connection:
+        found = await ops.levels(connection, 24, later)
+    assert [(f.name, f.met, f.total) for f in found] == [
+        ("turn", 2, 4),
+        ("capture", 1, 3),
+        ("ritual", 1, 2),
+    ]
+    async with db.sessions() as app:  # the API's hourly watch runs as the app role
+        assert await ops.levels(app, 24, later) == found
+    assert not any(f.below for f in found)  # too few cases to judge
+    monkeypatch.setattr(ops, "JUDGED_FROM", 2)
+    assert [f.name for f in found if f.below] == ["turn", "capture", "ritual"]
+    shown = "\n".join(ops.level_lines(found, 24))
+    assert "turn: 2 of 4 chat messages answered in their own turn (50.0%, target 99%)" in shown
+    async with db.reporting.connect() as connection:
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            await connection.execute(text("SELECT status FROM extractions LIMIT 1"))
