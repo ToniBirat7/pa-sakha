@@ -42,6 +42,10 @@ class Tool[ArgsT: BaseModel]:
     # Why this call cannot work, if it cannot; asked before the call runs or waits, since a
     # card that fails once approved helps nobody.
     check: Callable[[ArgsT], Awaitable[str | None]] | None = field(default=None, compare=False)
+    # Why this one call waits for the person although its tier would let it run: a confirm of
+    # a health, money or highly sensitive fact, whose sensitivity only the sealed fact knows
+    # (A-64). The reason is said on the card.
+    hold: Callable[[ArgsT], Awaitable[str | None]] | None = field(default=None, compare=False)
 
     @property
     def schema_hash(self) -> str:

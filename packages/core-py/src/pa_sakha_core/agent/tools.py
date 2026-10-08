@@ -471,6 +471,18 @@ def user_tools(
             await confirm(db, keyring, user_id, args.fact_id)
         return "Confirmed."
 
+    async def kept_by_tap(args: ConfirmFact) -> str | None:
+        async with user_session(sessions, user_id) as db:
+            fact = await db.get(Fact, args.fact_id)
+            if fact is None:
+                return None
+            content = await Sealer(db, keyring, user_id).open(
+                FactContent, "facts", fact.id, fact.content
+            )
+        if content.sensitivity == "high" or content.domain in ("health", "money"):
+            return "a health, money or private fact is kept when you tap it"
+        return None
+
     async def forget_fact(args: ForgetFact) -> str:
         async with user_session(sessions, user_id) as db:
             gone = await forget(db, user_id, args.fact_id)
@@ -543,7 +555,8 @@ def user_tools(
              "write_own", frozenset({"user_data"}), RememberFact, remember_fact,
              check=fact_holds),
         Tool("confirm_fact", "Mark an unconfirmed fact right, only after the user says it is.",
-             "write_own", frozenset({"user_data"}), ConfirmFact, confirm_fact),
+             "write_own", frozenset({"user_data"}), ConfirmFact, confirm_fact,
+             hold=kept_by_tap),
         Tool("forget_fact", "Delete one remembered fact.", "sensitive",
              frozenset({"user_data"}), ForgetFact, forget_fact),
         Tool("what_sakha_sees", "What Sakha can and cannot see of the user's life: what is "

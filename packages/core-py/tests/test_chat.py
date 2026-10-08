@@ -1105,6 +1105,39 @@ async def test_an_unconfirmed_fact_is_flagged_and_confirmed_when_the_user_says_s
     assert (row.status, row.trust) == ("active", "user_confirmed")
 
 
+async def test_a_health_fact_said_to_be_right_waits_for_a_tap(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A-64: in chat as on the memory page, a health fact is not kept on the model's word."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    fact = FactContent(subject="Aama", predicate="health", value="knee problem",
+                       domain="health", sensitivity="high")  # fmt: skip
+    async with user_session(sessions, user) as db:
+        pending = await remember(
+            db, keyring, user,
+            Candidate(kind="biographical", content=fact, trust="inferred", confidence=0.95),
+            actor="extractor",
+        )  # fmt: skip
+    assert pending.fact_id is not None
+
+    def confirm(prompt: str, results: list[str]) -> tuple[list[Any], dict[str, Any]]:
+        if not results:
+            (fact_id,) = re.findall(r"\[(r\d+)\] \(unconfirmed\)", prompt)
+            return [("confirm_fact", {"fact_id": fact_id})], {}
+        return [], {"reply": "I will keep it once you tap."}
+
+    result = await take_turn(_runtime(sessions, Script(confirm)), sessions, keyring, user,
+                             "Yes, Aama's knee problem is right", KTM, now=NOW)  # fmt: skip
+    assert len(result.approvals) == 1
+    async with user_session(sessions, user) as db:
+        assert (await db.get_one(Fact, pending.fact_id)).status == "pending"
+        card = await db.get_one(Approval, result.approvals[0])
+    assert (card.tool, card.reason) == (
+        "confirm_fact",
+        "a health, money or private fact is kept when you tap it",
+    )
+
+
 def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
     from pa_sakha_core.chat import CHAT_ITEMS, CHAT_NOTES, chat_items
 

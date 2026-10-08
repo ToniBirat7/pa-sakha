@@ -91,6 +91,12 @@ class Guard:
             return await self._finish(call, Decision("deny", "invalid arguments"), "denied", None)
         if tool.check is not None and (why := await tool.check(parsed)) is not None:
             return await self._finish(call, Decision("deny", why), "denied", None)
+        if (
+            decision.verdict == "allow"
+            and tool.hold is not None
+            and (why := await tool.hold(parsed)) is not None
+        ):
+            decision = Decision("approve", why, decision.tainted)
         if tool.tier not in ("read", "ask"):
             self.session = dataclasses.replace(
                 self.session, side_effects=self.session.side_effects + 1
