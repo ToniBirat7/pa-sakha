@@ -52,6 +52,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Read with gpt-oss alone in the fast tier: it answered 48 of 48 dumps and 16 of 16 follow-ups (1 and 0 before), facts 1.00 precision and 1.00 recall, goals 1.00, items 0.91 and 0.92, but follow-ups weak (precision 0.64, update recall 0.75). On the app's route it stands after Qwen, where its 400 used to hand each request to Cerebras at five a minute, so answering with every fact right is the better fallback.
     The plans run that followed got 3 of 30 plans from it: the dumps had spent Groq's 200,000 tokens a day for that model, and the other 27 fell back to the plan by dates. The plans reading is owed before the branch merges; gpt-oss-20b (the decider's second) keeps the output tool until it has a trial of its own.
 
+### Where to resume (after the 12:45 reset on 2026-10-09)
+
+- First, before anything else spends the Gemini quota: one trajectories trial of `a64/sensitive-confirm-card` (rebased on main, from a worktree); merge if nothing drops beyond the interval.
+- Then the plans reading of `x11b/gptoss-native` with gpt-oss alone in the fast tier (`pa_sakha_evals.plans --system model`, a registry copy outside the repo), on a day Groq's 200,000 tokens for that model are unspent; merge if the plans keep the hard constraints and come from the model.
+- Not built, on purpose: the candor check in code for a date or amount that differs from a stored fact. A different number or date about the same person is often a new task, not a contradiction, and acting on a false premise has not shown up in recent trials; it waits for pooled trials (report 23).
+- `x11/native-extraction` failed its bar and is kept only for reference.
+
 ## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
 
 ### What was owed to the quota
