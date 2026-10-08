@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { acceleratorFrom, fileName, keptNote, viewFor } from './native'
+import {
+  acceleratorFrom,
+  answeredNote,
+  cardKey,
+  fileName,
+  keptNote,
+  keysLine,
+  viewFor,
+} from './native'
 
 const status = (signed_in: boolean, adult: boolean) => ({
   signed_in,
@@ -58,5 +66,35 @@ describe('a dropped file', () => {
     const photo = keptNote({ ...stored, status: 'no_text', queued: false }, 'Bill.JPG')
     expect(photo).toBe('Kept. Sakha reads a picture a little later.')
     expect(keptNote({ ...stored, status: 'failed', queued: false })).toMatch(/could not read/)
+  })
+})
+
+describe('a question card in the pill', () => {
+  it('takes 1 to 4 for the answers it has, o for other words and Enter to send', () => {
+    expect(cardKey('1', 3)).toEqual({ pick: 0 })
+    expect(cardKey('3', 3)).toEqual({ pick: 2 })
+    expect(cardKey('4', 3)).toBeNull()
+    expect(cardKey('5', 4)).toBeNull()
+    expect(cardKey('o', 2)).toBe('other')
+    expect(cardKey('Enter', 2)).toBe('send')
+    expect(cardKey('x', 2)).toBeNull()
+    expect(keysLine(2)).toMatch(/^1 or 2 to pick/)
+    expect(keysLine(4)).toMatch(/^1 to 4 to pick/)
+  })
+  it('says where the reply is, and that a tap on the evening card keeps the facts', () => {
+    const asked = {
+      id: '1',
+      header: 'Which bank',
+      question: 'Which bank?',
+      options: ['NIC Asia', 'Nabil'],
+      multi: false,
+      tainted: false,
+      ritual: false,
+    }
+    expect(answeredNote(asked, null, false)).toBe("Answered. Sakha's reply is in chat.")
+    expect(answeredNote(asked, null, true)).toMatch(/^Skipped/)
+    const evening = { ...asked, ritual: true, multi: true }
+    expect(answeredNote(evening, null, false)).toBe('Kept as true.')
+    expect(answeredNote(evening, 'Dai is Kartik 5', false)).toMatch(/in chat/)
   })
 })

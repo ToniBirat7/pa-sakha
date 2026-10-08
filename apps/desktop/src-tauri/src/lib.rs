@@ -27,7 +27,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Mutex, Notify};
 
-use api::{Api, ApiError, Dump, Stored, document_type};
+use api::{Api, ApiError, Dump, Question, Stored, document_type};
 use outbox::{KEY_BYTES, Kept, Outbox};
 use settings::{DEFAULT_HOTKEY, Settings, parse_hotkey};
 
@@ -37,6 +37,9 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024; // the API's limit (ADR 0025)
 const LOOK_AGAIN: Duration = Duration::from_secs(60); // for Sakha, while something is kept
 const KEPT: &str = "Kept on this computer. Sakha gets it when it can be reached.";
+/// The pill's width, and the most it grows to for a question card.
+const PILL_WIDTH: f64 = 560.0;
+const PILL_HEIGHTS: (f64, f64) = (128.0, 560.0);
 
 fn api_url() -> &'static str {
     option_env!("PA_SAKHA_API_URL").unwrap_or("http://127.0.0.1:8000")
@@ -487,6 +490,76 @@ async fn upload(path: String, mine: bool, state: State<'_, AppState>) -> Result<
     }
 }
 
+/// One call with the access token, and once more with a fresh one when it had expired
+/// while the pill was idle. A refused token means the call was not taken, so it is safe again.
+async fn authorized<T, F, Fut>(state: &AppState, call: F) -> Result<T, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T, ApiError>>,
+{
+    let token = {
+        let mut session = state.session.lock().await;
+        access(state, &mut session).await.map_err(message)?
+    };
+    match call(token.clone()).await {
+        Err(ApiError::Unauthorized) => {
+            let token = {
+                let mut session = state.session.lock().await;
+                if session.access.as_deref() == Some(token.as_str()) {
+                    session.access = None; // unless someone else already got a new one
+                }
+                access(state, &mut session).await.map_err(message)?
+            };
+            call(token).await.map_err(message)
+        }
+        other => other.map_err(message),
+    }
+}
+
+/// The questions waiting for the person (C1): the pill shows the first.
+#[tauri::command]
+async fn questions(state: State<'_, AppState>) -> Result<Vec<Question>, String> {
+    let api = &state.api;
+    authorized(&state, |token| async move { api.questions(&token).await }).await
+}
+
+#[tauri::command]
+async fn answer(
+    id: String,
+    chosen: Vec<String>,
+    other: Option<String>,
+    skip: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let zone = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    authorized(&state, |token| {
+        let (id, chosen, other, zone) = (&id, &chosen, other.as_deref(), &zone);
+        let api = &state.api;
+        async move { api.answer(&token, id, chosen, other, skip, zone).await }
+    })
+    .await
+}
+
+/// "Not now" on a question: when it comes back.
+#[tauri::command]
+async fn put_off(id: String, state: State<'_, AppState>) -> Result<String, String> {
+    authorized(&state, |token| {
+        let (api, id) = (&state.api, &id);
+        async move { api.later(&token, id).await }
+    })
+    .await
+}
+
+/// The pill's height follows what it shows: a question card needs more than the capture box.
+#[tauri::command]
+fn fit(height: f64, app: AppHandle) {
+    if let Some(window) = app.get_webview_window(PILL) {
+        let (low, high) = PILL_HEIGHTS;
+        let size = tauri::LogicalSize::new(PILL_WIDTH, height.clamp(low, high));
+        let _ = window.set_size(size);
+    }
+}
+
 #[tauri::command]
 async fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     {
@@ -637,6 +710,10 @@ pub fn run() {
             confirm_adult,
             capture,
             upload,
+            questions,
+            answer,
+            put_off,
+            fit,
             sign_out,
             hide
         ])

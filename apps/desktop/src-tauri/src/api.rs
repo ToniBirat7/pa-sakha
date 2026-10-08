@@ -71,6 +71,30 @@ pub fn document_type(name: &str) -> Option<&'static str> {
     }
 }
 
+/// A question Sakha asked instead of guessing (ADR 0028), as the inbox gives it: one put off
+/// with "Not now" is left out until it comes back.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Question {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    pub options: Vec<String>,
+    pub multi: bool,
+    pub tainted: bool,
+    #[serde(default)]
+    pub ritual: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Inbox {
+    questions: Vec<Question>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PutOff {
+    until: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct Authorized {
     url: String,
@@ -86,6 +110,9 @@ struct Me {
 const REQUEST_LIMIT: Duration = Duration::from_secs(20);
 const UPLOAD_LIMIT: Duration = Duration::from_secs(180);
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+/// An answer is the person's next message, so its reply is a turn (up to 180 s,
+/// `chat.TURN_DEADLINE`); the evening's card of facts starts none and comes back at once.
+const ANSWER_LIMIT: Duration = Duration::from_secs(200);
 
 pub struct Api {
     base: String,
@@ -188,6 +215,14 @@ impl Api {
         Ok(Self::json::<Me>(response).await?.adult_confirmed)
     }
 
+    fn done(response: reqwest::Response) -> Result<(), ApiError> {
+        match response.status().as_u16() {
+            200..=299 => Ok(()),
+            401 => Err(ApiError::Unauthorized),
+            code => Err(ApiError::Status(code)),
+        }
+    }
+
     pub async fn confirm_adult(&self, access: &str) -> Result<(), ApiError> {
         let response = self
             .http
@@ -195,11 +230,56 @@ impl Api {
             .bearer_auth(access)
             .send()
             .await?;
-        match response.status().as_u16() {
-            200..=299 => Ok(()),
-            401 => Err(ApiError::Unauthorized),
-            code => Err(ApiError::Status(code)),
-        }
+        Self::done(response)
+    }
+
+    pub async fn questions(&self, access: &str) -> Result<Vec<Question>, ApiError> {
+        let response = self
+            .http
+            .get(self.url("/v1/inbox"))
+            .bearer_auth(access)
+            .send()
+            .await?;
+        Ok(Self::json::<Inbox>(response).await?.questions)
+    }
+
+    /// Sakha's reply, if the answer starts one, is read in chat: the pill does not wait on it
+    /// beyond the answer being taken.
+    pub async fn answer(
+        &self,
+        access: &str,
+        id: &str,
+        chosen: &[String],
+        other: Option<&str>,
+        skip: bool,
+        timezone: &str,
+    ) -> Result<(), ApiError> {
+        let body = serde_json::json!({
+            "answers": [{ "id": id, "chosen": chosen, "other": other, "skip": skip }],
+            "timezone": timezone,
+        });
+        let response = self
+            .http
+            .post(self.url("/v1/questions/answers"))
+            .timeout(ANSWER_LIMIT)
+            .bearer_auth(access)
+            .json(&body)
+            .send()
+            .await?;
+        Self::done(response)
+    }
+
+    /// "Not now" (A-60): the question leaves the inbox until the returned time.
+    pub async fn later(&self, access: &str, id: &str) -> Result<String, ApiError> {
+        let body = serde_json::json!({ "kind": "question", "id": id });
+        let response = self
+            .http
+            .post(self.url("/v1/inbox/later"))
+            .bearer_auth(access)
+            .json(&body)
+            .send()
+            .await?;
+        Ok(Self::json::<PutOff>(response).await?.until)
     }
 
     /// `id` is made by the caller for this capture; the same id sent again is the same capture.

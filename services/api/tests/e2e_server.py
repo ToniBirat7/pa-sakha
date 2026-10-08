@@ -26,7 +26,7 @@ from urllib.parse import urlencode
 import uvicorn
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
@@ -232,7 +232,9 @@ def rituals_page(sessions: Any, keyring: Keyring, state: Any) -> FastAPI:
         user = await find_identity(sessions, PROVIDER, f"user_{email}")
         assert user is not None
         async with user_session(sessions, user) as db:
-            settings = await db.get_one(UserSettings, user)
+            settings = await db.get(UserSettings, user)
+        if settings is None:  # as in the app: no rituals before the person's settings exist
+            raise HTTPException(409, "no settings yet")
         now = datetime.now(UTC)
         day = now.astimezone(ZoneInfo(settings.timezone)).date()
         await run_ritual(state.runtime, sessions, keyring, user, "evening", day, now)

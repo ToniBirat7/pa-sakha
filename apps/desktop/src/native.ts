@@ -10,6 +10,16 @@ export type Status = {
 }
 export type Dump = { id: string; status: string; message: string }
 export type Stored = { id: string; pages: number; status: string; queued: boolean }
+/** A question waiting for the person (ADR 0028), as Rust reads it from the inbox. */
+export type Question = {
+  id: string
+  header: string
+  question: string
+  options: string[]
+  multi: boolean
+  tainted: boolean
+  ritual: boolean
+}
 
 export type View = 'loading' | 'sign-in' | 'adult' | 'capture'
 
@@ -53,6 +63,30 @@ export function keptNote(stored: Stored, name = ''): string {
   return stored.queued ? 'Kept. Sakha is sorting it.' : 'Kept. Ask about it in chat.'
 }
 
+/** What a key does on a question card (report 18, section 6.2): 1 to 4 pick that answer, o
+ * opens the person's own words, Enter sends. Null leaves the key to the card. */
+export type CardKey = { pick: number } | 'other' | 'send' | null
+
+export function cardKey(key: string, options: number): CardKey {
+  if (/^[1-4]$/.test(key) && Number(key) <= options) return { pick: Number(key) - 1 }
+  if (key === 'o' || key === 'O') return 'other'
+  return key === 'Enter' ? 'send' : null
+}
+
+/** The card's keys, said under it. */
+export function keysLine(options: number): string {
+  const pick = options === 1 ? '1' : options === 2 ? '1 or 2' : `1 to ${options}`
+  return `${pick} to pick, o for your own words, Enter to answer, Esc for not now.`
+}
+
+/** What the pill says once a card is answered. A reply, when the answer starts one, is read in
+ * chat; the evening's card of facts starts none unless the person wrote something. */
+export function answeredNote(question: Question, other: string | null, skip: boolean): string {
+  if (skip) return 'Skipped. Sakha works with what it has.'
+  if (question.ritual && !other) return 'Kept as true.'
+  return "Answered. Sakha's reply is in chat."
+}
+
 export const native = {
   status: () => invoke<Status>('status'),
   setHotkey: (accelerator: string) => invoke<Status>('set_hotkey', { accelerator }),
@@ -61,6 +95,11 @@ export const native = {
   confirmAdult: () => invoke<Status>('confirm_adult'),
   capture: (text: string) => invoke<Dump>('capture', { text }),
   upload: (path: string, mine: boolean) => invoke<Stored>('upload', { path, mine }),
+  questions: () => invoke<Question[]>('questions'),
+  answer: (id: string, chosen: string[], other: string | null, skip: boolean) =>
+    invoke<void>('answer', { id, chosen, other, skip }),
+  putOff: (id: string) => invoke<string>('put_off', { id }),
+  fit: (height: number) => invoke<void>('fit', { height }),
   signOut: () => invoke<Status>('sign_out'),
   hide: () => invoke<void>('hide'),
 }

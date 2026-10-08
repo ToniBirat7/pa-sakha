@@ -56,7 +56,8 @@ Not decided here, and left for the founder ([open questions](../plan/open-questi
 
 Migration 0025, `pa_sakha_core.questions`, the `ask` tier in the policy engine, `GET /v1/questions` and `POST /v1/questions/answers`, the card on the web and Android chat screens, and three clarify scenarios in the trajectories suite.
 Since then: `GET /v1/inbox` and the "Needs you" strip on the web and Android Today screens.
-Not built yet: a consequence line per answer, "ask me later", the desktop pill, and push.
+Since 2026-10-08: a consequence line per answer, "Not now" (A-60), the evening's facts as one card kept with a tap, and the card in the desktop pill (keys 1 to 4, o for other words, Enter to answer, Escape for "Not now").
+Not built yet: push.
 Since 2026-10-05 one kind of question is raised by code and not by a model: the life-area card that comes with the morning plan ([ADR 0029](0029-context-sources-and-coverage-map.md)).
 The language of a reply to a card's answer is read from the answer alone, not from Sakha's own question.
 

@@ -10,6 +10,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@pa-sakha/ts-core": "workspace:*",
     "@pa-sakha/ui": "workspace:*",
     "@tauri-apps/api": "2.12.0",
     "react": "19.3.0",
