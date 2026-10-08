@@ -58,6 +58,10 @@ class Endpoint(BaseModel, frozen=True):
     reports_as: str | None = None  # regex for the names an alias resolves to (jev-latest)
     timeout_s: PositiveInt | None = None  # a request slower than this fails over (free tiers hang)
     images: bool = False  # the model reads a picture sent with the request
+    # A request with no tools of its own asks for a strict JSON answer instead of an output
+    # tool: Groq checks a tool call against its schema itself, and gpt-oss names fields of its
+    # own, so every structured answer came back 400 (Day 13). Requests with tools are unchanged.
+    native_output: bool = False
     zdr: bool
     # The provider may use what it gets to improve its models or show it to human reviewers
     # (free tiers). Such an endpoint serves synthetic eval data only (settings.py).

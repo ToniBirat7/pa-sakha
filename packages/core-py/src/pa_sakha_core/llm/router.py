@@ -1,12 +1,13 @@
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, cast
 
 import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import RunContext
-from pydantic_ai.messages import ModelMessage, ModelResponseStreamEvent
+from pydantic_ai.messages import ModelMessage, ModelResponse, ModelResponseStreamEvent
 from pydantic_ai.models import (
     CompletedStreamedResponse,
     Model,
@@ -188,9 +189,29 @@ def provider_builder(settings: Settings) -> ModelBuilder:
         new = KeyPool(len(keys), wait_s=settings.model_key_wait_s)
         pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", new)
         label = f"{endpoint.provider}:{endpoint.model}"
-        return RotatingModel([one(endpoint, k) for k in keys], pool, label)
+        rotating = RotatingModel([one(endpoint, k) for k in keys], pool, label)
+        return NativeWithoutTools(rotating) if endpoint.native_output else rotating
 
     return build
+
+
+class NativeWithoutTools(WrapperModel):
+    """An endpoint whose structured answers come as strict JSON when the request has no tools
+    of its own (`Endpoint.native_output`). An agent that leaves the mode to the model (a plain
+    output type) gets it here; a request with tools, or streamed, goes through unchanged, since
+    Groq takes no structured output beside tools or a stream."""
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        params = model_request_parameters
+        if params.output_mode == "auto" and params.output_object and not params.function_tools:
+            strict = replace(params.output_object, strict=True)
+            params = replace(params.with_default_output_mode("native"), output_object=strict)
+        return await self.wrapped.request(messages, model_settings, params)
 
 
 log = logging.getLogger(__name__)

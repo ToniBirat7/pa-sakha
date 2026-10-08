@@ -12,6 +12,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
     PartStartEvent,
+    TextPart,
     ToolCallPart,
 )
 from pydantic_ai.models import Model
@@ -31,6 +32,7 @@ from pa_sakha_core.llm.keys import ATTEMPTS, Attempt, KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
 from pa_sakha_core.llm.router import (
     MissingApiKeyError,
+    NativeWithoutTools,
     NoZdrRouteError,
     Router,
     Steady,
@@ -326,3 +328,37 @@ def test_free_models_are_capped_by_tokens_when_spend_stays_zero() -> None:
     assert budget_state(Spent(Decimal(0), 10**9), no_tokens) == "ok"
     with pytest.raises(ValueError, match="both"):
         Budget(soft_usd=Decimal("0.1"), hard_usd=Decimal("0.2"), hard_tokens=5)
+
+
+class Sorted(BaseModel):
+    title: str
+    note: str | None = None
+
+
+async def test_an_endpoint_marked_native_answers_in_strict_json_only_without_tools() -> None:
+    """Day 13: Groq refuses gpt-oss's output tool calls, so a request with no tools of its own
+    asks that endpoint for strict JSON; a request with tools keeps the output tool."""
+    seen: list[AgentInfo] = []
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info)
+        if info.output_tools:
+            name = info.output_tools[0].name
+            return ModelResponse(parts=[ToolCallPart(name, {"title": "Pay rent"})])
+        return ModelResponse(parts=[TextPart(json.dumps({"title": "Pay rent", "note": None}))])
+
+    model = NativeWithoutTools(FunctionModel(answer))
+    plain = Agent(model, output_type=Sorted)
+    assert (await plain.run("pay rent")).output == Sorted(title="Pay rent")
+    params = seen[-1].model_request_parameters
+    assert (params.output_mode, seen[-1].output_tools) == ("native", [])
+    assert params.output_object is not None and params.output_object.strict is True
+
+    with_tools = Agent(model, output_type=Sorted)
+
+    @with_tools.tool_plain
+    def today() -> str:
+        return "Thursday"
+
+    assert (await with_tools.run("pay rent")).output == Sorted(title="Pay rent")
+    assert seen[-1].model_request_parameters.output_mode == "tool"
