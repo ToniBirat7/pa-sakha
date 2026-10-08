@@ -12,15 +12,18 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 from api_harness import Api
+from dbos import DBOS
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
-from pa_sakha_core.connectors.calendar import Vault
+from pa_sakha_api.workflows import enqueue_calendar_sync
+from pa_sakha_core.connectors.calendar import Vault, connect
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Connection
 from pa_sakha_core.db.session import user_session
@@ -167,6 +170,20 @@ async def _channel_token(api: CalendarApi, sessions: Sessions, channel: str) -> 
         )
     assert vault.channel_token
     return vault.channel_token
+
+
+async def test_a_calendar_whose_keys_are_gone_is_not_retried(
+    calendar: CalendarApi, sessions: Sessions
+) -> None:
+    # Sealed under another root key, as an account whose key is shredded: no retry can read
+    # it, and retries would hold a queue worker for twenty seconds each.
+    lost = Keyring(LocalKeyWrapper(os.urandom(32)))
+    user = await create_account(sessions, lost)
+    async with user_session(sessions, user) as db:
+        await connect(db, lost, user, "refresh")
+    await enqueue_calendar_sync(user, "lost")
+    result = DBOS.get_result_async(f"calendar-{user}-lost")
+    assert await asyncio.wait_for(result, 5) == "unreadable"
 
 
 async def test_declining_and_disconnecting(calendar: CalendarApi) -> None:

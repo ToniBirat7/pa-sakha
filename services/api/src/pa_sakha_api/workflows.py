@@ -442,6 +442,8 @@ async def sync_calendar(user_id: str) -> str:
         return await calendar_sync(
             deps.sessions, deps.keyring, deps.google, UUID(user_id), webhook=deps.calendar_webhook
         )
+    except PERMANENT:
+        return "unreadable"  # the account's keys are gone: retrying only holds a worker
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
 
