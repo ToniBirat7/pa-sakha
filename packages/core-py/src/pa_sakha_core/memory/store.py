@@ -192,7 +192,7 @@ def written_by(registry_version: int, instructions: str, *also: str) -> Generato
         _WRITER.reset(token)
 
 
-async def _version(
+async def history(
     sealer: Sealer, session: AsyncSession, fact: Fact, content: FactContent, actor: Actor,
     change: str, reason: str,
 ) -> None:  # fmt: skip
@@ -271,7 +271,7 @@ async def remember(
             old.row.valid_to = candidate.valid_from or now
             old.row.version += 1
             old.row.updated_at = now
-            await _version(
+            await history(
                 sealer, session, old.row, old.content, actor, "supersede", "a newer value"
             )
             return Outcome("superseded", fact_id, "active")
@@ -308,7 +308,7 @@ async def _insert(
     )
     session.add(fact)
     await session.flush()
-    await _version(sealer, session, fact, candidate.content, actor, "add", status)
+    await history(sealer, session, fact, candidate.content, actor, "add", status)
     return fact_id
 
 
@@ -328,7 +328,7 @@ async def _reinforce(
         row.status = status_for(row.trust, combined, existing.content.sensitivity)
     row.version += 1
     row.updated_at = now
-    await _version(sealer, session, row, existing.content, actor, "reinforce", candidate.trust)
+    await history(sealer, session, row, existing.content, actor, "reinforce", candidate.trust)
     return Outcome("reinforced", row.id, row.status)  # pyright: ignore[reportArgumentType]
 
 
@@ -358,10 +358,10 @@ async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_i
         if normalize(rival_content.predicate) == normalize(content.predicate):
             rival.status, rival.superseded_by, rival.valid_to = "superseded", fact.id, now
             rival.version += 1
-            await _version(sealer, session, rival, rival_content, "user", "supersede", "confirmed")
+            await history(sealer, session, rival, rival_content, "user", "supersede", "confirmed")
     fact.status, fact.trust, fact.updated_at = "active", "user_confirmed", now
     fact.version += 1
-    await _version(sealer, session, fact, content, "user", "confirm", "confirmed by the user")
+    await history(sealer, session, fact, content, "user", "confirm", "confirmed by the user")
 
 
 async def correct(
@@ -402,7 +402,7 @@ async def relabel(
     content = content.model_copy(update={"domain": area})
     fact.content = await sealer.seal("facts", fact.id, content)
     fact.version += 1
-    await _version(sealer, session, fact, content, "system", "label", area)
+    await history(sealer, session, fact, content, "system", "label", area)
     return True
 
 

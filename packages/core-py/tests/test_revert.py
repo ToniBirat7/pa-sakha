@@ -1,0 +1,90 @@
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Fact, FactVersion, Trust
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.registry import prompt_hash
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.revert import Reverted, Writer, revert, roster
+from pa_sakha_core.memory.store import confirm, remember, written_by
+
+Sessions = async_sessionmaker[AsyncSession]
+BAD, GOOD = "instructions that went wrong", "instructions that were fine"
+
+
+async def _told(
+    sessions: Sessions, keyring: Keyring, user: UUID, predicate: str, value: str,
+    *, by: str, trust: Trust = "user_direct", confidence: float = 0.95,
+) -> UUID:  # fmt: skip
+    content = FactContent(subject="me", predicate=predicate, value=value)
+    candidate = Candidate(
+        kind="biographical", content=content, trust=trust, confidence=confidence,
+        single_valued=True,
+    )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        with written_by(7 if by == BAD else 6, by):
+            outcome = await remember(db, keyring, user, candidate, actor="extractor")
+    assert outcome.fact_id is not None
+    return outcome.fact_id
+
+
+async def _status(sessions: Sessions, user: UUID) -> dict[UUID, str]:
+    async with user_session(sessions, user) as db:
+        return {f.id: f.status for f in await db.scalars(select(Fact))}
+
+
+async def test_a_bad_writer_s_facts_go_back_to_the_person(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """ADR 0030: what a reverted prompt added waits to be confirmed again; a value it
+    replaced is active again beside it; what the person confirmed since stays theirs."""
+    user = await create_account(sessions, keyring)
+    work = await _told(sessions, keyring, user, "works at", "Nepa Wholesale", by=BAD)
+    pokhara = await _told(sessions, keyring, user, "lives in", "Pokhara", by=GOOD)
+    butwal = await _told(sessions, keyring, user, "lives in", "Butwal", by=BAD)
+    tea = await _told(
+        sessions, keyring, user, "likes", "tea", by=BAD, trust="inferred", confidence=0.5
+    )
+    async with user_session(sessions, user) as db:
+        await confirm(db, keyring, user, tea)
+    before = await _status(sessions, user)
+    assert (before[work], before[pokhara], before[butwal], before[tea]) == (
+        "active", "superseded", "active", "active",
+    )  # fmt: skip
+
+    writer = Writer(prompt=prompt_hash(BAD))
+    assert user in await roster(sessions, writer)
+    assert await roster(sessions, Writer(prompt=prompt_hash("never used"))) == []
+    counted = await revert(sessions, None, user, writer)
+    assert counted == Reverted(sent_back=2, restored=1, kept=1)
+    assert await _status(sessions, user) == before  # counting changes nothing
+
+    assert await revert(sessions, keyring, user, writer) == counted
+    after = await _status(sessions, user)
+    assert (after[work], after[pokhara], after[butwal], after[tea]) == (
+        "pending", "active", "conflict", "active",
+    )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        changes = await db.scalars(
+            select(FactVersion.change)
+            .where(FactVersion.fact_id == butwal)
+            .order_by(FactVersion.version)
+        )
+        assert list(changes) == ["add", "revert"]
+        assert (await db.get_one(Fact, pokhara)).superseded_by is None
+    again = await revert(sessions, keyring, user, writer)
+    assert again == Reverted(sent_back=0, restored=0, kept=1)  # nothing live is left to send
+
+
+async def test_a_writer_names_a_version_or_a_prompt(sessions: Sessions, keyring: Keyring) -> None:
+    with pytest.raises(ValueError):
+        Writer()
+    user = await create_account(sessions, keyring)
+    await _told(sessions, keyring, user, "works at", "Nepa Wholesale", by=GOOD)
+    assert user in await roster(sessions, Writer(registry_version=6))
+    assert user not in await roster(sessions, Writer(registry_version=6, prompt=prompt_hash(BAD)))

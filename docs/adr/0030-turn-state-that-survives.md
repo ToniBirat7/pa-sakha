@@ -75,7 +75,9 @@ Backups, key rotation and deletion from workflow rows belong to staging ([ADR 00
 
 - Also since 2026-10-02: a goal said twice within ten minutes is one goal, as a task was; and the chat screens on web and Android look again for an answer whenever the last message is the person's own, not only after a hold.
 
-Not built: the message id carried on what a turn writes, and with it a read-only second run when the first attempt already wrote (Q-46); chat into memory; the revert command that uses the recorded writer.
+Built since: the message id carried on what a turn writes, and with it a read-only second run when the first attempt already wrote (migration 0032, A-46); chat read into memory (2026-10-08, A-41); the revert command that uses the recorded writer (2026-10-08, `pa_sakha_core.memory.revert`, migration 0043).
+The revert sends back what a named registry version or prompt hash added: a live fact it added waits to be confirmed again, and when it had replaced an older value, that value is active again and the new one waits beside it as a conflict.
+Nothing is deleted, each change goes into the fact's history, and a fact the person confirmed or corrected after it was written is left alone; without `--apply` it only counts.
 
 ## Consequences
 
