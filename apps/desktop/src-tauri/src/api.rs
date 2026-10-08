@@ -243,8 +243,9 @@ impl Api {
         Ok(Self::json::<Inbox>(response).await?.questions)
     }
 
-    /// Sakha's reply, if the answer starts one, is read in chat: the pill does not wait on it
-    /// beyond the answer being taken.
+    /// The answer is the person's next message, so the API runs its reply turn before it
+    /// returns (up to `ANSWER_LIMIT`); the pill keeps its capture box free meanwhile, and the
+    /// reply is read in chat.
     pub async fn answer(
         &self,
         access: &str,

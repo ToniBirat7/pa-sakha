@@ -551,13 +551,36 @@ async fn put_off(id: String, state: State<'_, AppState>) -> Result<String, Strin
 }
 
 /// The pill's height follows what it shows: a question card needs more than the capture box.
+/// Grown downward from where it was centred, it is moved up when it would pass the bottom of
+/// the screen's work area (the taskbar's edge on a 768-pixel screen).
 #[tauri::command]
 fn fit(height: f64, app: AppHandle) {
-    if let Some(window) = app.get_webview_window(PILL) {
-        let (low, high) = PILL_HEIGHTS;
-        let size = tauri::LogicalSize::new(PILL_WIDTH, height.clamp(low, high));
-        let _ = window.set_size(size);
+    let Some(window) = app.get_webview_window(PILL) else {
+        return;
+    };
+    let (low, high) = PILL_HEIGHTS;
+    let height = height.clamp(low, high);
+    let _ = window.set_size(tauri::LogicalSize::new(PILL_WIDTH, height));
+    let (Ok(Some(screen)), Ok(at), Ok(scale)) = (
+        window.current_monitor(),
+        window.outer_position(),
+        window.scale_factor(),
+    ) else {
+        return;
+    };
+    let area = screen.work_area();
+    let tall = (height * scale).round() as u32;
+    if let Some(top) = kept_on_screen(at.y, tall, area.position.y, area.size.height) {
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x, top));
     }
+}
+
+/// Where the pill's top goes so that a pill `height` tall ends inside an area starting at
+/// `area_top`, `area_height` tall; None when it already does. Never above the area's top.
+fn kept_on_screen(top: i32, height: u32, area_top: i32, area_height: u32) -> Option<i32> {
+    let bottom = i64::from(area_top) + i64::from(area_height);
+    let over = i64::from(top) + i64::from(height) - bottom;
+    (over > 0).then(|| (i64::from(top) - over).max(i64::from(area_top)) as i32)
 }
 
 #[tauri::command]
@@ -889,6 +912,18 @@ mod tests {
             key_from(InStore::Value("not a key".into()), || Some(made)),
             Some(made)
         );
+    }
+
+    #[test]
+    fn a_pill_grown_for_a_card_stays_above_the_taskbar() {
+        // 1366x768 with a 40-pixel taskbar: centred at 320, 128 tall, then a card.
+        assert_eq!(kept_on_screen(320, 128, 0, 728), None);
+        assert_eq!(kept_on_screen(320, 460, 0, 728), Some(268));
+        // Taller than the area: its top stays on screen.
+        assert_eq!(kept_on_screen(320, 900, 0, 728), Some(0));
+        // A second screen above the first.
+        assert_eq!(kept_on_screen(-500, 460, -768, 728), None); // ends at its edge
+        assert_eq!(kept_on_screen(-300, 460, -768, 728), Some(-500));
     }
 
     #[test]

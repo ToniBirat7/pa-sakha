@@ -21,6 +21,8 @@ const SHOWN_FOR_MS = 1200
 export function Pill() {
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
+  // A card's answer may start a turn and take minutes: the box stays free meanwhile.
+  const [answering, setAnswering] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -63,6 +65,8 @@ export function Pill() {
       setNote('')
       setRecording(false)
       setDropped(null)
+      // A card already there as the pill opens takes the keys (report 18 section 6.2).
+      requestAnimationFrame(() => card.current?.focus())
       void refresh()
     })
     const hotkey = listen('pill-hotkey', () => {
@@ -104,14 +108,18 @@ export function Pill() {
     if (dropped) keeper.current?.focus() // so Enter keeps the file and Esc lets it go
   }, [dropped])
 
-  // A card that arrives while the box is empty takes the keys; words already typed keep them.
+  const toBox = useCallback(
+    () => pill.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus(),
+    [],
+  )
+
+  // A card that arrives after the pill opened does not take the keys: they may be the first
+  // of a capture, and on the card a digit picks an answer and Enter sends it. A card that
+  // goes while it has them (answered on another device) gives them back to the box.
   const shownCard = asked[0]?.id
   useEffect(() => {
-    if (!shownCard) return
-    const typing = document.activeElement
-    if (typing instanceof HTMLTextAreaElement && typing.value.trim()) return
-    card.current?.focus()
-  }, [shownCard])
+    if (!shownCard && !pill.current?.contains(document.activeElement)) toBox()
+  }, [shownCard, toBox])
 
   // The window is as tall as what it shows: a question card needs more than the box.
   useEffect(() => {
@@ -187,7 +195,15 @@ export function Pill() {
     }
   }
 
-  const toBox = () => pill.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+  // Answered or put off, the next card keeps the keys, and with none left the box has them;
+  // unless the person moved to the box while the answer was out.
+  const next = (left: number) =>
+    requestAnimationFrame(() => {
+      const at = document.activeElement
+      if (at && at !== document.body && !card.current?.contains(at)) return
+      if (left > 0) card.current?.focus()
+      else toBox()
+    })
 
   const reply = async (
     question: Question,
@@ -195,33 +211,33 @@ export function Pill() {
     other: string | null,
     skip: boolean,
   ) => {
-    if (busy) return
-    setBusy(true)
+    if (answering) return
+    setAnswering(true)
     setNote('')
     try {
       await native.answer(question.id, chosen, other, skip)
       setNote(answeredNote(question, other, skip))
       setAsked((now) => now.filter((q) => q.id !== question.id))
-      if (asked.length === 1) toBox()
+      next(asked.length - 1)
     } catch (e) {
       setNote(String(e))
     } finally {
-      setBusy(false)
+      setAnswering(false)
     }
   }
 
   // Escape on a card is "Not now" (A-60), never a no: it comes back at the next ritual.
   const putOff = async (question: Question) => {
-    if (busy) return
-    setBusy(true)
+    if (answering) return
+    setAnswering(true)
     try {
       setNote(backLine(await native.putOff(question.id)))
       setAsked((now) => now.filter((q) => q.id !== question.id))
-      if (asked.length === 1) toBox()
+      next(asked.length - 1)
     } catch (e) {
       setNote(String(e))
     } finally {
-      setBusy(false)
+      setAnswering(false)
     }
   }
 
@@ -317,7 +333,7 @@ export function Pill() {
             options={asked[0].options}
             multi={asked[0].multi}
             tainted={asked[0].tainted}
-            busy={busy}
+            busy={answering}
             onAnswer={(chosen, other) => void reply(asked[0] as Question, chosen, other, false)}
             onSkip={() => void reply(asked[0] as Question, [], null, true)}
           />
