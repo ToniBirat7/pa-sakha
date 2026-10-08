@@ -41,7 +41,8 @@ export {
   UNSORTED_NOTE,
 } from './failures'
 export { fetchHealth, type Health } from './health'
-export { seenLabel, waitingLines } from './inbox'
+export type { InboxEntry } from './inbox'
+export { backLine, inboxEntries, seenLabel, waitingLines } from './inbox'
 export {
   deletedSummary,
   dueLabel,

@@ -1132,6 +1132,44 @@
         "title": "KnowledgeOut",
         "type": "object"
       },
+      "LaterIn": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "approval",
+              "fact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LaterIn",
+        "type": "object"
+      },
+      "LaterOut": {
+        "properties": {
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "LaterOut",
+        "type": "object"
+      },
       "LinkIn": {
         "properties": {
           "url": {
@@ -3706,6 +3744,66 @@
           }
         },
         "summary": "Needs You",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
+    "/v1/inbox/later": {
+      "post": {
+        "description": "Put a waiting card off: it comes back at the next ritual, the second time at the weekly\nreview.",
+        "operationId": "not_now_v1_inbox_later_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Not Now",
         "tags": [
           "inbox"
         ]

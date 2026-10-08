@@ -1,8 +1,11 @@
 import {
+  backLine,
   DOCUMENT_TYPES,
   deletedSummary,
   documentMeta,
   eventSpan,
+  type InboxEntry,
+  inboxEntries,
   itemMeta,
   keepLink,
   keptNote,
@@ -47,6 +50,7 @@ export function Today() {
   const [filed, setFiled] = useState('')
   const [link, setLink] = useState('')
   const [inbox, setInbox] = useState<Inbox | null>(null)
+  const [putOff, setPutOff] = useState('')
 
   // Each part by itself: a calendar or a file list that fails must not keep the open items
   // from showing. What failed is said once, with a way to ask again, and a later load that
@@ -227,6 +231,17 @@ export function Today() {
       await load()
     })
 
+  // "Not now" (A-60): the card leaves this list until the next ritual, the second time
+  // until the weekly review.
+  const later = (entry: InboxEntry) =>
+    once(`later ${entry.id}`, async () => {
+      const { until } = await must(
+        api.POST('/v1/inbox/later', { body: { kind: entry.kind, id: entry.id } }),
+      )
+      setPutOff(backLine(until))
+      await load()
+    })
+
   const waits = inbox ? waitingLines(inbox) : { chat: '', memory: '' }
 
   return (
@@ -244,8 +259,25 @@ export function Today() {
               {waits.memory} <Link to="/memory">Check in Memory</Link>
             </p>
           ) : null}
+          <ul className="ps-list">
+            {inbox
+              ? inboxEntries(inbox).map((entry) => (
+                  <li key={entry.id} className="app-waiting">
+                    <span>{entry.text}</span>
+                    <Button
+                      variant="ghost"
+                      aria-label={`Not now: ${entry.text}`}
+                      onClick={() => void later(entry)}
+                    >
+                      Not now
+                    </Button>
+                  </li>
+                ))
+              : null}
+          </ul>
         </Card>
       ) : null}
+      {putOff ? <p role="status">{putOff}</p> : null}
       <section className="app-section">
         <CapturePill onSubmit={capture} busy={busy} />
         <div className="app-upload">

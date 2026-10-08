@@ -547,6 +547,26 @@ class Question(Base):
     area: Mapped[str | None] = mapped_column(Text)
 
 
+CardKind = Literal["question", "approval", "fact"]
+CARD_KINDS: tuple[str, ...] = get_args(CardKind)
+
+
+class Deferral(Base):
+    """A card in the inbox the person put off with "Not now" (A-60, migration 0042): its
+    kind and id, how many times, and until when. No words."""
+
+    __tablename__ = "deferrals"
+    __table_args__ = (_check("kind", CARD_KINDS),)
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    card_id: Mapped[UUID] = mapped_column(primary_key=True)
+    times: Mapped[int] = mapped_column(SmallInteger)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AuditEntry(Base):
     """Append-only: the app role may insert and read, never change or remove a row."""
 

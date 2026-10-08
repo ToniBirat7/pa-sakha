@@ -54,6 +54,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let refusesDeletion = false
   let asked: Schemas['QuestionCard'][] = []
   let busyReplies = 0 // the next N turns find every model busy
+  const putOff = new Set<string>()
   const session = {
     restore: jest.fn(() => Promise.resolve(status)),
     signIn: jest.fn(() => set({ signedIn: true })),
@@ -218,11 +219,15 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     questions: jest.fn(() => Promise.resolve(asked)),
     inbox: jest.fn(() =>
       Promise.resolve({
-        questions: asked,
-        approvals: cards,
-        to_confirm: facts.filter((f) => f.status === 'pending'),
+        questions: asked.filter((q) => !putOff.has(q.id)),
+        approvals: cards.filter((a) => !putOff.has(a.id)),
+        to_confirm: facts.filter((f) => f.status === 'pending' && !putOff.has(f.id)),
       }),
     ),
+    later: jest.fn((_kind: string, id: string) => {
+      putOff.add(id)
+      return Promise.resolve('2026-10-11T15:15:00Z')
+    }),
     coverage: jest.fn(() =>
       Promise.resolve<Schemas['CoverageLine'][]>([
         {
@@ -442,7 +447,7 @@ describe('Today', () => {
     fireEvent.press(await screen.findByRole('button', { name: 'Keep' }))
     expect(await screen.findByText('Files up to 10 MB for now.')).toBeOnTheScreen()
     expect(screen.getByText('plan.pdf')).toBeOnTheScreen()
-    fireEvent.press(screen.getByRole('button', { name: 'Not now' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Not now: plan.pdf' }))
     expect(screen.queryByText('plan.pdf')).toBeNull()
   })
 
@@ -789,6 +794,17 @@ describe('Questions', () => {
     await waitFor(() => expect(screen.queryByText('1 question.')).toBeNull())
     fireEvent.press(screen.getByRole('button', { name: 'Check in Memory' }))
     expect(await screen.findByText('Is this right?')).toBeOnTheScreen()
+  })
+
+  it('puts a card off with Not now, until it comes back', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    const notNow = await screen.findByRole('button', { name: 'Not now: you, runs on: Saturdays' })
+    fireEvent.press(notNow)
+    expect(await screen.findByText(/^Put off\. It comes back Sunday /)).toBeOnTheScreen()
+    expect(session.later).toHaveBeenCalledWith('fact', 'f2')
+    await waitFor(() => expect(screen.queryByText('you, runs on: Saturdays')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Check in Memory' })).toBeNull()
   })
 
   it('answers a question by picking one of the answers offered', async () => {

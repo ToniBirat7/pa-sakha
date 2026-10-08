@@ -1,7 +1,10 @@
 import {
+  backLine,
   type DeviceFile,
   deletedSummary,
   eventSpan,
+  type InboxEntry,
+  inboxEntries,
   keepLooking,
   keptNote,
   kindLabel,
@@ -31,6 +34,7 @@ export type TodaySession = Pick<
   | 'pick'
   | 'keep'
   | 'inbox'
+  | 'later'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -68,6 +72,7 @@ export function Today({
   const [file, setFile] = useState<DeviceFile | null>(null) // chosen, not yet kept
   const [mine, setMine] = useState(false)
   const [waits, setWaits] = useState({ chat: '', memory: '' })
+  const [entries, setEntries] = useState<InboxEntry[]>([])
   const box = useRef<TextInput>(null)
 
   // Shared text is someone else's words until the person reads it and presses Send: it goes
@@ -103,7 +108,10 @@ export function Today({
       // What waits is a pointer to the other tabs: Today still shows if it cannot be read.
       void session
         .inbox()
-        .then((inbox) => setWaits(waitingLines(inbox)))
+        .then((inbox) => {
+          setWaits(waitingLines(inbox))
+          setEntries(inboxEntries(inbox))
+        })
         .catch(() => {})
       // Best effort: a refused permission or an offline phone never blocks Today.
       if (notifier) {
@@ -116,6 +124,17 @@ export function Today({
       setError(message(e))
     }
   }, [session, notifier])
+
+  // "Not now" (A-60): the card leaves this list until the next ritual, the second time
+  // until the weekly review.
+  const later = async (entry: InboxEntry) => {
+    try {
+      setNote(backLine(await session.later(entry.kind, entry.id)))
+      await load()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
 
   useEffect(() => {
     void load()
@@ -259,6 +278,22 @@ export function Today({
               />
             </>
           ) : null}
+          {entries.map((entry) => (
+            <View
+              key={entry.id}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+            >
+              <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
+                {entry.text}
+              </Text>
+              <Button
+                variant="quiet"
+                label="Not now"
+                accessibilityLabel={`Not now: ${entry.text}`}
+                onPress={() => void later(entry)}
+              />
+            </View>
+          ))}
         </Card>
       ) : null}
       <TextInput
@@ -296,7 +331,12 @@ export function Today({
                 disabled={busy}
                 onPress={() => void keep()}
               />
-              <Button variant="quiet" label="Not now" onPress={() => setFile(null)} />
+              <Button
+                variant="quiet"
+                label="Not now"
+                accessibilityLabel={`Not now: ${file.name}`}
+                onPress={() => setFile(null)}
+              />
             </>
           }
         >

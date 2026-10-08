@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 from api_harness import Api
+from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
@@ -115,6 +116,47 @@ async def test_the_inbox_lists_everything_that_waits_for_the_person(
     ]
     stranger = await api.adult("user_not_inbox")
     assert (await api.client.get("/v1/inbox", headers=stranger)).json() == empty
+
+
+async def test_not_now_puts_a_card_off_until_the_next_ritual_then_the_weekly_review(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    """A-60: each card leaves the inbox when put off; the second time it waits for the weekly
+    review. A-63: a question put off is still open, so it still counts."""
+    headers = await api.adult("user_not_now")
+    user = await find_identity(sessions, PROVIDER, "user_not_now")
+    assert user is not None
+    await _ask(sessions, keyring, user, "Which meeting should I move?")
+    async with user_session(sessions, user) as db:
+        content = FactContent(subject="me", predicate="may prefer", value="mornings")
+        guess = Candidate(kind="revealed_pref", content=content, trust="inferred", confidence=0.5)
+        await remember(db, keyring, user, guess, actor="system")
+    inbox = (await api.client.get("/v1/inbox", headers=headers)).json()
+    question, fact = inbox["questions"][0]["id"], inbox["to_confirm"][0]["id"]
+
+    async def later(kind: str, card: str, who: dict[str, str] = headers) -> httpx2.Response:
+        return await api.client.post(
+            "/v1/inbox/later", headers=who, json={"kind": kind, "id": card}
+        )
+
+    stranger = await api.adult("user_not_now_stranger")
+    assert (await later("fact", fact, stranger)).status_code == 404
+    first = datetime.fromisoformat((await later("question", question)).json()["until"])
+    assert first > datetime.now(UTC)
+    assert (await later("fact", fact)).status_code == 200
+    assert (await later("fact", fact)).status_code == 404  # already put off
+    assert (await api.client.get("/v1/inbox", headers=headers)).json() == {
+        "questions": [], "approvals": [], "to_confirm": []
+    }  # fmt: skip
+    asked = (await api.client.get("/v1/questions", headers=headers)).json()
+    assert [q["id"] for q in asked] == [question]
+
+    async with user_session(sessions, user) as db:
+        await db.execute(sql("UPDATE deferrals SET until = now() - interval '1 minute'"))
+    inbox = (await api.client.get("/v1/inbox", headers=headers)).json()
+    assert (len(inbox["questions"]), len(inbox["to_confirm"])) == (1, 1)
+    again = datetime.fromisoformat((await later("fact", fact)).json()["until"])
+    assert again.astimezone(UTC).weekday() == 6  # no settings: Sunday evening, UTC
 
 
 def _no_model(endpoint: Endpoint) -> Any:

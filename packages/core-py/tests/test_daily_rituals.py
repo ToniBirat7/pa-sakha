@@ -461,6 +461,24 @@ async def test_the_evening_asks_about_unconfirmed_facts_at_most_twice(
     assert [(h.fact_id, h.confirmed) for h in hits] == [(facts[3], False)]
 
 
+async def test_a_fact_put_off_until_the_weekly_review_is_not_asked_before(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A-60: put off twice, a fact skips the ordinary evenings and comes back at the review."""
+    from pa_sakha_core.later import put_off
+    from pa_sakha_core.rituals import facts_to_confirm
+
+    user = await _user(sessions, keyring)
+    fact = await _pending(sessions, keyring, user, "Kartik 9")
+    monday = DAY + timedelta(days=2)  # the review is on Sunday evenings
+    tonight = datetime.combine(monday, time(21, 1), ZoneInfo(KTM)).astimezone(UTC)
+    async with user_session(sessions, user) as db:
+        await put_off(db, user, "fact", fact, tonight)
+        back = await put_off(db, user, "fact", fact, tonight)
+        assert await facts_to_confirm(db, keyring, user, tonight + timedelta(days=1)) == []
+        assert [f.row.id for f in await facts_to_confirm(db, keyring, user, back)] == [fact]
+
+
 async def test_an_item_the_model_names_twice_is_planned_once(
     sessions: Sessions, keyring: Keyring
 ) -> None:

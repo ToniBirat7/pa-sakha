@@ -338,6 +338,12 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/inbox')))
   }
 
+  /** "Not now" on a waiting card (A-60); returns when it comes back. */
+  async later(kind: Schemas['LaterIn']['kind'], id: string): Promise<string> {
+    const body = { kind, id }
+    return need(await this.authed(() => this.api.POST('/v1/inbox/later', { body }))).until
+  }
+
   /** What Sakha sees, was told, and does not look at (ADR 0029). */
   async coverage(): Promise<Schemas['CoverageLine'][]> {
     return need(await this.authed(() => this.api.GET('/v1/memory/coverage')))

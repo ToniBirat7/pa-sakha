@@ -491,6 +491,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inbox/later": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Not Now
+         * @description Put a waiting card off: it comes back at the next ritual, the second time at the weekly
+         *     review.
+         */
+        post: operations["not_now_v1_inbox_later_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/items": {
         parameters: {
             query?: never;
@@ -1428,6 +1449,27 @@ export interface components {
             groups: components["schemas"]["DomainGroup"][];
             /** To Confirm */
             to_confirm: components["schemas"]["FactView"][];
+        };
+        /** LaterIn */
+        LaterIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "question" | "approval" | "fact";
+        };
+        /** LaterOut */
+        LaterOut: {
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /** LinkIn */
         LinkIn: {
@@ -2830,6 +2872,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    not_now_v1_inbox_later_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaterOut"];
                 };
             };
             /** @description Validation Error */

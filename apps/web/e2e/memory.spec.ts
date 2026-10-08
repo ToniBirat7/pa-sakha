@@ -31,3 +31,22 @@ test('a health fact is kept from its own step, and a value against a told one wa
   await expect(page.getByText('Win the hackathon')).toHaveCount(0)
   await expect(page.getByText('Finish the grant report', { exact: true })).toBeVisible()
 })
+
+// "Not now" (A-60): a card leaves Today's list until it comes back, and stays in Memory.
+test('a card put off leaves Today and stays in Memory', async ({ page }) => {
+  await newUser(page)
+  await page.getByLabel('Capture').fill('Fact: Dai, health: a bad back.')
+  await page.getByLabel('Capture').press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
+  await page.reload()
+
+  const needs = page.getByRole('region', { name: 'Needs you' })
+  await expect(needs.getByText('Dai, health: a bad back')).toBeVisible()
+  await needs.getByRole('button', { name: 'Not now: Dai, health: a bad back' }).click()
+  await expect(page.getByRole('status')).toHaveText(/^Put off\. It comes back \w+day /)
+  await expect(needs).toHaveCount(0)
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Memory' }).click()
+  const unsure = page.getByRole('region', { name: 'To confirm' })
+  await expect(unsure.getByText('a bad back')).toBeVisible()
+})

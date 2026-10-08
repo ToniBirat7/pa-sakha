@@ -44,6 +44,7 @@ from pa_sakha_core.db.models import (
 )
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, kind_word, load_items, shown_title
+from pa_sakha_core.later import put_off_now
 from pa_sakha_core.life import Serves, serves
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
@@ -101,15 +102,17 @@ async def facts_to_confirm(
     db: AsyncSession, keyring: Keyring, user_id: UUID, now: datetime
 ) -> list[StoredFact]:
     """Pending facts to ask about tonight: not highly sensitive, asked fewer than twice in
-    two weeks, oldest first."""
+    two weeks, not put off past now (A-60), oldest first."""
     asked: dict[UUID, int] = {}
     for ritual in await _asked(db, keyring, user_id, now - ASKED_WITHIN):
         for fact_id in ritual.confirm:
             asked[fact_id] = asked.get(fact_id, 0) + 1
     pending = await load_facts(Sealer(db, keyring, user_id), db, ("pending",))
+    off = await put_off_now(db, now)
     fresh = [
         f for f in pending
         if f.content.sensitivity != "high" and asked.get(f.row.id, 0) < ASK_AT_MOST
+        and ("fact", f.row.id) not in off
     ]  # fmt: skip
     fresh.sort(key=lambda f: (f.row.recorded_at, f.row.id))
     return fresh[:CONFIRM_AT_ONCE]

@@ -260,6 +260,14 @@ html {
   margin-top: var(--ps-space-sm);
 }
 
+.app-waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-space-md);
+  list-style: none;
+}
+
 .app-upload label.ps-button {
   cursor: pointer;
 }
