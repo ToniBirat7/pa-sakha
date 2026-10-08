@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.coverage import coverage
-from pa_sakha_core.db.models import Fact
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import confirm, correct, forget
@@ -50,6 +49,14 @@ class CoverageLine(BaseModel):
     as_of: datetime | None
 
 
+UNSURE = ("pending", "conflict")  # waiting for the person: read and not confirmed, or in conflict
+
+
+def needs_second_step(fact: FactView) -> bool:
+    """A-39 and A-61: health and money, and anything else held as highly sensitive."""
+    return fact.sensitivity == "high" or fact.domain in ("health", "money")
+
+
 class CorrectionIn(BaseModel):
     value: Said = Field(min_length=1, max_length=2_000)
 
@@ -71,11 +78,11 @@ async def what_sakha_knows(
 ) -> KnowledgeOut:
     async with user_session(sessions, principal.user_id) as session:
         facts = await knowledge(session, keyring, principal.user_id)
-    shown = [f for f in facts if f.status != "pending"]
+    shown = [f for f in facts if f.status not in UNSURE]
     domains = list(dict.fromkeys(f.domain for f in shown))
     return KnowledgeOut(
         groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
-        to_confirm=[f for f in facts if f.status == "pending"],
+        to_confirm=[f for f in facts if f.status in UNSURE],
     )
 
 
@@ -119,13 +126,34 @@ async def why_sakha_knows(
     return explained
 
 
-@router.post("/v1/memory/facts/{fact_id}/confirm", status_code=status.HTTP_204_NO_CONTENT)
+class ConfirmIn(BaseModel):
+    deliberate: bool = Field(
+        default=False,
+        description="Sent from the second step that shows the fact in full: a health, money "
+        "or other highly sensitive fact is never confirmed with one tap (A-61)",
+    )
+
+
+@router.post(
+    "/v1/memory/facts/{fact_id}/confirm",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={422: {"description": "A sensitive fact confirmed without the second step"}},
+)
 async def confirm_fact(
-    fact_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+    fact_id: UUID,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    body: ConfirmIn | None = None,
 ) -> None:
     async with user_session(sessions, principal.user_id) as session:
-        if await session.get(Fact, fact_id) is None:
+        view = await fact_view(session, keyring, principal.user_id, fact_id)
+        if view is None:
             raise _missing("fact")
+        if needs_second_step(view) and not (body and body.deliberate):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "confirm this fact on its own screen"
+            )
         await confirm(session, keyring, principal.user_id, fact_id)
 
 

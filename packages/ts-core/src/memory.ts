@@ -32,3 +32,8 @@ export function auditLine(row: Pick<Schemas['AuditOut'], 'outcome' | 'at' | 'rea
 export function sourceLine(source: Schemas['Why']['sources'][number]): string {
   return `You said this on ${dayLabel(source.occurred_at)} (${source.source})`
 }
+
+/** A health, money or other highly sensitive fact is never confirmed with one tap: the client
+ * shows it in full first and sends `deliberate` from that second step (A-39, A-61). */
+export const needsSecondStep = (fact: Pick<Schemas['FactView'], 'sensitivity' | 'domain'>) =>
+  fact.sensitivity === 'high' || fact.domain === 'health' || fact.domain === 'money'

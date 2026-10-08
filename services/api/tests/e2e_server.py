@@ -102,11 +102,20 @@ def _prompt(messages: list[ModelMessage]) -> str:
 
 
 def sort_dump(prompt: str) -> dict[str, Any]:
-    """One item per sentence, quoting it exactly: "Idea: ..." is a note, the rest are tasks."""
+    """One item per sentence, quoting it exactly: "Idea: ..." is a note, "Fact: Ama, health:
+    knee problem." a fact (health and money ones held as highly sensitive), the rest tasks."""
     dump = prompt.split("<dump>\n", 1)[1].rsplit("\n</dump>", 1)[0]
-    out: dict[str, list[dict[str, Any]]] = {"tasks": [], "notes": []}
+    out: dict[str, list[dict[str, Any]]] = {"tasks": [], "notes": [], "facts": []}
     for sentence in (s for s in re.split(r"(?<=[.!?])\s+", dump.strip()) if s):
-        if sentence.startswith("Idea:"):
+        if fact := re.fullmatch(r"Fact: (.+?), (.+?): (.+?)\.", sentence):
+            person, predicate, value = fact.groups()
+            private = predicate in ("health", "money")
+            out["facts"].append({
+                "person": None if person == "me" else person, "predicate": predicate,
+                "value": value, "kind": "biographical", "confidence": 0.95, "quote": sentence,
+                "sensitivity": "high" if private else "low",
+            })  # fmt: skip
+        elif sentence.startswith("Idea:"):
             out["notes"].append({"text": sentence[5:].strip(" ."), "quote": sentence})
         else:
             out["tasks"].append({"title": sentence.rstrip(" ."), "quote": sentence})

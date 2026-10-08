@@ -364,13 +364,46 @@ export type FactRowProps = {
   onCorrect: (value: string) => void
   onDelete: () => void
   onConfirm?: () => void
+  /** The value Sakha holds that this one stands against (A-62): "Keep new" or "Keep old". */
+  replaces?: string | null
+  onKeepOld?: () => void
+  /** Health, money or highly sensitive: "Right" shows the fact in full first (A-61). */
+  secondStep?: boolean
 }
 
 /** One remembered fact with correct, delete, why, and confirm when it is only a guess. */
 export function FactRow(props: FactRowProps) {
   const [editing, setEditing] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [draft, setDraft] = useState(props.value)
   const label = `${props.subject}, ${props.predicate}`
+  const conflict = props.replaces != null
+  if (checking && props.onConfirm) {
+    const confirm = props.onConfirm
+    return (
+      <li className="ps-fact">
+        <div className="ps-fact-text">
+          <span>Keep this as true? </span>
+          <strong>
+            {label}: {props.value}
+          </strong>
+        </div>
+        <div className="ps-item-actions">
+          <Button
+            onClick={() => {
+              setChecking(false)
+              confirm()
+            }}
+          >
+            Keep this
+          </Button>
+          <Button variant="ghost" onClick={() => setChecking(false)}>
+            Cancel
+          </Button>
+        </div>
+      </li>
+    )
+  }
   return (
     <li className="ps-fact">
       <div className="ps-fact-text">
@@ -387,6 +420,7 @@ export function FactRow(props: FactRowProps) {
         )}
         {props.sensitive ? <Badge tone="warning">sensitive</Badge> : null}
         {props.status === 'conflict' ? <Badge tone="danger">conflict</Badge> : null}
+        {conflict ? <span className="ps-muted ps-small"> Instead of: {props.replaces}</span> : null}
       </div>
       <div className="ps-item-actions">
         {editing ? (
@@ -406,8 +440,20 @@ export function FactRow(props: FactRowProps) {
         ) : (
           <>
             {props.onConfirm ? (
-              <Button onClick={props.onConfirm} aria-label={`Confirm ${label}`}>
-                Right
+              <Button
+                onClick={props.secondStep ? () => setChecking(true) : props.onConfirm}
+                aria-label={`Confirm ${label}`}
+              >
+                {conflict ? 'Keep new' : 'Right'}
+              </Button>
+            ) : null}
+            {conflict && props.onKeepOld ? (
+              <Button
+                variant="secondary"
+                onClick={props.onKeepOld}
+                aria-label={`Keep ${props.replaces}`}
+              >
+                Keep old
               </Button>
             ) : null}
             <Button variant="ghost" onClick={props.onWhy} aria-label={`Why ${label}`}>

@@ -906,8 +906,37 @@ describe('Memory', () => {
     const session = await openMemory()
     fireEvent.press(screen.getByRole('button', { name: 'Confirm you, runs on' }))
     expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
-    expect(session.confirm).toHaveBeenCalledWith('f2')
+    expect(session.confirm).toHaveBeenCalledWith('f2', false)
     expect(screen.queryByText('Is this right?')).toBeNull()
+  })
+
+  it('shows a health fact in full before it is kept', async () => {
+    const knee = { ...fact('f3', 'knee problem', 'pending'), subject: 'Ama', domain: 'health' }
+    const session = fakeSession(signedIn, {
+      knowledge: jest.fn(() => Promise.resolve({ groups: [], to_confirm: [knee] })),
+    })
+    await openMemory(session)
+    fireEvent.press(screen.getByRole('button', { name: 'Confirm Ama, runs on' }))
+    expect(session.confirm).not.toHaveBeenCalled()
+    expect(screen.getByText(/Keep this as true\?/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Keep this' }))
+    expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
+    expect(session.confirm).toHaveBeenCalledWith('f3', true)
+  })
+
+  it('puts a value against what Sakha holds beside it', async () => {
+    const butwal = { ...fact('f4', 'Butwal', 'conflict'), replaces: 'Pokhara' }
+    const session = fakeSession(signedIn, {
+      knowledge: jest.fn(() => Promise.resolve({ groups: [], to_confirm: [butwal] })),
+    })
+    await openMemory(session)
+    expect(screen.getByText(/Instead of: Pokhara/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Keep Pokhara' }))
+    expect(await screen.findByText('Kept Pokhara.')).toBeOnTheScreen()
+    expect(session.deleteFact).toHaveBeenCalledWith('f4')
+    expect(screen.getByRole('button', { name: 'Confirm you, runs on' })).toHaveTextContent(
+      'Keep new',
+    )
   })
 
   it('shows the words a fact came from', async () => {

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { auditLine, domainTitle, historyLine, sourceLine } from './memory'
+import { auditLine, domainTitle, historyLine, needsSecondStep, sourceLine } from './memory'
 
 describe('memory text', () => {
+  it('asks for a second step on health, money and anything highly sensitive', () => {
+    expect(needsSecondStep({ sensitivity: 'low', domain: 'health' })).toBe(true)
+    expect(needsSecondStep({ sensitivity: 'low', domain: 'money' })).toBe(true)
+    expect(needsSecondStep({ sensitivity: 'high', domain: 'relationships' })).toBe(true)
+    expect(needsSecondStep({ sensitivity: 'low', domain: 'home' })).toBe(false)
+  })
   it('titles a domain', () => {
     expect(domainTitle('daily_routine')).toBe('Daily routine')
     expect(domainTitle('work')).toBe('Work')

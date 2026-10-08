@@ -1163,6 +1163,15 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** ConfirmIn */
+        ConfirmIn: {
+            /**
+             * Deliberate
+             * @description Sent from the second step that shows the fact in full: a health, money or other highly sensitive fact is never confirmed with one tap (A-61)
+             * @default false
+             */
+            deliberate?: boolean;
+        };
         /** ConnectorOut */
         ConnectorOut: {
             /** Provider */
@@ -1339,6 +1348,8 @@ export interface components {
              * Format: date-time
              */
             recorded_at: string;
+            /** Replaces */
+            replaces?: string | null;
             /** Sensitivity */
             sensitivity: string;
             /** Sources */
@@ -3424,7 +3435,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -3433,14 +3448,12 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description A sensitive fact confirmed without the second step */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

@@ -8,6 +8,7 @@ from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.life import add_life_item
 from pa_sakha_core.memory.gate import Area, Candidate, FactContent, Sensitivity
@@ -53,6 +54,50 @@ async def _seed(
     return headers, user, event
 
 
+async def test_a_value_against_what_sakha_holds_waits_beside_it(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    """A-62: a weaker value against a told one is put to the person with the one it would
+    replace; keeping the old forgets the new, keeping the new replaces the old."""
+    headers = await api.adult("user_in_two_minds")
+    user = await find_identity(sessions, PROVIDER, "user_in_two_minds")
+    assert user is not None
+
+    async def told(value: str, trust: Trust) -> None:
+        content = FactContent(subject="me", predicate="lives in", value=value)
+        candidate = Candidate(
+            kind="biographical",
+            content=content,
+            trust=trust,
+            confidence=0.95,
+        )
+        async with user_session(sessions, user) as session:
+            await remember(session, keyring, user, candidate, actor="extractor")
+
+    async def lives_in() -> list[str]:
+        body = (await api.client.get("/v1/memory", headers=headers)).json()
+        return [f["value"] for g in body["groups"] for f in g["facts"]]
+
+    await told("Pokhara", "user_direct")
+    for value in ("Butwal", "Dharan"):
+        await told(value, "inferred")
+    body = (await api.client.get("/v1/memory", headers=headers)).json()
+    assert [(f["value"], f["status"], f["replaces"]) for f in body["to_confirm"]] == [
+        ("Dharan", "conflict", "Pokhara"),
+        ("Butwal", "conflict", "Pokhara"),
+    ]
+    assert await lives_in() == ["Pokhara"]
+    inbox = (await api.client.get("/v1/inbox", headers=headers)).json()
+    assert len(inbox["to_confirm"]) == 2
+    dharan, butwal = (f["id"] for f in body["to_confirm"])
+
+    kept_old = await api.client.delete(f"/v1/memory/facts/{dharan}", headers=headers)
+    assert kept_old.status_code == 204 and await lives_in() == ["Pokhara"]
+    kept_new = await api.client.post(f"/v1/memory/facts/{butwal}/confirm", headers=headers)
+    assert kept_new.status_code == 204 and await lives_in() == ["Butwal"]
+    assert (await api.client.get("/v1/inbox", headers=headers)).json()["to_confirm"] == []
+
+
 async def test_the_user_sees_confirms_corrects_and_explains(
     api: Api, sessions: Sessions, keyring: Keyring
 ) -> None:
@@ -62,7 +107,10 @@ async def test_the_user_sees_confirms_corrects_and_explains(
     (pending,) = body["to_confirm"]
     assert (pending["subject"], pending["value"]) == ("Ama", "knee problem")
 
-    confirmed = await api.client.post(f"/v1/memory/facts/{pending['id']}/confirm", headers=headers)
+    # A health fact is never confirmed with one tap: the second step sends `deliberate` (A-61).
+    url = f"/v1/memory/facts/{pending['id']}/confirm"
+    assert (await api.client.post(url, headers=headers)).status_code == 422
+    confirmed = await api.client.post(url, headers=headers, json={"deliberate": True})
     assert confirmed.status_code == 204
     body = (await api.client.get("/v1/memory", headers=headers)).json()
     assert body["to_confirm"] == [] and "health" in [g["domain"] for g in body["groups"]]

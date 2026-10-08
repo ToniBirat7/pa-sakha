@@ -428,10 +428,11 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
-  async confirm(factId: string): Promise<void> {
+  /** `deliberate` is sent from the step that showed a sensitive fact in full (A-61). */
+  async confirm(factId: string, deliberate = false): Promise<void> {
     const params = { path: { fact_id: factId } }
     const result = await this.authed(() =>
-      this.api.POST('/v1/memory/facts/{fact_id}/confirm', { params }),
+      this.api.POST('/v1/memory/facts/{fact_id}/confirm', { params, body: { deliberate } }),
     )
     if (!result.response.ok) throw new Error(failure(result.response))
   }

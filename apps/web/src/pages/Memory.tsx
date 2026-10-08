@@ -3,6 +3,7 @@ import {
   dayLabel,
   domainTitle,
   historyLine,
+  needsSecondStep,
   seenLabel,
   sourceLine,
 } from '@pa-sakha/ts-core'
@@ -93,12 +94,26 @@ export function Memory() {
             return must(api.DELETE('/v1/memory/facts/{fact_id}', { params }))
           }, 'Deleted. Sakha no longer knows that.')
         }
-        {...(fact.status === 'pending'
+        {...(fact.status === 'pending' || fact.status === 'conflict'
           ? {
+              secondStep: needsSecondStep(fact),
+              replaces: fact.replaces ?? null,
+              // Sent only from the step that showed the fact in full, or for a plain fact.
               onConfirm: () =>
                 void run(
-                  () => must(api.POST('/v1/memory/facts/{fact_id}/confirm', { params })),
+                  () =>
+                    must(
+                      api.POST('/v1/memory/facts/{fact_id}/confirm', {
+                        params,
+                        body: { deliberate: needsSecondStep(fact) },
+                      }),
+                    ),
                   'Confirmed.',
+                ),
+              onKeepOld: () =>
+                void run(
+                  () => must(api.DELETE('/v1/memory/facts/{fact_id}', { params })),
+                  `Kept ${fact.replaces ?? 'what Sakha had'}.`,
                 ),
             }
           : {})}

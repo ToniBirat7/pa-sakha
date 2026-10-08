@@ -3,6 +3,7 @@ import {
   dayLabel,
   domainTitle,
   historyLine,
+  needsSecondStep,
   type Schemas,
   seenLabel,
   sourceLine,
@@ -92,8 +93,17 @@ export function Memory({
           await session.deleteFact(fact.id)
         }, 'Deleted. Sakha no longer knows that.')
       }
-      {...(fact.status === 'pending'
-        ? { onConfirm: () => void run(() => session.confirm(fact.id), 'Confirmed.') }
+      {...(fact.status === 'pending' || fact.status === 'conflict'
+        ? {
+            // `deliberate` only after the step that showed the fact in full (A-61).
+            onConfirm: () =>
+              void run(() => session.confirm(fact.id, needsSecondStep(fact)), 'Confirmed.'),
+            onKeepOld: () =>
+              void run(
+                () => session.deleteFact(fact.id),
+                `Kept ${fact.replaces ?? 'what Sakha had'}.`,
+              ),
+          }
         : {})}
     />
   )

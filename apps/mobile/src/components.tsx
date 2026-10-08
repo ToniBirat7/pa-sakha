@@ -1,5 +1,5 @@
 import type { Schemas } from '@pa-sakha/ts-core'
-import { itemMeta } from '@pa-sakha/ts-core'
+import { itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { useTheme } from './theme'
@@ -199,17 +199,44 @@ export function FactRow({
   onCorrect,
   onDelete,
   onConfirm,
+  onKeepOld,
 }: {
   fact: Schemas['FactView']
   onWhy: () => void
   onCorrect: (value: string) => void
   onDelete: () => void
   onConfirm?: () => void
+  onKeepOld?: () => void
 }) {
   const { color, font, radius, space } = useTheme()
   const [editing, setEditing] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [draft, setDraft] = useState(fact.value)
   const label = `${fact.subject}, ${fact.predicate}`
+  const conflict = fact.replaces != null
+  if (checking && onConfirm) {
+    // A-61: a health, money or highly sensitive fact is shown in full before it is kept.
+    return (
+      <View style={{ paddingVertical: space.sm, borderTopColor: color.border, borderTopWidth: 1 }}>
+        <Text style={{ color: color.text, fontSize: font.size.md }}>
+          Keep this as true?{' '}
+          <Text style={{ fontWeight: '600' }}>
+            {label}: {fact.value}
+          </Text>
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+          <Button
+            label="Keep this"
+            onPress={() => {
+              setChecking(false)
+              onConfirm()
+            }}
+          />
+          <Button variant="quiet" label="Cancel" onPress={() => setChecking(false)} />
+        </View>
+      </View>
+    )
+  }
   return (
     <View style={{ paddingVertical: space.sm, borderTopColor: color.border, borderTopWidth: 1 }}>
       <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{label}</Text>
@@ -236,6 +263,11 @@ export function FactRow({
           {fact.status === 'conflict' ? (
             <Text style={{ color: color.danger, fontWeight: '400' }}> conflict</Text>
           ) : null}
+          {conflict ? (
+            <Text style={{ color: color.textMuted, fontWeight: '400', fontSize: font.size.sm }}>
+              {` Instead of: ${fact.replaces}`}
+            </Text>
+          ) : null}
         </Text>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
@@ -253,7 +285,19 @@ export function FactRow({
         ) : (
           <>
             {onConfirm ? (
-              <Button label="Right" accessibilityLabel={`Confirm ${label}`} onPress={onConfirm} />
+              <Button
+                label={conflict ? 'Keep new' : 'Right'}
+                accessibilityLabel={`Confirm ${label}`}
+                onPress={needsSecondStep(fact) ? () => setChecking(true) : onConfirm}
+              />
+            ) : null}
+            {conflict && onKeepOld ? (
+              <Button
+                variant="quiet"
+                label="Keep old"
+                accessibilityLabel={`Keep ${fact.replaces}`}
+                onPress={onKeepOld}
+              />
             ) : null}
             <Button
               variant="quiet"

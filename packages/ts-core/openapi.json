@@ -423,6 +423,18 @@
         "title": "CitationOut",
         "type": "object"
       },
+      "ConfirmIn": {
+        "properties": {
+          "deliberate": {
+            "default": false,
+            "description": "Sent from the second step that shows the fact in full: a health, money or other highly sensitive fact is never confirmed with one tap (A-61)",
+            "title": "Deliberate",
+            "type": "boolean"
+          }
+        },
+        "title": "ConfirmIn",
+        "type": "object"
+      },
       "ConnectorOut": {
         "properties": {
           "provider": {
@@ -837,6 +849,17 @@
             "format": "date-time",
             "title": "Recorded At",
             "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
           },
           "sensitivity": {
             "title": "Sensitivity",
@@ -4660,19 +4683,29 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A sensitive fact confirmed without the second step"
           }
         },
         "summary": "Confirm Fact",

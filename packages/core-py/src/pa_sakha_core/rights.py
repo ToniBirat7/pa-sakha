@@ -31,6 +31,7 @@ from pa_sakha_core.dump.extract import ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent, one_writer
+from pa_sakha_core.memory.text import normalize
 
 
 class MessageText(BaseModel):
@@ -56,6 +57,8 @@ class FactView(BaseModel):
     valid_to: datetime | None
     recorded_at: datetime
     sources: list[UUID]
+    # For a fact in conflict: the value Sakha holds now, which it would replace (A-62).
+    replaces: str | None = None
 
 
 class Source(BaseModel):
@@ -146,12 +149,43 @@ async def knowledge(
         )
     )
     names = await _names(sealer, session, rows)
+    opened = [(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
+    held = await _held(sealer, session, [(f, c) for f, c in opened if f.status == "conflict"])
     views = [
-        _view(f, await sealer.open(FactContent, "facts", f.id, f.content), names) for f in rows
+        _view(f, c, names).model_copy(
+            update={"replaces": held.get((f.subject_entity_id, normalize(c.predicate)))}
+        )
+        for f, c in opened
     ]
     views.sort(key=lambda v: v.recorded_at, reverse=True)
     views.sort(key=lambda v: v.domain)
     return views
+
+
+async def _held(
+    sealer: Sealer, session: AsyncSession, conflicts: list[tuple[Fact, FactContent]]
+) -> dict[tuple[UUID | None, str], str]:
+    """The active values that facts in conflict stand against, by subject and predicate;
+    only those subjects' active facts are opened."""
+    if not conflicts:
+        return {}
+    subjects = {f.subject_entity_id for f, _ in conflicts}
+    wanted = {(f.subject_entity_id, normalize(c.predicate)) for f, c in conflicts}
+    named = [s for s in subjects if s is not None]
+    query = select(Fact).where(
+        Fact.user_id == sealer.user_id,
+        Fact.status == "active",
+        or_(Fact.subject_entity_id.in_(named), Fact.subject_entity_id.is_(None))
+        if None in subjects
+        else Fact.subject_entity_id.in_(named),
+    )
+    held: dict[tuple[UUID | None, str], str] = {}
+    for fact in await session.scalars(query.order_by(Fact.recorded_at)):
+        content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+        key = (fact.subject_entity_id, normalize(content.predicate))
+        if key in wanted:
+            held[key] = content.value  # the newest active value wins
+    return held
 
 
 async def fact_view(

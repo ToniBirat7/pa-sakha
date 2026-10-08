@@ -50,6 +50,13 @@ export {
   kindLabel,
   tomorrowMorning,
 } from './items'
-export { auditLine, dayLabel, domainTitle, historyLine, sourceLine } from './memory'
+export {
+  auditLine,
+  dayLabel,
+  domainTitle,
+  historyLine,
+  needsSecondStep,
+  sourceLine,
+} from './memory'
 export { answered, clientId, sendOnce } from './once'
 export { SILENT_FOR_MS, watchTurn } from './stream'
