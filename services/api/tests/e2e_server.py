@@ -103,16 +103,18 @@ def _prompt(messages: list[ModelMessage]) -> str:
 
 def sort_dump(prompt: str) -> dict[str, Any]:
     """One item per sentence, quoting it exactly: "Idea: ..." is a note, "Fact: Ama, health:
-    knee problem." a fact (health and money ones held as highly sensitive), the rest tasks."""
+    knee problem." a fact (health and money ones held as highly sensitive), "Maybe: ..." the
+    same fact read with too little confidence to keep without asking, the rest tasks."""
     dump = prompt.split("<dump>\n", 1)[1].rsplit("\n</dump>", 1)[0]
     out: dict[str, list[dict[str, Any]]] = {"tasks": [], "notes": [], "facts": []}
     for sentence in (s for s in re.split(r"(?<=[.!?])\s+", dump.strip()) if s):
-        if fact := re.fullmatch(r"Fact: (.+?), (.+?): (.+?)\.", sentence):
-            person, predicate, value = fact.groups()
+        if fact := re.fullmatch(r"(Fact|Maybe): (.+?), (.+?): (.+?)\.", sentence):
+            how, person, predicate, value = fact.groups()
             private = predicate in ("health", "money")
             out["facts"].append({
                 "person": None if person == "me" else person, "predicate": predicate,
-                "value": value, "kind": "biographical", "confidence": 0.95, "quote": sentence,
+                "value": value, "kind": "biographical", "quote": sentence,
+                "confidence": 0.95 if how == "Fact" else 0.5,
                 "sensitivity": "high" if private else "low",
             })  # fmt: skip
         elif sentence.startswith("Idea:"):
@@ -212,6 +214,33 @@ def sign_in_page(workos: E2eWorkos) -> FastAPI:
     return page
 
 
+def rituals_page(sessions: Any, keyring: Keyring, state: Any) -> FastAPI:
+    """The evening on demand, for the person signed in as `email`: a ritual otherwise waits
+    for its hour."""
+    page = FastAPI()
+
+    @page.post("/evening")
+    async def evening(email: str) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        from zoneinfo import ZoneInfo
+
+        from pa_sakha_api.auth import PROVIDER
+        from pa_sakha_core.db.accounts import find_identity
+        from pa_sakha_core.db.models import UserSettings
+        from pa_sakha_core.db.session import user_session
+        from pa_sakha_core.rituals import run_ritual
+
+        user = await find_identity(sessions, PROVIDER, f"user_{email}")
+        assert user is not None
+        async with user_session(sessions, user) as db:
+            settings = await db.get_one(UserSettings, user)
+        now = datetime.now(UTC)
+        day = now.astimezone(ZoneInfo(settings.timezone)).date()
+        await run_ritual(state.runtime, sessions, keyring, user, "evening", day, now)
+        return {"ran": "evening"}
+
+    return page
+
+
 def google_page(google: FakeGoogleCalendar) -> FastAPI:
     """Google's consent screen stand-in: one Allow link back to our callback."""
     page = FastAPI()
@@ -278,6 +307,7 @@ def main() -> None:
             fetch_link=fake_web,
         )
         app.mount("/e2e/google", google_page(google))
+        app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))
         app.mount("/e2e", sign_in_page(workos))
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
