@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent
+from pydantic_ai import Agent, NativeOutput
 
 from pa_sakha_core.agent.marks import unclosing
 from pa_sakha_core.db.models import Direction
@@ -138,7 +138,11 @@ class DumpExtraction(BaseModel):
 
 
 def extract_agent() -> Agent[None, DumpExtraction]:
-    return Agent(output_type=DumpExtraction, instructions=INSTRUCTIONS)
+    """The sorting is asked for as a strict structured answer, not a tool call: a model that
+    writes a tool call is free to name fields of its own, and gpt-oss on Groq did on every
+    dump, which Groq refused (progress log Day 13). Under a strict schema the provider only
+    lets the model write the fields there are."""
+    return Agent(output_type=NativeOutput(DumpExtraction, strict=True), instructions=INSTRUCTIONS)
 
 
 def build_prompt(text: str, now: datetime, open_items: Sequence[str] = ()) -> str:
