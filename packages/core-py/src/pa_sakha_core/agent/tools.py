@@ -479,7 +479,7 @@ def user_tools(
             content = await Sealer(db, keyring, user_id).open(
                 FactContent, "facts", fact.id, fact.content
             )
-        if content.sensitivity == "high" or content.domain in ("health", "money"):
+        if content.needs_second_step:
             return "a health, money or private fact is kept when you tap it"
         return None
 
