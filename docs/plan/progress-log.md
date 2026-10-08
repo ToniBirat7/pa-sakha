@@ -31,6 +31,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 8. The design was right about the gaps and wrong about one: a fact in conflict was shown, on the web as one more fact beside the value it contradicts and on Android marked "conflict" with nothing to do about it. Now (d0d58c3) it waits under "Is this right?" in the memory list and the inbox with the value it would replace, "Keep new" confirming it and "Keep old" forgetting it (A-62); and a health, money or other highly sensitive fact is confirmed only from a step that shows it in full, which the API holds by refusing a confirm without it (A-61). Tests: two API tests, two Android tests and a browser spec that captures a health fact and a goal against the one told at onboarding.
     The chat's `confirm_fact` still confirms such a fact when the person says it is right; the founder chose a card in chat for it (A-64), which changes a tool the model reads and waits for a trial. The gate's one warning was DBOS's dequeued workflow never started (Day 11 item 45), this time in the rituals API test.
 
+### After the reset: the readings, and two more slices
+
+9. The runs went from worktrees so the main tree stayed free for code; the first start died at 12:50 on a shell keyword used as a function name and was started again within minutes.
+10. Control on main (dumps and follow-ups, one trial): no regressions; Flash-Lite answered 44 of 48 dumps and Qwen 4, reading 113,425 input tokens.
+11. X11, the strict structured answer, read on the same keys: it halves what a dump reads (52,420 input tokens) and keeps facts as good (precision 0.977, recall 0.935), but the follow-ups' precision fell from 1.00 to 0.80 with the interval below zero, and goal recall from 1.00 to 0.85. It fails ADR 0027's bar, so `x11/native-extraction` stays held and is not merged.
+    What is left of the idea: the structured answer only for gpt-oss, where tool mode fails on Groq's own check (item 1). A model profile would turn it on for every agent on that route, the chat's tools included, so it needs its own design before a trial.
+12. C2's live run (`chat_capture --system model`): 10 of 10 facts said in passing kept, 15 of 17 stored right, 0 duplicates, 17 of 17 grounded. The two extra were "me: busy" and "me: Thamel". The branch was rebased on main, passed the gate and is on main (39f1a55).
+13. X9's twelve itemised bills on Flash-Lite: 72 of 77 fields in the text; the nine Latin pages 60 of 60, the three Devanagari pages 12 of 17. The sum check raised 2 alarms on 12 bills, both real misreads, none false.
+14. A-64 is built on `a64/sensitive-confirm-card` (a tool can name a hold that turns an allowed call into a card; `confirm_fact` holds a high-sensitivity, health or money fact). It changes a tool the model reads, so it waits for a trajectories trial before main.
+15. C1's "Not now" (A-60, A-63) is on main (964c5b0): Today's Needs you list on web and Android shows each waiting card with "Not now"; a card put off leaves the inbox until the next morning or evening ritual (a fact until the next evening), the second time until the weekly review, and the evening's confirm list leaves it out meanwhile. Put-off cards are kept in a `deferrals` table of ids and times only (migration 0042, row security forced). Memory and Chat still show every card, as the full record.
+    A browser run first failed everywhere with "Sakha is busy" and then on a sign-in that went to the wrong origin: the second was an e2e server started by hand with another origin and reused by Playwright; with it stopped the suite passed.
+
 ## 2026-10-07 - Day 12: two owed readings, a ref the person could see, a bill that checks itself
 
 ### What was owed to the quota
