@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     google_redirect_uri: str = "http://localhost:5173/v1/connectors/google/callback"
     # Public HTTPS URL of POST /v1/webhooks/google-calendar; unset, sync polls instead of push.
     google_calendar_webhook: str | None = None
+    # Where an alert reaches a person (#126): a Pushover application token and the key of the
+    # person or group to tell. Either unset, an alert stays a log line.
+    alert_pushover_token: SecretStr | None = None
+    alert_pushover_user: SecretStr | None = None
     # Exact redirect URI registered for the mobile apps (reverse-domain private-use scheme,
     # RFC 8252 section 7.1). Desktop apps use http://127.0.0.1:<any port>/callback.
     mobile_redirect_uri: str = "app.pasakha:/oauth/callback"

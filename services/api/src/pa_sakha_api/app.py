@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -33,6 +34,7 @@ from pa_sakha_api.routes import (
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
+from pa_sakha_core.alerting import Alerts, ErrorsToAlerts, create_alerts
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
@@ -60,6 +62,7 @@ def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | No
     return HttpGoogleCalendar(settings.google_client_id, secret, http)
 
 
+ALERTING_LOGGERS = ("pa_sakha_api", "pa_sakha_core")  # whose error-level records alert
 LINK_TRIES, LINK_WINDOW_S = 20, 600.0  # links one person may try in ten minutes
 
 
@@ -73,6 +76,7 @@ def create_app(
     runtime: LlmRuntime | None = None,
     run_workflows: bool = True,
     google: GoogleCalendar | None = None,
+    alerts: Alerts | None = None,
     blobs: BlobStore | None = None,
     fetch_link: LinkFetcher | None = None,
 ) -> FastAPI:
@@ -95,6 +99,10 @@ def create_app(
         app.state.link_tries = Throttle(LINK_TRIES, LINK_WINDOW_S)
         http = httpx2.AsyncClient(timeout=10)
         app.state.google = google or _google(settings, http)
+        app.state.alerts = alerts or create_alerts(settings, http)
+        to_a_person = ErrorsToAlerts(app.state.alerts)
+        for name in ALERTING_LOGGERS:
+            logging.getLogger(name).addHandler(to_a_person)
         if sessions is None:
             engine = create_app_engine(settings)
             app.state.sessions = create_sessionmaker(engine)
@@ -117,6 +125,7 @@ def create_app(
                 app.state.google,
                 settings.google_calendar_webhook,
                 app.state.blobs,
+                app.state.alerts,
             )
             await workflows.start(settings, deps)
         try:
@@ -127,6 +136,8 @@ def create_app(
                 workflows.stop()
             await http.aclose()
             undone.keep_in(None)
+            for name in ALERTING_LOGGERS:
+                logging.getLogger(name).removeHandler(to_a_person)
             if engine is not None:
                 await engine.dispose()
             if tracer_provider is not None:

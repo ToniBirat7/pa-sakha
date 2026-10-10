@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
+from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -39,13 +40,29 @@ async def test_the_watch_logs_failing_endpoints(
             )  # fmt: skip
         await db.commit()
     saved = workflows._deps  # pyright: ignore[reportPrivateUsage]
-    workflows._deps = workflows.Deps(runtime, sessions, keyring, provider=None)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    told: list[tuple[str, bool]] = []
+
+    class Phone:
+        async def send(self, message: str, *, urgent: bool) -> None:
+            told.append((message, urgent))
+
+    workflows._deps = workflows.Deps(  # pyright: ignore[reportPrivateUsage]
+        runtime,
+        sessions,
+        keyring,
+        provider=None,  # pyright: ignore[reportArgumentType]
+        alerts=Alerts(Phone()),
+    )
     try:
         with caplog.at_level(logging.WARNING, logger="pa_sakha_api.workflows"):
             assert await workflows.check_providers() >= 1
+            assert await workflows.check_providers() >= 1  # the next hour finds it again
     finally:
         workflows._deps = saved  # pyright: ignore[reportPrivateUsage]
     assert "provider watch: watch:model: 2 of 3 attempts unanswered" in caplog.messages
+    # It reaches a person once, as one message, and not again while it goes on.
+    assert len(told) == 1 and told[0][0].startswith("provider watch:\n")
+    assert "watch:model: 2 of 3 attempts unanswered" in told[0][0]
     async with sessions() as db:
         await db.execute(text("DELETE FROM provider_attempts WHERE endpoint = 'watch:model'"))
         await db.commit()

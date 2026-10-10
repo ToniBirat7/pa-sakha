@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
 from pa_sakha_api.auth import AuthProvider
+from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.chat import answer_held, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
@@ -106,6 +107,7 @@ class Deps:
     google: GoogleCalendar | None = None
     calendar_webhook: str | None = None  # push channels only when a public URL is set
     blobs: BlobStore | None = None  # where uploaded files are kept; None: pictures stay unread
+    alerts: Alerts | None = None  # None: an alert is its log line
 
 
 _deps: Deps | None = None
@@ -599,8 +601,9 @@ async def check_providers() -> int:
     async with deps.sessions() as db:
         endpoints, slots = await health(db, deps.runtime.registry)
     found = alerts(endpoints, slots)
-    for line in found:  # a warning record is the alert: endpoints and slot numbers, no user
+    for line in found:  # endpoints and slot numbers, no user
         log.warning("provider watch: %s", line)
+    await _tell("provider watch", found)
     return len(found)
 
 
@@ -609,9 +612,19 @@ async def check_levels() -> int:
     async with _get().sessions() as db:
         found = await levels(db)
     below = [level for level in found if level.below]
-    for line in level_lines(below, 24)[1:]:  # counts only, never a user
-        log.warning("service level: %s", line.strip())
+    lines = [line.strip() for line in level_lines(below, 24)[1:]]  # counts only, never a user
+    for line in lines:
+        log.warning("service level: %s", line)
+    await _tell("service level", lines)
     return len(below)
+
+
+async def _tell(watch: str, lines: list[str]) -> None:
+    """One alert for a watch's findings, and not again while it goes on finding them
+    (`alerting.GAP_S`)."""
+    alerts = _get().alerts
+    if alerts is not None and lines:
+        await alerts.tell("\n".join([f"{watch}:", *lines]), key=watch)
 
 
 @DBOS.workflow()
