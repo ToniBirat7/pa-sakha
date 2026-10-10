@@ -15,6 +15,7 @@ from pa_sakha_api.deps import (
     PrincipalDep,
     SessionsDep,
 )
+from pa_sakha_core.db import erasures
 from pa_sakha_core.db.accounts import confirm_adult, delete_account, identity_deletion_queued
 from pa_sakha_core.db.keyring import rotations
 from pa_sakha_core.db.session import user_session
@@ -46,9 +47,12 @@ async def delete_me(
     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
     the queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be
     asked is written with the deletion itself, so a sweep queues it when this request ends
-    before it could (report 29, L5).
+    before it could (report 29, L5). The deletion is first put on record outside the
+    database, so a restored backup that still holds the account has it deleted again
+    (`erasures.replay`).
     """
     owed = (principal.subject, principal.session_id)
+    await asyncio.to_thread(erasures.record, blobs, principal.user_id)
     await delete_account(sessions, keyring, principal.user_id, owed=owed)
     await workflows.forget_owner(principal.user_id)
     try:  # unreadable already; now gone from disk too

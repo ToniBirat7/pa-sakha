@@ -145,7 +145,11 @@ async def knowledge(
     sealer = Sealer(session, keyring, user_id)
     rows = list(
         await session.scalars(
-            select(Fact).where(Fact.user_id == user_id, Fact.status.in_(statuses))
+            select(Fact)
+            .where(Fact.user_id == user_id, Fact.status.in_(statuses))
+            # Facts written in one transaction share `recorded_at`: without this, their
+            # order is whatever the table's scan gives, and changes when a row is rewritten.
+            .order_by(Fact.id.desc())
         )
     )
     names = await _names(sealer, session, rows)

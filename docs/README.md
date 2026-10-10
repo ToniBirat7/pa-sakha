@@ -7,7 +7,7 @@ What happened so far: [plan/progress-log.md](plan/progress-log.md).
 - [product/brief-original.md](product/brief-original.md), [product/brief-2026-09-29.md](product/brief-2026-09-29.md) and [product/brief-2026-10-01.md](product/brief-2026-10-01.md) - founder briefs, verbatim
 - [product/interview-guide.md](product/interview-guide.md) - discovery interview guide (#22)
 - [architecture/system-design.md](architecture/system-design.md) - components, flows, data model, repo layout
-- [architecture/after-a-key-compromise.md](architecture/after-a-key-compromise.md) and [architecture/after-a-bad-model-deploy.md](architecture/after-a-bad-model-deploy.md) - runbooks
+- [architecture/after-a-key-compromise.md](architecture/after-a-key-compromise.md), [architecture/after-a-bad-model-deploy.md](architecture/after-a-bad-model-deploy.md) and [architecture/after-a-restore.md](architecture/after-a-restore.md) - runbooks
 - [adr/](adr/) - architecture decision records
 - [legal/](legal/README.md) - privacy policy, terms, AI disclosure, crisis protocol, pilot consent and counsel brief (drafts pending counsel)
 - [research/](research/) - twenty-four sourced research reports, synthesis, and reviews of the two Antigravity drafts

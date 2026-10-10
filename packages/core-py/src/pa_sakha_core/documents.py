@@ -102,7 +102,8 @@ class LocalBlobStore:
 
     def keys(self, prefix: str) -> list[str]:
         start = self._path(prefix)
-        found = start.parent.glob(f"{start.name}*") if start.parent.is_dir() else ()
+        folder, name = (start, "") if prefix.endswith("/") else (start.parent, start.name)
+        found = folder.glob(f"{name}*") if folder.is_dir() else ()
         return sorted(str(path.relative_to(self.root)) for path in found)
 
     def delete_user(self, user_id: UUID) -> None:

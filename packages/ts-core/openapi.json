@@ -4092,7 +4092,7 @@
     },
     "/v1/me": {
       "delete": {
-        "description": "Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.\n\nOur data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;\nthe queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be\nasked is written with the deletion itself, so a sweep queues it when this request ends\nbefore it could (report 29, L5).",
+        "description": "Crypto-shred and delete everything we hold, then queue the WorkOS user's deletion.\n\nOur data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;\nthe queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be\nasked is written with the deletion itself, so a sweep queues it when this request ends\nbefore it could (report 29, L5). The deletion is first put on record outside the\ndatabase, so a restored backup that still holds the account has it deleted again\n(`erasures.replay`).",
         "operationId": "delete_me_v1_me_delete",
         "parameters": [
           {

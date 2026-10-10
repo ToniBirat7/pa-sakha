@@ -623,7 +623,9 @@ export interface paths {
          *     Our data is gone before WorkOS is asked, so a WorkOS outage never leaves readable data;
          *     the queued workflow retries until WorkOS confirms (#65). That WorkOS is still to be
          *     asked is written with the deletion itself, so a sweep queues it when this request ends
-         *     before it could (report 29, L5).
+         *     before it could (report 29, L5). The deletion is first put on record outside the
+         *     database, so a restored backup that still holds the account has it deleted again
+         *     (`erasures.replay`).
          */
         delete: operations["delete_me_v1_me_delete"];
         options?: never;

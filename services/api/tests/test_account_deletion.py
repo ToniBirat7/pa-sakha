@@ -10,8 +10,9 @@ import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid7
 
 import httpx2
 import pytest
@@ -27,6 +28,7 @@ from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db import erasures
 from pa_sakha_core.db.accounts import find_identity, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import LocalBlobStore
@@ -52,7 +54,9 @@ class FlakyWorkos(FakeWorkos):
 
 
 @pytest.fixture(scope="module")
-async def deleting(database_url: str, sessions: Sessions) -> AsyncIterator[Api]:
+async def deleting(
+    database_url: str, sessions: Sessions, tmp_path_factory: pytest.TempPathFactory
+) -> AsyncIterator[Api]:
     """The API with DBOS running, fast retries, and a webhook secret."""
     saved = (workflows.WORKOS_FIRST_RETRY, workflows.WORKOS_MAX_RETRY, workflows.WORKOS_ALERT_AFTER)
     workflows.WORKOS_FIRST_RETRY, workflows.WORKOS_MAX_RETRY = 0.1, 0.2
@@ -65,7 +69,8 @@ async def deleting(database_url: str, sessions: Sessions) -> AsyncIterator[Api]:
         workos_webhook_secret=SecretStr(SECRET),
     )
     keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
-    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    blobs = LocalBlobStore(tmp_path_factory.mktemp("blobs"))
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos, blobs=blobs)
     transport = httpx2.ASGITransport(app=app)
     try:
         async with (
@@ -237,7 +242,8 @@ async def test_deleting_the_account_removes_its_files_and_a_failing_disk_does_no
     sent = await deleting.client.post("/v1/documents", headers=headers, data=form, files=file)
     assert sent.status_code == 200 and _under(tmp_path)
     assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
-    assert _under(tmp_path) == []
+    # Nothing of theirs is left: only the record that the account was deleted.
+    assert [path.parent.name for path in _under(tmp_path) if path.is_file()] == ["erased"]
 
     # The account is gone when the files are removed, so a second request could not act for
     # it: a disk that fails there must not keep the WorkOS user from being deleted.
@@ -250,6 +256,48 @@ async def test_deleting_the_account_removes_its_files_and_a_failing_disk_does_no
     with pytest.raises(OSError, match="read-only"):
         await deleting.client.delete("/v1/me", headers=headers)
     await _until(lambda: "user_leaving_on_a_bad_disk" in deleting.workos.deleted)
+
+
+async def test_a_restored_backup_has_the_deleted_account_deleted_again(
+    deleting: Api, sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert deleting.app is not None
+    blobs, keyring = LocalBlobStore(tmp_path), deleting.app.state.keyring
+    monkeypatch.setattr(deleting.app.state, "blobs", blobs)
+
+    # A deletion is on record outside the database, and replaying it finds nothing to do.
+    headers = await deleting.adult("user_deleted_for_good")
+    gone = await find_identity(sessions, PROVIDER, "user_deleted_for_good")
+    assert (await deleting.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert erasures.recorded(blobs) == [gone]
+    assert await erasures.replay(sessions, keyring, blobs) == (1, 0)
+
+    # What a restore to before a deletion leaves: the record says deleted, and the database
+    # holds the account and its file again.
+    headers = await deleting.adult("user_back_from_a_backup")
+    back = await find_identity(sessions, PROVIDER, "user_back_from_a_backup")
+    assert back is not None
+    file = {"file": ("notes.txt", b"A page of notes.", "text/plain")}
+    form = {"timezone": "Asia/Kathmandu", "mine": "false"}
+    sent = await deleting.client.post("/v1/documents", headers=headers, data=form, files=file)
+    assert sent.status_code == 200 and (tmp_path / str(back)).is_dir()
+    erasures.record(blobs, back)
+
+    assert await erasures.replay(sessions, keyring, blobs) == (2, 1)
+    assert await find_identity(sessions, PROVIDER, "user_back_from_a_backup") is None
+    assert (await deleting.client.get("/v1/me", headers=headers)).status_code == 401
+    assert not (tmp_path / str(back)).exists()
+    assert await erasures.replay(sessions, keyring, blobs) == (2, 0)
+
+
+def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_path: Path) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    long_ago, recent, new = uuid7(), uuid7(), uuid7()
+    now = datetime.now(UTC)
+    erasures.record(blobs, long_ago, now - erasures.KEPT - timedelta(days=1))
+    erasures.record(blobs, recent, now - erasures.KEPT + timedelta(days=1))
+    erasures.record(blobs, new, now)
+    assert set(erasures.recorded(blobs)) == {recent, new}
 
 
 async def test_a_deletion_that_ends_before_workos_is_queued_is_finished_by_the_sweep(

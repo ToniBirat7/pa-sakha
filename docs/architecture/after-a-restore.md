@@ -1,0 +1,71 @@
+# After a restore
+
+What to do when the database is restored from a backup, for a drill or for real.
+This page is a procedure, written before staging exists: the replay command was run locally by its tests and nothing here was run against RDS.
+The decisions behind it are in [ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md) (a backup still holds a deleted person's wrapped key until it ages out) and [ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md) (7-day RDS backups, a monthly restore drill).
+
+Who does what: today there is one operator, the founder.
+Every step here is the operator's.
+
+## Why a restore needs more than the restore
+
+A backup is the database as it was.
+Between that moment and now, people did things the restored database has not heard of:
+
+| What happened since the backup | In the restored database | Put right by |
+|---|---|---|
+| An account was deleted | The account, its rows and its wrapped keys are back, readable | Section 2: `erasures replay` deletes it again |
+| A fact was forgotten or corrected by the person | The old fact is back | Nothing: it is lost with everything else written since the backup, and the person is told (section 4) |
+| A person's data key was rotated | The old key version and the content under it, consistent with each other | Nothing to do; a rotation started for a compromise is started again ([after a key compromise](after-a-key-compromise.md)) |
+| A root key was replaced | Wrapped keys naming the old root key | The old KMS key is kept until the newest backup naming it has aged out, so they still open; run `reseal rewrap` again |
+| Captures, chat, tasks, approvals | Gone | Nothing; this is the loss a restore accepts |
+| Files uploaded | Bytes in the blob store with no row | Left; they are sealed, and the keys of a deleted person are gone |
+| Files of a person deleted since | Rows with no bytes | Section 2 deletes the rows |
+
+The first row is the one that would break a promise: the privacy policy says a deleted account's last copies are gone when backups age out, which holds only if a restore never puts one back in service.
+
+## How a deletion is remembered
+
+Before an account is deleted, its id and the time are written to the blob store under `erased/`, outside the database (`pa_sakha_core.db.erasures`).
+Nothing else is written: no name, no email, no content.
+A record is kept for 35 days, longer than any backup is kept (RDS keeps automated backups for at most 35 days; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html), checked 2026-10-10), and older ones are dropped when the next is written.
+The record is written first, so a deletion that committed is always on record.
+If the deletion then fails, the record names an account whose owner asked for it to be deleted; a replay would delete it, which is what they asked.
+
+Not covered: pilot bot participants (their `/delete` has its own path), and a restore of the blob store itself to an older state, which would lose the records with it.
+With S3 the `erased/` prefix must therefore not be rolled back with the rest; that is a rule for the store's design, not built.
+
+## 1. Restore beside, not over
+
+1. Restore to a new instance (a point-in-time restore on RDS always makes one; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html), checked 2026-10-10).
+2. Keep the API pointed away from it until section 2 has run.
+
+## 2. Delete again what was deleted
+
+With the app role's settings for the restored instance and the same blob store:
+
+```sh
+.venv/bin/python -m pa_sakha_core.db.erasures replay
+```
+
+It prints two counts: deletions on record, and accounts it deleted again.
+It is safe to run twice, and on a database that was never restored it deletes nothing.
+Each account goes the way a deletion in the app does: spend rolled into totals with no user in them, keys shredded, rows deleted, files removed.
+The person's user at the sign-in provider was deleted the first time.
+Workflow records the backup brought back still list the person's id for up to 30 days, as ADR 0030 says of backups.
+
+## 3. Check
+
+1. `.venv/bin/alembic -c packages/core-py/alembic.ini check` against the restored instance: the schema is the one the code expects.
+2. `python -m pa_sakha_core.ops health` and `ops levels`: the reporting role reads.
+3. Sign in as the operator's own account and read one fact: keys unwrap.
+
+## 4. Tell people
+
+What was written after the backup's moment is gone.
+Say so in the app, with the time, before anyone finds a task or a correction missing.
+
+## For a drill
+
+Sections 1 to 3 against a scratch instance, then delete the instance.
+Record the date, how long the restore took, and both counts from section 2 in the progress log.
