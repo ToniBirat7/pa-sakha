@@ -1,5 +1,6 @@
 """The hourly provider watch logs what `ops health --check` would alert on, and no key."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
@@ -10,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
+from pa_sakha_api.app import create_app
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -66,3 +68,26 @@ async def test_the_watch_logs_failing_endpoints(
     async with sessions() as db:
         await db.execute(text("DELETE FROM provider_attempts WHERE endpoint = 'watch:model'"))
         await db.commit()
+
+
+async def test_a_request_that_crashed_reaches_a_person_without_what_crashed_it(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The server's own logger records an unhandled error in a route, with the exception
+    beside it: the alert carries the fixed line and never the exception's words."""
+    told: list[tuple[str, bool]] = []
+
+    class Phone:
+        async def send(self, message: str, *, urgent: bool) -> None:
+            told.append((message, urgent))
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    app = create_app(
+        settings, sessions=sessions, keyring=keyring, run_workflows=False, alerts=Alerts(Phone())
+    )
+    async with app.router.lifespan_context(app):
+        crash = ValueError("Aama's medicine is on the shelf")
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=crash)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    assert told == [("uvicorn.error: Exception in ASGI application\n", True)]

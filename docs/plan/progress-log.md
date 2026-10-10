@@ -22,13 +22,14 @@ The branches were untouched, so both were set up again from them.
 11. Researched for Q-57 ([report 31](../research/31-alert-channels-and-telegram-in-nepal.md) section 5): whether the web app could remind a person itself. Web push is a standard every current browser has; Android wakes the browser for it when closed; an iPhone gets it from iOS 16.4 only for a web app on the Home Screen; the message is encrypted so the push service cannot read it; and about one phone in four in Nepal is an iPhone, which the Android app cannot reach. Not verified: delays from phone makers' battery saving. Nothing is built; it is surface work and the founder's choice.
 12. The restore runbook now says that a restored copy must never serve the app against the real blob store: a file deleted or uploaded there would change the bytes the database in service names.
 13. The browser suite was run against the day's API changes (66 passed). A deleted account's notes of earlier deletions are now dropped with it, so one record names the person and nothing else does. The privacy policy draft now states the record: an internal id and a time, no content, 35 days, with its row in the table of where each claim is true.
+14. A second reading of the alert sender found what it missed: a request that crashed. An unhandled error in a route is recorded only by the web server's own logger, which the sender did not listen to, so the most important error reached nobody. It listens now; the alert is the server's fixed line, and the exception beside it, which can hold a person's words, is not sent (a test crashes with such words and reads what left).
 
 ### Where to resume
 
 - Owed to the quota: the streamed latency reading, alone on the machine; the bills on Flash-Lite; the long-history benchmark (#115).
 - gpt-oss is not a route to Groq's prefix caching through strict JSON. If it is tried again, it is with the schema's shape said in the prompt or with a retry on `json_validate_failed`, and on its own day.
 - Waiting on the founder: Q-56 (targets and where an alert goes), Q-57 (the pilot's channel; one test of Telegram on an Ncell or Nepal Telecom SIM without a VPN would settle the fact), S7's labels, the disk (97% full).
-- End of Day 14: tests 1,332 Python; held branches `x11b/gptoss-native` and `x11/native-extraction`, both for reference only.
+- End of Day 14: tests 1,333 Python; held branches `x11b/gptoss-native` and `x11/native-extraction`, both for reference only.
 
 ## 2026-10-08 - Day 13: gpt-oss read at last, chat read into memory
 

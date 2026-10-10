@@ -62,7 +62,10 @@ def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | No
     return HttpGoogleCalendar(settings.google_client_id, secret, http)
 
 
-ALERTING_LOGGERS = ("pa_sakha_api", "pa_sakha_core")  # whose error-level records alert
+# Whose error-level records alert. The server's own logger is the only one that records an
+# unhandled error in a route; its line for that is fixed, and the lines it builds from values
+# are about starting and stopping the process, before any person's request.
+ALERTING_LOGGERS = ("pa_sakha_api", "pa_sakha_core", "uvicorn.error")
 LINK_TRIES, LINK_WINDOW_S = 20, 600.0  # links one person may try in ten minutes
 
 
