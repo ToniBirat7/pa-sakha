@@ -21,12 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db.accounts import (
     account_for_identity,
     confirm_adult,
-    delete_account,
     find_identity,
 )
+from pa_sakha_core.db.erasures import erase
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Ritual
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.llm.router import MissingApiKeyError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_pilot import store, texts
@@ -64,6 +65,7 @@ class PilotBot:
         runtime: LlmRuntime,
         telegram: TelegramApi,
         settings: PilotSettings,
+        blobs: BlobStore,  # where a deletion is put on record (`pa_sakha_core.db.erasures`)
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         if not settings.consent_url:
@@ -71,6 +73,7 @@ class PilotBot:
             raise ValueError("PA_SAKHA_PILOT_CONSENT_URL must link a public copy of the consent")
         self._consent_url = settings.consent_url
         self._sessions = sessions
+        self._blobs = blobs
         self._keyring = keyring
         self._runtime = runtime
         self._telegram = telegram
@@ -148,7 +151,7 @@ class PilotBot:
                 p.consent_step += 1
             step = p.consent_step
         if answer == "no":
-            await delete_account(self._sessions, self._keyring, user_id)
+            await erase(self._sessions, self._keyring, self._blobs, user_id)
             await self._send(telegram_id, texts.DECLINED)
             return
         if step == 1:
@@ -262,7 +265,7 @@ class PilotBot:
     async def _delete(self, telegram_id: int) -> None:
         user_id = await find_identity(self._sessions, store.PROVIDER, str(telegram_id))
         if user_id is not None:
-            await delete_account(self._sessions, self._keyring, user_id)
+            await erase(self._sessions, self._keyring, self._blobs, user_id)
         await self._send(telegram_id, texts.DELETED)
 
     async def _set(self, user_id: UUID, *, paused: bool) -> None:

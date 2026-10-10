@@ -290,6 +290,15 @@ async def test_a_restored_backup_has_the_deleted_account_deleted_again(
     assert await erasures.replay(sessions, keyring, blobs) == (2, 0)
 
 
+def test_only_the_recorded_deletion_is_called_by_product_code() -> None:
+    """`delete_account` alone leaves no record, so a restore would bring the account back:
+    every service deletes through `erasures.erase`."""
+    root = Path(__file__).parents[3]
+    sources = [*root.glob("services/*/src/**/*.py"), *root.glob("packages/*/src/**/*.py")]
+    callers = {p.name for p in sources if "delete_account(" in p.read_text(encoding="utf-8")}
+    assert callers == {"accounts.py", "erasures.py"}
+
+
 def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_path: Path) -> None:
     blobs = LocalBlobStore(tmp_path)
     long_ago, recent, new = uuid7(), uuid7(), uuid7()

@@ -32,7 +32,8 @@ A record is kept for 35 days, longer than any backup is kept (RDS keeps automate
 The record is written first, so a deletion that committed is always on record.
 If the deletion then fails, the record names an account whose owner asked for it to be deleted; a replay would delete it, which is what they asked.
 
-Not covered: pilot bot participants (their `/delete` has its own path), and a restore of the blob store itself to an older state, which would lose the records with it.
+Every deletion goes through it: the app, the sign-in provider's webhook, and the pilot bot's `/delete`, declined consent and end-of-pilot purge (a test holds that nothing else deletes an account).
+Not covered: a restore of the blob store itself to an older state, which would lose the records with it.
 With S3 the `erased/` prefix must therefore not be rolled back with the rest; that is a rule for the store's design, not built.
 
 ## 1. Restore beside, not over

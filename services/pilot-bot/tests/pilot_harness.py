@@ -1,7 +1,9 @@
 """A fake Telegram, a scripted model, and a bot wired to the test database."""
 
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
+from pathlib import Path
 from typing import Any
 
 from pydantic_ai.exceptions import ModelHTTPError
@@ -11,6 +13,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -110,6 +113,7 @@ def make_bot(
         runtime=LlmRuntime(router, sessions),
         telegram=telegram,
         settings=pilot,
+        blobs=LocalBlobStore(Path(tempfile.mkdtemp())),
         clock=clock,
     )
 

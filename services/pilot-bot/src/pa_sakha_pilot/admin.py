@@ -10,10 +10,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from pa_sakha_core.db.accounts import delete_account, find_identity
+from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.erasures import erase
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import PilotCrisisDaily
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
+from pa_sakha_core.documents import BlobStore, LocalBlobStore
 from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.settings import Settings
 from pa_sakha_pilot import store
@@ -53,11 +55,11 @@ async def report(sessions: store.Sessions) -> list[str]:
     return lines
 
 
-async def purge(sessions: store.Sessions, keyring: Keyring) -> int:
+async def purge(sessions: store.Sessions, keyring: Keyring, blobs: BlobStore) -> int:
     """End of pilot: crypto-shred and delete every participant (pilot-consent.md)."""
     entries = await store.roster(sessions)
     for entry in entries:
-        await delete_account(sessions, keyring, entry.user_id)
+        await erase(sessions, keyring, blobs, entry.user_id)
     return len(entries)
 
 
@@ -78,7 +80,8 @@ async def main(args: argparse.Namespace) -> None:
             case "purge":
                 if not args.yes:
                     raise SystemExit("purge deletes every participant; rerun with --yes")
-                print(f"deleted {await purge(sessions, keyring)} participants")
+                blobs = LocalBlobStore(settings.blob_dir)
+                print(f"deleted {await purge(sessions, keyring, blobs)} participants")
             case _:
                 raise SystemExit(f"unknown command {args.command}")
     finally:

@@ -16,7 +16,7 @@ from pa_sakha_api.deps import (
     SessionsDep,
 )
 from pa_sakha_core.db import erasures
-from pa_sakha_core.db.accounts import confirm_adult, delete_account, identity_deletion_queued
+from pa_sakha_core.db.accounts import confirm_adult, identity_deletion_queued
 from pa_sakha_core.db.keyring import rotations
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import MAX_DAYS, grant, revoke, sharing
@@ -52,8 +52,7 @@ async def delete_me(
     (`erasures.replay`).
     """
     owed = (principal.subject, principal.session_id)
-    await asyncio.to_thread(erasures.record, blobs, principal.user_id)
-    await delete_account(sessions, keyring, principal.user_id, owed=owed)
+    await erasures.erase(sessions, keyring, blobs, principal.user_id, owed=owed)
     await workflows.forget_owner(principal.user_id)
     try:  # unreadable already; now gone from disk too
         await asyncio.to_thread(blobs.delete_user, principal.user_id)

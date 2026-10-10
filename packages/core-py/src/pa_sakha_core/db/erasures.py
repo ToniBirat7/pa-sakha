@@ -40,6 +40,20 @@ def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> None
     blobs.put(f"{PREFIX}{user_id}", now.isoformat().encode())
 
 
+async def erase(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    blobs: BlobStore,
+    user_id: UUID,
+    *,
+    owed: tuple[str, str] | None = None,
+) -> None:
+    """Delete an account, on record first. Every deletion outside this module goes through
+    here (a test holds it), so none is brought back by a restore."""
+    await asyncio.to_thread(record, blobs, user_id)
+    await delete_account(sessions, keyring, user_id, owed=owed)
+
+
 def recorded(blobs: BlobStore) -> list[UUID]:
     return [UUID(key.removeprefix(PREFIX)) for key in blobs.keys(PREFIX)]
 

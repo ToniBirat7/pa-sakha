@@ -21,7 +21,7 @@ from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.deps import BlobsDep, KeyringDep, SessionsDep, SettingsDep
 from pa_sakha_core.connectors.calendar import channel_owner
 from pa_sakha_core.db import erasures
-from pa_sakha_core.db.accounts import delete_account, find_identity
+from pa_sakha_core.db.accounts import find_identity
 
 router = APIRouter(tags=["webhooks"])
 TOLERANCE_SECONDS = 180
@@ -67,8 +67,7 @@ async def workos_webhook(
     if event.get("event") == "user.deleted" and isinstance(subject, str):
         user_id = await find_identity(sessions, PROVIDER, subject)
         if user_id is not None:  # None: already deleted, here or through DELETE /v1/me
-            await asyncio.to_thread(erasures.record, blobs, user_id)
-            await delete_account(sessions, keyring, user_id)
+            await erasures.erase(sessions, keyring, blobs, user_id)
             await workflows.forget_owner(user_id)
             await asyncio.to_thread(blobs.delete_user, user_id)
     return Received(received=True)

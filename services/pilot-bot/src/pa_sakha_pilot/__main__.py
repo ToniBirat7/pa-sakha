@@ -5,6 +5,7 @@ import logging
 
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
@@ -68,6 +69,7 @@ async def main() -> None:
         runtime=LlmRuntime(router, sessions, tracer_provider),
         telegram=client,
         settings=pilot,
+        blobs=LocalBlobStore(settings.blob_dir),
     )
     try:
         async with asyncio.TaskGroup() as tasks:
