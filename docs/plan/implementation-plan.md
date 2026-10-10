@@ -99,7 +99,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 |---|---|---|
 | Phase B steps closed | 0 of 9 | Every step has code in main; a step closes when its suite passes at its bar on a baseline, and no baseline compares today |
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
-| Phase C steps | C2 done (#122 closed 2026-10-08) and C3 built; C1 built but for S7 (the inbox list, "Not now", the evening card and the card in the pill on main; the chat's card for sensitive facts waiting for a trial); C6 four of six and three service levels (prompt hashes, key rotation, a runbook for a bad deploy, workflow records gone with the account; backups need staging, alerts a channel, Q-56); C4 and C5 after the gate | #121 to #126 |
+| Phase C steps | C2 done (#122 closed 2026-10-08) and C3 built; C1 built but for S7 (the inbox list, "Not now", the evening card and the card in the pill on main; the chat's card for sensitive facts merged 2026-10-10 after its trial); C6 four of six and three service levels (prompt hashes, key rotation, a runbook for a bad deploy, workflow records gone with the account, and a deleted account deleted again after a restore; backups themselves need staging, alerts a channel, Q-56); C4 and C5 after the gate | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 13 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
 | Tests | 1,312 Python, 66 browser, 93 Android, 19 Rust, plus the TypeScript suites | All in `tools/check.sh` |
 | Decision records | 30 accepted, 1 proposed (0022) | Q-24; Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
@@ -315,7 +315,7 @@ Order of work from here: track R is closed as far as tests on one laptop can clo
 Beside it, and needing no quota for its first and fifth steps: track X, the prompts and the context around them (the eighth replan above).
 What moves the project most is not code: the founder's two weeks of daily use, the Windows hour, and keys that carry a three-trial run.
 
-## Status (2026-10-08, day 13)
+## Status (2026-10-10, day 14)
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
@@ -325,7 +325,7 @@ What moves the project most is not code: the founder's two weeks of daily use, t
 | Track X: prompts and context | X1, X3, X5, X6 done; X2, X3b, X4 built; X8 done for trajectories (14 Devanagari scenarios) and life areas (72 Devanagari facts); X9 done in code, the twelve itemised bills read on Qwen with every misread bill caught and no false alarm, and the check reads amounts taken off ("-50", "(50.00)"), "only" or "मात्र" after a total and a net amount; X7: one experiment read and not kept, the third (a shorter extraction prompt) read and kept; X10 read | - | with Phase B | Owed to the quota: the bills on Flash-Lite |
 | Track A: the Day 12 audit | A1, A2, A4, A5, A8 done, A6 and A7 in part, A3 decided by the founder (Nepali and English for now) and its first condition built: a measured check that tells Nepali from Hindi, used by the trajectories grader; the dump grader's value check in | - | with Phase B | [Review](../research/review-of-the-day-12-audit.md) |
 | M0 Foundations | M0 code done; waiting on founder setup and legal | 7 / 16 | 2026-10-22 | Login (#15) and tracing (#17) are code-complete and need WorkOS and Logfire accounts; staging (#18) needs an AWS account |
-| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review |
+| M1 Concierge and discovery | Not started | 0 / 5 | 2026-11-05 | Pilot bot (#23) built against a fake Telegram; live run needs a bot token, provider keys and counsel review, and first an answer to Q-57: Telegram is blocked on Nepal's two mobile networks |
 | M2 Core loop and brain | API core loop, web app, consolidation, decider, deletion outbox, debug capture and Google Calendar built; the brain work below is new scope | 11 / 17 | 2026-11-13 | Done: #27, #29, #34, #35, #86, #87, #31, #36, #65, #70, #33. Partly done: #30, #28 (precision run needs keys), #32, #38, #37 (the gate exists but fails on noise, report 14 section 1). Open: #101 |
 | M3 Android app | Paused after sign-in, 18+, capture, Today, calendar card, What Sakha knows, audit log and pages, notifications, onboarding, share and quick settings tile (#39, #41 part) | - | resumes after the brain gate | A debug-build cold-start crash is open (#111, P2; release builds clean in 84 starts) |
 | M4 Windows widget | Paused after the capture pill (#44: capture, sign-in, changeable shortcut, start at login) | - | resumes after the brain gate | |
