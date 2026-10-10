@@ -4,6 +4,15 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel
+
+Nothing ran on 2026-10-09: the machine was restarted, which ended the two waiting runs and emptied `/tmp`, where their worktrees and the registry copy lived.
+The branches were untouched, so both were set up again from them.
+
+1. The stack smoke owed since migration 0045 passed (`infra/stack-smoke.sh`, a freshly built API image, so migrations 0045 to 0047 ran as the one-off migration job in the production shape). Docker could make a network again after the restart; the disk Docker shares is still 97% full (3.4 GB free).
+2. Q-57 researched further ([report 31](../research/31-alert-channels-and-telegram-in-nepal.md) section 4). A second search, in English and Nepali, found no report that Telegram was unblocked or registered in Nepal, and nothing dated after 2025-10-12, so today's state is unverified. Compared for the pilot: WhatsApp's terms bar an assistant as the main service, a Viber bot costs about EUR 100 a month as resellers report it, and our own web app has no reminder, which a retention measure depends on; the Android app has one but is paused and not yet run on a phone. Q-57 now lists three options and a leaning; the choice is the founder's.
+3. An outside review pasted by the founder proposed answers to Q-56 and Q-57 and a `docker network prune`. They are recorded as input: neither question is answered until the founder answers it, and other projects' networks are not this project's to remove (it turned out not to be needed).
+
 ## 2026-10-08 - Day 13: gpt-oss read at last, chat read into memory
 
 ### Before the Gemini reset, on Groq
