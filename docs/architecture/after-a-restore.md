@@ -42,6 +42,7 @@ What a person deletes or stops short of their account is noted the same way, und
 A note is a name with no content: the time, the kind, the person's id and the row's id, kept for the same 35 days.
 The function that deletes writes the note, inside its transaction and before the commit, so no caller can leave it out; one whose commit then failed leaves a note of something its owner asked to have deleted.
 Sharing a person started again after stopping it is not stopped by the older note.
+When the person deletes their account, their notes are dropped: the one record of the account says all that is left to say.
 Not noted: a correction (the older value comes back with a restore) and a calendar disconnected (its tokens were revoked at Google, so the restored ones open nothing).
 
 Not covered: a restore of the blob store itself to an older state, which would lose the records with it.

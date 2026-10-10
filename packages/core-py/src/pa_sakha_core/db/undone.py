@@ -63,6 +63,18 @@ def write(blobs: BlobStore, new: Note) -> None:
     blobs.put(f"{PREFIX}{stamp}.{new.kind}.{new.user_id}.{new.row_id}", b"")
 
 
+def drop(blobs: BlobStore, user_id: UUID) -> None:
+    """The person's account is deleted and on record as a whole: notes of what they deleted
+    before have nothing left to say, and name them no longer."""
+    for key in blobs.keys(PREFIX):
+        try:
+            theirs = _read(key).user_id == user_id
+        except ValueError:
+            continue
+        if theirs:
+            blobs.delete(key)
+
+
 def notes(blobs: BlobStore) -> list[Note]:
     """Oldest first."""
     return [_read(key) for key in blobs.keys(PREFIX)]

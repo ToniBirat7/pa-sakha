@@ -347,6 +347,10 @@ async def test_what_a_person_deletes_or_stops_is_noted_and_done_again_after_a_re
     on = (await api.client.get("/v1/me/debug", headers=headers)).json()
     assert on["sharing_until"] is not None
 
+    # Deleting the account leaves one record of it and no note that names the person.
+    assert (await api.client.delete("/v1/me", headers=headers)).status_code == 204
+    assert noted() == [] and user in erasures.recorded(blobs)
+
 
 def test_a_note_is_kept_as_long_as_a_deletion_and_a_stray_file_does_not_stop_the_next(
     tmp_path: Path,

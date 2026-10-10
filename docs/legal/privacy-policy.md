@@ -96,6 +96,7 @@ We choose providers with contractual protections, and we do not transfer your da
 | Technical monitoring records | 30 days |
 | Copies at AI model providers | 30 to 55 days depending on the provider, or none under a zero-retention agreement (section 6) |
 | Database backups | Up to [30] days, then overwritten |
+| A record that you deleted something or your account, so that restoring a backup cannot bring it back: an internal id and the time, no content | 35 days |
 | [Security logs required by law] | [COUNSEL: India DPDP Rules require some logs for one year] |
 
 When you delete an item, Sakha removes it and the memories built from it.
@@ -158,6 +159,7 @@ Every claim above maps to code or a decision; do not publish a claim that is not
 | Login provider deletion | `delete_user` in `auth.py` | Built, best effort; retrying outbox is #65 |
 | See, correct, export, delete items in the app | `pa_sakha_core.rights`, `/v1/memory`, `/v1/export`, `DELETE /v1/dumps/{id}` (#32) | API built; app screens come with the clients (M3, M4) |
 | Deleting an item removes the memories built from it | `rights.delete_event`: items, facts it alone supports, orphaned people | Built (#32) |
+| A deleted account or item is not brought back by a restored backup; the record of it holds ids and a time only, for 35 days | `pa_sakha_core.db.erasures`, `db.undone`, [after a restore](../architecture/after-a-restore.md) | Built; run against a real dump locally, not yet against RDS (#18) |
 | Separate consent for sensitive data and transfers | Onboarding (M2) | Not built |
 | AI providers keep up to 30 days, no training | Registry `retention_days`; [07 section 4.5](../research/07-privacy-legal-safety.md); [12](../research/12-legal-drafting-facts.md) | To confirm per provider contract (#20) |
 

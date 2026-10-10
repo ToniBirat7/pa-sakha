@@ -18,6 +18,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.accounts import delete_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import DebugConsent, User
@@ -69,6 +70,7 @@ async def erase(
         if await _held(sessions, user_id, lock=True):
             await asyncio.to_thread(blobs.delete, _key(user_id))
         raise
+    await asyncio.to_thread(undone.drop, blobs, user_id)
 
 
 def recorded(blobs: BlobStore) -> list[UUID]:
