@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -50,11 +51,17 @@ class Tool[ArgsT: BaseModel]:
     @property
     def schema_hash(self) -> str:
         """Pinned in tests: a changed schema is a reviewed change, never a silent one."""
-        schema = json.dumps(self.args.model_json_schema(), sort_keys=True)
+        schema = _schema(self.args)
         blob = f"{self.name}|{self.tier}|{sorted(self.sinks)}|{schema}"
         if self.untrusted_output:
             blob += "|untrusted-output"
         return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+@cache
+def _schema(args: type[BaseModel]) -> str:
+    # Once a type: every chat turn names its prompt by each tool's hash.
+    return json.dumps(args.model_json_schema(), sort_keys=True)
 
 
 @dataclass(frozen=True)

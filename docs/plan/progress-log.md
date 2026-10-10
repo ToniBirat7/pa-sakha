@@ -4,6 +4,22 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-11 - Day 15: the API under many people at once
+
+The founder asked for work through the night; the free quota resets at about 12:45 Nepal time, so nothing here calls a model.
+
+1. The API was run under load for the first time ([report 28 section 12](../research/28-weight-latency-and-fault-tolerance.md)); reports 28 and 29 both said nothing had been. `services/api/tests/load_run.py` starts the browser tests' server on a database of its own and has N people use it at once (Today, captures, chat plain and streamed, ticking off, memory), each about as busy as three requests a second.
+2. What held, one process, a stand-in model: from 5 to 300 people no answer was a 5xx, the log held no traceback, memory went from 227 to 256 MB, and after the 300 the same process served 5 at the first speeds at once. The database pool never ran out.
+3. What limits it: one event loop on one core, full at about 60 to 70 of these requests a second; past that every request waits (a plain read 7 ms at 5 people, 344 ms at 50, 2.2 s at 300). The door's 503 looks at connections only and does not shed this.
+4. Two things the sampling named are changed. The check of who is asking ran as two transactions on two connections for every signed-in request and is one now (a test counts the connection and fails on the old code). A tool's schema hash and the reply's schema were written out again every chat turn and are worked out once a type.
+5. With a model that takes three seconds (`--thinks 3`) chat holds (50 people waiting at once add a tenth of a second) and captures do not: background work runs eight at a time in a process, so one process sorts one to two captures a second and at 50 of these people 46 of 100 captures were still unsorted after 20 seconds. Nothing is lost, and the person is told "Kept, not sorted yet". The same eight would serve 300 morning plans in about three minutes and 5,000 in about fifty (reckoned, not run). Left at eight on purpose: on the free keys the providers' limits bind first, and background work asking for more at once would take answers from chat. It is the number to raise once the keys are paid for (A-30).
+6. Not measured: a network, a hosted database, a run longer than a minute, uploads and rituals, two processes on one database.
+
+### Where to resume
+
+- Owed to the quota, after about 12:45 Nepal time: the streamed latency reading, alone on the machine; the bills on Flash-Lite; the long-history benchmark (#115).
+- The founder's: Q-56 (targets and the alert channel) and Q-57 (the pilot's channel).
+
 ## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel
 
 Nothing ran on 2026-10-09: the machine was restarted, which ended the two waiting runs and emptied `/tmp`, where their worktrees and the registry copy lived.

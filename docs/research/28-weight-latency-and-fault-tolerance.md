@@ -25,6 +25,7 @@ Plain hyphens only; one sentence per line.
 7. The pill's idle memory on Windows is the system webview's process group, which nothing in this repository can measure; the options are known and need one hour on a Windows machine (section 5).
 8. On the phone and the web the gaps are in what happens offline and while waiting, not in size: no capture queue, a poll every 5 seconds for up to 35 minutes, every tab refetched on every visit (sections 6 and 7).
 9. Budgets now fail the local gate when a client grows (section 8); the order of work is section 9.
+10. Added 2026-10-11: the API was run under many people at once for the first time (section 12). Nothing failed up to 300 people on one process; one process is full at about 60 to 70 requests a second, and background work is held to eight at a time, which is what a busy morning would meet first.
 
 ## 1. How to read the numbers
 
@@ -301,3 +302,76 @@ P1 to P3 are done, P6 and P7 are built; what is left of P4 and P5 is small and i
 2. One hour on a Windows machine decides the pill's design (P9): memory at 1, 5 and 30 minutes hidden, shortcut to visible, and whether the pill is still alive after two hours hidden.
 3. Surface work (P9 to P11) waits behind the brain gate by the plan of 2026-09-29; say so if it should move up.
 4. The Store package (A-42) cannot come from Tauri itself; the default is Microsoft's `makeappx` with a hand-written manifest, which adds no dependency.
+
+## 12. The API under many people at once (measured 2026-10-11)
+
+Nothing in this report or in [report 29](29-audit-of-what-is-missing.md) had been run under load.
+This section is the first run.
+Every number here is measured on the development machine (Linux, 12 cores, Postgres 18 in Docker beside it), one run each, so it is a baseline and not a benchmark.
+
+### 12.1 Method
+
+`services/api/tests/load_run.py` starts the browser tests' server (real Postgres, DBOS and routes, a fake sign-in, a stand-in model) as one process on a database of its own, then has N people use it at the same time.
+Each person signs in, confirms 18+, answers the onboarding, and then for the run's length picks what to do next with a pause of 0.2 to 1 second between: read Today (four requests), capture and ask every half second whether it is sorted, chat, chat streamed, tick a task off, read memory.
+That is far busier than a person: one such person makes about three requests a second.
+The driver runs on the same machine, so it takes some of the machine and adds no network.
+The stand-in model answers at once unless `--thinks` gives it a time, so without it the run measures everything but the model.
+
+### 12.2 What held
+
+| People | Requests a second | Server | 5xx and refusals | A plain read, p50 and p95 | A chat turn, p50 and p95 |
+|---|---|---|---|---|---|
+| 5 | 19 | 227 MB | none | 7 and 30 ms | 85 and 173 ms |
+| 20 | 54 | 232 MB | none | 44 and 237 ms | 310 and 992 ms |
+| 50 | 70 | 236 MB, one core at 92 to 95% | none | 344 and 616 ms | 1.5 and 2.2 s |
+| 100 | 96 | 240 MB | none | 669 ms and 2.2 s | 2.9 and 5.3 s |
+| 300 | 186 | 256 MB | none | 2.2 and 7.5 s | 10 and 17 s |
+
+1. Nothing failed: in about 13,000 requests no answer was a 5xx and the server's log held no traceback.
+   Every capture stored was sorted, bar two at 300 people that were still waiting when their person stopped looking.
+2. Memory did not grow with people: 227 MB at 5 and 256 MB at 300.
+3. After the 300 the same process served 5 people at the speeds of the first row at once, so it recovers with nothing to clear.
+4. The database pool never ran out (at most 25 connections for the app's pool and DBOS's together), so the 503 at the door (section 3.4) never fired.
+5. Two requests of about 13,000 in the two largest runs (300 people, and 150 with the slow model of section 12.4) lost their connection (`RemoteProtocolError`): the test server keeps an idle connection 5 seconds, uvicorn's default, and the driver reused one as it closed.
+   The API itself keeps them 75 seconds (`api/__main__.py`), so this is the test server's and not the product's.
+
+### 12.3 What limits it
+
+1. One process is one event loop on one core, and it is full at about 60 to 70 of these requests a second: about 15 ms of the server's own CPU for a request, counting the chat turns and the sorting of captures that run beside the reads.
+   Past that nothing breaks; every request waits its turn, and the wait is the latency in the table.
+   The 503 at the door looks at database connections only, so it does not shed this kind of load; shedding on the loop's delay was looked at and not built, since the answer to a full process is a second task, which the workflows already allow ([ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md)).
+2. Where the CPU goes, sampled on a timer of the process's CPU time (`e2e_server.py --sample`; a second thread that looked at the loop's thread was tried first and saw mostly its calls to the database, which is when the loop lets go of the interpreter): chat turns 19%, sorting captures 13%, the check of who is asking 14%, writing JSON schemas out again for every model call 7%, opening database connections 4%.
+   The rest is SQLAlchemy and psycopg spread thin over every statement.
+3. The check of who is asking ran on every signed-in request as two transactions, each on a connection of its own.
+   It is one now (`db.accounts.signed_in_user`; a test counts one connection for a signed-in request, and fails on the code as it was).
+   At 20 people a plain read went from 44 to 32 ms at the median and a chat turn from 310 to 237 ms, one run each; at 50 and more the loop is full either way and the runs do not tell the two apart.
+4. A tool's schema hash and the reply's schema were written out again on every chat turn to name its prompt; they are worked out once a type now.
+   The tools themselves and the agent are still built per turn (section 3.4): sharing them would change nothing the model reads, and it was left because the gain is a few milliseconds of a turn that waits seconds for its model.
+5. The pool keeps 5 connections and opens up to 10 more, which are closed again as they come back, so a burst opens connections over and over.
+   Left as it is: 4% of the server's CPU at a load no pilot will reach, against more idle connections held on a small database.
+
+### 12.4 With a model that takes three seconds
+
+The same run with `--thinks 3`, which is about what a free endpoint takes for a short answer.
+
+| People | A chat turn, p50 and p95 | A capture until it is sorted, of those seen sorted | Captures still unsorted after 40 looks, half a second apart |
+|---|---|---|---|
+| 5 | 3.06 and 3.08 s | 4.1 and 6.3 s | 0 of 13 |
+| 50 | 3.19 and 4.5 s | 10 and 21 s | 46 of 100 |
+| 150 | 5.6 and 8.5 s | 18 and 40 s | 105 of 138 |
+
+1. Chat holds: 50 people waiting on a model at once cost a turn a tenth of a second over the model's own three, and no connection is held while it waits.
+2. Captures do not: background work runs eight at a time in a process (`worker_concurrency=8` on the memory queue and on the queue of rituals and readings, `api/workflows.py`), and one capture holds its place for the model call that reads it and the one that files its facts.
+   So one process sorts between one and two captures a second however idle it is (the server was at 58% of a core at 50 people), and what arrives faster waits; the person sees "Kept, not sorted yet", and nothing is lost.
+3. The same limit is on the morning plan, which everyone in one time zone is owed at the same minute: at eight in flight and about five seconds a plan, 300 people are served in about three minutes and 5,000 in about fifty.
+   My reading, from the queue's limit and not from a run.
+4. The number was left at eight on purpose.
+   On the free keys the limit that binds first is the providers' own, and background work that asked for more at once would take the answers a chat turn is waiting for.
+   It is the number to raise, and to split between chat and background work, once the keys are paid for (A-30) and staging shows what a task carries; until then a second task doubles it.
+
+### 12.5 Not measured
+
+- Anything over a network, or against a hosted database, where each of a request's round trips costs more.
+- A run longer than a minute, so nothing here says the process does not grow over hours.
+- Uploads, links, pictures, the calendar and the rituals at their hour.
+- More than one process on one database.

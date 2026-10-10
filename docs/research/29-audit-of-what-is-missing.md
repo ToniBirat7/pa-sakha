@@ -106,7 +106,7 @@ Tests that fail by construction at some hour: five API tests depend on the wall 
 - The eval harness and its suites.
 - Infrastructure code (there is none for staging yet, ADR 0022).
 - Anything on Windows or on a device: the pill's hidden-window fault, cold start on a phone.
-- Load: nothing was run, so no number here is measured.
+- Load: nothing was run, so no number here is measured. The first run was made on 2026-10-11: [report 28 section 12](28-weight-latency-and-fault-tolerance.md).
 
 ## 7. What was done about it, and what the checking corrected (2026-10-04)
 

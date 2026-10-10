@@ -5,6 +5,7 @@ import tomllib
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
+from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
@@ -171,7 +172,9 @@ def prompt_hash(instructions: str, *also: str) -> str:
     return hashlib.sha256("\x1f".join((instructions, *also)).encode()).hexdigest()[:16]
 
 
+@cache
 def schema_words(output: type[BaseModel]) -> str:
     """An output type as the model is shown it, for `prompt_hash`: field names, types and
-    descriptions."""
+    descriptions. Worked out once a type: a chat turn asks for its reply's and for each
+    tool's arguments, and writing a schema out costs more than the rest of naming a prompt."""
     return json.dumps(output.model_json_schema(), sort_keys=True)

@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from api_harness import VERIFIER, Api
+from sqlalchemy import event
 from workos_fake import access_token
 
 from pa_sakha_api.auth import Claims, KeysUnreachableError
@@ -125,3 +126,23 @@ async def test_a_request_is_told_to_come_back_when_the_signing_keys_cannot_be_fe
     assert response.status_code == 503 and response.headers["retry-after"] == "5"
     monkeypatch.undo()
     assert (await api.client.get("/v1/me", headers=headers)).status_code == 200
+
+
+async def test_who_is_asking_takes_one_connection(api: Api) -> None:
+    """Every signed-in request asks who it is from. Two lookups, each on a connection of its
+    own, were a quarter of the API's work under load (the load run, 2026-10-11)."""
+    headers = await api.adult("user_asked_often")
+    assert api.app is not None
+    engine = api.app.state.sessions.kw["bind"].sync_engine
+    taken = 0
+
+    def checkout(*_: object) -> None:
+        nonlocal taken
+        taken += 1
+
+    event.listen(engine, "checkout", checkout)
+    try:
+        assert (await api.client.get("/v1/me", headers=headers)).status_code == 200
+    finally:
+        event.remove(engine, "checkout", checkout)
+    assert taken == 1

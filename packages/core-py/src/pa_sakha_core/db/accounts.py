@@ -14,7 +14,7 @@ from pa_sakha_core.db.models import (
     UsageDailyGlobal,
     User,
 )
-from pa_sakha_core.db.session import user_session
+from pa_sakha_core.db.session import scope, user_session
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,25 @@ async def find_identity(
 ) -> UUID | None:
     """User id for an auth provider's subject, via the narrow `identity_user_id()` lookup."""
     async with sessions() as session, session.begin():
-        return await session.scalar(select(func.identity_user_id(provider, subject, type_=Uuid)))
+        return await _whose(session, provider, subject)
+
+
+async def _whose(session: AsyncSession, provider: str, subject: str) -> UUID | None:
+    return await session.scalar(select(func.identity_user_id(provider, subject, type_=Uuid)))
+
+
+async def signed_in_user(
+    sessions: async_sessionmaker[AsyncSession], provider: str, subject: str
+) -> User | None:
+    """The account behind a sign-in, read as its owner, or None when there is none (never
+    signed in here, or deleted). One transaction on one connection: every signed-in request
+    asks this, and two lookups took a second connection from the pool for each."""
+    async with sessions() as session, session.begin():
+        user_id = await _whose(session, provider, subject)
+        if user_id is None:
+            return None
+        await scope(session, user_id)
+        return await session.get(User, user_id)
 
 
 async def account_for_identity(

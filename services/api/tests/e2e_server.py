@@ -10,6 +10,7 @@ sign-in page that trusts whatever email it is given.
 
 import argparse
 import asyncio
+import atexit
 import html
 import os
 import re
@@ -17,9 +18,11 @@ import signal
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import FrameType
 from typing import Any
 from urllib.parse import urlencode
 
@@ -71,6 +74,9 @@ _busy_since: dict[str, float] = {}
 # A chat message containing SLOWLY gets its reply written up to the "; " in it, then the rest
 # after SLOW_FOR seconds: long enough for a browser test to see the half written reply.
 SLOWLY, SLOW_FOR = "(slowly)", 2.0
+# Seconds the fake model takes over every answer (`--thinks`): for the load run, where a model
+# that answers at once hides what many turns waiting at the same time cost.
+_model = {"thinks": 0.0}
 
 
 # A chat message containing UNCLEAR makes the fake model ask instead of answering (ADR 0028);
@@ -83,13 +89,13 @@ ASKS: dict[str, Any] = {
 }
 
 
-def fresh_database() -> str:
+def fresh_database(database: str = DATABASE) -> str:
     admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
-        connection.execute(text(f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)"))
-        connection.execute(text(f"CREATE DATABASE {DATABASE}"))
+        connection.execute(text(f"DROP DATABASE IF EXISTS {database} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {database}"))
     admin.dispose()
-    url = make_url(ADMIN_URL).set(database=DATABASE).render_as_string(hide_password=False)
+    url = make_url(ADMIN_URL).set(database=database).render_as_string(hide_password=False)
     config = Config(str(ALEMBIC_INI))
     config.set_main_option("sqlalchemy.url", url)
     command.upgrade(config, "head")
@@ -166,6 +172,7 @@ def build(endpoint: Endpoint) -> Model:
         messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[DeltaToolCalls]:
         """The same answer in two pieces, as a streamed chat turn gets it."""
+        await asyncio.sleep(_model["thinks"])
         call = respond(messages, info).parts[0]
         assert isinstance(call, ToolCallPart)
         written = call.args_as_json_str()
@@ -176,7 +183,15 @@ def build(endpoint: Endpoint) -> Model:
             await asyncio.sleep(SLOW_FOR)
         yield {0: DeltaToolCall(json_args=written[cut:])}
 
-    return FunctionModel(respond, stream_function=stream, model_name=endpoint.model)
+    async def respond_later(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.sleep(_model["thinks"])
+        return respond(messages, info)
+
+    return FunctionModel(
+        respond_later if _model["thinks"] else respond,
+        stream_function=stream,
+        model_name=endpoint.model,
+    )
 
 
 class E2eWorkos(FakeWorkos):
@@ -272,6 +287,32 @@ def fake_calendar(api_origin: str) -> FakeGoogleCalendar:
     return google
 
 
+def _name(value: str) -> str:
+    if not re.fullmatch(r"pasakha_[a-z0-9_]+", value):
+        raise argparse.ArgumentTypeError("a database name starting with pasakha_")
+    return value
+
+
+def sample_main_thread(into: Path, every_s: float = 0.005) -> None:
+    """Write where the event loop's thread is, every few milliseconds of the process's CPU
+    time, as collapsed stacks with counts: for the load run, to see what keeps the loop
+    busy. A timer's signal and not a second thread, which would only get to look when the
+    loop's thread lets go of the interpreter, so mostly at its calls to the database."""
+    seen = Counter[str]()
+
+    def look(_signal: int, frame: FrameType | None) -> None:
+        stack = list[str]()
+        while frame is not None:
+            code = frame.f_code
+            stack.append(f"{Path(code.co_filename).name}:{code.co_name}")
+            frame = frame.f_back
+        seen[";".join(reversed(stack))] += 1
+
+    signal.signal(signal.SIGPROF, look)
+    signal.setitimer(signal.ITIMER_PROF, every_s, every_s)
+    atexit.register(lambda: into.write_text("".join(f"{k} {v}\n" for k, v in seen.most_common())))
+
+
 def _exit(_signal: int, _frame: object) -> None:
     sys.exit(0)
 
@@ -280,13 +321,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="e2e_server")
     parser.add_argument("--port", type=int, default=8011)
     parser.add_argument("--web-origin", default="http://localhost:5183")
+    parser.add_argument(
+        "--database", default=DATABASE, type=_name, help="dropped and made again at the start"
+    )
+    parser.add_argument("--thinks", type=float, default=0.0, help="seconds a model answer takes")
+    parser.add_argument("--sample", type=Path, help="write the main thread's stacks here")
     args = parser.parse_args()
+    if args.sample:
+        sample_main_thread(args.sample)
+    _model["thinks"] = args.thinks
     models.ALLOW_MODEL_REQUESTS = False  # only the fake model below may answer
     workflows.LATE_EVERY = 2.0  # a held chat message is tried again within seconds
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",
-        database_url=fresh_database(),
+        database_url=fresh_database(args.database),
         web_origin=args.web_origin,
         web_redirect_uri=f"{args.web_origin}/v1/auth/web/callback",
         google_redirect_uri=f"{args.web_origin}/v1/connectors/google/callback",

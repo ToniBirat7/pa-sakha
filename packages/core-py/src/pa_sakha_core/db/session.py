@@ -80,7 +80,14 @@ async def user_session(
     connection. Without it, policies match nothing (fail closed).
     """
     async with sessions() as session, session.begin():
-        await session.execute(
-            text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)}
-        )
+        await scope(session, user_id)
         yield session
+
+
+async def scope(session: AsyncSession, user_id: UUID) -> None:
+    """Scope the open transaction to `user_id`. For a caller that learns whose it is inside
+    the transaction (a sign-in looked up by its subject); everything else opens a
+    `user_session`."""
+    await session.execute(
+        text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)}
+    )

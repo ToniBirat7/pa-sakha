@@ -15,10 +15,8 @@ from pa_sakha_api.web_session import (
     CookieSealer,
 )
 from pa_sakha_core.connectors.google import GoogleCalendar
-from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.accounts import signed_in_user
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import User
-from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.links import LinkFetcher, Throttle
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -141,15 +139,11 @@ async def current_principal(
             raise _unauthorized("invalid token") from exc
     else:
         claims = await _cookie_claims(request, response, provider, cookies)
-    user_id = await find_identity(sessions, PROVIDER, claims.subject)
-    if user_id is None:
-        raise _unauthorized("unknown account")
-    async with user_session(sessions, user_id) as session:
-        user = await session.get(User, user_id)
+    user = await signed_in_user(sessions, PROVIDER, claims.subject)
     if user is None:
         raise _unauthorized("unknown account")
     adult = user.adult_confirmed_at is not None and user.restricted_at is None
-    return Principal(user_id, claims.subject, claims.session_id, adult)
+    return Principal(user.id, claims.subject, claims.session_id, adult)
 
 
 async def adult_principal(principal: Annotated[Principal, Depends(current_principal)]) -> Principal:
