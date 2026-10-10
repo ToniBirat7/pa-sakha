@@ -1,7 +1,7 @@
 # After a restore
 
 What to do when the database is restored from a backup, for a drill or for real.
-This page is a procedure, written before staging exists: the replay command was run locally by its tests and nothing here was run against RDS.
+This page is a procedure, written before staging exists: sections 2 and 3 are run on every test run against a real dump restored beside the database it came from (`pg_dump` and `pg_restore`, `packages/core-py/tests/test_restore_drill.py`), and nothing here was run against RDS.
 The decisions behind it are in [ADR 0017](../adr/0017-envelope-encryption-and-crypto-shred-scope.md) (a backup still holds a deleted person's wrapped key until it ages out) and [ADR 0022](../adr/0022-staging-on-ecs-fargate-with-opentofu.md) (7-day RDS backups, a monthly restore drill).
 
 Who does what: today there is one operator, the founder.
