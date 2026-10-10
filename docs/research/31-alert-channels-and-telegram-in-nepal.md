@@ -52,3 +52,28 @@ What this changes (mine): when the pilot was planned on Day 1 there was no app, 
 Now the rituals, the question cards and the inbox exist on web and Android, and a pilot on them would also lift A-15's limit, since transcripts given through our own app under its own consent are ours to ask for.
 Against it: the pilot would then measure the product rather than the idea, it waits on staging (#18) and counsel, and without a reminder on a phone the 30% week-3 gate would be measuring the missing reminder.
 The choice is the founder's (Q-57).
+
+## 5. A reminder from our own web app: web push (added 2026-10-10)
+
+Asked because section 4 found the web app has no reminder, and a reminder is what a ritual retention measure depends on.
+Each fact was read at the URL beside it on 2026-10-10.
+
+| Question | What the source says |
+|---|---|
+| Is it a standard a browser already has | The Push API is "Baseline: Widely available", across browsers since March 2023; an app needs an active service worker, and a message arrives "whether or not the web app is in the foreground, or even currently loaded" ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Push_API)) |
+| Android with the browser closed | Android wakes the browser for a push "regardless of whether the app is closed or not"; on a desktop a push is missed only while the browser is not running at all ([web.dev FAQ](https://web.dev/articles/push-notifications-faq)) |
+| iPhone | From iOS and iPadOS 16.4, only for a web app added to the Home Screen, with permission asked in answer to a tap; the same standard APIs, and no Apple Developer Program membership needed ([WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)) |
+| Who can read a message on the way | Nobody but the browser: the payload is encrypted so "a push service can't read the data that's sent" ([web.dev protocol](https://web.dev/articles/push-notifications-web-push-protocol)) |
+| What the sender controls | A time to live after which an undelivered message is dropped, an urgency from very-low to high, and a topic so a newer message replaces a waiting one; a payload of at least 4,096 bytes is accepted ([web.dev protocol](https://web.dev/articles/push-notifications-web-push-protocol)) |
+| Phones in Nepal | Android about 75%, iOS about 25% of mobile use in September 2026 ([Statcounter](https://gs.statcounter.com/os-market-share/mobile/nepal)) |
+
+Not verified: how often a phone maker's battery saving delays a web push on the phones common in Nepal, and reports that an iPhone's subscription is sometimes lost.
+Both were found only as vendors' and bloggers' accounts, so neither is cited; a week on two or three real phones would answer it.
+
+What it would take (mine, not built): a web app manifest and a service worker, a table of each person's subscriptions under row security, one signing key pair for the server, and a send from the reminder and ritual workflows.
+The message would be written in code and hold no content ("Your morning plan is ready"), as the Android notification already is.
+A library that signs and encrypts the message has to pass ADR 0014's license check first.
+
+What this changes for Q-57 (mine): the web app with web push would reach the three in four pilot phones that run Android without handing out an app file, and the one in four that are iPhones, which the Android app cannot reach at all, if the person adds it to the Home Screen.
+Against it: it is surface work, paused until the brain gate, and its delivery on real phones is unmeasured.
+The choice stays the founder's.

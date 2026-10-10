@@ -51,6 +51,7 @@ With S3 the `erased/` and `undone/` prefixes must therefore not be rolled back w
 
 1. Restore to a new instance (a point-in-time restore on RDS always makes one; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html), checked 2026-10-10).
 2. Keep the API pointed away from it until section 2 has run.
+3. A copy restored for a drill never serves the app against the real blob store: a document deleted or uploaded there would change the bytes the database in service names. The replay alone is safe against it, since what it deletes is already deleted there.
 
 ## 2. Delete again what was deleted
 
