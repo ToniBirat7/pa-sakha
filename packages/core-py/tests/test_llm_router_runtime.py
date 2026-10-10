@@ -353,6 +353,9 @@ async def test_an_endpoint_marked_native_answers_in_strict_json_only_without_too
     params = seen[-1].model_request_parameters
     assert (params.output_mode, seen[-1].output_tools) == ("native", [])
     assert params.output_object is not None and params.output_object.strict is True
+    # In the shape Groq holds a model to: `note` has a default, and is required all the same.
+    schema = params.output_object.json_schema
+    assert schema["required"] == ["title", "note"] and schema["additionalProperties"] is False
 
     with_tools = Agent(model, output_type=Sorted)
 

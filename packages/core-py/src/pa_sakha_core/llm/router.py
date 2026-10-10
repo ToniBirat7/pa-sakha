@@ -17,6 +17,7 @@ from pydantic_ai.models import (
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
@@ -209,7 +210,12 @@ class NativeWithoutTools(WrapperModel):
     ) -> ModelResponse:
         params = model_request_parameters
         if params.output_mode == "auto" and params.output_object and not params.function_tools:
-            strict = replace(params.output_object, strict=True)
+            # Groq holds a model to a schema only in the strict shape: every field required
+            # and no others allowed. Sent as pydantic writes it (defaults, so optional
+            # fields), the schema is only checked afterwards, and gpt-oss was refused on 21
+            # of 30 morning plans (Day 14).
+            shaped = OpenAIJsonSchemaTransformer(params.output_object.json_schema, strict=True)
+            strict = replace(params.output_object, json_schema=shaped.walk(), strict=True)
             params = replace(params.with_default_output_mode("native"), output_object=strict)
         return await self.wrapped.request(messages, model_settings, params)
 
