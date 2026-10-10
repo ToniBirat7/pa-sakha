@@ -10,6 +10,7 @@ Most "gradual discovery" data is not reachable through official APIs from South 
 Google Calendar, Contacts, Tasks and gmail.send are sensitive scopes (free verification); Gmail read is restricted and needs a yearly CASA assessment (about USD 540-4,500).
 Unverified Google apps are capped at 100 users.
 WhatsApp bans general-purpose AI assistants on its Business API since 2026-01-15; Telegram allows bots.
+Note, 2026-10-10: Telegram has been blocked in Nepal since 2025-07-18, on the two mobile networks at least, and no lifting was found ([report 31](../research/31-alert-channels-and-telegram-in-nepal.md)); whether the Telegram bot stays a surface for Nepal is Q-57.
 Composio's official pricing is 100k free calls per month, then $0.0003 per call (verified 2026-09-25).
 
 ## Decision

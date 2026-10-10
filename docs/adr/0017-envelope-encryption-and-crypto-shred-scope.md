@@ -29,3 +29,4 @@ AES-GCM ciphertext without associated data can be copied between rows or users a
 - Key rotation adds a new DEK version; old versions stay until data is re-sealed.
 - If absolute immediate destruction becomes a requirement (for example an enterprise tier), move that tier to per-tenant KMS keys.
 - The public privacy claim must mention the backup window (ADR 0009's honest-claim rule).
+- Note, 2026-10-10: the window holds only if a restore never puts a deleted account back in service. Each deletion is recorded outside the database and replayed after a restore ([after a restore](../architecture/after-a-restore.md)).
