@@ -309,6 +309,49 @@ def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_pat
     assert set(erasures.recorded(blobs)) == {recent, new}
 
 
+async def test_a_deletion_that_failed_is_not_left_on_record(
+    deleting: Api, sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person saw an error and may keep the account: a record left behind would have a
+    replay, weeks later, delete an account that is in use."""
+    assert deleting.app is not None
+    blobs, keyring = LocalBlobStore(tmp_path), deleting.app.state.keyring
+    headers = await deleting.adult("user_whose_deletion_failed")
+    kept = await find_identity(sessions, PROVIDER, "user_whose_deletion_failed")
+    assert kept is not None
+
+    async def fails(*_: object, **__: object) -> None:
+        raise TimeoutError("canceling statement due to lock timeout")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(erasures, "delete_account", fails)
+        with pytest.raises(TimeoutError):
+            await erasures.erase(sessions, keyring, blobs, kept)
+    assert erasures.recorded(blobs) == []
+    assert await erasures.replay(sessions, keyring, blobs) == (0, 0)
+    assert (await deleting.client.get("/v1/me", headers=headers)).status_code == 200
+
+
+def test_a_record_cut_short_or_dropped_meanwhile_does_not_stop_the_next_deletion(
+    tmp_path: Path,
+) -> None:
+    class Racing(LocalBlobStore):
+        """Another deletion drops an old record between the listing and the read."""
+
+        def get(self, key: str) -> bytes:
+            if key.endswith(str(dropped)):
+                raise FileNotFoundError(key)
+            return super().get(key)
+
+    blobs = Racing(tmp_path)
+    torn, dropped, new = uuid7(), uuid7(), uuid7()
+    blobs.put(f"{erasures.PREFIX}{torn}", b"")  # the process ended while it was written
+    erasures.record(blobs, dropped)
+    erasures.record(blobs, new)
+    # The one cut short is still a deletion on record.
+    assert {torn, new} <= set(erasures.recorded(blobs))
+
+
 async def test_a_deletion_that_ends_before_workos_is_queued_is_finished_by_the_sweep(
     deleting: Api, sessions: Sessions, monkeypatch: pytest.MonkeyPatch
 ) -> None:

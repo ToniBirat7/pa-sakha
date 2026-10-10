@@ -31,13 +31,19 @@ KEPT = timedelta(days=35)
 
 def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> None:
     """Write down that this account is being deleted. Called before the deletion, so a
-    deletion that committed is always on record; one that then failed leaves a record of an
-    account its owner asked to delete."""
+    deletion that committed is always on record; `erase` takes the record back when the
+    deletion failed."""
     now = now or datetime.now(UTC)
     for key in blobs.keys(PREFIX):
-        if _at(blobs, key) < now - KEPT:
+        try:
+            old = _at(blobs, key) < now - KEPT
+        except FileNotFoundError, ValueError:
+            # Dropped by another deletion since the listing, or cut short when its process
+            # ended: neither may stop this deletion, and the second is still a record.
+            continue
+        if old:
             blobs.delete(key)
-    blobs.put(f"{PREFIX}{user_id}", now.isoformat().encode())
+    blobs.put(_key(user_id), now.isoformat().encode())
 
 
 async def erase(
@@ -51,15 +57,38 @@ async def erase(
     """Delete an account, on record first. Every deletion outside this module goes through
     here (a test holds it), so none is brought back by a restore."""
     await asyncio.to_thread(record, blobs, user_id)
-    await delete_account(sessions, keyring, user_id, owed=owed)
+    try:
+        await delete_account(sessions, keyring, user_id, owed=owed)
+    except Exception:
+        # Not deleted, and the person, who saw an error, may keep the account: a record left
+        # here would have a later replay delete an account in use. The row lock waits out
+        # another deletion of the same account, and when this check fails too the record
+        # stays, since the deletion may have committed.
+        if await _held(sessions, user_id, lock=True):
+            await asyncio.to_thread(blobs.delete, _key(user_id))
+        raise
 
 
 def recorded(blobs: BlobStore) -> list[UUID]:
     return [UUID(key.removeprefix(PREFIX)) for key in blobs.keys(PREFIX)]
 
 
+def _key(user_id: UUID) -> str:
+    return f"{PREFIX}{user_id}"
+
+
 def _at(blobs: BlobStore, key: str) -> datetime:
     return datetime.fromisoformat(blobs.get(key).decode())
+
+
+async def _held(
+    sessions: async_sessionmaker[AsyncSession], user_id: UUID, *, lock: bool = False
+) -> bool:
+    """Whether this database holds the account."""
+    there = select(User.id).where(User.id == user_id)
+    async with user_session(sessions, user_id) as session:
+        found = await session.scalar(there.with_for_update() if lock else there)
+    return found is not None
 
 
 async def replay(
@@ -70,9 +99,7 @@ async def replay(
     people = recorded(blobs)
     deleted = 0
     for user_id in people:
-        async with user_session(sessions, user_id) as session:
-            there = await session.scalar(select(User.id).where(User.id == user_id))
-        if there is None:
+        if not await _held(sessions, user_id):
             continue
         await delete_account(sessions, keyring, user_id)
         blobs.delete_user(user_id)

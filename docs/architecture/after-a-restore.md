@@ -30,7 +30,10 @@ Before an account is deleted, its id and the time are written to the blob store 
 Nothing else is written: no name, no email, no content.
 A record is kept for 35 days, longer than any backup is kept (RDS keeps automated backups for at most 35 days; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html), checked 2026-10-10), and older ones are dropped when the next is written.
 The record is written first, so a deletion that committed is always on record.
-If the deletion then fails, the record names an account whose owner asked for it to be deleted; a replay would delete it, which is what they asked.
+If the deletion then fails, the record is taken back: the person saw an error and may keep the account, and a record left behind would have a replay delete an account in use.
+It is taken back only once the account is seen to be still there, under its row lock, so a second request that failed while the first was deleting leaves the first one's record alone.
+What is left: a process that ends between the record and the deletion leaves a record of an account that was not deleted, so before a replay on a database in service, compare its first count with the deletions expected.
+A record cut short when its process ended, or dropped by another deletion at the same moment, does not stop the next deletion.
 
 Every deletion goes through it: the app, the sign-in provider's webhook, and the pilot bot's `/delete`, declined consent and end-of-pilot purge (a test holds that nothing else deletes an account).
 Not covered: a restore of the blob store itself to an older state, which would lose the records with it.
@@ -50,7 +53,7 @@ With the app role's settings for the restored instance and the same blob store:
 ```
 
 It prints two counts: deletions on record, and accounts it deleted again.
-It is safe to run twice, and on a database that was never restored it deletes nothing.
+It is safe to run twice, and on a database that was never restored it deletes nothing, except an account whose deletion was cut off by its process ending (above).
 Each account goes the way a deletion in the app does: spend rolled into totals with no user in them, keys shredded, rows deleted, files removed.
 The person's user at the sign-in provider was deleted the first time.
 Workflow records the backup brought back still list the person's id for up to 30 days, as ADR 0030 says of backups.
