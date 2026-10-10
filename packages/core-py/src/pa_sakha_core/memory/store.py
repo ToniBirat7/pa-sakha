@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
     Actor,
@@ -414,4 +415,5 @@ async def forget(session: AsyncSession, user_id: UUID, fact_id: UUID) -> bool:
         return False
     await session.delete(fact)  # versions cascade; links from older facts are set to null
     await session.flush()
+    await undone.note(user_id, "fact", fact_id)
     return True

@@ -45,7 +45,10 @@ async def test_upload_list_download_and_delete_a_document(api: Api) -> None:
     assert gone.status_code == 204
     assert (await api.client.get("/v1/documents", headers=headers)).json() == []
     assert api.app is not None
-    assert _files(api.app.state.blobs.root) == []
+    # Its bytes are gone; what stays is the note that it was deleted, a name with no content.
+    left = _files(api.app.state.blobs.root)
+    assert [(f.parent.name, f.stat().st_size) for f in left] == [("undone", 0)]
+    assert ".document." in left[0].name and left[0].name.endswith(body["id"])
 
 
 def _files(root: Path, named: str = "*") -> list[Path]:

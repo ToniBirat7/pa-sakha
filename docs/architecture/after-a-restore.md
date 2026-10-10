@@ -15,7 +15,9 @@ Between that moment and now, people did things the restored database has not hea
 | What happened since the backup | In the restored database | Put right by |
 |---|---|---|
 | An account was deleted | The account, its rows and its wrapped keys are back, readable | Section 2: `erasures replay` deletes it again |
-| A fact was forgotten or corrected by the person | The old fact is back | Nothing: it is lost with everything else written since the backup, and the person is told (section 4) |
+| A fact was forgotten, a capture or a document deleted | The row is back, and used | Section 2: the replay forgets or deletes it again |
+| Sharing with the operator was stopped | The consent is running again and the kept turns are back | Section 2: the replay stops it again and deletes the kept turns |
+| A fact was corrected by the person | The old value is back | Nothing: it is lost with everything else written since the backup, and the person is told (section 4) |
 | A person's data key was rotated | The old key version and the content under it, consistent with each other | Nothing to do; a rotation started for a compromise is started again ([after a key compromise](after-a-key-compromise.md)) |
 | A root key was replaced | Wrapped keys naming the old root key | The old KMS key is kept until the newest backup naming it has aged out, so they still open; run `reseal rewrap` again |
 | Captures, chat, tasks, approvals | Gone | Nothing; this is the loss a restore accepts |
@@ -36,8 +38,14 @@ What is left: a process that ends between the record and the deletion leaves a r
 A record cut short when its process ended, or dropped by another deletion at the same moment, does not stop the next deletion.
 
 Every deletion goes through it: the app, the sign-in provider's webhook, and the pilot bot's `/delete`, declined consent and end-of-pilot purge (a test holds that nothing else deletes an account).
+What a person deletes or stops short of their account is noted the same way, under `undone/`: a fact forgotten (in the app or by asking Sakha in chat), a capture deleted, a document deleted, sharing stopped (`pa_sakha_core.db.undone`).
+A note is a name with no content: the time, the kind, the person's id and the row's id, kept for the same 35 days.
+The function that deletes writes the note, inside its transaction and before the commit, so no caller can leave it out; one whose commit then failed leaves a note of something its owner asked to have deleted.
+Sharing a person started again after stopping it is not stopped by the older note.
+Not noted: a correction (the older value comes back with a restore) and a calendar disconnected (its tokens were revoked at Google, so the restored ones open nothing).
+
 Not covered: a restore of the blob store itself to an older state, which would lose the records with it.
-With S3 the `erased/` prefix must therefore not be rolled back with the rest; that is a rule for the store's design, not built.
+With S3 the `erased/` and `undone/` prefixes must therefore not be rolled back with the rest; that is a rule for the store's design, not built.
 
 ## 1. Restore beside, not over
 
@@ -52,7 +60,7 @@ With the app role's settings for the restored instance and the same blob store:
 .venv/bin/python -m pa_sakha_core.db.erasures replay
 ```
 
-It prints two counts: deletions on record, and accounts it deleted again.
+It prints two lines of two counts: account deletions on record and accounts it deleted again, then items and sharing on record and how many it deleted or stopped again.
 It is safe to run twice, and on a database that was never restored it deletes nothing, except an account whose deletion was cut off by its process ending (above).
 Each account goes the way a deletion in the app does: spend rolled into totals with no user in them, keys shredded, rows deleted, files removed.
 The person's user at the sign-in provider was deleted the first time.

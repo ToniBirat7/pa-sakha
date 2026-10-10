@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid7
 
@@ -16,14 +17,18 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from pa_sakha_core import debug
 from pa_sakha_core.crypto import LocalKeyWrapper
-from pa_sakha_core.db import erasures
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import account_for_identity
 from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import User
+from pa_sakha_core.db.models import Event, Fact, User
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore
+from pa_sakha_core.memory.gate import Candidate, FactContent
+from pa_sakha_core.memory.store import forget, remember
+from pa_sakha_core.rights import delete_event
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -97,11 +102,35 @@ async def test_a_dump_restored_beside_brings_a_deleted_account_back_until_the_re
                 db, keyring, user, source="app", trust="user_direct", text=said
             )
 
-    # The backup is taken, and then one of them deletes their account.
+    # The one who stays also has a fact, a second capture and sharing turned on.
+    told = Candidate(
+        kind="biographical",
+        content=FactContent(subject="me", predicate="lives in", value="Patan"),
+        trust="user_direct",
+        confidence=1.0,
+    )
+    async with user_session(live, staying) as db:
+        fact = (await remember(db, keyring, staying, told, actor="extractor")).fact_id
+        regretted = await append_event(
+            db, keyring, staying, source="app", trust="user_direct", text="Forget I said this."
+        )
+        await debug.grant(db, staying, 3, datetime.now(UTC))
+    assert fact is not None
+
+    # The backup is taken. Then one of them deletes their account, and the other forgets
+    # the fact, deletes the capture and stops sharing.
     dump = tmp_path / "backup.dump"
     _tool("pg_dump", LIVE, "-Fc", "-f", str(dump))
     await erasures.erase(live, keyring, blobs, leaving)
     assert not await _has(live, leaving)
+    undone.keep_in(blobs)
+    try:
+        async with user_session(live, staying) as db:
+            assert await forget(db, staying, fact)
+            assert await delete_event(db, staying, regretted) is not None
+            await debug.revoke(db, staying, datetime.now(UTC))
+    finally:
+        undone.keep_in(None)
     await live_engine.dispose()
 
     _tool("pg_restore", RESTORED, "--exit-on-error", str(dump))
@@ -130,7 +159,21 @@ async def test_a_dump_restored_beside_brings_a_deleted_account_back_until_the_re
                 text("SELECT count(*) FROM user_keys WHERE user_id = :u"), {"u": leaving}
             )
         assert left == 0
-        # And the one who stayed reads what they wrote.
+
+        # So is what the other took back: the fact, the capture, the sharing.
+        async def taken_back() -> tuple[bool, bool, bool]:
+            async with user_session(restored, staying) as db:
+                return (
+                    await db.get(Fact, fact) is not None,
+                    await db.get(Event, regretted) is not None,
+                    await debug.active_consent(db, staying, datetime.now(UTC)) is not None,
+                )
+
+        assert await taken_back() == (True, True, True)
+        assert await erasures.replay_items(restored, blobs) == (3, 3)
+        assert await taken_back() == (False, False, False)
+        assert await erasures.replay_items(restored, blobs) == (3, 0)
+        # And the one who stayed reads what they did not delete.
         async with user_session(restored, staying) as db:
             assert await read_event_text(db, keyring, events[staying]) == words[staying]
     finally:

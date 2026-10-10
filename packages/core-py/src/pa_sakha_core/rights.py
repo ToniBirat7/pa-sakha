@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
@@ -274,6 +275,7 @@ async def delete_event(session: AsyncSession, user_id: UUID, event_id: UUID) -> 
             await session.execute(delete(Entity).where(Entity.id == entity_id))
             people += 1
     await session.flush()
+    await undone.note(user_id, "event", event_id)
     return Deleted(len(items), deleted, kept, people)
 
 

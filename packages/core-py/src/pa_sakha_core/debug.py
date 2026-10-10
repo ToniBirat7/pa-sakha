@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import DebugCapture, DebugConsent, DebugRead
 from pa_sakha_core.db.session import user_session
@@ -80,6 +81,7 @@ async def revoke(session: AsyncSession, user_id: UUID, now: datetime) -> int:
     gone = await session.execute(
         delete(DebugCapture).where(DebugCapture.user_id == user_id).returning(DebugCapture.id)
     )
+    await undone.note(user_id, "sharing", user_id, now)
     return len(gone.all())
 
 

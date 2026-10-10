@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid7
+from uuid import UUID, uuid7
 
 import httpx2
 import pytest
@@ -28,7 +28,7 @@ from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
-from pa_sakha_core.db import erasures
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import find_identity, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import LocalBlobStore
@@ -303,10 +303,65 @@ def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_pat
     blobs = LocalBlobStore(tmp_path)
     long_ago, recent, new = uuid7(), uuid7(), uuid7()
     now = datetime.now(UTC)
-    erasures.record(blobs, long_ago, now - erasures.KEPT - timedelta(days=1))
-    erasures.record(blobs, recent, now - erasures.KEPT + timedelta(days=1))
+    erasures.record(blobs, long_ago, now - undone.KEPT - timedelta(days=1))
+    erasures.record(blobs, recent, now - undone.KEPT + timedelta(days=1))
     erasures.record(blobs, new, now)
     assert set(erasures.recorded(blobs)) == {recent, new}
+
+
+async def test_what_a_person_deletes_or_stops_is_noted_and_done_again_after_a_restore(
+    api: Api, sessions: Sessions
+) -> None:
+    assert api.app is not None
+    blobs = api.app.state.blobs
+    headers = await api.adult("user_taking_things_back")
+    user = await find_identity(sessions, PROVIDER, "user_taking_things_back")
+    assert user is not None
+
+    def noted() -> list[tuple[str, str]]:
+        return [(n.kind, str(n.row_id)) for n in undone.notes(blobs) if n.user_id == user]
+
+    # A document deleted and sharing stopped are each noted outside the database.
+    file = {"file": ("notes.txt", b"A page of notes.", "text/plain")}
+    form = {"timezone": "Asia/Kathmandu", "mine": "false"}
+    sent = await api.client.post("/v1/documents", headers=headers, data=form, files=file)
+    gone = sent.json()["id"]
+    assert (await api.client.delete(f"/v1/documents/{gone}", headers=headers)).status_code == 204
+    await api.client.post("/v1/me/debug", headers=headers, json={"days": 3})
+    await api.client.delete("/v1/me/debug", headers=headers)
+    assert noted() == [("document", gone), ("sharing", str(user))]
+    assert (await erasures.replay_items(sessions, blobs))[1] == 0  # nothing came back
+
+    # What a restore to before leaves: the note says deleted and the database holds it.
+    sent = await api.client.post("/v1/documents", headers=headers, data=form, files=file)
+    back = sent.json()["id"]
+    undone.write(blobs, undone.Note(datetime.now(UTC), "document", user, UUID(back)))
+    assert (await erasures.replay_items(sessions, blobs))[1] == 1
+    listed = (await api.client.get("/v1/documents", headers=headers)).json()
+    assert back not in json.dumps(listed)
+    assert not blobs.keys(f"{user}/")
+
+    # Sharing started after it was stopped is not stopped by the older note.
+    await api.client.post("/v1/me/debug", headers=headers, json={"days": 3})
+    assert (await erasures.replay_items(sessions, blobs))[1] == 0
+    on = (await api.client.get("/v1/me/debug", headers=headers)).json()
+    assert on["sharing_until"] is not None
+
+
+def test_a_note_is_kept_as_long_as_a_deletion_and_a_stray_file_does_not_stop_the_next(
+    tmp_path: Path,
+) -> None:
+    blobs = LocalBlobStore(tmp_path)
+    user, now = uuid7(), datetime.now(UTC)
+    blobs.put(f"{undone.PREFIX}not-a-note", b"")
+    old = undone.Note(now - undone.KEPT - timedelta(days=1), "fact", user, uuid7())
+    recent = undone.Note(now - undone.KEPT + timedelta(days=1), "event", user, uuid7())
+    for one in (old, recent):
+        undone.write(blobs, one)
+    undone.write(blobs, undone.Note(now, "fact", user, uuid7()))
+    blobs.delete(f"{undone.PREFIX}not-a-note")
+    kept = undone.notes(blobs)
+    assert [n.kind for n in kept] == ["event", "fact"] and kept[0].row_id == recent.row_id
 
 
 async def test_a_deletion_that_failed_is_not_left_on_record(

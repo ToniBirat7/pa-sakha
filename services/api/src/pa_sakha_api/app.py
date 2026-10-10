@@ -34,6 +34,7 @@ from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore, LocalBlobStore
@@ -87,6 +88,7 @@ def create_app(
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
         app.state.cookies = CookieSealer(settings)
         app.state.blobs = blobs or LocalBlobStore(settings.blob_dir)
+        undone.keep_in(app.state.blobs)  # what a person deletes is noted outside the database
         app.state.fetch_link = fetch_link or links.fetch
         # Tries, kept or not, per user in this process; the daily cap on what is kept is in
         # the route.
@@ -124,6 +126,7 @@ def create_app(
             if run_workflows:
                 workflows.stop()
             await http.aclose()
+            undone.keep_in(None)
             if engine is not None:
                 await engine.dispose()
             if tracer_provider is not None:

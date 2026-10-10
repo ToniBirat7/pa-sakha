@@ -32,6 +32,7 @@ from sqlalchemy.orm import SessionTransaction
 
 from pa_sakha_core import pdftext, picture, webpage, wordtext
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed, seal
+from pa_sakha_core.db import undone
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Attachment, DocumentChunk
@@ -379,4 +380,5 @@ async def delete_document(
         return None
     await session.delete(row)
     await session.flush()
+    await undone.note(user_id, "document", attachment_id)
     return blobs.keys(blob_prefix(user_id, attachment_id))

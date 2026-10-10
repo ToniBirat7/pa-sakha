@@ -12,7 +12,7 @@ than any backup is, and old ones are dropped whenever a new one is written.
 
 import argparse
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -20,13 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.accounts import delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import User
+from pa_sakha_core.db.models import DebugConsent, User
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.documents import BlobStore, LocalBlobStore
+from pa_sakha_core.db.undone import KEPT, Note, notes
+from pa_sakha_core.debug import revoke
+from pa_sakha_core.documents import BlobStore, LocalBlobStore, delete_document
+from pa_sakha_core.memory.store import forget
+from pa_sakha_core.rights import delete_event
 
 PREFIX = "erased/"
-# RDS keeps automated backups for at most 35 days; ADR 0017 caps ours at 30.
-KEPT = timedelta(days=35)
 
 
 def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> None:
@@ -107,6 +109,50 @@ async def replay(
     return len(people), deleted
 
 
+async def replay_items(
+    sessions: async_sessionmaker[AsyncSession], blobs: BlobStore
+) -> tuple[int, int]:
+    """Do again what people deleted short of their account, where this database holds it
+    again: (notes read, deletions done again). Run after `replay`, which leaves nothing to
+    do for an account that is gone."""
+    noted = notes(blobs)
+    done = 0
+    for one in noted:
+        if not await _held(sessions, one.user_id):
+            continue
+        stored: list[str] = []
+        async with user_session(sessions, one.user_id) as session:
+            if one.kind == "fact":
+                again = await forget(session, one.user_id, one.row_id)
+            elif one.kind == "event":
+                again = await delete_event(session, one.user_id, one.row_id) is not None
+            elif one.kind == "document":
+                found = await delete_document(session, blobs, one.user_id, one.row_id)
+                again, stored = found is not None, found or []
+            else:
+                again = await _stop_sharing(session, one)
+        for key in stored:  # after the commit, as the route does
+            blobs.delete(key)
+        done += again
+    return len(noted), done
+
+
+async def _stop_sharing(session: AsyncSession, one: Note) -> bool:
+    """Sharing the person stopped is stopped again. Sharing they started afterwards, which a
+    newer backup holds, is theirs to keep: starting it ended any sharing before it."""
+    running = await session.scalar(
+        select(DebugConsent.id).where(
+            DebugConsent.user_id == one.user_id,
+            DebugConsent.revoked_at.is_(None),
+            DebugConsent.granted_at < one.at,
+        )
+    )
+    if running is None:
+        return False
+    await revoke(session, one.user_id, one.at)
+    return True
+
+
 async def _cli() -> None:
     from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
     from pa_sakha_core.keys import create_key_wrapper
@@ -117,8 +163,11 @@ async def _cli() -> None:
     try:
         keyring = Keyring(create_key_wrapper(settings))
         blobs = LocalBlobStore(settings.blob_dir)
-        read, deleted = await replay(create_sessionmaker(engine), keyring, blobs)
+        sessions = create_sessionmaker(engine)
+        read, deleted = await replay(sessions, keyring, blobs)
         print("deletions on record:", read, "accounts deleted again:", deleted)
+        read, deleted = await replay_items(sessions, blobs)
+        print("items and sharing on record:", read, "deleted or stopped again:", deleted)
     finally:
         await engine.dispose()
 
