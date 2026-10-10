@@ -64,6 +64,32 @@ async def test_with_no_sender_or_a_failing_one_nothing_is_raised() -> None:
     assert not await Alerts(Down()).tell("anything")
 
 
+async def test_an_alert_that_did_not_go_out_is_tried_again_at_the_next_finding() -> None:
+    """Not six hours later: nobody was told. A refusal (4xx) is the exception, since
+    Pushover blocks an address that keeps sending what it refuses."""
+
+    class Flaky:
+        def __init__(self) -> None:
+            self.answers: list[int] = [503, 200, 401, 200]
+            self.told: list[str] = []
+
+        async def send(self, message: str, *, urgent: bool) -> None:
+            status = self.answers.pop(0)
+            request = httpx2.Request("POST", PUSHOVER)
+            httpx2.Response(status, request=request).raise_for_status()
+            self.told.append(message)
+
+    phone, clock = Flaky(), Clock()
+    alerts = Alerts(phone, clock=clock)
+    assert not await alerts.tell("provider watch:\nfast: 40%", key="provider watch")
+    clock.now = 3600
+    assert await alerts.tell("provider watch:\nfast: 55%", key="provider watch")
+    assert not await alerts.tell("service level:\nchat 91%", key="service level")  # refused
+    clock.now = 2 * 3600
+    assert not await alerts.tell("service level:\nchat 90%", key="service level")
+    assert phone.told == ["provider watch:\nfast: 55%"] and len(phone.answers) == 1
+
+
 async def test_an_error_record_alerts_with_its_template_and_never_its_values() -> None:
     phone = Phone()
     handler = ErrorsToAlerts(Alerts(phone))

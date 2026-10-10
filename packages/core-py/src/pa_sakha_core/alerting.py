@@ -67,6 +67,15 @@ class Alerts:
             await self._sender.send(message[:MESSAGE_LIMIT], urgent=urgent)
         except Exception as exc:
             log.warning("an alert was not sent: %s", type(exc).__name__)
+            # Nobody was told, so the next finding tries again; the try still counts toward
+            # the hour. A refusal is left to wait out the gap: the same request would be
+            # refused again, and Pushover blocks an address that keeps sending those.
+            refused = isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code < 500
+            if not refused:
+                if last is None:
+                    del self._last[key]
+                else:
+                    self._last[key] = last
             return False
         return True
 
