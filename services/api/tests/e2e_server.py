@@ -431,7 +431,11 @@ def main() -> None:
         app.mount("/e2e/google", google_page(google))
         app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))
         app.mount("/e2e", sign_in_page(workos))
-        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+        # Kept alive as long as the API keeps a connection: with uvicorn's own five seconds
+        # a client that came back to an idle connection found it closed now and then.
+        uvicorn.run(
+            app, host="127.0.0.1", port=args.port, log_level="warning", timeout_keep_alive=75
+        )
 
 
 RECIPE = (
