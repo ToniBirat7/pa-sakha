@@ -49,7 +49,7 @@ The founder asked for work through the night; the free quota resets at about 12:
     2. `membench run --v1 --system memory --days 365 --lines 5 --weekly --limit 2 --misses`: read each miss against item 27's list before changing anything; then the same with `--system full-context` beside it (#115).
     3. `r1|`-shaped citations (item 22) and the abstention grader (item 27) show in those runs; note it if they do not.
 - A streamed latency reading that measures the model and not the keys needs a paid key.
-- The founder's: Q-57 (where the pilot runs, now that Telegram connects on a SIM; report 31 section 4 compares the options). Also the NVIDIA letter by 2026-11-01, S7's labels, the Windows hour, a phone run.
+- The founder's: Q-57 is answered (A-67: the pilot stays on Telegram). Also the NVIDIA letter by 2026-11-01, S7's labels, the Windows hour, a phone run.
 - Tests: 1,345 Python, 66 browser.
 
 ## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel
