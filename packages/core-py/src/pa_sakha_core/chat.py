@@ -71,7 +71,7 @@ from pa_sakha_core.safety import (
 )
 from pa_sakha_core.safety_log import MINOR_REPLY, record_crisis, restrict_minor
 from pa_sakha_core.shown import Say, Shown
-from pa_sakha_core.turn import answering
+from pa_sakha_core.turn import answering, lock_key, process
 
 CHAT_TIER = "fast"
 DISCLOSURE = "Sakha is an AI assistant, not a person."
@@ -389,12 +389,26 @@ async def _store(
 STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the conversation."
 
 
+async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
+    """Whether the process that took a message is no longer there: its lock is free
+    (`pa_sakha_api.alive`). False when the message names no process, as before there were
+    any to name; such a message waits for the sweep. The lock taken to find out goes with
+    this transaction."""
+    if taken_by is None or taken_by == process():
+        return False
+    # Shared: everyone who asks at the same moment gets the same answer.
+    free = await db.scalar(select(func.pg_try_advisory_xact_lock_shared(lock_key(taken_by))))
+    return bool(free)
+
+
 async def _answered(
     db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
-) -> TurnResult | None:
+) -> TurnResult | UUID | None:
     """What the message a client sent under `client_id` got, if it has arrived before: the
     latest reply before the person's next message. A client that did not hear back sends the
-    same id again, and must get the first turn's answer and not a second turn (ADR 0030)."""
+    same id again, and must get the first turn's answer and not a second turn (ADR 0030).
+    The message's own id when it has no reply and the process that took it is gone: nobody
+    is answering it, so the caller does."""
     sent = await db.scalar(
         select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
     )
@@ -416,6 +430,8 @@ async def _answered(
         if row.kind in ("chat", "held", "chat:late"):
             reply = row
     if reply is None:  # the first arrival is still running, or died before it answered
+        if await _gone(db, sent.taken_by):
+            return sent.id
         return TurnResult(STILL_ANSWERING, None, held=True)
     content = await Sealer(db, keyring, user_id).open(
         MessageContent, "messages", reply.id, reply.content
@@ -802,12 +818,12 @@ async def take_turn(
     capture: UUID | None = None
     try:
         async with user_session(sessions, user_id) as db:
-            if client_id is not None and (
-                again := await _answered(db, keyring, user_id, client_id)
-            ):
+            again = await _answered(db, keyring, user_id, client_id) if client_id else None
+            if isinstance(again, TurnResult):
                 return again
+            left = again
             disclose = await _disclosure_due(db, user_id, now)
-            if not late:
+            if not late and left is None:
                 turn_id = await _store(
                     db,
                     keyring,
@@ -825,6 +841,11 @@ async def take_turn(
                     await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
     except IntegrityError:  # the same id arrived twice at once: the other arrival answers
         return TurnResult(STILL_ANSWERING, None, held=True)
+    if left is not None:
+        # Sent again after the process that took it died: answered now, as the sweep would
+        # have minutes later. None when the person has said something since.
+        taken = await answer_held(runtime, sessions, keyring, user_id, timezone, now=now, only=left)
+        return taken or TurnResult(STILL_ANSWERING, None, held=True)
     disclosure = DISCLOSURE if disclose else None
 
     async def answer(reply: str, **flags: Any) -> TurnResult:
@@ -1117,6 +1138,7 @@ async def answer_held(
     *,
     now: datetime | None = None,
     waited: timedelta = UNANSWERED_AFTER,
+    only: UUID | None = None,
 ) -> TurnResult | None:
     """Answer the user's last message if it still waits and they have said nothing since:
     Sakha held it because every model was busy, or never answered it at all because the
@@ -1129,7 +1151,9 @@ async def answer_held(
     if waiting is None:
         return None
     asked, held = waiting
-    if not held and now - asked.at < waited:
+    if only is not None and asked.id != only:
+        return None
+    if not held and only is None and now - asked.at < waited:
         return None  # the turn may still be running
     if asked.content.forwarded or now - asked.at > LATE_WINDOW:
         return None if held else await say_lost(sessions, keyring, user_id, now=now)

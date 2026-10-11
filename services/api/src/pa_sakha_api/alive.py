@@ -18,7 +18,6 @@ to be safe when run twice at once.
 """
 
 import asyncio
-import hashlib
 import logging
 from contextlib import suppress
 from uuid import uuid4
@@ -29,6 +28,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from pa_sakha_core.turn import lock_key
+
 log = logging.getLogger(__name__)
 
 EVERY = 30.0  # seconds between looks for work a dead process left
@@ -37,11 +38,6 @@ _OTHERS = text(
     "SELECT DISTINCT executor_id FROM dbos.workflow_status "
     "WHERE status = 'PENDING' AND executor_id <> :me"
 )
-
-
-def lock_key(executor_id: str) -> int:
-    """The advisory lock that says this executor is alive: a signed 64-bit number."""
-    return int.from_bytes(hashlib.sha256(executor_id.encode()).digest()[:8], signed=True)
 
 
 class Alive:
@@ -81,8 +77,8 @@ class Alive:
         taken = 0
         for other in (await held.scalars(_OTHERS, {"me": self.executor_id})).all():
             key = lock_key(other)
-            if not await held.scalar(select(func.pg_try_advisory_lock(key))):
-                continue  # its process holds it: alive
+            if not await held.scalar(select(func.pg_try_advisory_lock_shared(key))):
+                continue  # its process holds it: alive (asked shared, as a resend asks)
             try:
                 # DBOS's own recovery, the call its admin server makes for a dead executor.
                 # Safe when two processes get here for the same one: a workflow is put back
@@ -93,7 +89,7 @@ class Alive:
                 )
                 taken += len(handles)
             finally:
-                await held.execute(select(func.pg_advisory_unlock(key)))
+                await held.execute(select(func.pg_advisory_unlock_shared(key)))
         if taken:
             log.warning("took up %d workflows a dead process left", taken)
         return taken

@@ -380,11 +380,14 @@ With `--spread` each person sends at a moment of their own before the kill, so o
 | All sent together, killed 1.5 s later | 10 chat turns, 10 streamed turns, 10 captures | captures 16 to 27 s after the kill, turns at 345 s | 0 | 0 |
 | Captures only, sent over 2, 4, 6 and 8 s, killed at the end of that (four runs) | 120 captures, each with a fact | 3 to 34 s after the kill | 0 | 0 |
 | After the fix of section 12.6: sent over 5 s, killed at the end of that | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 14 s, turns that were cut off at 352 s | 0 | 0 |
+| The same, with a message sent again answered at once | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 18 s, turns 4 to 8 s | 0 | 0 |
 
 1. The server was up again 2.5 to 4.5 seconds after the kill.
 2. A capture is taken up when the next process starts, and its fact is in what Sakha knows once.
-3. A chat turn cut off is answered late by the sweep that looks every five minutes for messages five minutes old, so about six minutes after the kill; the person who sends the same message again in that time is told it is held and gets no second answer.
-   Six minutes is long for a person looking at the screen. It is the price of a sweep that must never answer a turn that is still running (the turn's deadline is three minutes), and it was left.
+3. A chat turn cut off was answered late by the sweep that looks every five minutes for messages five minutes old, so about six minutes after the kill, and the person whose client sent the same message again in that time was told Sakha was still answering, which nobody was.
+   Changed the same day: a message is stored with the id of the process that took it (migration 0048), and a message sent again whose process no longer holds its lock (section 12.6) is answered then and there.
+   The last row of the table: turns answered 4 to 8 seconds after the kill, and 1 to 5 seconds when another process had stayed up.
+   The sweep stays for the person whose client does not send again.
 4. One run each, on one machine, with a stand-in model: this shows the path works, and is not a rate of anything.
 
 ### 12.6 Two processes on one database, and a fault found

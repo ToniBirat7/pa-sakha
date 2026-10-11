@@ -21,8 +21,14 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
 from pa_sakha_core import chat
 from pa_sakha_core.agent.refs import Refs, UnknownRefError, in_prose, model_schema, unshown
@@ -64,7 +70,7 @@ from pa_sakha_core.memory.store import Sealer, remember
 from pa_sakha_core.questions import Answer, ask_tool, open_questions, settle
 from pa_sakha_core.rights import export, export_markdown
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.turn import answering
+from pa_sakha_core.turn import answering, lock_key, run_as
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"
@@ -1762,3 +1768,83 @@ async def test_a_lost_message_is_told_so_once_when_two_runs_say_it_at_once(
         say_lost(sessions, keyring, user, now=later), say_lost(sessions, keyring, user, now=later)
     )
     assert sorted(t is None for t in told) == [False, True]
+
+
+async def test_a_message_sent_again_after_its_process_died_is_answered_at_once(
+    sessions: Sessions, keyring: Keyring, database_url: str
+) -> None:
+    # The process that took the message is gone before it answered. The client sends the
+    # same id again: it was told Sakha was still answering, and the answer came from the
+    # sweep minutes later (report 28 section 12.5).
+    user, _ = await _user_with_fact(sessions, keyring)
+    sent = uuid7()
+    run_as("a-process-that-died")
+    try:
+        async with user_session(sessions, user) as db:
+            await chat._store(  # pyright: ignore[reportPrivateUsage]
+                db, keyring, user, "user", MessageContent(text="Plan my day"),
+                at=NOW, client_id=sent,
+            )  # fmt: skip
+    finally:
+        run_as(None)
+    script = Script(lambda prompt, results: ([], {"reply": "Start with the report."}))
+    runtime = _runtime(sessions, script)
+
+    def again() -> Any:
+        return take_turn(
+            runtime, sessions, keyring, user, "Plan my day", KTM,
+            now=NOW + timedelta(seconds=20), client_id=sent,
+        )  # fmt: skip
+
+    # While that process holds its lock it may still be answering: nothing is run.
+    alive = create_async_engine(database_url, poolclass=NullPool)
+    async with alive.connect() as held:
+        await held.execute(select(func.pg_advisory_lock(lock_key("a-process-that-died"))))
+        waiting = await again()
+        assert waiting.held and waiting.reply == chat.STILL_ANSWERING and not script.prompts
+    await alive.dispose()
+
+    assert (await again()).reply == "Start with the report."
+    assert (await again()).reply == "Start with the report."
+    assert len(script.prompts) == 1
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 10)
+    assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]
+
+
+async def test_two_people_whose_process_died_are_both_answered_when_they_send_again_at_once(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # Asking whether a process is gone must not keep another from asking: with a lock of
+    # its own for each asker, of thirty people sending again only some were answered.
+    people: list[tuple[UUID, UUID]] = []
+    run_as("another-process-that-died")
+    try:
+        for _ in range(4):
+            user, sent = await create_account(sessions, keyring), uuid7()
+            people.append((user, sent))
+            async with user_session(sessions, user) as db:
+                await chat._store(  # pyright: ignore[reportPrivateUsage]
+                    db, keyring, user, "user", MessageContent(text="Plan my day"),
+                    at=NOW, client_id=sent,
+                )  # fmt: skip
+    finally:
+        run_as(None)
+    script = Script(lambda prompt, results: ([], {"reply": "Start with the report."}))
+    runtime = _runtime(sessions, script)
+    answers = await asyncio.gather(
+        *(
+            take_turn(
+                runtime,
+                sessions,
+                keyring,
+                user,
+                "Plan my day",
+                KTM,
+                now=NOW + timedelta(seconds=20),
+                client_id=sent,
+            )
+            for user, sent in people
+        )
+    )
+    assert [a.reply for a in answers] == ["Start with the report."] * 4

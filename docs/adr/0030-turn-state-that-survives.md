@@ -99,6 +99,20 @@ Some: the turn runs with read tools only and no question tool, and the prompt li
 A turn that read someone else's words gets a count and no titles.
 Not built from report 24 item 5: `messages.reply_to` with a unique index, since the turn deadline (180 seconds) is already shorter than the sweep's wait (five minutes), so a live turn and a second run cannot both reply.
 
+## As built (2026-10-11): more than one process, and a message whose process died
+
+Found by running the API as two processes and killing it mid-work ([report 28 sections 12.5 and 12.6](../research/28-weight-latency-and-fault-tolerance.md)).
+
+- Each API process runs its workflows under an executor id of its own and holds a Postgres advisory lock named after it for as long as it lives (`pa_sakha_api.alive`).
+  With the id DBOS gives every process by default, a process that started took the running workflows of the others as left behind and ran each again.
+  A process puts back on the queue only the work of ids whose lock is free.
+- A message is stored with the id of the process that took it (`messages.taken_by`, migration 0048; an id, no content).
+  A client that sends the same id again while the message has no reply is still told Sakha is answering when that process holds its lock, and is answered then and there when the lock is free, the way the sweep would answer it minutes later.
+  Measured: turns cut off by a kill were answered 4 to 8 seconds after it once their clients sent again, where the sweep took about six minutes.
+  The sweep stays, for the person whose client does not send again.
+- A workflow can still be run twice at once, when a live process loses its lock for a moment.
+  Sorting a capture and the late answer each write once then; two late turns at the same moment can still each call a tool that writes, which is not closed.
+
 ## Founder decisions (2026-10-02)
 
 A-41: accepted.

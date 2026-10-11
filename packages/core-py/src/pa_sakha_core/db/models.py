@@ -621,6 +621,9 @@ class Message(Base):
     crisis: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
     client_id: Mapped[UUID | None] = mapped_column()  # as on events
+    # The process that took the message (`turn.process`), so one left by a dead process is
+    # answered at once; None when the process had no id to give (migration 0048).
+    taken_by: Mapped[str | None] = mapped_column(Text, default=turn.process)
 
 
 # Rituals and nudges (#29). Times are local to the user's time zone.

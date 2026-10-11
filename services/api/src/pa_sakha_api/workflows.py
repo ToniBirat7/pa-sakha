@@ -69,6 +69,7 @@ from pa_sakha_core.rituals import (
     run_ritual,
 )
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.turn import run_as
 
 log = logging.getLogger(__name__)
 QUEUE = "extract"
@@ -773,6 +774,7 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     # others as left behind (`alive`).
     _alive = Alive(settings.database_url)
     await _alive.hold()
+    run_as(_alive.executor_id)
     DBOS(
         config={
             "name": "pa-sakha",
@@ -866,6 +868,7 @@ async def stop() -> None:
     if _alive is not None:
         await _alive.close()
     DBOS.destroy()
+    run_as(None)
     _deps, _alive = None, None
     # DBOS made its thread pool the loop's default executor and has just shut it down.
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor())
