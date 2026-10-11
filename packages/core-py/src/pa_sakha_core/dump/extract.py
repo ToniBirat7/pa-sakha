@@ -191,11 +191,12 @@ def result_of(row: Extraction) -> Result:
 async def _write(
     session: AsyncSession, user_id: UUID, event_id: UUID, status: ExtractionStatus,
     reason: str | None, timezone: str | None, counts: dict[str, int] | None = None,
-) -> None:  # fmt: skip
-    """Insert the record, or overwrite a held or failed one when a replay finishes."""
+) -> bool:  # fmt: skip
+    """Insert the record, or overwrite a held or failed one when a replay finishes. False
+    when the capture was already sorted, and that record is left as it is."""
     values = {"status": status, "reason": reason, "timezone": timezone, **(counts or {})}
     insert = pg_insert(Extraction).values(event_id=event_id, user_id=user_id, **values)
-    await session.execute(
+    written = await session.scalar(
         insert.on_conflict_do_update(
             index_elements=[Extraction.event_id],
             set_={
@@ -204,8 +205,9 @@ async def _write(
                 "finished_at": func.now(),
             },
             where=Extraction.status.in_(REPLAYABLE),
-        )
+        ).returning(Extraction.event_id)
     )
+    return written is not None
 
 
 async def record_status(
@@ -419,6 +421,11 @@ async def extract_event(
             raise
         return await record_status(sessions, user_id, event_id, "held", "busy", timezone)
     async with user_session(sessions, user_id) as session:
+        # The record first: a second run of the same capture, begun while this one was still
+        # going (a workflow taken up as left behind), waits here until the first commits,
+        # then finds the capture sorted and writes nothing.
+        if not await _write(session, user_id, event_id, "done", None, timezone):
+            return result_of(await session.get_one(Extraction, event_id))
         output = run.output
         if source == CHAT:
             output = await said_in_chat(session, keyring, user_id, event_id, output)
@@ -429,7 +436,9 @@ async def extract_event(
         # In this transaction: proposed after it, the goals of a capture were lost when the
         # process ended in between, since nothing sorts a finished capture again (L4).
         await propose_goals(session, sessions, keyring, user_id, timezone, goals)
-        await _write(session, user_id, event_id, "done", None, timezone, counts)
+        await session.execute(
+            update(Extraction).where(Extraction.event_id == event_id).values(**counts)
+        )
     return Result("done", None, counts)
 
 

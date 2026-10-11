@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-10-11 - Day 15: the API under many people at once
+## 2026-10-11 - Day 15: the API under many people at once, killed, and run as two
 
 The founder asked for work through the night; the free quota resets at about 12:45 Nepal time, so nothing here calls a model.
 
@@ -13,12 +13,17 @@ The founder asked for work through the night; the free quota resets at about 12:
 3. What limits it: one event loop on one core, full at about 60 to 70 of these requests a second; past that every request waits (a plain read 7 ms at 5 people, 344 ms at 50, 2.2 s at 300). The door's 503 looks at connections only and does not shed this.
 4. Two things the sampling named are changed. The check of who is asking ran as two transactions on two connections for every signed-in request and is one now (a test counts the connection and fails on the old code). A tool's schema hash and the reply's schema were written out again every chat turn and are worked out once a type.
 5. With a model that takes three seconds (`--thinks 3`) chat holds (50 people waiting at once add a tenth of a second) and captures do not: background work runs eight at a time in a process, so one process sorts one to two captures a second and at 50 of these people 46 of 100 captures were still unsorted after 20 seconds. Nothing is lost, and the person is told "Kept, not sorted yet". The same eight would serve 300 morning plans in about three minutes and 5,000 in about fifty (reckoned, not run). Left at eight on purpose: on the free keys the providers' limits bind first, and background work asking for more at once would take answers from chat. It is the number to raise once the keys are paid for (A-30).
-6. Not measured: a network, a hosted database, a run longer than a minute, uploads and rituals, two processes on one database.
+6. A longer run: 10 people, four rounds of 150 seconds on one process, 19,274 requests; the process held 214 MB before, 229 MB after the first round and 230 MB after each of the others, with no traceback.
+7. Killed in the middle of its work (report 28 section 12.5). `services/api/tests/crash_run.py` has 30 people send a chat turn, a streamed turn or a capture, kills the server with SIGKILL while those are under way, starts a second on the same database, keys and files, and reads what each person then sees. Over seven runs, 170 captures and 40 turns were under way at a kill: every capture was sorted once (3 to 34 seconds after the kill, its fact known once), every turn answered once (those cut off, about six minutes later, by the sweep), nothing lost and nothing twice. The server was up again in 2.5 to 4.5 seconds.
+8. A fault found by running two processes on one database (section 12.6), and fixed. A process that started beside one already running took that one's running workflows as left behind and ran each again while the first was still going: 12 captures in flight, 8 workflows started twice, 6 people with the same task twice. DBOS takes up at its start what was running under its own executor id, and every process has the same id unless given one ([DBOS](https://docs.dbos.dev/production/workflow-recovery), checked 2026-10-11). A deploy that starts the new task before the old one stops is two processes for a while, so on staging every deploy would have doubled what was in flight. Now each process runs under an id of its own and holds a Postgres advisory lock named after it (`pa_sakha_api.alive`); at its start and every 30 seconds a process puts back on the queue the work of ids whose lock is free, which is to say dead. Sorting a capture is also safe when run twice at once: the record that it is sorted is written first in the writing transaction, so a second run waits and then writes nothing (a test runs two at once and failed on the old code).
+9. Two processes measured: 113 requests a second at 50 people against about 65 for one, and with a three-second model no capture left unsorted (0 of 81, against 21 of 65 on one process). Background work is eight at a time for each process only since item 8, when each got an id of its own.
+10. Not measured: a network, a hosted database, a run of hours, uploads and rituals, more than two processes, a process that loses its database connection while it works. The workflows other than sorting a capture were not each tried run twice at once.
 
 ### Where to resume
 
 - Owed to the quota, after about 12:45 Nepal time: the streamed latency reading, alone on the machine; the bills on Flash-Lite; the long-history benchmark (#115).
 - The founder's: Q-56 (targets and the alert channel) and Q-57 (the pilot's channel).
+- Tests: 1,336 Python, 66 browser.
 
 ## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel
 

@@ -29,6 +29,8 @@ from urllib.parse import urlencode
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic_ai import models
@@ -43,10 +45,11 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from sqlalchemy import create_engine, make_url, text
-from workos_fake import FakeWorkos
+from workos_fake import ISSUER, KEY, FakeWorkos, LocalKeys
 
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
+from pa_sakha_api.auth import JwtVerifier
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
@@ -89,13 +92,16 @@ ASKS: dict[str, Any] = {
 }
 
 
-def fresh_database(database: str = DATABASE) -> str:
+def fresh_database(database: str = DATABASE, *, keep: bool = False) -> str:
+    """The database's address, dropped and made again first unless `keep`."""
+    url = make_url(ADMIN_URL).set(database=database).render_as_string(hide_password=False)
+    if keep:
+        return url
     admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         connection.execute(text(f"DROP DATABASE IF EXISTS {database} WITH (FORCE)"))
         connection.execute(text(f"CREATE DATABASE {database}"))
     admin.dispose()
-    url = make_url(ADMIN_URL).set(database=database).render_as_string(hide_password=False)
     config = Config(str(ALEMBIC_INI))
     config.set_main_option("sqlalchemy.url", url)
     command.upgrade(config, "head")
@@ -197,8 +203,8 @@ def build(endpoint: Endpoint) -> Model:
 class E2eWorkos(FakeWorkos):
     """AuthKit's hosted page stand-in: asks for an email and signs in as that person."""
 
-    def __init__(self, api_origin: str) -> None:
-        super().__init__()
+    def __init__(self, api_origin: str, key: rsa.RSAPrivateKey = KEY) -> None:
+        super().__init__(verifier=JwtVerifier(LocalKeys(key), ISSUER), signing_key=key)
         self.api_origin = api_origin
 
     def authorization_url(self, *, redirect_uri: str, code_challenge: str, state: str) -> str:
@@ -287,6 +293,28 @@ def fake_calendar(api_origin: str) -> FakeGoogleCalendar:
     return google
 
 
+def kept_state(state: Path) -> tuple[bytes, rsa.RSAPrivateKey, Path]:
+    """What a second start must share with the first to go on where it stopped (`--state`):
+    the key that wraps people's data keys, the key sign-ins are signed with, and the folder
+    of files. Made at the first start. Test keys for a database that is thrown away."""
+    state.mkdir(parents=True, exist_ok=True)
+    wrap, signing = state / "wrap.key", state / "signing.pem"
+    if not wrap.exists():
+        wrap.write_bytes(os.urandom(32))
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        signing.write_bytes(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+    loaded = serialization.load_pem_private_key(signing.read_bytes(), None)
+    assert isinstance(loaded, rsa.RSAPrivateKey)
+    (state / "blobs").mkdir(exist_ok=True)
+    return wrap.read_bytes(), loaded, state / "blobs"
+
+
 def _name(value: str) -> str:
     if not re.fullmatch(r"pasakha_[a-z0-9_]+", value):
         raise argparse.ArgumentTypeError("a database name starting with pasakha_")
@@ -325,6 +353,12 @@ def main() -> None:
         "--database", default=DATABASE, type=_name, help="dropped and made again at the start"
     )
     parser.add_argument("--thinks", type=float, default=0.0, help="seconds a model answer takes")
+    parser.add_argument(
+        "--state", type=Path, help="keys and files kept here, so a later start can go on"
+    )
+    parser.add_argument(
+        "--join", action="store_true", help="go on with --state and the database as they are"
+    )
     parser.add_argument("--sample", type=Path, help="write the main thread's stacks here")
     args = parser.parse_args()
     if args.sample:
@@ -335,18 +369,21 @@ def main() -> None:
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",
-        database_url=fresh_database(args.database),
+        database_url=fresh_database(args.database, keep=args.join),
         web_origin=args.web_origin,
         web_redirect_uri=f"{args.web_origin}/v1/auth/web/callback",
         google_redirect_uri=f"{args.web_origin}/v1/connectors/google/callback",
     )
     sessions = create_sessionmaker(create_app_engine(settings))
-    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
-    workos = E2eWorkos(f"http://127.0.0.1:{args.port}")
-    google = fake_calendar(f"http://127.0.0.1:{args.port}")
     # uvicorn re-raises the signal that stopped it; exiting instead lets the directory go.
     signal.signal(signal.SIGTERM, _exit)
     with tempfile.TemporaryDirectory(prefix="pasakha-e2e-blobs-") as blob_dir:
+        wrap, signing, blobs = os.urandom(32), KEY, Path(blob_dir)
+        if args.state:
+            wrap, signing, blobs = kept_state(args.state)
+        keyring = Keyring(LocalKeyWrapper(wrap))
+        workos = E2eWorkos(f"http://127.0.0.1:{args.port}", signing)
+        google = fake_calendar(f"http://127.0.0.1:{args.port}")
         app = create_app(
             settings,
             sessions=sessions,
@@ -354,7 +391,7 @@ def main() -> None:
             provider=workos,
             runtime=LlmRuntime(Router(load_registry(), settings, build), sessions, keyring=keyring),
             google=google,
-            blobs=LocalBlobStore(Path(blob_dir)),
+            blobs=LocalBlobStore(blobs),
             fetch_link=fake_web,
         )
         app.mount("/e2e/google", google_page(google))

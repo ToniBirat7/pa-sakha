@@ -296,6 +296,23 @@ async def test_running_twice_calls_the_model_once(sessions: Sessions, keyring: K
         assert len(list(await session.scalars(select(Item)))) == 4
 
 
+async def test_two_runs_at_once_sort_a_capture_once(sessions: Sessions, keyring: Keyring) -> None:
+    # A workflow taken up as left behind while its first run was still going: both runs are
+    # past the check at the top and both call the model.
+    user, event = await _dump(sessions, keyring)
+    fake = Fake(FULL)
+    runtime = _runtime(sessions, fake)
+    first, second = await asyncio.gather(
+        extract_event(runtime, sessions, keyring, user, event, KTM),
+        extract_event(runtime, sessions, keyring, user, event, KTM),
+    )
+    assert fake.calls == 2
+    assert first == second and first.counts["tasks"] == 1
+    async with user_session(sessions, user) as session:
+        assert len(list(await session.scalars(select(Item)))) == 4
+        assert len(list(await session.scalars(select(Fact)))) == 1
+
+
 async def test_crisis_language_pauses_before_any_model_call(
     sessions: Sessions, keyring: Keyring
 ) -> None:

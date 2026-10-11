@@ -26,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
+from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.chat import answer_held, say_lost, unanswered
@@ -111,6 +112,7 @@ class Deps:
 
 
 _deps: Deps | None = None
+_alive: Alive | None = None
 
 
 def _get() -> Deps:
@@ -764,11 +766,17 @@ async def enqueue_workos_deletion(subject: str, session_id: str) -> None:
 
 async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float = 1.0) -> None:
     """Launch DBOS on the application database (schema `dbos`, as the database owner)."""
-    global _deps
+    global _deps, _alive
     _deps = deps
+    # Under an id of its own, and seen to be alive before anything runs under it: with the
+    # id every process shares by default, one that starts takes the running work of the
+    # others as left behind (`alive`).
+    _alive = Alive(settings.database_url)
+    await _alive.hold()
     DBOS(
         config={
             "name": "pa-sakha",
+            "executor_id": _alive.executor_id,
             "system_database_url": settings.database_url,
             "dbos_system_schema": "dbos",
             "log_level": "WARNING",
@@ -846,15 +854,18 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
             },
         ]
     )
+    _alive.watch()  # at once, which takes up what the process before this one left
 
 
 def running() -> bool:
     return _deps is not None
 
 
-def stop() -> None:
-    global _deps
+async def stop() -> None:
+    global _deps, _alive
+    if _alive is not None:
+        await _alive.close()
     DBOS.destroy()
-    _deps = None
+    _deps, _alive = None, None
     # DBOS made its thread pool the loop's default executor and has just shut it down.
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor())

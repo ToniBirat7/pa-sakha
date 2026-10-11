@@ -25,7 +25,7 @@ Plain hyphens only; one sentence per line.
 7. The pill's idle memory on Windows is the system webview's process group, which nothing in this repository can measure; the options are known and need one hour on a Windows machine (section 5).
 8. On the phone and the web the gaps are in what happens offline and while waiting, not in size: no capture queue, a poll every 5 seconds for up to 35 minutes, every tab refetched on every visit (sections 6 and 7).
 9. Budgets now fail the local gate when a client grows (section 8); the order of work is section 9.
-10. Added 2026-10-11: the API was run under many people at once for the first time (section 12). Nothing failed up to 300 people on one process; one process is full at about 60 to 70 requests a second, and background work is held to eight at a time, which is what a busy morning would meet first.
+10. Added 2026-10-11: the API was run under many people at once for the first time (section 12). Nothing failed up to 300 people on one process; one process is full at about 60 to 70 requests a second, and background work is held to eight at a time, which is what a busy morning would meet first. Killed in the middle of its work it lost nothing and did nothing twice (12.5); a second process starting beside the first ran its in-flight work again, which is fixed (12.6).
 
 ## 1. How to read the numbers
 
@@ -369,9 +369,61 @@ The same run with `--thinks 3`, which is about what a free endpoint takes for a 
    On the free keys the limit that binds first is the providers' own, and background work that asked for more at once would take the answers a chat turn is waiting for.
    It is the number to raise, and to split between chat and background work, once the keys are paid for (A-30) and staging shows what a task carries; until then a second task doubles it.
 
-### 12.5 Not measured
+### 12.5 Killed in the middle of its work
+
+`services/api/tests/crash_run.py` starts the same server with a model that takes three seconds, has 30 people each send one capture that is sorted, then one more thing each (a chat turn, a streamed turn or a capture), and kills the server with SIGKILL while those are under way.
+A second server is started on the same database, keys and files, and the run waits for what [ADR 0030](../adr/0030-turn-state-that-survives.md) promises, read the way a person would see it: each capture sorted once, each message answered once.
+With `--spread` each person sends at a moment of their own before the kill, so one kill finds work not yet at the model, waiting for it, and writing what it said.
+
+| Run | Under way at the kill | Came to its end | Lost | Twice |
+|---|---|---|---|---|
+| All sent together, killed 1.5 s later | 10 chat turns, 10 streamed turns, 10 captures | captures 16 to 27 s after the kill, turns at 345 s | 0 | 0 |
+| Captures only, sent over 2, 4, 6 and 8 s, killed at the end of that (four runs) | 120 captures, each with a fact | 3 to 34 s after the kill | 0 | 0 |
+| After the fix of section 12.6: sent over 5 s, killed at the end of that | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 14 s, turns that were cut off at 352 s | 0 | 0 |
+
+1. The server was up again 2.5 to 4.5 seconds after the kill.
+2. A capture is taken up when the next process starts, and its fact is in what Sakha knows once.
+3. A chat turn cut off is answered late by the sweep that looks every five minutes for messages five minutes old, so about six minutes after the kill; the person who sends the same message again in that time is told it is held and gets no second answer.
+   Six minutes is long for a person looking at the screen. It is the price of a sweep that must never answer a turn that is still running (the turn's deadline is three minutes), and it was left.
+4. One run each, on one machine, with a stand-in model: this shows the path works, and is not a rate of anything.
+
+### 12.6 Two processes on one database, and a fault found
+
+`load_run.py --processes 2` starts a second server on the same database, and each person's requests go to either at random.
+
+| 50 people, 30 s | One process | Two processes |
+|---|---|---|
+| Requests a second, model answers at once | about 65 (section 12.2) | 113 |
+| A plain read, p50 | 344 ms | about 105 ms |
+| Memory | 227 to 256 MB over all of section 12.2 | 466 MB at most |
+| With a 3 s model: captures still unsorted after 40 looks | 21 of 65 | 0 of 81 |
+| With a 3 s model: a capture until sorted, p50 and p95 | 10 and 22 s | 6.0 and 11 s |
+
+No answer was a 5xx and the logs held no traceback.
+
+The fault: a process that started beside one already running took that one's running workflows and ran each again while the first was still going.
+Measured before the fix: 12 people each sent a capture to a server whose model took eight seconds, a second server was started on the same database a second later, and 8 workflows were started twice and 6 people had the same task twice.
+The cause is in how DBOS recovers.
+At its start a process takes up every workflow left running under its own executor id, and every process has the same id, `local`, unless it is given one; DBOS's page on recovery says an application run as more than one executor should give each an id, and that without its hosted Conductor the recovery of a dead executor's workflows is the application's to manage ([DBOS](https://docs.dbos.dev/production/workflow-recovery), checked 2026-10-11).
+One process alone is served well by the default, which is why the crash runs above passed.
+A deploy that starts the new task before the old one stops is two processes for a while, so on staging every deploy would have doubled what was in flight.
+
+What changed:
+
+1. Each process runs under an id of its own and holds a Postgres advisory lock named after it on a connection it keeps open (`pa_sakha_api.alive`).
+   The lock is gone the moment the process is, with no clock to trust.
+   At its start and every 30 seconds a process asks, for each other id that has work running, whether its lock is free, and puts a dead process's work back on the queue.
+2. Sorting a capture is safe when run twice at once: the record that the capture is sorted is written first in the transaction that writes the tasks and facts, so a second run waits for the first to commit and then writes nothing.
+   Before, both runs passed the check at the top, both called the model and both wrote.
+3. The same run after the fix: 0 workflows started twice, nothing doubled; the crash run still passes, the next process taking up the dead one's captures at its start.
+4. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
+
+What is left: a process whose database connection dropped holds no lock for up to 30 seconds, and another may take up work it is still doing.
+Sorting a capture is safe against that; the other workflows are safe when run again after a crash (ADR 0030) and were not each tried run twice at once.
+
+### 12.7 Not measured
 
 - Anything over a network, or against a hosted database, where each of a request's round trips costs more.
-- A run longer than a minute, so nothing here says the process does not grow over hours.
+- A run of hours. The longest was ten minutes: 10 people, four rounds of 150 seconds on one process, 19,274 requests, and the process held 214 MB before the first round, 229 MB after it and 230 MB after each of the other three.
 - Uploads, links, pictures, the calendar and the rituals at their hour.
-- More than one process on one database.
+- More than two processes, and a process that loses its database connection while it works.

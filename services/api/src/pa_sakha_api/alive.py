@@ -1,0 +1,120 @@
+"""Which API processes are alive, so the work a dead one left is taken up and no other is.
+
+DBOS takes up at its start every workflow left running under its own executor id, and gives
+every process the same id unless told otherwise. One process alone is served well by that. A
+second one starting beside it (a deploy that overlaps, a second task) would take the first
+one's running workflows as left behind and run each again while it was still going: measured
+on 2026-10-11, eight captures in flight were sorted twice and six people had a task twice
+(report 28 section 12.6).
+
+So each process runs under an id of its own and holds a Postgres advisory lock named after
+it, on a connection it keeps open: the lock is gone the moment the process is, with no clock
+to trust. `take_over` asks, for every other id that has work running, whether its lock is
+free; if it is, that process is dead and its work goes back on the queue.
+
+A process whose connection dropped holds no lock until it has one again (`EVERY` at most),
+and in that time another may take up work it is still doing. Work is therefore still written
+to be safe when run twice at once.
+"""
+
+import asyncio
+import hashlib
+import logging
+from contextlib import suppress
+from uuid import uuid4
+
+from dbos import DBOS
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
+
+log = logging.getLogger(__name__)
+
+EVERY = 30.0  # seconds between looks for work a dead process left
+
+_OTHERS = text(
+    "SELECT DISTINCT executor_id FROM dbos.workflow_status "
+    "WHERE status = 'PENDING' AND executor_id <> :me"
+)
+
+
+def lock_key(executor_id: str) -> int:
+    """The advisory lock that says this executor is alive: a signed 64-bit number."""
+    return int.from_bytes(hashlib.sha256(executor_id.encode()).digest()[:8], signed=True)
+
+
+class Alive:
+    def __init__(self, database_url: str) -> None:
+        self.executor_id = str(uuid4())
+        self._engine: AsyncEngine = create_async_engine(
+            database_url, poolclass=NullPool, isolation_level="AUTOCOMMIT"
+        )
+        self._held: AsyncConnection | None = None
+        self._watch: asyncio.Task[None] | None = None
+
+    async def hold(self) -> AsyncConnection:
+        """The connection that holds this process's lock, opened and locked again when it
+        was lost. Called before DBOS starts anything under this id."""
+        if self._held is not None:
+            try:
+                await self._held.execute(select(1))
+            except DBAPIError:
+                log.warning("the connection holding this process's lock was lost")
+                lost, self._held = self._held, None
+                with suppress(DBAPIError):
+                    await lost.close()
+            else:
+                return self._held
+        held = await self._engine.connect()
+        try:
+            await held.execute(select(func.pg_advisory_lock(lock_key(self.executor_id))))
+        except BaseException:
+            await held.close()
+            raise
+        self._held = held
+        return held
+
+    async def take_over(self) -> int:
+        """Put the work of dead processes back on the queue; how many workflows that was."""
+        held = await self.hold()
+        taken = 0
+        for other in (await held.scalars(_OTHERS, {"me": self.executor_id})).all():
+            key = lock_key(other)
+            if not await held.scalar(select(func.pg_try_advisory_lock(key))):
+                continue  # its process holds it: alive
+            try:
+                # DBOS's own recovery, the call its admin server makes for a dead executor.
+                # Safe when two processes get here for the same one: a workflow is put back
+                # only while it is still running under the dead id.
+                handles = await asyncio.to_thread(
+                    DBOS._recover_pending_workflows,  # pyright: ignore[reportPrivateUsage]
+                    [other],
+                )
+                taken += len(handles)
+            finally:
+                await held.execute(select(func.pg_advisory_unlock(key)))
+        if taken:
+            log.warning("took up %d workflows a dead process left", taken)
+        return taken
+
+    def watch(self) -> None:
+        self._watch = asyncio.create_task(self._look())
+
+    async def _look(self) -> None:
+        while True:
+            try:
+                await self.take_over()
+            except Exception as exc:
+                log.warning("could not look for a dead process's work: %s", type(exc).__name__)
+            await asyncio.sleep(EVERY)
+
+    async def close(self) -> None:
+        if self._watch is not None:
+            self._watch.cancel()
+            await asyncio.gather(self._watch, return_exceptions=True)
+            self._watch = None
+        if self._held is not None:
+            await self._held.close()
+            self._held = None
+        await self._engine.dispose()

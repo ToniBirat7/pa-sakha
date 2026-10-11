@@ -136,7 +136,7 @@ def create_app(
         finally:
             await app.state.turns.finish()  # a turn whose client left still stores its reply
             if run_workflows:
-                workflows.stop()
+                await workflows.stop()
             await http.aclose()
             undone.keep_in(None)
             for name in ALERTING_LOGGERS:

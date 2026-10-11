@@ -18,8 +18,10 @@ import random
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -53,18 +55,25 @@ class Seen:
 
 
 class Person:
-    def __init__(self, http: httpx2.AsyncClient, seen: Seen, number: int) -> None:
-        self.http, self.seen = http, seen
+    def __init__(
+        self, http: httpx2.AsyncClient, seen: Seen, number: int, servers: Sequence[str] = ("",)
+    ) -> None:
+        self.http, self.seen, self.servers = http, seen, servers
+        self.home = servers[number % len(servers)]  # a sign-in's two steps meet in one process
         self.email = f"load-{number}-{uuid4().hex[:8]}@example.com"
         self.rng = random.Random(SEED + number)
         self.headers: dict[str, str] = {}
 
-    async def ask(self, method: str, route: str, path: str | None = None, **more: object):
+    async def ask(
+        self, method: str, route: str, path: str | None = None, **more: object
+    ) -> httpx2.Response | None:
+        signing_in = route.startswith(("/e2e", "/v1/auth"))
+        server = self.home if signing_in else self.rng.choice(self.servers)
         started = time.perf_counter()
         try:
             response = await self.http.request(
                 method,
-                path or route,
+                server + (path or route),
                 headers=self.headers,
                 **more,  # pyright: ignore[reportArgumentType]
             )
@@ -75,6 +84,16 @@ class Person:
         return response
 
     async def arrive(self) -> bool:
+        if not await self.sign_in():
+            return False
+        await self.ask("POST", "/v1/me/adult-confirmation")
+        answers = {"name": "Asha", "goals": ["Finish the grant report"], "people": ["Sita, sister"]}
+        welcome = await self.ask(
+            "POST", "/v1/onboarding", json={"answers": answers, "timezone": ZONE}
+        )
+        return welcome is not None and welcome.status_code == 200
+
+    async def sign_in(self) -> bool:
         query = {"email": self.email, "redirect_uri": "http://load.example/back", "state": "s"}
         approved = await self.ask("GET", "/e2e/approve", params=query)
         if approved is None or approved.status_code != 307:
@@ -85,12 +104,7 @@ class Person:
         if tokens is None or tokens.status_code != 200:
             return False
         self.headers = {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-        await self.ask("POST", "/v1/me/adult-confirmation")
-        answers = {"name": "Asha", "goals": ["Finish the grant report"], "people": ["Sita, sister"]}
-        welcome = await self.ask(
-            "POST", "/v1/onboarding", json={"answers": answers, "timezone": ZONE}
-        )
-        return welcome is not None and welcome.status_code == 200
+        return True
 
     async def use(self, until: float) -> None:
         acts = (self.today, self.capture, self.chat, self.stream, self.tick, self.memory)
@@ -137,16 +151,21 @@ class Person:
         await self.ask("POST", "/v1/items/{id}/done", f"/v1/items/{one}/done")
 
 
-def _cpu_s(pid: int) -> float:
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+def _cpu_s(pids: Sequence[int]) -> float:
+    ticks = 0
+    for pid in pids:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        ticks += int(fields[11]) + int(fields[12])
+    return ticks / os.sysconf("SC_CLK_TCK")
 
 
-def _rss_mb(pid: int) -> float:
-    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) / 1024
-    return 0.0
+def _rss_mb(pids: Sequence[int]) -> float:
+    kb = 0
+    for pid in pids:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                kb += int(line.split()[1])
+    return kb / 1024
 
 
 def _connections() -> int:
@@ -159,9 +178,9 @@ def _connections() -> int:
     return int(count or 0)
 
 
-async def _watch(pid: int, peak: dict[str, float]) -> None:
+async def _watch(pids: Sequence[int], peak: dict[str, float]) -> None:
     while True:
-        peak["rss"] = max(peak["rss"], _rss_mb(pid))
+        peak["rss"] = max(peak["rss"], _rss_mb(pids))
         peak["connections"] = max(peak["connections"], await asyncio.to_thread(_connections))
         await asyncio.sleep(1.0)
 
@@ -170,11 +189,15 @@ def _p95(runs: list[float]) -> float:
     return statistics.quantiles(runs, n=20, method="inclusive")[-1] if len(runs) > 1 else runs[0]
 
 
-def report(people: int, seconds: float, arrived: int, seen: Seen, peak: dict[str, float]) -> None:
+def report(
+    people: int, seconds: float, arrived: int, seen: Seen, peak: dict[str, float], processes: int
+) -> None:
     total = sum(len(runs) for route, runs in seen.took.items() if route[0].isupper())
     print(f"\n{people} people for {seconds:.0f} s: {arrived} arrived, {total} requests, "
-          f"{total / seconds:.0f} a second; server {peak.get('cpu', 0):.0%} of a core, at most "
-          f"{peak['rss']:.0f} MB and {peak['connections']:.0f} database connections; "
+          f"{total / seconds:.0f} a second; {processes} server process(es), "
+          f"{peak.get('cpu', 0):.0%} of a core, at most "
+          f"{peak['rss']:.0f} MB ({peak['before']:.0f} before, {peak['after']:.0f} after) and "
+          f"{peak['connections']:.0f} database connections; "
           f"{seen.unsorted} captures not sorted "
           "after 40 looks")  # fmt: skip
     print(f"{'route':<34}{'count':>7}{'p50 ms':>9}{'p95 ms':>9}{'max ms':>9}  answers")
@@ -185,22 +208,23 @@ def report(people: int, seconds: float, arrived: int, seen: Seen, peak: dict[str
               f"{max(runs):>9.0f}  {answers}")  # fmt: skip
 
 
-async def run(base: str, pid: int, people: int, seconds: float) -> None:
-    seen, peak = Seen(), {"rss": 0.0, "connections": 0.0}
+async def run(servers: Sequence[str], pids: Sequence[int], people: int, seconds: float) -> None:
+    seen, peak = Seen(), {"rss": 0.0, "connections": 0.0, "before": _rss_mb(pids)}
     limits = httpx2.Limits(max_connections=people + 10)
-    async with httpx2.AsyncClient(base_url=base, timeout=60.0, limits=limits) as http:
-        watch = asyncio.create_task(_watch(pid, peak))
-        crowd = [Person(http, seen, n) for n in range(people)]
+    async with httpx2.AsyncClient(timeout=60.0, limits=limits) as http:
+        watch = asyncio.create_task(_watch(pids, peak))
+        crowd = [Person(http, seen, n, servers) for n in range(people)]
         arrived = await asyncio.gather(*(p.arrive() for p in crowd))
         here = [p for p, ok in zip(crowd, arrived, strict=True) if ok]
-        until, cpu = time.monotonic() + seconds, _cpu_s(pid)
+        until, cpu = time.monotonic() + seconds, _cpu_s(pids)
         await asyncio.gather(*(p.use(until) for p in here))
-        peak["cpu"] = (_cpu_s(pid) - cpu) / (time.monotonic() - until + seconds)
+        peak["cpu"] = (_cpu_s(pids) - cpu) / (time.monotonic() - until + seconds)
+        peak["after"] = _rss_mb(pids)
         watch.cancel()
-    report(people, seconds, len(here), seen, peak)
+    report(people, seconds, len(here), seen, peak, len(pids))
 
 
-async def _up(base: str) -> None:
+async def wait_until_up(base: str) -> None:
     async with httpx2.AsyncClient(base_url=base) as http:
         for _ in range(240):
             try:
@@ -220,23 +244,29 @@ def main() -> None:
     parser.add_argument("--log", type=Path, default=Path("load-server.log"))
     parser.add_argument("--thinks", type=float, default=0.0, help="seconds a model answer takes")
     parser.add_argument("--sample", type=Path, help="the server's main thread stacks, here")
+    parser.add_argument("--processes", type=int, default=1, help="servers on the one database")
     args = parser.parse_args()
-    base = f"http://127.0.0.1:{args.port}"
+    servers = [f"http://127.0.0.1:{args.port + n}" for n in range(args.processes)]
     server = Path(__file__).with_name("e2e_server.py")
     sampled = ["--sample", str(args.sample)] if args.sample else []
-    with args.log.open("wb") as log:
-        process = subprocess.Popen(
-            [sys.executable, str(server), "--port", str(args.port),
-             "--database", DATABASE, "--thinks", str(args.thinks), *sampled],
-            stdout=log, stderr=subprocess.STDOUT,
-        )  # fmt: skip
+    started: list[subprocess.Popen[bytes]] = []
+    with args.log.open("wb") as log, tempfile.TemporaryDirectory(prefix="pasakha-load-") as state:
         try:
-            asyncio.run(_up(base))
+            for n, base in enumerate(servers):  # the first makes the database, the rest join it
+                started.append(subprocess.Popen(
+                    [sys.executable, str(server), "--port", str(args.port + n),
+                     "--database", DATABASE, "--thinks", str(args.thinks), "--state", state,
+                     *(["--join"] if n else sampled)],
+                    stdout=log, stderr=subprocess.STDOUT,
+                ))  # fmt: skip
+                asyncio.run(wait_until_up(base))
             for people in args.people:
-                asyncio.run(run(base, process.pid, people, args.seconds))
+                asyncio.run(run(servers, [p.pid for p in started], people, args.seconds))
         finally:
-            process.terminate()
-            process.wait(30)
+            for process in started:
+                process.terminate()
+            for process in started:
+                process.wait(30)
     said = args.log.read_text(errors="replace")
     print(f"\nserver log: {args.log} ({len(said.splitlines())} lines, "
           f"{said.count('Traceback')} tracebacks)")  # fmt: skip

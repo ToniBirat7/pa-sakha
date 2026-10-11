@@ -25,7 +25,13 @@ class LocalKeys:
         return SimpleNamespace(key=self._public)
 
 
-def access_token(subject: str, *, expires_in: int = 300, **claims: Any) -> str:
+def access_token(
+    subject: str,
+    *,
+    expires_in: int = 300,
+    signing_key: rsa.RSAPrivateKey = KEY,
+    **claims: Any,
+) -> str:
     now = int(time.time())
     payload: dict[str, Any] = {
         "sub": subject,
@@ -35,7 +41,8 @@ def access_token(subject: str, *, expires_in: int = 300, **claims: Any) -> str:
         "exp": now + expires_in,
     }
     payload.update(claims)
-    return jwt.encode({k: v for k, v in payload.items() if v is not None}, KEY, algorithm="RS256")
+    signed = {k: v for k, v in payload.items() if v is not None}
+    return jwt.encode(signed, signing_key, algorithm="RS256")
 
 
 @dataclass
@@ -46,6 +53,7 @@ class FakeWorkos:
     verifiers: list[str] = field(default_factory=list[str])
     revoked: list[str] = field(default_factory=list[str])
     deleted: list[str] = field(default_factory=list[str])
+    signing_key: rsa.RSAPrivateKey = KEY  # with another key, give a `verifier` for it too
 
     def issue_code(self, subject: str) -> str:
         code = f"code_{uuid4().hex}"
@@ -81,5 +89,5 @@ class FakeWorkos:
     async def _tokens(self, subject: str) -> Tokens:
         refresh = f"rt_{uuid4().hex}"
         self.refresh_tokens[refresh] = subject
-        token = access_token(subject)
+        token = access_token(subject, signing_key=self.signing_key)
         return Tokens(token, refresh, await self.verify(token))

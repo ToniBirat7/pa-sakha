@@ -8,10 +8,12 @@ import httpx2
 import pytest
 from api_harness import Api
 from dbos._dbos import DBOSRegistry
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from test_account_deletion import FlakyWorkos, _until  # pyright: ignore[reportPrivateUsage]
 
 from pa_sakha_api import workflows
+from pa_sakha_api.alive import Alive
 from pa_sakha_api.app import create_app
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
@@ -61,3 +63,45 @@ async def test_a_deletion_in_flight_is_finished_by_the_next_version_of_the_code(
     app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
     async with app.router.lifespan_context(app):
         await _until(lambda: "user_mid_deploy" in workos.deleted)
+
+
+async def test_a_process_that_starts_leaves_the_work_of_a_live_one_alone(
+    database_url: str, sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A deploy that overlaps, or a second task: with the executor id every DBOS process has
+    # by default, the one that starts took the first one's running workflows as left behind
+    # and ran each again beside it (report 28 section 12.6).
+    monkeypatch.setattr(workflows, "WORKOS_FIRST_RETRY", 0.1)
+    monkeypatch.setattr(workflows, "WORKOS_MAX_RETRY", 0.2)
+    workos = FlakyWorkos(failures=10_000)
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=database_url,
+    )
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    app = create_app(settings, sessions=sessions, keyring=keyring, provider=workos)
+    beside, gone = Alive(database_url), Alive(database_url)
+    owners = create_async_engine(database_url)
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t") as c,
+        ):
+            headers = await Api(c, workos, app).adult("user_two_processes")
+            assert (await c.delete("/v1/me", headers=headers)).status_code == 204
+            await _until(lambda: workos.attempts > 0)  # running, under the app's own id
+            assert await beside.take_over() == 0
+
+            # The same workflow under the id of a process that is not there is taken up.
+            async with owners.begin() as owner:
+                await owner.execute(
+                    text("UPDATE dbos.workflow_status SET executor_id = :gone "
+                         "WHERE status = 'PENDING' AND name LIKE '%forget_in_workos'"),
+                    {"gone": gone.executor_id},
+                )  # fmt: skip
+            assert await beside.take_over() == 1
+    finally:
+        await beside.close()
+        await gone.close()
+        await owners.dispose()
