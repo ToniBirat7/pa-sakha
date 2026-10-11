@@ -347,6 +347,7 @@ The stand-in model answers at once unless `--thinks` gives it a time, so without
    At 20 people a plain read went from 44 to 32 ms at the median and a chat turn from 310 to 237 ms, one run each; at 50 and more the loop is full either way and the runs do not tell the two apart.
 4. A tool's schema hash and the reply's schema were written out again on every chat turn to name its prompt; they are worked out once a type now.
    The tools themselves and the agent are still built per turn (section 3.4): sharing them would change nothing the model reads, and it was left because the gain is a few milliseconds of a turn that waits seconds for its model.
+   A second sampling the same day, after those two, still found 5.8% of the server's CPU writing schemas out: each tool's arguments as the model is shown them, once for every tool of every turn (a sixth of a turn's own work), and the answer's schema each time the agent that sorts a capture or files facts was built. The first is worked out once a type and copied for each turn, and those two agents, which have no tools and no state, are built once a process. Sampled again: 0.7%. The requests a second of a full process did not move by more than one run differs from the next.
 5. The pool keeps 5 connections and opens up to 10 more, which are closed again as they come back, so a burst opens connections over and over.
    Left as it is: 4% of the server's CPU at a load no pilot will reach, against more idle connections held on a small database.
 

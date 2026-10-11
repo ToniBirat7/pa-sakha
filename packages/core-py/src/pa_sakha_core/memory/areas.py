@@ -13,6 +13,7 @@ capture, and what a busy model skipped; until then chat names no life area as em
 """
 
 import logging
+from functools import cache
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -71,6 +72,7 @@ class Filing(BaseModel):
 WORDS = (schema_words(Filing),)
 
 
+@cache  # one for the process: building it writes out the answer's schema
 def filing_agent() -> Agent[None, Filing]:
     return Agent(output_type=Filing, instructions=INSTRUCTIONS)
 

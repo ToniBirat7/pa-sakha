@@ -11,8 +11,10 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 import asyncio
 import re
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -446,6 +448,14 @@ async def _answered(
     )
 
 
+@cache
+def _shown(args: type[BaseModel]) -> tuple[dict[str, Any], frozenset[str]]:
+    """A tool's arguments as the model is shown them, worked out once for a type: writing
+    the schema out again for every tool of every turn was a sixth of a turn's own work
+    (report 28 section 12.3)."""
+    return model_schema(args.model_json_schema())
+
+
 def _agent_tools(
     guard: Guard, tools: list[Tool[Any]], quarantine: Quarantine, approvals: list[UUID], refs: Refs
 ) -> list[AgentTool[None]]:
@@ -455,7 +465,8 @@ def _agent_tools(
     retried: set[str] = set()
 
     def bind(tool: Tool[Any]) -> AgentTool[None]:
-        schema, ids = model_schema(tool.args.model_json_schema())
+        schema, ids = _shown(tool.args)
+        schema = deepcopy(schema)  # each turn its own: the one kept is never handed out
 
         async def call(**kwargs: Any) -> str:
             try:

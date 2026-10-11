@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from functools import cache
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -137,6 +138,7 @@ class DumpExtraction(BaseModel):
     moved: list[MovedOut] = []
 
 
+@cache  # one for the process: building it writes out the answer's schema
 def extract_agent() -> Agent[None, DumpExtraction]:
     return Agent(output_type=DumpExtraction, instructions=INSTRUCTIONS)
 
