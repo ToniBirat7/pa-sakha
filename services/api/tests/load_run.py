@@ -33,6 +33,7 @@ from sqlalchemy import create_engine, text
 
 DATABASE = "pasakha_load"
 ZONE = "Asia/Kathmandu"
+RENEW_AFTER = 240.0  # seconds; the fake sign-in provider's access tokens last 300
 SEED = 20261011
 DUMPS = (
     "Call Sita didi tomorrow at 9. Idea: a tea stall app.",
@@ -67,11 +68,34 @@ class Person:
         self.email = f"load-{number}-{uuid4().hex[:8]}@example.com"
         self.rng = random.Random(SEED + number)
         self.headers: dict[str, str] = {}
+        self.refresh_token, self.signed_at = "", 0.0
+        self.renewing = asyncio.Lock()
+
+    async def renew(self) -> None:
+        """What an app does a minute before its access token ends (they last five): trade the
+        refresh token for a new pair. Without it a run of more than five minutes measures 401s."""
+        async with self.renewing:
+            if time.monotonic() - self.signed_at < RENEW_AFTER:
+                return
+            body = {"refresh_token": self.refresh_token}
+            renewed = await self.ask("POST", "/v1/auth/native/refresh", json=body)
+            if renewed is not None and renewed.status_code == 200:
+                self.take(renewed.json())
+
+    def take(self, session: dict[str, str]) -> None:
+        self.headers = {"Authorization": f"Bearer {session['access_token']}"}
+        self.refresh_token, self.signed_at = session["refresh_token"], time.monotonic()
 
     async def ask(
         self, method: str, route: str, path: str | None = None, **more: object
     ) -> httpx2.Response | None:
         signing_in = route.startswith(("/e2e", "/v1/auth"))
+        if (
+            not signing_in
+            and self.refresh_token
+            and time.monotonic() - self.signed_at > RENEW_AFTER
+        ):
+            await self.renew()
         server = self.home if signing_in else self.rng.choice(self.servers)
         started = time.perf_counter()
         try:
@@ -107,7 +131,7 @@ class Person:
         tokens = await self.ask("POST", "/v1/auth/native/token", json=grant)
         if tokens is None or tokens.status_code != 200:
             return False
-        self.headers = {"Authorization": f"Bearer {tokens.json()['access_token']}"}
+        self.take(tokens.json())
         return True
 
     async def use(self, until: float) -> None:

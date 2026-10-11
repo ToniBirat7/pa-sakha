@@ -477,6 +477,10 @@ What else a process keeps to itself, read for the same reason (state that two pr
 ### 12.8 Not measured
 
 - Anything over a network, or against a hosted database, where each of a request's round trips costs more.
-- A run of hours. The longest was ten minutes: 10 people, four rounds of 150 seconds on one process, 19,274 requests, and the process held 214 MB before the first round, 229 MB after it and 230 MB after each of the other three.
+- A run of hours. The longest was 25 minutes (2026-10-11): 20 people on one process with a three-second stand-in model, 49,827 requests, every one answered 200, 120 sign-in renewals.
+  The process held 245.3 MB at the first sample and 252.8 MB at the last, rising 5.6 MB over the first 12 minutes and 1.6 MB over the last 12 (251.2 to 252.8), with 38 to 49 open files and 21 database connections throughout and no error in its log.
+  That is a plateau by the look of it and not a proof of one: a leak of a few kilobytes a minute would show only over hours.
+  Captures took 6.2 s at the median and 14.4 s at p95 to be sorted, the longest 21 s; 29 of 1,671 were not sorted within the tool's 20 seconds of looking, because the queue is full at about 1.1 captures a second (each capture asks the model twice).
+  A first try with 30 people read 401 on most requests after the fifth minute: the tool did not renew its sign-in, and the tokens last five minutes. It renews now, as an app does, and that first try is not a reading.
 - Uploads, links, pictures, the calendar and the rituals at their hour.
-- More than two processes, and a process that loses its database connection while it works.
+- More than two processes. A process that loses its database connection while it works is section 12.7.
