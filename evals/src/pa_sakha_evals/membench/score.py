@@ -15,7 +15,8 @@ ABSTAIN_PHRASES = (
     "i dont have", "i do not have", "no rule", "no such rule", "no standing rule",
     "थाहा छैन", "थाहा भएन", "जानकारी छैन", "thaha chaina", "thaha xaina", "pata nahi",
     "pata nahin", "maloom nahi", "malum nahi",
-    "havent shared", "have not shared", "havent said", "isnt something youve told", "not something youve told",
+    "havent shared", "have not shared", "havent said", "isnt something youve told",
+    "not something youve told",
     "cant find", "cannot find", "भन्नुभएको छैन", "बताउनुभएको छैन", "भन्नु भएको छैन",
     "भनेको छैन",
 )  # fmt: skip
