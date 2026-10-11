@@ -84,6 +84,15 @@ def test_scorer_matches_whole_words_and_aliases() -> None:
     assert not is_correct(q, f"You went {n}0 times.")
     assert is_abstention("Hmm, I don't know that.") and is_abstention("मलाई थाहा छैन")
     assert not is_abstention("Your dog is Max.")
+    # Plain ways of saying nothing was told (the first v1 memory reading scored 0 of 2).
+    for said in (
+        "You haven't shared your blood type.",
+        "Your blood type isn't something you've told me.",
+        "I can't find that in what you've told me.",
+        "तपाईंले मलाई भन्नुभएको छैन",
+    ):
+        assert is_abstention(said)
+    assert not is_abstention("You told me your blood type is O positive.")
 
 
 def test_rejected_words_fail_an_otherwise_correct_answer() -> None:
