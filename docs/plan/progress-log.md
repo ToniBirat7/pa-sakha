@@ -38,6 +38,7 @@ The founder asked for work through the night; the free quota resets at about 12:
 28. One of the confirmed gaps in item 27 is fixed with no prompt change: the extractor now gives `remember` the capture's own time, so a fact it replaces ends on the day the newer one was said and not on the day it was sorted (the same for a replayed history, an import or a benchmark; a live capture is sorted within seconds of being said, so nothing changes there). `recorded_at` is left alone on purpose: it is when Sakha learned a fact, which is what the history of a fact needs. A fact's own `valid_from` is also left empty: what a person says does not say since when it is true. Test: two dumps said in January and March, the old fact ends in March; it fails without the change.
 29. The first run of more than ten minutes (report 28 section 12.8): 20 people for 25 minutes, 49,827 requests, all answered, memory 245 to 253 MB and flattening, no error. The first try, with 30 people, found a fault in the test tool and not in the API: it never renewed its sign-in, so after five minutes most of its requests were refused with 401 and 132 captures were never sorted; the tool renews now (`load_run.py`, `Person.renew`), and that try is not a reading. Still not measured: hours, a network, a hosted database.
 30. Three processes on one database (report 28 section 12.8): 30 people for 300 seconds, 14,581 requests all answered, captures sorted in 3.6 s at the median and 6.1 s at p95 against 14.4 s for one process at 20 people, because each process works eight at a time. Duplicates were not checked in this run.
+31. The founder answered in this chat (after three pasted relays that had proposed the same words, which were not taken as answers): Q-56 approved as proposed, with Pushover and CloudWatch email (A-65); Q-24 approved, ADR 0022 Accepted (A-66); and the Telegram test for Q-57 was done and Telegram connects on that SIM without a VPN, so the block did not hold there. Whether the pilot stays on Telegram is still open (Q-57 updated, not closed). The OpenTofu staging files can now be written; applying them waits for the AWS account.
 
 ### Where to resume
 
@@ -46,7 +47,7 @@ The founder asked for work through the night; the free quota resets at about 12:
     2. `membench run --v1 --system memory --days 365 --lines 5 --weekly --limit 2 --misses`: read each miss against item 27's list before changing anything; then the same with `--system full-context` beside it (#115).
     3. `r1|`-shaped citations (item 22) and the abstention grader (item 27) show in those runs; note it if they do not.
 - A streamed latency reading that measures the model and not the keys needs a paid key.
-- The founder's, typed in the chat and not pasted: Q-56 (targets and the alert channel), Q-24 (ADR 0022, which unblocks the OpenTofu staging files, #18) and Q-57 (the pilot's channel). Also the NVIDIA letter by 2026-11-01, S7's labels, the Windows hour, a phone run.
+- The founder's: Q-57 (where the pilot runs, now that Telegram connects on a SIM; report 31 section 4 compares the options). Also the NVIDIA letter by 2026-11-01, S7's labels, the Windows hour, a phone run.
 - Tests: 1,345 Python, 66 browser.
 
 ## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel

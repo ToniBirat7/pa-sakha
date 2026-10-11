@@ -1,6 +1,6 @@
 # 0022. Staging and production on ECS Fargate and RDS, described in OpenTofu
 
-- Status: Proposed
+- Status: Accepted (2026-10-11, A-66)
 - Date: 2026-09-28
 - Deciders: founder
 
