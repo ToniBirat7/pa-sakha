@@ -483,4 +483,7 @@ What else a process keeps to itself, read for the same reason (state that two pr
   Captures took 6.2 s at the median and 14.4 s at p95 to be sorted, the longest 21 s; 29 of 1,671 were not sorted within the tool's 20 seconds of looking, because the queue is full at about 1.1 captures a second (each capture asks the model twice).
   A first try with 30 people read 401 on most requests after the fifth minute: the tool did not renew its sign-in, and the tokens last five minutes. It renews now, as an app does, and that first try is not a reading.
 - Uploads, links, pictures, the calendar and the rituals at their hour.
-- More than two processes. A process that loses its database connection while it works is section 12.7.
+- More than three processes, and three for longer than five minutes. Three processes on one database (2026-10-11, 30 people, 300 seconds, a three-second stand-in model): 14,581 requests, all answered 200, 30 sign-in renewals, no error in any log; 713 MB in all after the run (about 238 MB each) and 39 database connections.
+  Captures took 3.6 s at the median and 6.1 s at p95 to be sorted, the longest 7.1 s, none unsorted, where one process at 20 people took 14.4 s at p95: the queue holds eight at a time in each process, so three processes sort about three times as many.
+  Whether any capture was sorted twice was not checked in this run (`crash_run.py` does).
+- A process that loses its database connection while it works is section 12.7.
