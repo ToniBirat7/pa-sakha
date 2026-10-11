@@ -10,6 +10,8 @@ each took from the kill and fails when something was lost or done twice.
   .venv/bin/python services/api/tests/crash_run.py --people 30
   .venv/bin/python services/api/tests/crash_run.py --kinds capture --kill-after 5 --spread 5
 
+With `--beside` the server killed is one of two on the database and none is started after it:
+the one that stays takes up what the dead one left.
 With `--spread` each person sends at a moment of their own before the kill, so one kill
 finds work at every point: not yet at the model, waiting for it, writing what it said.
 
@@ -148,14 +150,25 @@ async def run(args: argparse.Namespace, state: Path) -> bool:
     port, people, settle, log = args.port, args.people, args.settle, args.log
     rng = random.Random(SEED)
     base, seen = f"http://127.0.0.1:{port}", Seen()
+    stayed = base
     server = _start(port, state, log, join=False)
+    stays: subprocess.Popen[bytes] | None = None
     try:
         await wait_until_up(base)
+        if args.beside:  # the one that is killed runs beside one that stays
+            stays = server
+            base = f"http://127.0.0.1:{port + 1}"
+            server = _start(port + 1, state, log, join=True)
+            await wait_until_up(base)
         limits = httpx2.Limits(max_connections=people + 10)
-        async with httpx2.AsyncClient(base_url=base, timeout=30.0, limits=limits) as http:
+        async with httpx2.AsyncClient(timeout=30.0, limits=limits) as http:
             kinds: list[str] = args.kinds
             trials = [
-                Trial(Person(http, seen, n), kinds[n % len(kinds)], rng.uniform(0, args.spread))
+                Trial(
+                    Person(http, seen, n, (base,)),
+                    kinds[n % len(kinds)],
+                    rng.uniform(0, args.spread),
+                )
                 for n in range(people)
             ]
             arrived = await asyncio.gather(*(t.person.arrive() for t in trials))
@@ -174,10 +187,15 @@ async def run(args: argparse.Namespace, state: Path) -> bool:
             server.wait()
             killed = time.monotonic()
             await asyncio.gather(*under_way)
-            server = _start(port, state, log, join=True)
-            await wait_until_up(base)
-            print(f"killed with {people} people's work under way; up again after "
-                  f"{time.monotonic() - killed:.1f} s")  # fmt: skip
+            if stays is None:
+                server = _start(port, state, log, join=True)
+                await wait_until_up(base)
+                print(f"killed with {people} people's work under way; up again after "
+                      f"{time.monotonic() - killed:.1f} s")  # fmt: skip
+            else:  # nothing is started: the one that stayed takes up what the dead one left
+                for t in trials:
+                    t.person.home, t.person.servers = stayed, (stayed,)
+                print(f"killed with {people} people's work under way; another process stays")
 
             signed_in = time.monotonic()
             await asyncio.gather(*(t.person.sign_in() for t in trials))
@@ -192,8 +210,10 @@ async def run(args: argparse.Namespace, state: Path) -> bool:
             await asyncio.gather(*(t.person.sign_in() for t in trials))
             await asyncio.gather(*(t.check() for t in trials))
     finally:
-        server.terminate()
-        server.wait(30)
+        for process in (server, stays):
+            if process is not None:
+                process.terminate()
+                process.wait(30)
     return report(trials, settle)
 
 
@@ -224,6 +244,7 @@ def main() -> None:
     parser.add_argument("--log", type=Path, default=Path("crash-server.log"))
     parser.add_argument("--kinds", nargs="+", default=list(KINDS), choices=KINDS)
     parser.add_argument("--kill-after", type=float, default=1.5, help="seconds from the first send")
+    parser.add_argument("--beside", action="store_true", help="kill one of two, start none")
     parser.add_argument("--spread", type=float, default=0.0, help="people send over this long")
     args = parser.parse_args()
     args.log.write_bytes(b"")

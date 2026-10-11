@@ -416,7 +416,8 @@ What changed:
 2. Sorting a capture is safe when run twice at once: the record that the capture is sorted is written first in the transaction that writes the tasks and facts, so a second run waits for the first to commit and then writes nothing.
    Before, both runs passed the check at the top, both called the model and both wrote.
 3. The same run after the fix: 0 workflows started twice, nothing doubled; the crash run still passes, the next process taking up the dead one's captures at its start.
-4. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
+4. One of two processes killed and none started after it (`crash_run.py --beside`, two runs): the one that stayed took up the dead one's work at its next look. 40 captures were sorted once, 1 to 31 seconds after the kill, and 20 turns were answered once, those cut off at 370 seconds; nothing lost, nothing twice.
+5. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
 
 What is left: a process whose database connection dropped holds no lock for up to 30 seconds, and another may take up work it is still doing.
 So the workflows a person would see the result of were each read, and tried, run twice at once:
