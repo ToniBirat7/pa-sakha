@@ -1198,6 +1198,8 @@ def test_the_reply_language_follows_the_question() -> None:
         "That message is in English: reply in English."
     )
     assert "Devanagari script" in reply_rule("नबिन अहिले कहाँ बस्छ?")
+    nepali = reply_rule("मैले हरिलाई फोन गरें, त्यो सकियो।")
+    assert "Nepali for a Nepali message (not Hindi)" in nepali and "Hindi for a Hindi" in nepali
     assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")
     # Of a card's answer only the answer is the person's: the question is Sakha's wording.
     card = "Q: What is your work like at the moment?\nA: Mero aafnai tailoring pasal cha"
