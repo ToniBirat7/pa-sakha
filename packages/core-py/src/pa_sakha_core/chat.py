@@ -703,7 +703,10 @@ def reply_rule(text: str) -> str:
     until told the language (the candor run): English is now named outright."""
     match language_of(own_words(text)):
         case "Devanagari":
-            return "Reply in the language of that message, in Devanagari script."
+            return (
+                "Reply in the language of that message, in Devanagari script: Nepali for a "
+                "Nepali message (not Hindi), Hindi for a Hindi one."
+            )
         case "English":
             return "That message is in English: reply in English."
         case "romanised":
