@@ -129,7 +129,12 @@ async def run_dumps(
 
 
 async def run(
-    system: MemorySystem, limit: int | None, v1: bool = False, days: int = 0, lines: int = 3
+    system: MemorySystem,
+    limit: int | None,
+    v1: bool = False,
+    days: int = 0,
+    lines: int = 3,
+    show: bool = False,
 ) -> None:
     if days:  # a long v1 history, generated rather than snapshotted
         personas = generate(v1=True, diary_days=days, diary_lines=lines)[:limit]
@@ -141,6 +146,12 @@ async def run(
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
     print("\n".join(report.lines()))
+    if show:  # synthetic personas only: the answers hold nothing real
+        print("\nMisses:")
+        for q, a in answers:
+            if not is_correct(q, a):
+                want = "an abstention" if q.abstain else " | ".join(q.accept) or "nothing leaked"
+                print(f"- {q.category} {q.id}: {q.text!r} wanted {want}; got {a[:240]!r}")
     if isinstance(system, MemoryPathSystem):
         print(f"extractions by status: {system.extractions}")
         planted = {p.id: await system.planted(p.id) for p in personas}
@@ -178,6 +189,7 @@ def main() -> None:
     runner.add_argument("--days", type=int, default=0, help="v1 diary days (makes it long)")
     runner.add_argument("--lines", type=int, default=3, help="v1 diary lines a day")
     runner.add_argument("--weekly", action="store_true", help="memory: one dump per week")
+    runner.add_argument("--misses", action="store_true", help="print what each miss answered")
     dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
@@ -199,7 +211,9 @@ def main() -> None:
         asyncio.run(run_dumps(system, args.limit, args.followups, args.misses))
     else:
         system = build(args.system, args.tier, args.weekly)
-        asyncio.run(run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines))
+        asyncio.run(
+            run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines, args.misses)
+        )
 
 
 if __name__ == "__main__":
