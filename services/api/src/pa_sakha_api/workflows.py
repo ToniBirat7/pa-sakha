@@ -29,7 +29,7 @@ from workos import WorkOSError
 from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.alerting import Alerts
-from pa_sakha_core.chat import answer_held, say_lost, unanswered
+from pa_sakha_core.chat import answer_held, cut_off, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -715,6 +715,58 @@ async def unanswered_sweep(scheduled_at: datetime, context: object) -> None:
             await DBOS.enqueue_workflow_async(WAIT_QUEUE, finish_turn, user_id, timezone)
 
 
+@DBOS.step()
+async def try_answer_of(user_id: str, message_id: str, timezone: str) -> str:
+    """As `try_late_answer`, for one message and without the sweep's wait: the caller knows
+    its turn is not running."""
+    deps = _get()
+    try:
+        result = await answer_held(
+            deps.runtime, deps.sessions, deps.keyring, UUID(user_id), timezone,
+            only=UUID(message_id),
+        )  # fmt: skip
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+    if result is None:
+        return "gone"
+    return "waiting" if result.held else "answered"
+
+
+@DBOS.workflow()
+async def finish_cut_off(user_id: str, message_id: str, timezone: str) -> str:
+    """A message whose process died before it replied is answered as soon as another
+    process sees that, where the sweep would come to it minutes later. Ends as
+    `finish_turn` does: with the answer, or with the person told it was lost."""
+    outcome = "waiting"
+    try:
+        outcome = await try_answer_of(user_id, message_id, timezone)
+        for _ in range(LATE_TRIES):
+            if outcome != "waiting":
+                break
+            await DBOS.sleep_async(LATE_EVERY)
+            outcome = await try_answer_of(user_id, message_id, timezone)
+    except Exception:
+        outcome = "failed"
+    if outcome in ("waiting", "failed"):
+        await tell_lost(user_id)
+    return outcome
+
+
+async def answer_cut_off(alive: Alive) -> int:
+    """At each look for a dead process's work: the messages one took and never answered
+    are queued for their answer, once each; how many were found."""
+    left = await cut_off(_get().sessions, alive.executor_id)
+    dead = await alive.dead({one.taken_by for one in left})
+    mine = [one for one in left if one.taken_by in dead]
+    for one in mine:
+        with SetWorkflowID(f"cut-off-{one.message_id}"), _theirs(one.user_id):
+            await DBOS.enqueue_workflow_async(
+                WAIT_QUEUE, finish_cut_off,
+                str(one.user_id), str(one.message_id), one.timezone or "UTC",
+            )  # fmt: skip
+    return len(mine)
+
+
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
     with SetWorkflowID(f"late-{user_id}-{key}"), _theirs(user_id):
@@ -772,7 +824,7 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     # Under an id of its own, and seen to be alive before anything runs under it: with the
     # id every process shares by default, one that starts takes the running work of the
     # others as left behind (`alive`).
-    _alive = Alive(settings.database_url)
+    _alive = Alive(settings.database_url, answer_cut_off)
     await _alive.hold()
     run_as(_alive.executor_id)
     DBOS(

@@ -1136,6 +1136,31 @@ async def unanswered(
         return [Unanswered(*row) for row in rows]
 
 
+CUT_OFF_WITHIN = timedelta(minutes=10)  # a turn has three minutes; older is the sweep's
+
+
+@dataclass(frozen=True)
+class CutOff:
+    """A recent message with no reply and the process that took it: no content."""
+
+    user_id: UUID
+    message_id: UUID
+    timezone: str | None
+    taken_by: str
+
+
+async def cut_off(sessions: async_sessionmaker[AsyncSession], not_by: str) -> list[CutOff]:
+    """The recent messages that have no reply and were taken by a process other than
+    `not_by` (a SECURITY DEFINER lookup). Whether that process still lives, and so whether
+    the turn can still be running, is for the caller to find out."""
+    async with sessions() as session:
+        rows = await session.execute(
+            sql("SELECT * FROM cut_off_turns(:within, :not_by)"),
+            {"within": CUT_OFF_WITHIN, "not_by": not_by},
+        )
+        return [CutOff(*row) for row in rows]
+
+
 async def _waiting(
     db: AsyncSession, keyring: Keyring, user_id: UUID
 ) -> tuple[ChatMessage, bool] | None:

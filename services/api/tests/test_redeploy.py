@@ -3,6 +3,7 @@ of the code is finished by the next, even when the workflow code itself changed.
 
 import asyncio
 import os
+from dataclasses import dataclass, field
 
 import httpx2
 import pytest
@@ -11,6 +12,7 @@ from dbos._dbos import DBOSRegistry
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from test_account_deletion import FlakyWorkos, _until  # pyright: ignore[reportPrivateUsage]
+from workos import WorkOSError
 
 from pa_sakha_api import workflows
 from pa_sakha_api.alive import Alive
@@ -65,14 +67,18 @@ async def test_a_deletion_in_flight_is_finished_by_the_next_version_of_the_code(
         await _until(lambda: "user_mid_deploy" in workos.deleted)
 
 
+@dataclass
 class StuckWorkos(FlakyWorkos):
-    """WorkOS that never answers: the workflow that asks it stays in its first step. A
-    workflow that goes from step to step writes its own executor id back on its record each
-    time, which would undo what the test below writes there."""
+    """WorkOS that does not answer until it is let go: the workflow that asks it stays in
+    its first step. A workflow that goes from step to step writes its own executor id back
+    on its record each time, which would undo what the test below writes there."""
+
+    let_go: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def delete_user(self, subject: str) -> None:
         self.attempts += 1
-        await asyncio.Event().wait()
+        await self.let_go.wait()
+        raise WorkOSError("service unavailable")
 
 
 async def test_a_process_that_starts_leaves_the_work_of_a_live_one_alone(
@@ -116,6 +122,8 @@ async def test_a_process_that_starts_leaves_the_work_of_a_live_one_alone(
                 await owner.execute(select(func.pg_terminate_backend(holding)))
             assert await beside.take_over() == 0
             assert await beside.take_over() == 1
+            workos.let_go.set()  # the step ends, so nothing is left waiting when DBOS stops
+            await asyncio.sleep(0.3)
     finally:
         await beside.close()
         await gone.close()

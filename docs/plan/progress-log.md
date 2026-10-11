@@ -23,13 +23,14 @@ The founder asked for work through the night; the free quota resets at about 12:
 13. The server was sampled again under 50 people. Writing JSON schemas out was still 5.8% of its CPU: each tool's arguments for every tool of every turn, and the answer's schema whenever the agent that sorts a capture or files facts was built. Worked out once a type now, and those two agents built once a process; sampled again, 0.7%. What is left is spread over every statement: setting whose rows a transaction may see is 13% and the check of who is asking 12%.
 14. A database failover takes every process's liveness lock at once, and the first process back would have taken the running work of all the others as left behind. A process that has just got its own lock back now takes nothing at that look; a test ends the lock's connection from outside and reads both looks.
 15. Every database connection ended part way through a run, as a restart or a failover looks to the API (report 28 section 12.7, `load_run.py --cut-at`). Of 2,667 requests one failed, a chat turn in the middle of a statement, answered 500; every capture was sorted, DBOS reconnected by itself and nobody's work was taken. Two changes from it: a request whose connection is lost under it answers 503 with `retry-after`, like one ended by a deadline; and a process knows which client ids it is answering at the moment, so a message whose turn ended without a reply is answered when it is sent again to the same process, not six minutes later. Two more runs, one and two processes, had no failed request.
-16. Not measured: a network, a hosted database, a run of hours, uploads and rituals, more than two processes, a process that loses its database connection while it works.
+16. The web app does not send a message again; it reads the conversation until the reply is there, so after a kill it still waited for the sweep. A process that looks for a dead process's workflows now also looks for the recent messages it took and never answered (migration 0049, a lookup of ids) and queues each for its answer once. With nobody sending again, turns cut off by a kill were answered 4 to 14 seconds after it, and 1 to 21 seconds when another process had stayed up; before today, about six minutes.
+17. Not measured: a network, a hosted database, a run of hours, uploads and rituals, more than two processes, a process that loses its database connection while it works.
 
 ### Where to resume
 
 - Owed to the quota, after about 12:45 Nepal time: the streamed latency reading, alone on the machine; the bills on Flash-Lite; the long-history benchmark (#115).
 - The founder's: Q-56 (targets and the alert channel) and Q-57 (the pilot's channel).
-- Tests: 1,342 Python, 66 browser.
+- Tests: 1,343 Python, 66 browser.
 
 ## 2026-10-10 - Day 14: after a restart, the owed runs and the pilot's channel
 

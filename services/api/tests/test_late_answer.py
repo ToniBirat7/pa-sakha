@@ -14,7 +14,9 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from workos_fake import FakeWorkos
 
 from pa_sakha_api import workflows
@@ -30,6 +32,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.turn import lock_key, process, run_as
 
 KTM = "Asia/Kathmandu"
 Sessions = async_sessionmaker[AsyncSession]
@@ -159,3 +162,58 @@ async def test_a_lost_message_that_still_cannot_be_answered_is_said_to_be_lost(
         messages = (await api.client.get("/v1/chat", headers=headers)).json()
         await asyncio.sleep(0.2)
     assert [m["text"] for m in messages] == ["Plan my day", LOST]
+
+
+async def test_a_message_left_by_a_dead_process_is_answered_at_the_next_look(
+    later: tuple[Api, Busy], sessions: Sessions, database_url: str
+) -> None:
+    """The sweep waits five minutes, since a turn may still be running. A message names the
+    process that took it, and a process that is gone is running nothing (report 28 section
+    12.5): the person who only reads the conversation has the answer within a look."""
+    api, busy = later
+    busy.free = True
+    assert api.app is not None
+    keyring: Keyring = api.app.state.keyring
+    here = process()
+    alive = workflows._alive  # pyright: ignore[reportPrivateUsage]
+    assert here is not None and alive is not None
+
+    async def left_by(taker: str, subject: str) -> dict[str, str]:
+        headers = await api.adult(subject)
+        user = await find_identity(sessions, PROVIDER, subject)
+        assert user is not None
+        run_as(taker)
+        try:
+            async with user_session(sessions, user) as db:
+                await store_message(
+                    db, keyring, user, "user", MessageContent(text="Plan my day"),
+                    at=datetime.now(UTC),
+                )  # fmt: skip
+        finally:
+            run_as(here)
+        return headers
+
+    dead = await left_by("a-process-that-died", "user_of_a_dead_process")
+    living = await left_by("a-process-that-lives", "user_of_a_live_process")
+    locks = create_async_engine(database_url, poolclass=NullPool)
+    async with locks.connect() as held:
+        await held.execute(select(func.pg_advisory_lock(lock_key("a-process-that-lives"))))
+        assert await workflows.answer_cut_off(alive) == 1
+        assert await workflows.answer_cut_off(alive) == 1  # queued once, under one id
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            messages = (await api.client.get("/v1/chat", headers=dead)).json()
+            if any(m["kind"] == "chat:late" for m in messages):
+                break
+            await asyncio.sleep(0.2)
+        await asyncio.sleep(1.0)  # room for a second answer, if one were coming
+        messages = (await api.client.get("/v1/chat", headers=dead)).json()
+        assert [(m["role"], m["kind"]) for m in messages] == [
+            ("user", "chat"),
+            ("assistant", "chat:late"),
+        ]
+        # The other one's process holds its lock: its turn may be running, and is left.
+        messages = (await api.client.get("/v1/chat", headers=living)).json()
+        assert [m["role"] for m in messages] == ["user"]
+        assert await workflows.answer_cut_off(alive) == 0
+    await locks.dispose()

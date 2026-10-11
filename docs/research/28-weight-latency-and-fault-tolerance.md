@@ -382,13 +382,16 @@ With `--spread` each person sends at a moment of their own before the kill, so o
 | Captures only, sent over 2, 4, 6 and 8 s, killed at the end of that (four runs) | 120 captures, each with a fact | 3 to 34 s after the kill | 0 | 0 |
 | After the fix of section 12.6: sent over 5 s, killed at the end of that | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 14 s, turns that were cut off at 352 s | 0 | 0 |
 | The same, with a message sent again answered at once | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 18 s, turns 4 to 8 s | 0 | 0 |
+| The same, with nobody sending again | 10 chat turns, 10 streamed turns, 10 captures | captures 4 to 24 s, turns 4 to 14 s | 0 | 0 |
 
 1. The server was up again 2.5 to 4.5 seconds after the kill.
 2. A capture is taken up when the next process starts, and its fact is in what Sakha knows once.
 3. A chat turn cut off was answered late by the sweep that looks every five minutes for messages five minutes old, so about six minutes after the kill, and the person whose client sent the same message again in that time was told Sakha was still answering, which nobody was.
    Changed the same day: a message is stored with the id of the process that took it (migration 0048), and a message sent again whose process no longer holds its lock (section 12.6) is answered then and there.
    The last row of the table: turns answered 4 to 8 seconds after the kill, and 1 to 5 seconds when another process had stayed up.
-   The sweep stays for the person whose client does not send again.
+   The web app does not send again; it reads the conversation until the reply is there. So a process also looks, each time it looks for a dead process's workflows, for recent messages a dead process took and never answered (`cut_off_turns()`, migration 0049, ids only), and queues each for its answer once.
+   With nobody sending again (`crash_run.py --reads`): turns answered 4 to 14 seconds after the kill, and 1 to 21 seconds when another process had stayed up and found them at its next look.
+   The five-minute sweep stays for what this does not see: a turn that failed in a process that lives on, and a message stored before there were ids.
 4. One run each, on one machine, with a stand-in model: this shows the path works, and is not a rate of anything.
 
 ### 12.6 Two processes on one database, and a fault found

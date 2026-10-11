@@ -20,6 +20,7 @@ its lock together, so a process that has just got its own back takes nothing at 
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from uuid import uuid4
 
@@ -42,8 +43,11 @@ _OTHERS = text(
 
 
 class Alive:
-    def __init__(self, database_url: str) -> None:
+    def __init__(
+        self, database_url: str, also: Callable[[Alive], Awaitable[int]] | None = None
+    ) -> None:
         self.executor_id = str(uuid4())
+        self._also = also  # what else of a dead process's is taken up at each look
         self._engine: AsyncEngine = create_async_engine(
             database_url, poolclass=NullPool, isolation_level="AUTOCOMMIT"
         )
@@ -83,24 +87,33 @@ class Alive:
             # one they would all seem dead, with their work still running.
             return 0
         taken = 0
-        for other in (await held.scalars(_OTHERS, {"me": self.executor_id})).all():
-            key = lock_key(other)
-            if not await held.scalar(select(func.pg_try_advisory_lock_shared(key))):
-                continue  # its process holds it: alive (asked shared, as a resend asks)
-            try:
-                # DBOS's own recovery, the call its admin server makes for a dead executor.
-                # Safe when two processes get here for the same one: a workflow is put back
-                # only while it is still running under the dead id.
-                handles = await asyncio.to_thread(
-                    DBOS._recover_pending_workflows,  # pyright: ignore[reportPrivateUsage]
-                    [other],
-                )
-                taken += len(handles)
-            finally:
-                await held.execute(select(func.pg_advisory_unlock_shared(key)))
+        others = (await held.scalars(_OTHERS, {"me": self.executor_id})).all()
+        for other in await self.dead(others):
+            # DBOS's own recovery, the call its admin server makes for a dead executor. Safe
+            # when two processes get here for the same one: a workflow is put back only
+            # while it is still running under the dead id.
+            handles = await asyncio.to_thread(
+                DBOS._recover_pending_workflows,  # pyright: ignore[reportPrivateUsage]
+                [other],
+            )
+            taken += len(handles)
+        if self._also is not None:
+            taken += await self._also(self)
         if taken:
-            log.warning("took up %d workflows a dead process left", taken)
+            log.warning("took up %d workflows and turns a dead process left", taken)
         return taken
+
+    async def dead(self, executor_ids: Iterable[str]) -> set[str]:
+        """Which of these processes are gone: their lock is free. Asked shared, as a message
+        sent again asks, so askers at the same moment do not refuse each other."""
+        held = await self.hold()
+        gone = set[str]()
+        for other in set(executor_ids) - {self.executor_id}:
+            key = lock_key(other)
+            if await held.scalar(select(func.pg_try_advisory_lock_shared(key))):
+                await held.execute(select(func.pg_advisory_unlock_shared(key)))
+                gone.add(other)
+        return gone
 
     def watch(self) -> None:
         self._watch = asyncio.create_task(self._look())

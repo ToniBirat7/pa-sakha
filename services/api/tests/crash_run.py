@@ -48,6 +48,7 @@ class Trial:
     person: Person
     kind: str  # "chat", "stream" or "capture"
     wait: float = 0.0  # seconds before sending what is under way at the kill
+    resends: bool = True  # sends the message again to ask after it, or only reads
     token: str = field(default_factory=lambda: uuid4().hex[:10])
     message: str = field(default_factory=lambda: str(uuid4()))
     before: str | None = None  # the capture that was sorted before the kill
@@ -103,10 +104,12 @@ class Trial:
             done = self.during is None or (
                 await self.sorted(self.during) and await self.known() > 0
             )
-        else:
+        elif self.resends:
             body = {"text": self.said, "timezone": ZONE, "id": self.message}
             again = await self.person.ask("POST", "/v1/chat", json=body)
             done = again is not None and again.status_code == 200 and not again.json()["held"]
+        else:  # as the web app does: it reads the conversation until the reply is there
+            done = (await self.replies())[1] > 0
         if done:
             self.settled = time.monotonic() - since
 
@@ -125,15 +128,23 @@ class Trial:
             if self.during is not None and (known := await self.known()) != 1:
                 self.wrong.append(f"the fact is known {known} times")
             return
+        said, replies = await self.replies()
+        if said != 1:
+            self.wrong.append(f"the message is in the conversation {said} times")
+        elif replies != 1:
+            self.wrong.append(f"{replies} replies to one message")
+
+    async def replies(self) -> tuple[int, int]:
+        """How often the message is in the conversation, and how many replies follow it."""
         talk = await self.person.ask("GET", "/v1/chat")
-        messages: list[dict[str, Any]] = talk.json() if talk is not None else []
+        messages: list[dict[str, Any]] = (
+            talk.json() if talk is not None and talk.status_code == 200 else []
+        )
         mine = [n for n, m in enumerate(messages) if m["role"] == "user" and m["text"] == self.said]
         if len(mine) != 1:
-            self.wrong.append(f"the message is in the conversation {len(mine)} times")
-            return
-        replies = [m for m in messages[mine[0] + 1 :] if m["kind"] in ("chat", "chat:late")]
-        if len(replies) != 1:
-            self.wrong.append(f"{len(replies)} replies to one message")
+            return len(mine), 0
+        after = messages[mine[0] + 1 :]
+        return 1, sum(m["kind"] in ("chat", "chat:late") for m in after)
 
 
 def _start(port: int, state: Path, log: Path, *, join: bool) -> subprocess.Popen[bytes]:
@@ -168,6 +179,7 @@ async def run(args: argparse.Namespace, state: Path) -> bool:
                     Person(http, seen, n, (base,)),
                     kinds[n % len(kinds)],
                     rng.uniform(0, args.spread),
+                    not args.reads,
                 )
                 for n in range(people)
             ]
@@ -244,6 +256,7 @@ def main() -> None:
     parser.add_argument("--log", type=Path, default=Path("crash-server.log"))
     parser.add_argument("--kinds", nargs="+", default=list(KINDS), choices=KINDS)
     parser.add_argument("--kill-after", type=float, default=1.5, help="seconds from the first send")
+    parser.add_argument("--reads", action="store_true", help="nobody sends a message again")
     parser.add_argument("--beside", action="store_true", help="kill one of two, start none")
     parser.add_argument("--spread", type=float, default=0.0, help="people send over this long")
     args = parser.parse_args()
