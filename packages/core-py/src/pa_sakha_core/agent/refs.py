@@ -34,8 +34,9 @@ HOW = 'An id as shown to you, such as "r12"'
 
 
 def bare(value: str) -> str:
-    """A ref without what a model left around it: "[r3]", "<r3>", "r3>" (Day 12) or "(r3)"."""
-    return value.strip("[]<>() ")
+    """A ref without what a model left around it: "[r3]", "<r3>", "r3>" (Day 12), "(r3)" or
+    "r3|" (Day 15)."""
+    return value.strip("[]<>()| ")
 
 
 class UnknownRefError(ValueError):

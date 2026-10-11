@@ -608,6 +608,7 @@ def test_a_ref_with_a_bracket_left_on_it_is_still_the_ref() -> None:
     refs = Refs()
     refs.shorten(f"[{a}] one")
     assert refs.expand("r1>") == refs.expand("<r1>") == refs.expand("(r1)") == str(a)
+    assert refs.expand("r1|") == str(a)
     _, ids = model_schema(CompleteItem.model_json_schema())
     assert refs.expand_args({"item_id": "r1>"}, ids) == {"item_id": str(a)}
 
