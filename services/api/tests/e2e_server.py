@@ -194,7 +194,7 @@ def build(endpoint: Endpoint) -> Model:
         return respond(messages, info)
 
     return FunctionModel(
-        respond_later if _model["thinks"] else respond,
+        respond_later,  # reads the time at each answer: a run changes it part way
         stream_function=stream,
         model_name=endpoint.model,
     )
@@ -260,6 +260,40 @@ def rituals_page(sessions: Any, keyring: Keyring, state: Any) -> FastAPI:
         day = now.astimezone(ZoneInfo(settings.timezone)).date()
         await run_ritual(state.runtime, sessions, keyring, user, "evening", day, now)
         return {"ran": "evening"}
+
+    @page.post("/morning")
+    async def morning(email: str) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        """Tomorrow's morning plan queued now, as the sweep queues it at the person's hour:
+        for the run that has everyone's morning come at the same minute. Tomorrow's, since
+        onboarding has made today's."""
+        from zoneinfo import ZoneInfo
+
+        from dbos import DBOS, SetWorkflowID
+
+        from pa_sakha_api.auth import PROVIDER
+        from pa_sakha_core.db.accounts import find_identity
+        from pa_sakha_core.db.models import UserSettings
+        from pa_sakha_core.db.session import user_session
+
+        user = await find_identity(sessions, PROVIDER, f"user_{email}")
+        assert user is not None
+        async with user_session(sessions, user) as db:
+            settings = await db.get(UserSettings, user)
+        if settings is None:
+            raise HTTPException(409, "no settings yet")
+        today = datetime.now(UTC).astimezone(ZoneInfo(settings.timezone)).date()
+        day = (today + timedelta(days=1)).isoformat()
+        with SetWorkflowID(f"ritual-{user}-morning-{day}-e2e"):
+            await DBOS.enqueue_workflow_async(
+                workflows.QUEUE, workflows.ritual, str(user), "morning", day
+            )
+        return {"queued": "morning"}
+
+    @page.post("/thinks")
+    def thinks(seconds: float) -> dict[str, float]:  # pyright: ignore[reportUnusedFunction]
+        """How long a model answer takes from now on, in this process."""
+        _model["thinks"] = seconds
+        return {"thinks": seconds}
 
     return page
 
