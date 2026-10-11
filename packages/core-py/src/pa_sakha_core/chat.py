@@ -833,6 +833,11 @@ async def take_turn(
             return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
         kind = "chat:late" if late else "held" if flags.get("retry") else "chat"
         async with user_session(sessions, user_id) as db:
+            if late:
+                await _one_late_reply_at_a_time(db, user_id)
+                waiting = await _waiting(db, keyring, user_id)
+                if waiting is None or waiting[0].id != turn_id:
+                    return TurnResult(reply, disclosure, **flags)  # answered meanwhile
             content = MessageContent(
                 text=reply,
                 cited=[c.fact_id for c in flags.get("citations", [])],
@@ -1068,6 +1073,14 @@ async def _waiting(
     return last[said], bool(replies)
 
 
+async def _one_late_reply_at_a_time(db: AsyncSession, user_id: UUID) -> None:
+    """Held until the transaction ends. The workflow that answers late can be run twice at
+    once (taken up as left behind while it was still going, report 28 section 12.6): the
+    second waits here, then sees the first one's reply and stores none."""
+    key = int.from_bytes(user_id.bytes[8:], signed=True)
+    await db.execute(select(func.pg_advisory_xact_lock(key)))
+
+
 async def say_lost(
     sessions: async_sessionmaker[AsyncSession],
     keyring: Keyring,
@@ -1080,6 +1093,7 @@ async def say_lost(
     gets the crisis lines instead, which need no model."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
+        await _one_late_reply_at_a_time(db, user_id)
         waiting = await _waiting(db, keyring, user_id)
         if waiting is None or waiting[1]:
             return None  # answered, or it has its hold; nothing more is promised

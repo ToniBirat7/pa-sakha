@@ -350,11 +350,7 @@ async def test_personal_topics_are_held_without_a_zdr_route(
     assert (result.reply, result.held, script.prompts) == (PERSONAL_HELD, True, [])
 
 
-async def test_a_turn_is_held_while_every_model_is_rate_limited(
-    sessions: Sessions, keyring: Keyring
-) -> None:
-    user, _ = await _user_with_fact(sessions, keyring)
-
+def _busy(sessions: Sessions) -> LlmRuntime:
     def busy(endpoint: Endpoint) -> Model:
         def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             raise ModelHTTPError(429, endpoint.model, "every key is resting")
@@ -362,7 +358,32 @@ async def test_a_turn_is_held_while_every_model_is_rate_limited(
         return FunctionModel(respond, model_name=endpoint.model)
 
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    runtime = LlmRuntime(Router(load_registry(), settings, busy), sessions)
+    return LlmRuntime(Router(load_registry(), settings, busy), sessions)
+
+
+async def test_a_held_message_answered_twice_at_once_gets_one_reply(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # The workflow that answers late, taken up as left behind while it was still going
+    # (report 28 section 12.6): both runs find the message waiting and both ask the model.
+    user, _ = await _user_with_fact(sessions, keyring)
+    await take_turn(_busy(sessions), sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    script = Script(lambda prompt, results: ([], {"reply": "Start with the report."}))
+    runtime, later = _runtime(sessions, script), NOW + timedelta(minutes=10)
+    await asyncio.gather(
+        answer_held(runtime, sessions, keyring, user, KTM, now=later),
+        answer_held(runtime, sessions, keyring, user, KTM, now=later),
+    )
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 10)
+    assert [m.kind for m in said if m.role == "assistant"] == ["held", "chat:late"]
+
+
+async def test_a_turn_is_held_while_every_model_is_rate_limited(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    runtime = _busy(sessions)
     result = await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
     assert (result.reply, result.held, result.retry) == (UNAVAILABLE["busy"], True, True)
 
@@ -1726,3 +1747,18 @@ def test_no_prompt_is_built_from_a_stored_message_except_through_later_text() ->
 # crisis screen over a message still waiting; the way of writing of that message, for the
 # note that it was lost; and a held message given to its own late turn.
 CONTENT_TEXT_READS = 5
+
+
+async def test_a_lost_message_is_told_so_once_when_two_runs_say_it_at_once(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, _ = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "user", MessageContent(text="Plan my day"), at=NOW
+        )
+    later = NOW + timedelta(hours=2)
+    told = await asyncio.gather(
+        say_lost(sessions, keyring, user, now=later), say_lost(sessions, keyring, user, now=later)
+    )
+    assert sorted(t is None for t in told) == [False, True]

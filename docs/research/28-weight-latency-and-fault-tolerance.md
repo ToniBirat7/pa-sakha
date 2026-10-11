@@ -419,7 +419,19 @@ What changed:
 4. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
 
 What is left: a process whose database connection dropped holds no lock for up to 30 seconds, and another may take up work it is still doing.
-Sorting a capture is safe against that; the other workflows are safe when run again after a crash (ADR 0030) and were not each tried run twice at once.
+So the workflows a person would see the result of were each read, and tried, run twice at once:
+
+| Workflow | Run twice at once |
+|---|---|
+| Sorting a capture | Wrote its tasks and facts twice; fixed as above |
+| The late answer to a held or unanswered chat message | Stored two replies, and "I did not get to answer this message" twice; fixed: the write takes a lock for the person and looks again whether the message still waits (two tests ran two at once and failed on the old code) |
+| The morning, evening and weekly message | Safe as built: the day's row is claimed under a unique constraint before the message is posted |
+| A reminder | Safe as built: claimed under a unique constraint for its due time |
+| Reading a picture | Safe as built: written under the attachment's row lock |
+
+Not closed: a late turn's model can call a tool that writes (a task added) in both runs before either stores its reply.
+A turn run again after a crash is kept from that by reading what the first attempt wrote (ADR 0030); two runs at the same moment each see nothing written yet.
+The night's filing, the calendar sync and the sweeps were read as rewriting the same rows and were not tried.
 
 ### 12.7 Not measured
 
