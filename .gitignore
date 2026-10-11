@@ -50,3 +50,9 @@ apps/mobile/android/
 # The Gradle init script on the toolchain drive turns each module's build folder into a symlink
 apps/mobile/modules/*/android/build
 apps/mobile/ios/
+
+# OpenTofu working data (the lock file is kept)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
