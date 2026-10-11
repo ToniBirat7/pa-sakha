@@ -424,7 +424,9 @@ What changed:
    Before, both runs passed the check at the top, both called the model and both wrote.
 3. The same run after the fix: 0 workflows started twice, nothing doubled; the crash run still passes, the next process taking up the dead one's captures at its start.
 4. One of two processes killed and none started after it (`crash_run.py --beside`, two runs): the one that stayed took up the dead one's work at its next look. 40 captures were sorted once, 1 to 31 seconds after the kill, and 20 turns were answered once, those cut off at 370 seconds; nothing lost, nothing twice.
-5. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
+5. One of two processes stopped the way a deploy stops a task (`--beside --gently`, SIGTERM, nobody sending again): it finished the requests it had, and all 30 pieces of work had come to their end 4 seconds after the signal, nothing lost, nothing twice, no traceback in either log.
+   A process lets its lock go only after its own workflows have stopped; it let go first as first built, which for a moment offered its still-running work to the other.
+6. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
 
 What is left: a process whose database connection dropped holds no lock for up to 30 seconds, and another may take up work it is still doing.
 When the database fails over, every process loses its lock at the same moment; a process that has just got its own lock back therefore takes nothing at that look, or the first one back would have taken the running work of all the others (a test ends the lock's connection from outside).

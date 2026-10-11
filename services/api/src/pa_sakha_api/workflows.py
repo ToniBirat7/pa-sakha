@@ -917,9 +917,13 @@ def running() -> bool:
 
 async def stop() -> None:
     global _deps, _alive
+    # In this order: no more looks for others' work, then this process's own work stopped,
+    # and only then its lock let go, or another process would take up work still running.
+    if _alive is not None:
+        await _alive.stop_watching()
+    DBOS.destroy()
     if _alive is not None:
         await _alive.close()
-    DBOS.destroy()
     run_as(None)
     _deps, _alive = None, None
     # DBOS made its thread pool the loop's default executor and has just shut it down.

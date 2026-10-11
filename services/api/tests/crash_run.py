@@ -195,9 +195,12 @@ async def run(args: argparse.Namespace, state: Path) -> bool:
 
             under_way = [asyncio.create_task(t.at_the_kill()) for t in trials]
             await asyncio.sleep(args.kill_after)
-            server.kill()
-            server.wait()
+            if args.gently:  # as a deploy stops a task: it finishes its requests first
+                server.terminate()
+            else:
+                server.kill()
             killed = time.monotonic()
+            await asyncio.to_thread(server.wait)
             await asyncio.gather(*under_way)
             if stays is None:
                 server = _start(port, state, log, join=True)
@@ -257,6 +260,7 @@ def main() -> None:
     parser.add_argument("--kinds", nargs="+", default=list(KINDS), choices=KINDS)
     parser.add_argument("--kill-after", type=float, default=1.5, help="seconds from the first send")
     parser.add_argument("--reads", action="store_true", help="nobody sends a message again")
+    parser.add_argument("--gently", action="store_true", help="SIGTERM, as a deploy stops it")
     parser.add_argument("--beside", action="store_true", help="kill one of two, start none")
     parser.add_argument("--spread", type=float, default=0.0, help="people send over this long")
     args = parser.parse_args()

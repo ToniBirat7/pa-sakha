@@ -126,11 +126,16 @@ class Alive:
                 log.warning("could not look for a dead process's work: %s", type(exc).__name__)
             await asyncio.sleep(EVERY)
 
-    async def close(self) -> None:
+    async def stop_watching(self) -> None:
         if self._watch is not None:
             self._watch.cancel()
             await asyncio.gather(self._watch, return_exceptions=True)
             self._watch = None
+
+    async def close(self) -> None:
+        """Let the lock go. Only once nothing runs under this id any more: from here on
+        another process takes this one's work as left behind."""
+        await self.stop_watching()
         if self._held is not None:
             await self._held.close()
             self._held = None
