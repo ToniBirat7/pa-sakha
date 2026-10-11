@@ -437,6 +437,13 @@ Not closed: a late turn's model can call a tool that writes (a task added) in bo
 A turn run again after a crash is kept from that by reading what the first attempt wrote (ADR 0030); two runs at the same moment each see nothing written yet.
 The night's filing, the calendar sync and the sweeps were read as rewriting the same rows and were not tried.
 
+What else a process keeps to itself, read for the same reason (state that two processes do not share):
+
+- The alert sender's six hours of quiet for a finding and its ten alerts an hour are counted in each process (`pa_sakha_core.alerting`), so two processes can each send the same finding once, and a restart forgets the quiet. The sender is off until Q-56 is answered; the count belongs in the database when it is turned on for more than one task.
+- The limit on how many links one person may have fetched in a while is counted in each process (`pa_sakha_core.links`), so two processes allow twice as many.
+- The cache of each person's decrypted facts and the cache of data keys are in each process by design: the first is checked against `users.memory_version` on every use, the second is named by key version.
+- A scheduled workflow has one id for each tick, so two processes run each sweep once.
+
 ### 12.7 Not measured
 
 - Anything over a network, or against a hosted database, where each of a request's round trips costs more.
