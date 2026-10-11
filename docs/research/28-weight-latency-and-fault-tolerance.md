@@ -446,7 +446,27 @@ What else a process keeps to itself, read for the same reason (state that two pr
 - The cache of each person's decrypted facts and the cache of data keys are in each process by design: the first is checked against `users.memory_version` on every use, the second is named by key version.
 - A scheduled workflow has one id for each tick, so two processes run each sweep once.
 
-### 12.7 Not measured
+### 12.7 Every database connection ended part way
+
+`load_run.py --cut-at 15` ends every connection to the database fifteen seconds into the run, from outside, which is what a database that restarts or fails over looks like to the API, without the time it is away.
+
+| Run, a 1 s model | Connections ended | Requests that failed | Captures sorted |
+|---|---|---|---|
+| 20 people, 60 s, one process | 12 | 1 of 2,667: a chat turn answered 500 | 127 of 127 |
+| 30 people, 60 s, one process, after the change below | 13 | 0 of 3,773 | 162 of 162 |
+| 30 people, 60 s, two processes, after the change below | 26 | 0 of 4,103 | 216 of 216 |
+
+1. The pool tests a connection before it hands it out, so a request that began after the cut never saw it; DBOS reconnected by itself, and each process took its liveness lock again at its next look and took nobody's work (section 12.6).
+2. The one request that failed was in the middle of a statement.
+   Such a request now answers 503 with `retry-after`, as one ended by a deadline does, since nothing of its transaction was kept and the next request gets a new connection (a test ends the connection of a request that waits on a row).
+   The later two runs happened to have no request in a statement at that moment, so they show no 503 either; the test is what holds the change.
+3. A chat turn that fails this way has stored the person's message and no reply.
+   Sent again to the same process it was told Sakha was still answering, and waited for the sweep.
+   A process now knows which client ids it is answering at the moment, so the same id sent again after its turn has ended without a reply is answered then and there (a test breaks a turn and sends again, and also sends again while the first is still running).
+   Sent again to another process it still waits for the sweep, since that process sees the first one alive.
+4. Not run: the database away for a minute. Every request in that time would wait for a connection and be turned away at the door with 503, which the door's own test covers; the workflows' own retries were not watched through it.
+
+### 12.8 Not measured
 
 - Anything over a network, or against a hosted database, where each of a request's round trips costs more.
 - A run of hours. The longest was ten minutes: 10 people, four rounds of 150 seconds on one process, 19,274 requests, and the process held 214 MB before the first round, 229 MB after it and 230 MB after each of the other three.

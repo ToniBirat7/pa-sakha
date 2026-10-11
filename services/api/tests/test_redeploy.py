@@ -65,15 +65,23 @@ async def test_a_deletion_in_flight_is_finished_by_the_next_version_of_the_code(
         await _until(lambda: "user_mid_deploy" in workos.deleted)
 
 
+class StuckWorkos(FlakyWorkos):
+    """WorkOS that never answers: the workflow that asks it stays in its first step. A
+    workflow that goes from step to step writes its own executor id back on its record each
+    time, which would undo what the test below writes there."""
+
+    async def delete_user(self, subject: str) -> None:
+        self.attempts += 1
+        await asyncio.Event().wait()
+
+
 async def test_a_process_that_starts_leaves_the_work_of_a_live_one_alone(
-    database_url: str, sessions: Sessions, monkeypatch: pytest.MonkeyPatch
+    database_url: str, sessions: Sessions
 ) -> None:
     # A deploy that overlaps, or a second task: with the executor id every DBOS process has
     # by default, the one that starts took the first one's running workflows as left behind
     # and ran each again beside it (report 28 section 12.6).
-    monkeypatch.setattr(workflows, "WORKOS_FIRST_RETRY", 0.1)
-    monkeypatch.setattr(workflows, "WORKOS_MAX_RETRY", 0.2)
-    workos = FlakyWorkos(failures=10_000)
+    workos = StuckWorkos()
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",

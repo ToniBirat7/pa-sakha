@@ -140,3 +140,56 @@ async def test_the_app_role_connects_with_deadlines(sessions: Sessions) -> None:
             for name in ("lock_timeout", "statement_timeout", "idle_in_transaction_session_timeout")
         ]
     assert shown == ["5s", "30s", "2min"]
+
+
+async def test_a_request_whose_connection_was_lost_is_told_to_come_back(
+    database_url: str, owner_engine: AsyncEngine
+) -> None:
+    """The database restarts or fails over under a request: it answered 500, where nothing
+    of its transaction was kept and the next request gets a new connection (report 28
+    section 12.7)."""
+    settings = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        database_url=database_url,
+    )
+    engine = create_app_engine(settings)
+    sessions = create_sessionmaker(engine)
+    app = create_app(
+        settings,
+        sessions=sessions,
+        keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        provider=FakeWorkos(),
+        run_workflows=False,
+    )
+    transport = httpx2.ASGITransport(app=app)
+    waiting = text(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            api = Api(client, app.state.provider)
+            headers = await api.adult("user_on_a_lost_connection")
+            user = await find_identity(sessions, PROVIDER, "user_on_a_lost_connection")
+            async with owner_engine.connect() as holder:
+                await holder.execute(
+                    text("SELECT 1 FROM users WHERE id = :u FOR UPDATE"), {"u": user}
+                )
+                cut_off = asyncio.create_task(
+                    client.post("/v1/me/adult-confirmation", headers=headers)
+                )
+                for _ in range(50):  # until the request waits on the row, then end it there
+                    await asyncio.sleep(0.1)
+                    async with owner_engine.connect() as other:
+                        if (await other.execute(waiting)).all():
+                            break
+                answered = await cut_off
+                assert answered.status_code == 503 and answered.headers["retry-after"] == "5"
+                await holder.rollback()
+            assert (await client.get("/v1/me", headers=headers)).status_code == 200
+    finally:
+        await engine.dispose()

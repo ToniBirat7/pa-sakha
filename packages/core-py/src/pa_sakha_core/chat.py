@@ -11,6 +11,7 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 import asyncio
 import re
 from collections.abc import Sequence
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -392,12 +393,17 @@ STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the c
 
 
 async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
-    """Whether the process that took a message is no longer there: its lock is free
-    (`pa_sakha_api.alive`). False when the message names no process, as before there were
+    """Whether nobody is answering a message any more: the process that took it is no
+    longer there, its lock being free (`pa_sakha_api.alive`), or it was this process and the
+    turn has ended. False when the message names no process, as before there were
     any to name; such a message waits for the sweep. The lock taken to find out goes with
     this transaction."""
-    if taken_by is None or taken_by == process():
+    if taken_by is None:
         return False
+    if taken_by == process():
+        # This process took it. Its turn is over, without a reply, unless another call here
+        # is still answering the same id (a turn that failed part way leaves it so).
+        return _ALONE.get()
     # Shared: everyone who asks at the same moment gets the same answer.
     free = await db.scalar(select(func.pg_try_advisory_xact_lock_shared(lock_key(taken_by))))
     return bool(free)
@@ -796,7 +802,47 @@ def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:
     return not is_crisis(text) and not is_minor_signal(text)
 
 
+# The client ids this process is answering right now, and whether the call in progress is the
+# only one answering its own.
+_in_hand: set[UUID] = set()
+_ALONE: ContextVar[bool] = ContextVar("alone", default=False)
+
+
 async def take_turn(
+    runtime: LlmRuntime,
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    text: str,
+    timezone: str,
+    *,
+    forwarded: str | None = None,
+    now: datetime | None = None,
+    late: bool = False,
+    tainted: bool = False,
+    client_id: UUID | None = None,
+    turn_id: UUID | None = None,
+    say: Say | None = None,
+) -> TurnResult:
+    """One chat turn (`_turn`), known for its length as the one answering `client_id` in
+    this process, so the same id arriving again can tell a turn that is running from one
+    that ended without a reply."""
+    alone = client_id is not None and client_id not in _in_hand
+    if alone and client_id is not None:
+        _in_hand.add(client_id)
+    token = _ALONE.set(alone)
+    try:
+        return await _turn(
+            runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
+            late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
+        )  # fmt: skip
+    finally:
+        _ALONE.reset(token)
+        if alone and client_id is not None:
+            _in_hand.discard(client_id)
+
+
+async def _turn(
     runtime: LlmRuntime,
     sessions: async_sessionmaker[AsyncSession],
     keyring: Keyring,

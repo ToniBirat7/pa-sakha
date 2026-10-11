@@ -20,12 +20,14 @@ def _come_back() -> JSONResponse:
 def answer_what_passes(app: Starlette, *passing: type[Exception]) -> None:
     """A request ended by one of our database deadlines (a lock that did not come free, a
     statement that ran too long) is told to come back, like one turned away at the door;
-    its transaction is rolled back by the session. Any other database error stays a 500.
+    its transaction is rolled back by the session. So is one whose connection was lost under
+    it (the database restarted or failed over): nothing of that transaction was kept, and
+    the next request gets a new connection. Any other database error stays a 500.
     So is one that met an error of a type in `passing`: something outside was unreachable."""
 
     async def answer(request: Request, error: Exception) -> JSONResponse:
         del request
-        if timed_out(error):
+        if timed_out(error) or getattr(error, "connection_invalidated", False):
             return _come_back()
         raise error
 

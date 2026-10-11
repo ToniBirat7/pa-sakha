@@ -1848,3 +1848,47 @@ async def test_two_people_whose_process_died_are_both_answered_when_they_send_ag
         )
     )
     assert [a.reply for a in answers] == ["Start with the report."] * 4
+
+
+async def test_a_message_whose_turn_failed_here_is_answered_when_it_is_sent_again(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # The turn broke after the message was stored (a database connection lost under it) and
+    # the process lives on. Sent again, it waited for the sweep; while the first turn is
+    # still running in this process it must go on waiting.
+    user, _ = await _user_with_fact(sessions, keyring)
+    sent, broke = uuid7(), True
+    started, answer = asyncio.Event(), asyncio.Event()
+
+    def slow(endpoint: Endpoint) -> Model:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            started.set()
+            await answer.wait()
+            if broke:
+                raise RuntimeError("the turn broke")
+            parts = [ToolCallPart(info.output_tools[0].name, {"reply": "Rent first."})]
+            return ModelResponse(parts=parts, model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, slow), sessions)
+
+    def turn() -> Any:
+        return take_turn(runtime, sessions, keyring, user, "What first?", KTM, client_id=sent)
+
+    run_as("this-process")
+    try:
+        first = asyncio.create_task(turn())
+        await asyncio.wait_for(started.wait(), 10)
+        assert (await turn()).reply == chat.STILL_ANSWERING  # the first is running here
+        answer.set()
+        with pytest.raises(RuntimeError):
+            await first
+        broke = False
+        assert (await turn()).reply == "Rent first."
+    finally:
+        run_as(None)
+    async with user_session(sessions, user) as db:
+        said = await history(db, keyring, user, 10)
+    assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]

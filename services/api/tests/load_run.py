@@ -48,10 +48,14 @@ class Seen:
     took: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
     answers: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     unsorted: int = 0  # captures still not sorted when their person stopped waiting
+    cut: tuple[float, int] | None = None  # when the database's connections were ended
+    bad: list[float] = field(default_factory=list[float])  # when each 5xx or error came
 
     def add(self, route: str, started: float, answer: str) -> None:
         self.took[route].append((time.perf_counter() - started) * 1000)
         self.answers[route][answer] += 1
+        if route[0].isupper() and (not answer.isdigit() or answer.startswith("5")):
+            self.bad.append(time.perf_counter())
 
 
 class Person:
@@ -178,6 +182,24 @@ def _connections() -> int:
     return int(count or 0)
 
 
+def _cut() -> int:
+    """End every connection to the database, as a failover does; how many there were."""
+    admin = create_engine(ADMIN_URL)
+    with admin.connect() as connection:
+        ended = connection.execute(
+            text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                 "WHERE datname = :name AND pid <> pg_backend_pid()"),
+            {"name": DATABASE},
+        ).all()  # fmt: skip
+    admin.dispose()
+    return len(ended)
+
+
+async def _cut_at(seconds: float, seen: Seen) -> None:
+    await asyncio.sleep(seconds)
+    seen.cut = (time.perf_counter(), await asyncio.to_thread(_cut))
+
+
 async def _watch(pids: Sequence[int], peak: dict[str, float]) -> None:
     while True:
         peak["rss"] = max(peak["rss"], _rss_mb(pids))
@@ -200,6 +222,12 @@ def report(
           f"{peak['connections']:.0f} database connections; "
           f"{seen.unsorted} captures not sorted "
           "after 40 looks")  # fmt: skip
+    if seen.cut is not None:
+        at, ended = seen.cut
+        after = sorted(when - at for when in seen.bad if when >= at)
+        print(f"{ended} database connections ended part way: {len(after)} requests failed after "
+              f"it, the last {after[-1] if after else 0:.1f} s later; "
+              f"{len(seen.bad) - len(after)} had failed before it")  # fmt: skip
     print(f"{'route':<34}{'count':>7}{'p50 ms':>9}{'p95 ms':>9}{'max ms':>9}  answers")
     for route in sorted(seen.took):
         runs = seen.took[route]
@@ -208,7 +236,13 @@ def report(
               f"{max(runs):>9.0f}  {answers}")  # fmt: skip
 
 
-async def run(servers: Sequence[str], pids: Sequence[int], people: int, seconds: float) -> None:
+async def run(
+    servers: Sequence[str],
+    pids: Sequence[int],
+    people: int,
+    seconds: float,
+    cut_at: float | None = None,
+) -> None:
     seen, peak = Seen(), {"rss": 0.0, "connections": 0.0, "before": _rss_mb(pids)}
     limits = httpx2.Limits(max_connections=people + 10)
     async with httpx2.AsyncClient(timeout=60.0, limits=limits) as http:
@@ -217,10 +251,13 @@ async def run(servers: Sequence[str], pids: Sequence[int], people: int, seconds:
         arrived = await asyncio.gather(*(p.arrive() for p in crowd))
         here = [p for p, ok in zip(crowd, arrived, strict=True) if ok]
         until, cpu = time.monotonic() + seconds, _cpu_s(pids)
+        cut = asyncio.create_task(_cut_at(cut_at, seen)) if cut_at is not None else None
         await asyncio.gather(*(p.use(until) for p in here))
         peak["cpu"] = (_cpu_s(pids) - cpu) / (time.monotonic() - until + seconds)
         peak["after"] = _rss_mb(pids)
         watch.cancel()
+        if cut is not None:
+            await cut
     report(people, seconds, len(here), seen, peak, len(pids))
 
 
@@ -244,6 +281,7 @@ def main() -> None:
     parser.add_argument("--log", type=Path, default=Path("load-server.log"))
     parser.add_argument("--thinks", type=float, default=0.0, help="seconds a model answer takes")
     parser.add_argument("--sample", type=Path, help="the server's main thread stacks, here")
+    parser.add_argument("--cut-at", type=float, help="end the database's connections then")
     parser.add_argument("--processes", type=int, default=1, help="servers on the one database")
     args = parser.parse_args()
     servers = [f"http://127.0.0.1:{args.port + n}" for n in range(args.processes)]
@@ -261,7 +299,8 @@ def main() -> None:
                 ))  # fmt: skip
                 asyncio.run(wait_until_up(base))
             for people in args.people:
-                asyncio.run(run(servers, [p.pid for p in started], people, args.seconds))
+                pids = [p.pid for p in started]
+                asyncio.run(run(servers, pids, people, args.seconds, args.cut_at))
         finally:
             for process in started:
                 process.terminate()
