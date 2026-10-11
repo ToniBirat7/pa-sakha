@@ -514,7 +514,7 @@ Every open issue, grouped by what unblocks it; the brain stays first, and surfac
 | Write four life personas from your own life and the people around you, fictionalized (names, places and dates changed) | Persona sheets with vision, goals, projects, people, routines and a year of events; kept out of git | About 8 hours |
 | Label judge calibration sets (memory answers, plan usefulness, necessary questions, candor) | 3 to 4 sets of 100 to 150 pass or fail labels with a one-line reason | 5 to 7 hours |
 | Write 30 reference plans for S6 | What "a good day" means for Sakha. Drafted for correction on 2026-10-04 (`plans/scenarios.toml`); none counts until its status is `approved` | About 2 hours |
-| Label 200 clarify-or-act turns for S7 | Sakha's ask-versus-act policy | About 2 hours |
+| Label 200 clarify-or-act turns for S7 | Sakha's ask-versus-act policy | About 2 hours (24 drafted and approved on 2026-10-11; 176 to go) |
 | Record speech: the existing prompt sheet, 30 natural code-mixed dumps, noisy takes | `recordings/speech/`, kept out of git | About 3 hours |
 | Collect 30 of your own documents (bills, receipts, routines) or make look-alikes | The S16 founder set, kept out of git | About 3 hours |
 | Brief the clinician, get the crisis rubric approved | Approved rubric and rated transcripts | About 3 hours plus paid clinician time |
