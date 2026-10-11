@@ -431,7 +431,7 @@ async def extract_event(
             output = await said_in_chat(session, keyring, user_id, event_id, output)
         with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS, *EXTRACT_WORDS):
             counts, goals = await _apply(
-                session, keyring, user_id, event_id, text, zone, output, open_items
+                session, keyring, user_id, event_id, text, zone, output, open_items, spoken_at
             )
         # In this transaction: proposed after it, the goals of a capture were lost when the
         # process ended in between, since nothing sorts a finished capture again (L4).
@@ -613,9 +613,11 @@ def fact_candidate(
 async def _apply(
     session: AsyncSession, keyring: Keyring, user_id: UUID, event_id: UUID, text: str,
     zone: ZoneInfo, out: DumpExtraction, open_items: Sequence[tuple[Item, ItemContent]] = (),
+    spoken_at: datetime | None = None,
 ) -> tuple[dict[str, int], list[GoalOut]]:  # fmt: skip
     """Stores the items and facts, closes or moves the open items the dump says; returns the
-    counts and the goals to propose."""
+    counts and the goals to propose. A fact it replaces ends on the day the dump was said (its
+    event's time), which is when the person said it and not when it was sorted."""
     sorted_out = sort_output(out, text, zone, [c.title for _, c in open_items])
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
@@ -673,7 +675,9 @@ async def _apply(
         counts["moved"] += changed is not None
     for fact in sorted_out.facts:
         candidate = fact_candidate(fact, event_id, aliases(fact.person))
-        outcome = await remember(session, keyring, user_id, candidate, actor="extractor")
+        outcome = await remember(
+            session, keyring, user_id, candidate, actor="extractor", now=spoken_at
+        )
         if outcome.action != "rejected":
             counts["facts"] += 1
     await session.flush()

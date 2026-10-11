@@ -716,3 +716,31 @@ async def test_aliases_for_a_name_the_dump_never_says_are_ignored(
     async with user_session(sessions, user) as session:
         people = await load_entities(Sealer(session, keyring, user), session)
     assert all("Hari" not in (c.name, *c.aliases) for _, c in people)
+
+
+async def test_a_fact_replaced_by_a_later_dump_ends_on_the_day_that_dump_was_said(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # A history replayed (an import, a benchmark) has its facts end when the person said
+    # the newer one, not when the replay got to it.
+    user = await create_account(sessions, keyring)
+    january, march = datetime(2026, 1, 10, 9, tzinfo=UTC), datetime(2026, 3, 5, 9, tzinfo=UTC)
+
+    def says(value: str) -> dict[str, Any]:
+        fact = {"person": "Sita didi", "predicate": "birthday", "value": value,
+                "kind": "biographical", "sensitivity": "low", "confidence": 0.95,
+                "quote": f"birthday is on {value}"}  # fmt: skip
+        return {"facts": [fact]}
+
+    for said_at, value in ((january, "12 October"), (march, "13 October")):
+        async with user_session(sessions, user) as session:
+            event = await append_event(
+                session, keyring, user, source="app", trust="user_direct",
+                text=f"Sita didi's birthday is on {value}", occurred_at=said_at,
+            )  # fmt: skip
+        fake = Fake(says(value))
+        await extract_event(_runtime(sessions, fake), sessions, keyring, user, event, KTM)
+    async with user_session(sessions, user) as session:
+        rows = {f.status: f for f in await session.scalars(select(Fact))}
+    assert set(rows) == {"active", "superseded"}
+    assert rows["superseded"].valid_to == march
