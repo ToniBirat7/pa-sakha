@@ -8,7 +8,7 @@ import httpx2
 import pytest
 from api_harness import Api
 from dbos._dbos import DBOSRegistry
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from test_account_deletion import FlakyWorkos, _until  # pyright: ignore[reportPrivateUsage]
 
@@ -100,6 +100,13 @@ async def test_a_process_that_starts_leaves_the_work_of_a_live_one_alone(
                          "WHERE status = 'PENDING' AND name LIKE '%forget_in_workos'"),
                     {"gone": gone.executor_id},
                 )  # fmt: skip
+            # Its own lock lost, as when the database fails over: the others lost theirs
+            # at the same moment and have them again only at their next look, so this look
+            # takes nothing, and the one after it does.
+            holding = await (await beside.hold()).scalar(select(func.pg_backend_pid()))
+            async with owners.begin() as owner:
+                await owner.execute(select(func.pg_terminate_backend(holding)))
+            assert await beside.take_over() == 0
             assert await beside.take_over() == 1
     finally:
         await beside.close()

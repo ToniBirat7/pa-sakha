@@ -14,7 +14,8 @@ free; if it is, that process is dead and its work goes back on the queue.
 
 A process whose connection dropped holds no lock until it has one again (`EVERY` at most),
 and in that time another may take up work it is still doing. Work is therefore still written
-to be safe when run twice at once.
+to be safe when run twice at once. When the database itself fails over every process loses
+its lock together, so a process that has just got its own back takes nothing at that look.
 """
 
 import asyncio
@@ -47,6 +48,7 @@ class Alive:
             database_url, poolclass=NullPool, isolation_level="AUTOCOMMIT"
         )
         self._held: AsyncConnection | None = None
+        self._was_held = False
         self._watch: asyncio.Task[None] | None = None
 
     async def hold(self) -> AsyncConnection:
@@ -68,12 +70,18 @@ class Alive:
         except BaseException:
             await held.close()
             raise
-        self._held = held
+        self._held, self._was_held = held, True
         return held
 
     async def take_over(self) -> int:
         """Put the work of dead processes back on the queue; how many workflows that was."""
+        before, had_one = self._held, self._was_held
         held = await self.hold()
+        if had_one and held is not before:
+            # Whatever took this process's connection (a database that failed over) took
+            # the others' too, and each has its lock again only at its next look: to this
+            # one they would all seem dead, with their work still running.
+            return 0
         taken = 0
         for other in (await held.scalars(_OTHERS, {"me": self.executor_id})).all():
             key = lock_key(other)

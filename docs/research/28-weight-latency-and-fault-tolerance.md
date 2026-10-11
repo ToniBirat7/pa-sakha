@@ -424,6 +424,7 @@ What changed:
 5. Background work is eight at a time for each process only now that each has its own id, so the "a second task doubles it" of section 12.4 holds from this change on (the table's last two rows).
 
 What is left: a process whose database connection dropped holds no lock for up to 30 seconds, and another may take up work it is still doing.
+When the database fails over, every process loses its lock at the same moment; a process that has just got its own lock back therefore takes nothing at that look, or the first one back would have taken the running work of all the others (a test ends the lock's connection from outside).
 So the workflows a person would see the result of were each read, and tried, run twice at once:
 
 | Workflow | Run twice at once |
