@@ -73,3 +73,32 @@ for sname,(f,s,share,(bi,bo),vmin) in scen.items():
         infra=0.15 if name=='light' else (0.30 if name=='medium' else 0.80)  # app servers, Postgres/pgvector, object storage, queues
         tot=l+n+b+v+emb+srch+tools+obs+infra
         print(f'  {name}: LLM {l:.2f} | bg {n+b:.2f} | voice {v:.2f} | emb {emb:.2f} | search {srch:.2f} | tools {tools:.2f} | obs {obs:.2f} | infra {infra:.2f} | TOTAL ${tot:.2f}')
+
+
+# ---- Staging stack in AWS ap-south-1 (infra/tofu defaults), USD per month ----
+# Prices read from AWS's own price files on 2026-10-11 (publicationDate in brackets):
+# https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<Service>/current/ap-south-1/index.json
+# for AmazonECS [2026-09-11], AWSELB [2026-09-11], AmazonEC2 [2026-10-09] (NAT gateway),
+# AmazonVPC [2026-09-17] (public IPv4), AmazonRDS [2026-10-06], awskms [2026-09-11] and
+# AWSSecretsManager [2026-09-11]. Left out: CloudWatch (logs, Container Insights, alarms),
+# S3, data transfer out, the load balancer's LCUs beyond the first and the NAT gateway's bytes.
+HOURS = 730
+AWS = {
+    'fargate_vcpu_h': 0.042560, 'fargate_gb_h': 0.004655,
+    'alb_h': 0.0239, 'lcu_h': 0.008, 'nat_h': 0.056, 'nat_gb': 0.056, 'ipv4_h': 0.005,
+    'rds_t4g_small_h': 0.042, 'rds_t4g_micro_h': 0.021, 'rds_gp3_gb_mo': 0.131,
+    'kms_key_mo': 1.0, 'secret_mo': 0.40,
+}
+def staging(api_tasks=1, api_vcpu=0.5, api_gb=1.0, db='rds_t4g_small_h', db_gb=20, extra_secrets=8):
+    a = AWS
+    fargate = HOURS*(api_tasks*(api_vcpu*a['fargate_vcpu_h']+api_gb*a['fargate_gb_h'])
+                     + (0.25*a['fargate_vcpu_h']+0.5*a['fargate_gb_h']))  # api tasks + one web task
+    alb = HOURS*(a['alb_h'] + a['lcu_h']) + HOURS*2*a['ipv4_h']  # one LCU, two addresses
+    nat = HOURS*(a['nat_h'] + a['ipv4_h'])
+    rds = HOURS*a[db] + db_gb*a['rds_gp3_gb_mo']
+    keys = 2*a['kms_key_mo'] + (2+extra_secrets)*a['secret_mo']
+    return {'fargate': fargate, 'load balancer': alb, 'nat gateway': nat, 'database': rds, 'keys and secrets': keys}
+print('\n\n### STAGING STACK, ap-south-1, fixed part per month')
+for label, kw in {'defaults (db.t4g.small)': {}, 'cheapest (db.t4g.micro)': {'db': 'rds_t4g_micro_h'}}.items():
+    parts = staging(**kw)
+    print(f'  {label}: ' + ' | '.join(f'{k} {v:.2f}' for k, v in parts.items()) + f' | TOTAL ${sum(parts.values()):.2f}')

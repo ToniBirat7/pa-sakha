@@ -39,5 +39,6 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
 - The monthly restore drill of ADR 0022 is not scheduled here.
 - Alarm thresholds are first guesses; none has fired, and the topic's email subscription needs a confirming click.
   The API's hourly health check and `pa_sakha_core.alerting` (Pushover) work without them.
-- Cost: not yet priced into `tools/cost-model`; the NAT gateway and the load balancer are the fixed part.
+- Cost: the fixed part is priced in `tools/cost-model/cost_model.py` from AWS's own price files (read 2026-10-11): about 143 dollars a month with the default database, 127 with `db.t4g.micro`.
+  The NAT gateway (45) and the load balancer (31) are most of what is not compute; CloudWatch, S3 and data transfer are left out.
 - Secrets in the task environment are read at start, so a changed secret needs a new deployment.
