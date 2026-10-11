@@ -392,7 +392,7 @@ With `--spread` each person sends at a moment of their own before the kill, so o
    The last row of the table: turns answered 4 to 8 seconds after the kill, and 1 to 5 seconds when another process had stayed up.
    The web app does not send again; it reads the conversation until the reply is there. So a process also looks, each time it looks for a dead process's workflows, for recent messages a dead process took and never answered (`cut_off_turns()`, migration 0049, ids only), and queues each for its answer once.
    With nobody sending again (`crash_run.py --reads`): turns answered 4 to 14 seconds after the kill, and 1 to 21 seconds when another process had stayed up and found them at its next look.
-   The five-minute sweep stays for what this does not see: a turn that failed in a process that lives on, and a message stored before there were ids.
+   The five-minute sweep stays for what this does not see: a message stored before there were ids, and (until the correction in section 12.7) a turn that failed in a process that lives on.
 4. One run each, on one machine, with a stand-in model: this shows the path works, and is not a rate of anything.
 
 ### 12.6 Two processes on one database, and a fault found
@@ -470,7 +470,8 @@ What else a process keeps to itself, read for the same reason (state that two pr
 3. A chat turn that fails this way has stored the person's message and no reply.
    Sent again to the same process it was told Sakha was still answering, and waited for the sweep.
    A process now knows which client ids it is answering at the moment, so the same id sent again after its turn has ended without a reply is answered then and there (a test breaks a turn and sends again, and also sends again while the first is still running).
-   Sent again to another process it still waits for the sweep, since that process sees the first one alive.
+   Sent again to another process it still waited for the sweep, since that process saw the first one alive.
+   Corrected the same day: a process whose turn fails marks the message as left (`taken_by` set to `left`, the one column of a message the app may change, migration 0050), so the other process answers it when it is sent again, and a look for cut-off turns finds it within 30 seconds for the person who only reads. A test holds the first process's lock, breaks its turn and sends again as a second process. When the mark cannot be written either, the sweep finds the message as before.
 4. Not run: the database away for a minute. Every request in that time would wait for a connection and be turned away at the door with 503, which the door's own test covers; the workflows' own retries were not watched through it.
 
 ### 12.8 Not measured

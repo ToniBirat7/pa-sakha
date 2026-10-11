@@ -11,6 +11,7 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 import asyncio
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai import Tool as AgentTool
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
-from sqlalchemy import func, literal, select, tuple_
+from sqlalchemy import func, literal, select, tuple_, update
 from sqlalchemy import text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -392,6 +393,11 @@ async def _store(
 STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the conversation."
 
 
+# In `taken_by` once the turn that took a message ended without a reply while its process
+# lives on: to another process that one would otherwise look busy with it.
+LEFT = "left"
+
+
 async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
     """Whether nobody is answering a message any more: the process that took it is no
     longer there, its lock being free (`pa_sakha_api.alive`), or it was this process and the
@@ -400,6 +406,8 @@ async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
     this transaction."""
     if taken_by is None:
         return False
+    if taken_by == LEFT:
+        return True
     if taken_by == process():
         # This process took it. Its turn is over, without a reply, unless another call here
         # is still answering the same id (a turn that failed part way leaves it so).
@@ -836,10 +844,35 @@ async def take_turn(
             runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
             late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
         )  # fmt: skip
+    except Exception:
+        if alone and client_id is not None:
+            await _let_go(sessions, user_id, client_id)
+        raise
     finally:
         _ALONE.reset(token)
         if alone and client_id is not None:
             _in_hand.discard(client_id)
+
+
+async def _let_go(
+    sessions: async_sessionmaker[AsyncSession], user_id: UUID, client_id: UUID
+) -> None:
+    """Say that this process is no longer answering the message it took: its turn failed.
+    Whoever gets the message next, here or in another process, answers it. Tried once: when
+    this fails too, the sweep finds the message as before."""
+    if process() is None:  # nothing names this process: the message waits for the sweep
+        return
+    with suppress(Exception):
+        async with user_session(sessions, user_id) as db:
+            await db.execute(
+                update(Message)
+                .where(
+                    Message.user_id == user_id,
+                    Message.client_id == client_id,
+                    Message.taken_by == process(),
+                )
+                .values(taken_by=LEFT)
+            )
 
 
 async def _turn(

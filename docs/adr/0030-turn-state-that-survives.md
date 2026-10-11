@@ -111,6 +111,7 @@ Found by running the API as two processes and killing it mid-work ([report 28 se
   Measured: turns cut off by a kill were answered 4 to 8 seconds after it once their clients sent again, where the sweep took about six minutes.
   For the person whose client does not send again (the web app reads the conversation until the reply is there), a process that looks for a dead process's workflows also looks for the recent messages it took and never answered (`cut_off_turns()`, migration 0049) and queues each for its answer once: 4 to 14 seconds after the kill.
   A process also knows which client ids it is answering at the moment, so a turn that failed in a process that lives on is answered when its message is sent again to that process.
+  Such a process also marks the message as left (`taken_by`, migration 0050), so another process answers it when it is sent again there, or finds it at its next look.
   The five-minute sweep stays for the rest.
 - A workflow can still be run twice at once, when a live process loses its lock for a moment.
   Sorting a capture and the late answer each write once then; two late turns at the same moment can still each call a tool that writes, which is not closed.

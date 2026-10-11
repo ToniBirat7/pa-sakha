@@ -622,7 +622,8 @@ class Message(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     client_id: Mapped[UUID | None] = mapped_column()  # as on events
     # The process that took the message (`turn.process`), so one left by a dead process is
-    # answered at once; None when the process had no id to give (migration 0048).
+    # answered at once; None when the process had no id to give (migration 0048); `chat.LEFT`
+    # once its turn failed and the process lived on (migration 0050).
     taken_by: Mapped[str | None] = mapped_column(Text, default=turn.process)
 
 

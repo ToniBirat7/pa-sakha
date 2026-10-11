@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -22,7 +23,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_core.chat import LOST, UNANSWERED_AFTER, MessageContent
+from pa_sakha_core.chat import LOST, UNANSWERED_AFTER, MessageContent, cut_off
 from pa_sakha_core.chat import _store as store_message  # pyright: ignore[reportPrivateUsage]
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -178,7 +179,7 @@ async def test_a_message_left_by_a_dead_process_is_answered_at_the_next_look(
     alive = workflows._alive  # pyright: ignore[reportPrivateUsage]
     assert here is not None and alive is not None
 
-    async def left_by(taker: str, subject: str) -> dict[str, str]:
+    async def left_by(taker: str, subject: str) -> tuple[dict[str, str], UUID]:
         headers = await api.adult(subject)
         user = await find_identity(sessions, PROVIDER, subject)
         assert user is not None
@@ -191,15 +192,23 @@ async def test_a_message_left_by_a_dead_process_is_answered_at_the_next_look(
                 )  # fmt: skip
         finally:
             run_as(here)
-        return headers
+        return headers, user
 
-    dead = await left_by("a-process-that-died", "user_of_a_dead_process")
-    living = await left_by("a-process-that-lives", "user_of_a_live_process")
+    async def queued() -> set[UUID]:
+        # Of these two people only: the suite shares a database, and a turn another test
+        # broke is found by the same look.
+        await workflows.answer_cut_off(alive)
+        found = await cut_off(sessions, here)
+        gone = await alive.dead({one.taken_by for one in found})
+        return {one.user_id for one in found if one.taken_by in gone} & {dead_user, live_user}
+
+    dead, dead_user = await left_by("a-process-that-died", "user_of_a_dead_process")
+    living, live_user = await left_by("a-process-that-lives", "user_of_a_live_process")
     locks = create_async_engine(database_url, poolclass=NullPool)
     async with locks.connect() as held:
         await held.execute(select(func.pg_advisory_lock(lock_key("a-process-that-lives"))))
-        assert await workflows.answer_cut_off(alive) == 1
-        assert await workflows.answer_cut_off(alive) == 1  # queued once, under one id
+        assert await queued() == {dead_user}
+        assert await queued() == {dead_user}  # queued once, under one id
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             messages = (await api.client.get("/v1/chat", headers=dead)).json()
@@ -215,5 +224,5 @@ async def test_a_message_left_by_a_dead_process_is_answered_at_the_next_look(
         # The other one's process holds its lock: its turn may be running, and is left.
         messages = (await api.client.get("/v1/chat", headers=living)).json()
         assert [m["role"] for m in messages] == ["user"]
-        assert await workflows.answer_cut_off(alive) == 0
+        assert await queued() == set()
     await locks.dispose()

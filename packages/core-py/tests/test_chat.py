@@ -1893,3 +1893,42 @@ async def test_a_message_whose_turn_failed_here_is_answered_when_it_is_sent_agai
     async with user_session(sessions, user) as db:
         said = await history(db, keyring, user, 10)
     assert [(m.role, m.kind) for m in said] == [("user", "chat"), ("assistant", "chat:late")]
+
+
+async def test_a_message_whose_turn_failed_in_a_live_process_is_answered_by_another(
+    sessions: Sessions, keyring: Keyring, database_url: str
+) -> None:
+    # Two processes. The turn broke in the first, which lives on and holds its lock; the
+    # message sent again reaches the second. To it the first looked busy with the turn, so
+    # the person was told to wait, for the sweep.
+    user, _ = await _user_with_fact(sessions, keyring)
+    sent, broke = uuid7(), True
+
+    def model(endpoint: Endpoint) -> Model:
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            if broke:
+                raise RuntimeError("the turn broke")
+            parts = [ToolCallPart(info.output_tools[0].name, {"reply": "Rent first."})]
+            return ModelResponse(parts=parts, model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+
+    def turn() -> Any:
+        return take_turn(runtime, sessions, keyring, user, "What first?", KTM, client_id=sent)
+
+    alive = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with alive.connect() as held:
+            await held.execute(select(func.pg_advisory_lock(lock_key("the-first-process"))))
+            run_as("the-first-process")
+            with pytest.raises(RuntimeError):
+                await turn()
+            broke = False
+            run_as("the-second-process")
+            assert (await turn()).reply == "Rent first."
+    finally:
+        run_as(None)
+        await alive.dispose()
