@@ -25,7 +25,7 @@ from pa_sakha_core.db.models import DebugConsent, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.db.undone import KEPT, Note, notes
 from pa_sakha_core.debug import revoke
-from pa_sakha_core.documents import BlobStore, LocalBlobStore, delete_document
+from pa_sakha_core.documents import BlobStore, delete_document
 from pa_sakha_core.memory.store import forget
 from pa_sakha_core.rights import delete_event
 
@@ -156,6 +156,7 @@ async def _stop_sharing(session: AsyncSession, one: Note) -> bool:
 
 
 async def _cli() -> None:
+    from pa_sakha_core.blobs import create_blob_store
     from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
     from pa_sakha_core.keys import create_key_wrapper
     from pa_sakha_core.settings import Settings
@@ -164,7 +165,7 @@ async def _cli() -> None:
     engine = create_app_engine(settings)
     try:
         keyring = Keyring(create_key_wrapper(settings))
-        blobs = LocalBlobStore(settings.blob_dir)
+        blobs = create_blob_store(settings)
         sessions = create_sessionmaker(engine)
         read, deleted = await replay(sessions, keyring, blobs)
         print("deletions on record:", read, "accounts deleted again:", deleted)

@@ -101,6 +101,7 @@ class Settings(BaseSettings):
 
     # Uploaded files, sealed with each user's key (ADR 0025); staging moves them to S3.
     blob_dir: Path = Path.home() / ".local" / "share" / "pa-sakha" / "blobs"
+    blob_bucket: str | None = None  # an S3 bucket instead; required in staging and production
 
     # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
     # headers as "Authorization=<write token>". Unset means no export.

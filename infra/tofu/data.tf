@@ -11,11 +11,69 @@ resource "aws_kms_alias" "root" {
   target_key_id = aws_kms_key.root.key_id
 }
 
-# A key of its own for what the database and the logs hold at rest.
+data "aws_caller_identity" "here" {}
+
+# CloudWatch Logs encrypts with a key only when the key's own policy lets the logs service
+# use it; RDS, Secrets Manager and S3 are covered by the IAM policies of the roles that call them.
+data "aws_iam_policy_document" "storage_key" {
+  statement {
+    sid       = "AccountAdministers"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.here.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid = "LogsUseIt"
+    actions = [
+      "kms:Encrypt*",
+      "kms:Decrypt*",
+      "kms:ReEncrypt*",
+      "kms:GenerateDataKey*",
+      "kms:Describe*",
+    ]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["logs.${var.region}.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:aws:logs:${var.region}:${data.aws_caller_identity.here.account_id}:log-group:/pa-sakha/${var.environment}*"]
+    }
+  }
+}
+
+# A topic encrypted with a key of ours takes alarms only if the key's policy lets CloudWatch
+# use it (the AWS managed SNS key cannot be given that).
+data "aws_iam_policy_document" "storage_key_alarms" {
+  source_policy_documents = [data.aws_iam_policy_document.storage_key.json]
+
+  statement {
+    sid       = "AlarmsPublish"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+  }
+}
+
+# A key of its own for what the database, the logs, the secrets and the blobs hold at rest.
 resource "aws_kms_key" "storage" {
-  description             = "${local.name}: database storage and logs"
+  description             = "${local.name}: database storage, logs, secrets and blobs"
   enable_key_rotation     = true
   deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.storage_key_alarms.json
 }
 
 resource "random_password" "db" {

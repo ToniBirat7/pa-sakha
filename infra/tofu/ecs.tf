@@ -56,7 +56,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
   policy = data.aws_iam_policy_document.execution_secrets.json
 }
 
-# What the running API may do: use the root key and nothing else in the account.
+# What the running API may do: use the root key and its bucket, nothing else in the account.
 resource "aws_iam_role" "api" {
   name               = "${local.name}-api"
   assume_role_policy = data.aws_iam_policy_document.tasks_trust.json
@@ -73,6 +73,22 @@ data "aws_iam_policy_document" "api" {
     ]
     resources = [aws_kms_key.root.arn]
   }
+
+  # Sealed blobs: uploaded files and the records that people's deletions happened.
+  statement {
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.blobs.arn}/*"]
+  }
+
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.blobs.arn]
+  }
+
+  statement {
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.storage.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -88,6 +104,7 @@ locals {
     {
       PA_SAKHA_ENVIRONMENT         = var.environment
       PA_SAKHA_KMS_KEY_ID          = aws_kms_key.root.arn
+      PA_SAKHA_BLOB_BUCKET         = aws_s3_bucket.blobs.id
       PA_SAKHA_WEB_ORIGIN          = var.site_origin
       PA_SAKHA_WEB_REDIRECT_URI    = "${var.site_origin}/v1/auth/web/callback"
       PA_SAKHA_GOOGLE_REDIRECT_URI = "${var.site_origin}/v1/connectors/google/callback"
@@ -144,7 +161,8 @@ resource "aws_ecs_task_definition" "api" {
 
 # Migrations are a one-off task run before each API deploy:
 #   aws ecs run-task --cluster <cluster> --task-definition <family> --launch-type FARGATE ...
-# (see the README). They run as the master user, which creates the roles and pgvector.
+# (see the README). They run as the master user, which creates the roles and pgvector; the
+# task has no role of its own, since migrations call no AWS service.
 resource "aws_ecs_task_definition" "migrate" {
   family                   = "${local.name}-migrate"
   requires_compatibilities = ["FARGATE"]
@@ -152,7 +170,6 @@ resource "aws_ecs_task_definition" "migrate" {
   cpu                      = 256
   memory                   = 512
   execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.api.arn
 
   container_definitions = jsonencode([
     merge(local.api_container, {

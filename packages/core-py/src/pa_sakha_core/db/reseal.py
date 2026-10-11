@@ -67,7 +67,6 @@ from pa_sakha_core.db.sealed import BLOB, SEALED, Sealed
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import (
     BlobStore,
-    LocalBlobStore,
     blob_key,
     blob_prefix,
     sealed_bytes,
@@ -417,13 +416,14 @@ async def rewrap(sessions: Sessions, keyring: Keyring, key_id: str) -> tuple[int
 
 
 async def _cli(command: str, user_id: UUID | None) -> None:
+    from pa_sakha_core.blobs import create_blob_store
     from pa_sakha_core.keys import create_key_wrapper
 
     settings = Settings()
     engine = create_rotator_engine(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     wrapper = create_key_wrapper(settings)
-    keyring, blobs = Keyring(wrapper), LocalBlobStore(settings.blob_dir)
+    keyring, blobs = Keyring(wrapper), create_blob_store(settings)
     try:
         if command == "rewrap":
             done, failed = await rewrap(sessions, keyring, wrapper.key_id)

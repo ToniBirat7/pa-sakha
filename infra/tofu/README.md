@@ -15,6 +15,9 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
   The API is given 120 seconds to stop, above its 110-second drain, and a deploy starts the new task before the old one goes.
 - RDS for PostgreSQL 18 in the private subnets: encrypted, seven days of backups, deletion protection and a final snapshot in production.
 - Two KMS keys: the root key for people's data keys (only the API's task role may use it), and one for what the database, the logs and the secrets hold at rest.
+- An S3 bucket for sealed blobs (uploaded files, and the records that a person's deletion happened), encrypted with the storage key, closed to the public and to plain HTTP; the API reads it as `PA_SAKHA_BLOB_BUCKET` and refuses to start in staging or production without it.
+- Alarms by email (`alarm_email`, A-65): no API task ready, more than 10 server errors in five minutes, database CPU, database free disk, fewer API tasks running than wanted.
+  The address must confirm the subscription in a mail from AWS.
 - Secrets Manager: the database URL and the cookie secret, written by OpenTofu from generated passwords; the operator's own secrets are given by ARN in `extra_secrets`.
 
 ## Using it
@@ -32,9 +35,9 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
 ## Not done, and why
 
 - The state backend, the DNS record and the certificate: they belong to the AWS account.
-- Uploaded files are written to the task's local disk (`LocalBlobStore`), which a deploy loses. An S3 blob store behind `documents.BlobStore` is not written yet, so documents and pictures must not be turned on in staging before it is.
-- The first migration needs the `pgvector` extension and `CREATE ROLE`, which the RDS master user may do; that it works on RDS has not been tried.
+- The migrations run on a local PostgreSQL 18 as a login that is not a superuser (`test_migrating_login.py`), which is how the RDS master user differs from the local one; on RDS itself they have not been tried.
 - The monthly restore drill of ADR 0022 is not scheduled here.
-- Alarms: CloudWatch alarms to email (A-65) are not written. The API's hourly health check and `pa_sakha_core.alerting` (Pushover) work without them.
+- Alarm thresholds are first guesses; none has fired, and the topic's email subscription needs a confirming click.
+  The API's hourly health check and `pa_sakha_core.alerting` (Pushover) work without them.
 - Cost: not yet priced into `tools/cost-model`; the NAT gateway and the load balancer are the fixed part.
 - Secrets in the task environment are read at start, so a changed secret needs a new deployment.

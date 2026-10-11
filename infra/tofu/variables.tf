@@ -86,3 +86,9 @@ variable "log_days" {
   type    = number
   default = 30
 }
+
+variable "alarm_email" {
+  type        = string
+  default     = ""
+  description = "Where alarms go (A-65). The address must confirm the subscription by email."
+}
