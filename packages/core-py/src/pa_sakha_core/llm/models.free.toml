@@ -303,7 +303,7 @@ source = "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%
 
 # Paid Gemini (Q-37, A-30): a billed AI Studio project does not train on what it gets but
 # logs it for 55 days for abuse checks (usage policies), so it is not ZDR and never serves an
-# intimate turn. Used only when PA_SAKHA_GEMINI_PAID_API_KEYS is set; evals strip that key.
+# intimate turn. Used only when PA_SAKHA_GEMINI_PAID_API_KEYS is set; evals use it too, as overflow (A-71).
 # The same model the evals measure on the free tier (report 15 section 9).
 [endpoints.paid_flash_lite]
 provider = "google_paid"
