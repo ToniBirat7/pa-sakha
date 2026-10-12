@@ -121,7 +121,9 @@ async def test_a_long_run_is_cut_and_counted(sessions: Sessions, keyring: Keyrin
     found = await _find(sessions, keyring, user, "gym")
     assert found.matched == SHOWN + 5 and len(found.shown) == SHOWN
     assert all(len(c.text) <= 300 for c in found.shown)
-    assert found.shown[0].text.startswith("Gym session 0")
+    # The newest are kept, so "when did I last" can be answered; shown oldest first.
+    assert found.shown[0].text.startswith("Gym session 5")
+    assert found.shown[-1].text.startswith(f"Gym session {SHOWN + 4}")
 
 
 async def test_the_span_is_capped_and_must_run_forward(
@@ -206,3 +208,12 @@ async def test_a_stem_is_found_in_every_form_of_the_word(
     assert (await _find(sessions, keyring, user, "lived")).matched == 1
     assert (await _find(sessions, keyring, user, "gym जिम")).matched == 2  # not plain letters
     assert (await _find(sessions, keyring, user, "बिहान")).matched == 1
+
+
+async def test_a_far_off_last_day_does_not_overflow(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    await _say(sessions, keyring, user, "Gym this year.", _at(3, 1))
+    found = await _find(sessions, keyring, user, "gym", (date(2026, 1, 1), date.max))
+    assert found.matched == 0  # a span capped to its last 366 days ends in year 9999
+    found = await _find(sessions, keyring, user, "gym", (date.min, date(2026, 12, 31)))
+    assert found.matched == 1

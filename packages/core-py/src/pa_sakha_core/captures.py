@@ -84,8 +84,10 @@ async def past_captures(
     timezone: str,
 ) -> Found:
     """The person's own captures from local day `since` to `until`, oldest first, that name any
-    of `words` (all of them when none are given): the first SHOWN, cut, and how many matched."""
+    of `words` (all of them when none are given): SHOWN of them, cut, and how many matched."""
     zone = ZoneInfo(timezone)
+    # The model types the dates: keep both inside what a day-after and a year-before can reach.
+    until = min(max(until, date.min + timedelta(days=MAX_SPAN)), date.max - timedelta(days=1))
     since = max(since, until - timedelta(days=MAX_SPAN - 1))
     start = datetime.combine(since, time.min, zone)
     end = datetime.combine(until + timedelta(days=1), time.min, zone)
@@ -124,8 +126,9 @@ async def past_captures(
         if (asked and not overlap) or not _theirs(text):
             continue
         matches.append((overlap, len(matches), occurred_at.astimezone(zone).date(), text))
-    # Of several words, the captures naming most of them are the ones shown; still oldest first.
-    best = sorted(matches, key=lambda m: (-m[0], m[1]))[:SHOWN]
+    # Of several words, the captures naming most of them are shown, then the newest ("when did I
+    # last"; the count and a narrower span reach the rest); still shown oldest first.
+    best = sorted(matches, key=lambda m: (-m[0], -m[1]))[:SHOWN]
     shown = [
         Capture(day, _window(text, asked)) for _, _, day, text in sorted(best, key=lambda m: m[1])
     ]
