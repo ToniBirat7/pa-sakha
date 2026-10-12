@@ -1,11 +1,13 @@
 from importlib.resources import files
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.chat import TurnResult
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -37,6 +39,23 @@ def test_a_year_of_one_persona_does_not_meet_the_apps_daily_cap() -> None:
     assert set(lifted.budgets) == plans
     assert all(budget_state(played, b) == "ok" for b in lifted.budgets.values())
     assert lifted.endpoints == registry.endpoints and lifted.tiers == registry.tiers
+
+
+async def test_a_held_question_is_counted_as_no_reading(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def held(*args: object, **kwargs: object) -> TurnResult:
+        return TurnResult("You've reached today's limit for Sakha.", None, held=True)
+
+    monkeypatch.setattr("pa_sakha_evals.membench.memory_path.take_turn", held)
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    persona = generate(v1=True)[0]
+    await system.ingest(persona.id, persona.sessions[:1])
+    await system.answer(persona.id, persona.questions[0])
+    await system.answer(persona.id, persona.questions[1])
+    assert system.unanswered == 2
 
 
 def test_every_persona_has_a_time_zone() -> None:

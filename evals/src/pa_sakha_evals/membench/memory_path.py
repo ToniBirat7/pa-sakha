@@ -73,6 +73,7 @@ class MemoryPathSystem:
         self._zones, self._weekly = zones, weekly
         self._users: dict[str, tuple[UUID, str, datetime]] = {}  # persona: user, zone, ask at
         self.extractions: dict[str, int] = {}  # extraction status: count, for the report
+        self.unanswered = 0  # questions whose turn was held (cap, busy, no model): not a reading
 
     async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
         zone = self._zones[persona_id]
@@ -97,6 +98,7 @@ class MemoryPathSystem:
         turn = await take_turn(
             self._runtime, self._sessions, self._keyring, user_id, question.text, zone, now=ask_at
         )
+        self.unanswered += turn.held
         return turn.reply
 
     def dumps(self, sessions: list[Session]) -> list[tuple[date, Trust, str]]:

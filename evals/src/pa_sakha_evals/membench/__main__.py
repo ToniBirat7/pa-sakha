@@ -153,6 +153,9 @@ async def run(
                 print(f"- {q.category} {q.id}: {q.text!r} wanted {want}; got {a[:240]!r}")
     if isinstance(system, MemoryPathSystem):
         print(f"extractions by status: {system.extractions}")
+        if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe
+            print(f"NOT A READING: {system.unanswered} of {len(answers)} questions got no model "
+                  f"answer (a cap, every model busy or none reachable)")  # fmt: skip
         planted = {p.id: await system.planted(p.id) for p in personas}
         dirty = {k: v for k, v in planted.items() if v}
         print(f"store: {len(planted) - len(dirty)} of {len(planted)} memories free of the "
