@@ -409,6 +409,14 @@ async def test_a_relation_of_the_persons_leads_to_what_is_known_of_that_person(
     for question in ("Mero dai ko kura gara.", "मेरो दाइको बारेमा के थाहा छ?"):
         said = await _ask(sessions, keyring, user, question)
         assert {"Sanjay", "a hotel", "Butwal"} <= set(said), question
+    # The same link as onboarding writes it: the person is the subject, the relation the value.
+    await _remember(sessions, keyring, user, _c("Hari", "is", "father", kind="relationship"))
+    await _remember(sessions, keyring, user, _c("Hari", "stays in", "Gorkha"))
+    assert "Gorkha" in await _ask(sessions, keyring, user, "Tell me about my buwa.")
+    # A longer value that only holds the word says nothing of who the father is.
+    await _remember(sessions, keyring, user, _c("Mina", "works with", "my father's friend"))
+    await _remember(sessions, keyring, user, _c("Mina", "stays in", "Ilam"))
+    assert "Ilam" not in await _ask(sessions, keyring, user, "Tell me about my buwa.")
 
 
 async def test_retrieval_returns_only_current_active_facts(

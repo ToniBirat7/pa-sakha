@@ -112,3 +112,8 @@ _RELATED = {
 def with_relations(words: set[str]) -> set[str]:
     """The words of a question and the other names for the relations among them."""
     return words.union(*(_RELATED.get(w, ()) for w in words))
+
+
+def is_relation(words: set[str]) -> bool:
+    """Whether `words` are a relation and nothing else ("father", "दाइ")."""
+    return bool(words) and all(w in _RELATED for w in words)

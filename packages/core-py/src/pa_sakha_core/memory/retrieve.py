@@ -49,7 +49,7 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import fold, tokens, with_relations
+from pa_sakha_core.memory.text import fold, is_relation, tokens, with_relations
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -438,17 +438,25 @@ async def retrieve(
     # One hop through the person's own relations: "my brother" names nobody, but a fact about
     # the person whose predicate is in the question ("brother") and whose whole value is
     # someone's name says who is meant. What is known of that person is then found as if they
-    # had been named; a sensitive fact still needs its own words in the question.
+    # had been named; a sensitive fact still needs its own words in the question. Onboarding
+    # writes the link the other way round ("Hari is father"): there the whole value is the
+    # relation and the subject is the name.
     by_name = {n: e for e, entity_names in memory.names.items() for n in entity_names}
     for i in lexical:
         content = facts.contents[i]
-        if content[_SUBJECT] != gate.SELF or i in memory.dead or facts.pending[i]:
+        if i in memory.dead or facts.pending[i]:
             continue
         until = facts.valid_to[i]
         if until is not None and until <= now.timestamp():
             continue
-        related = by_name.get(fold(str(content[_VALUE])))
-        if related is not None and asked & set(tokens(str(content[_PREDICATE]))):
+        if content[_SUBJECT] == gate.SELF:
+            name, relation = content[_VALUE], set(tokens(str(content[_PREDICATE])))
+        else:
+            name, relation = content[_SUBJECT], set(tokens(str(content[_VALUE])))
+            if not is_relation(relation):
+                continue
+        related = by_name.get(fold(str(name)))
+        if related is not None and asked & relation:
             mentioned.add(related)
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
