@@ -66,6 +66,16 @@ resource "aws_route_table" "private" {
   }
 }
 
+# S3 reached over AWS's own network instead of the NAT gateway, which bills each gigabyte it
+# carries; a gateway endpoint has no charge of its own (AWS, VPC endpoints for Amazon S3,
+# https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html, checked 2026-10-12).
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+}
+
 resource "aws_route_table_association" "public" {
   count          = length(local.azs)
   subnet_id      = aws_subnet.public[count.index].id
