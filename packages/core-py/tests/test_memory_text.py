@@ -2,7 +2,7 @@
 
 import pytest
 
-from pa_sakha_core.memory.text import fold, tokens, unjoined
+from pa_sakha_core.memory.text import fold, tokens, unjoined, with_relations
 
 WORDS = (
     "सीता",
@@ -56,3 +56,10 @@ def test_a_plural_in_ings_meets_its_singular() -> None:
     for word in ("morning", "evening", "meeting", "building"):
         assert tokens(word + "s") == tokens(word), word
     assert tokens("things") == ["thing"]  # nothing is left of "ings" to take off
+
+
+def test_a_relation_in_nepali_is_the_relation_in_english() -> None:
+    assert "brother" in with_relations(set(tokens("Mero dai ko birthday")))
+    assert "brother" in with_relations(set(tokens("मेरो दाइको जन्मदिन")))
+    assert "दाइ" in with_relations({"brother"})
+    assert with_relations({"pokhara"}) == {"pokhara"}  # a word that is no relation is as it was

@@ -87,3 +87,28 @@ def stem(token: str) -> str:
 
 def tokens(text: str) -> list[str]:
     return [stem(t) for t in normalize(text).split() if t not in STOPWORDS]
+
+
+# A relation said in Nepali, romanised or not, is the relation said in English: a fact stored
+# as "brother" is what "mero dai" asks about, and the other way round.
+_RELATIONS = (
+    ("brother", "bro", "dai", "daju", "bhai", "दाइ", "दाजु", "भाइ"),
+    ("sister", "didi", "bahini", "bahin", "दिदी", "बहिनी", "बहिनि"),
+    ("mother", "mom", "mum", "aama", "amma", "आमा"),
+    ("father", "dad", "buwa", "buba", "baba", "बुवा", "बुबा", "बाबा"),
+    ("husband", "srimaan", "श्रीमान"),
+    ("wife", "srimati", "श्रीमती"),
+    ("son", "chora", "choro", "छोरा"),
+    ("daughter", "chhori", "chori", "छोरी"),
+)
+_RELATED = {
+    stemmed: group
+    for names in _RELATIONS
+    for group in [frozenset(stem(w) for w in names)]
+    for stemmed in group
+}
+
+
+def with_relations(words: set[str]) -> set[str]:
+    """The words of a question and the other names for the relations among them."""
+    return words.union(*(_RELATED.get(w, ()) for w in words))

@@ -405,6 +405,10 @@ async def test_a_relation_of_the_persons_leads_to_what_is_known_of_that_person(
     # A value that is no one's name leads nowhere, and neither does a word of the value.
     assert await _ask(sessions, keyring, user, "Tell me about Sanjay's sister") != about
     assert "a hotel" not in await _ask(sessions, keyring, user, "where do I live")
+    # The same relation said in Nepali, in either script, leads to the same person.
+    for question in ("Mero dai ko kura gara.", "मेरो दाइको बारेमा के थाहा छ?"):
+        said = await _ask(sessions, keyring, user, question)
+        assert {"Sanjay", "a hotel", "Butwal"} <= set(said), question
 
 
 async def test_retrieval_returns_only_current_active_facts(

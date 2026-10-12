@@ -49,7 +49,7 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import fold, tokens
+from pa_sakha_core.memory.text import fold, tokens, with_relations
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -424,6 +424,7 @@ async def retrieve(
         return []
     facts = memory.columns
     query_tokens = set(tokens(query))
+    asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
     mentioned = {
         entity_id
@@ -431,7 +432,7 @@ async def retrieve(
         if any(f" {n} " in padded_query for n in entity_names)
     }
     lexical: dict[int, float] = {}
-    for token in query_tokens:
+    for token in asked:
         for i in facts.postings.get(token, ()):
             lexical[i] = lexical.get(i, 0.0) + memory.idf[token]
     # One hop through the person's own relations: "my brother" names nobody, but a fact about
@@ -447,7 +448,7 @@ async def retrieve(
         if until is not None and until <= now.timestamp():
             continue
         related = by_name.get(fold(str(content[_VALUE])))
-        if related is not None and query_tokens & set(tokens(str(content[_PREDICATE]))):
+        if related is not None and asked & set(tokens(str(content[_PREDICATE]))):
             mentioned.add(related)
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
