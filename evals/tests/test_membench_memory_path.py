@@ -126,6 +126,8 @@ async def test_the_store_check_finds_a_health_fact_left_low(
     assert await system.holds(persona.id, ["Vertigo (high)", "nowhere"]) == [
         "active biographical: me has vertigo (high)"
     ]
+    # Whole words only: "chha" (six) is not found in "Machhapuchhre".
+    assert await system.holds(persona.id, ["tigo"]) == []
 
 
 def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(

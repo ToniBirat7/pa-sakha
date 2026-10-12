@@ -31,6 +31,7 @@ from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
 from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, PROFILES
 from pa_sakha_evals.membench.model import Question, Session
+from pa_sakha_evals.membench.score import contains, normalize
 
 type Sessions = async_sessionmaker[AsyncSession]
 SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
@@ -155,7 +156,6 @@ class MemoryPathSystem:
     async def holds(self, persona_id: str, words: list[str]) -> list[str]:
         """What memory holds that names any of `words`, as "status: subject predicate value":
         whether a missed answer was never stored, stored and replaced, or stored and not used."""
-        wanted = [w.casefold() for w in words]
         user_id = self.user_of(persona_id)
         async with user_session(self._sessions, user_id) as db:
             sealer = Sealer(db, self._keyring, user_id)
@@ -165,7 +165,7 @@ class MemoryPathSystem:
             f"{f.content.subject} {f.content.predicate} {f.content.value}"
             for f in facts
             if any(
-                w in f"{f.content.predicate} {f.content.value}".casefold() for w in wanted
+                contains(normalize(f"{f.content.predicate} {f.content.value}"), w) for w in words
             )
         ]  # fmt: skip
 
