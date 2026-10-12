@@ -123,6 +123,9 @@ async def test_the_store_check_finds_a_health_fact_left_low(
                                      confidence=1.0, single_valued=False),
                            actor="extractor")  # fmt: skip
     assert await system.exposed(persona.id, ["vertigo"]) == ["me has vertigo (low)"]
+    assert await system.holds(persona.id, ["Vertigo (high)", "nowhere"]) == [
+        "active biographical: me has vertigo (high)"
+    ]
 
 
 def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(

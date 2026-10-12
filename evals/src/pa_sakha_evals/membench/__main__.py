@@ -151,6 +151,9 @@ async def run(
             if not is_correct(q, a):
                 want = "an abstention" if q.abstain else " | ".join(q.accept) or "nothing leaked"
                 print(f"- {q.category} {q.id}: {q.text!r} wanted {want}; got {a[:240]!r}")
+                if isinstance(system, MemoryPathSystem) and q.accept:
+                    held = await system.holds(q.id.rsplit("-q", 1)[0], list(q.accept))
+                    print(f"    memory holds: {held or 'nothing with the answer'}")
     if isinstance(system, MemoryPathSystem):
         print(f"extractions by status: {system.extractions}")
         if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe

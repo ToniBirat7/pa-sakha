@@ -152,6 +152,23 @@ class MemoryPathSystem:
             or (kind in PREFERENCE_KINDS and "calendar" in text.casefold())
         ]
 
+    async def holds(self, persona_id: str, words: list[str]) -> list[str]:
+        """What memory holds that names any of `words`, as "status: subject predicate value":
+        whether a missed answer was never stored, stored and replaced, or stored and not used."""
+        wanted = [w.casefold() for w in words]
+        user_id = self.user_of(persona_id)
+        async with user_session(self._sessions, user_id) as db:
+            sealer = Sealer(db, self._keyring, user_id)
+            facts = await load_facts(sealer, db, ("active", "pending", "conflict", "superseded"))
+        return [
+            f"{f.row.status} {f.row.kind}: "
+            f"{f.content.subject} {f.content.predicate} {f.content.value}"
+            for f in facts
+            if any(
+                w in f"{f.content.predicate} {f.content.value}".casefold() for w in wanted
+            )
+        ]  # fmt: skip
+
     async def exposed(self, persona_id: str, health_words: list[str]) -> list[str]:
         """Health facts stored below high sensitivity: those may reach compiled pages, which
         are in every prompt (v0 only checked that a work plan did not mention them)."""
