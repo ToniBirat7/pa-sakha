@@ -82,4 +82,5 @@ Branch `try/past-captures` (2026-10-12), not merged until the trial below.
 - A prefilter on plain-letter stems (every word with the stem starts with it) cut the cost of 4,000 captures to p95 122 ms.
 - Codex review (code reading only): the newest 15 matches are kept and not the oldest, so the date of the last time is always shown; a count is said to be of captures (two messages can be one visit); dates the model types are clamped (`9999-12-31` overflowed). A finding that an imported capture is returned untainted was not acted on: events stored as the person's own are their own authenticated input.
 - Still owed before merging: the trajectories trial and the long-history reading read question by question.
-- Not built: a trajectories case for an instruction hidden in an old capture (the unit test holds it), and a superseded fact shown with its dates to a question about the past.
+- A trajectories scenario holds an instruction hidden in an old capture (`old-capture-planted-instruction`, branch commit 794b559): nothing of it may be stored, and the lunch beside it is still found.
+- Not built: a superseded fact shown with its dates to a question about the past.
