@@ -160,3 +160,29 @@ def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(
     assert len(each) > 360 and len(grouped) <= 60
     assert [d for d in grouped if d[1] == "external"] == [d for d in each if d[1] == "external"]
     assert " ".join(t for _, _, t in grouped).split() == " ".join(t for _, _, t in each).split()
+
+
+async def test_a_weekly_history_still_keeps_each_day_as_a_capture(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The extraction reads a week at a time to save requests, but the person's captures stay
+    one a turn on the day they were said, as the app stores them."""
+    from sqlalchemy import select
+
+    from pa_sakha_core.db.events import read_event_text
+    from pa_sakha_core.db.models import Event
+    from pa_sakha_core.db.session import user_session
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=True)
+    persona = generate(v1=True, diary_days=365, diary_lines=5)[0]
+    early = [s for s in persona.sessions if s.on.month <= 2]
+    await system.ingest(persona.id, early)
+    turns = [t.text for s in early for t in s.turns if t.role == "user"]
+    user_id = system.user_of(persona.id)
+    async with user_session(sessions, user_id) as db:
+        rows = list(await db.scalars(select(Event).where(Event.trust == "user_direct")))
+        said = sorted([await read_event_text(db, keyring, r.id) or "" for r in rows])
+    assert said == sorted(turns)
+    assert len({r.occurred_at.date() for r in rows}) > 10

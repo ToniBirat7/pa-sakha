@@ -16,14 +16,14 @@ from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Item, Trust
+from pa_sakha_core.db.models import Event, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm.registry import Budget, Registry
@@ -81,6 +81,7 @@ class MemoryPathSystem:
     async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
         zone = self._zones[persona_id]
         user_id = await create_account(self._sessions, self._keyring)
+        batches: list[UUID] = []  # a week's turns read as one dump, replaced afterwards
         for on, trust, text in self.dumps(sessions):
             spoken = datetime.combine(on, SPOKEN_AT, ZoneInfo(zone)).astimezone(UTC)
             async with user_session(self._sessions, user_id) as db:
@@ -92,9 +93,31 @@ class MemoryPathSystem:
                 self._runtime, self._sessions, self._keyring, user_id, event_id, zone
             )
             self.extractions[result.status] = self.extractions.get(result.status, 0) + 1
+            if self._weekly and trust == "user_direct":
+                batches.append(event_id)
+        if batches:
+            await self._keep_each_turn(user_id, zone, sessions, batches)
         last = max(s.on for s in sessions)
         ask_at = datetime.combine(last + timedelta(days=1), time(9, 0), ZoneInfo(zone))
         self._users[persona_id] = (user_id, zone, ask_at.astimezone(UTC))
+
+    async def _keep_each_turn(
+        self, user_id: UUID, zone: str, sessions: list[Session], batches: list[UUID]
+    ) -> None:
+        """The app stores every message as a capture of its own day. The week-long dump was only
+        a way to save extractions, so once read it gives way to one capture a turn (what
+        `past_captures` reads), which the extraction never sees again."""
+        async with user_session(self._sessions, user_id) as db:
+            await db.execute(delete(Event).where(Event.id.in_(batches)))
+            for session in sessions:
+                for turn in session.turns:
+                    if turn.role == "assistant" or turn.role == "external":
+                        continue
+                    spoken = datetime.combine(session.on, SPOKEN_AT, ZoneInfo(zone))
+                    await append_event(
+                        db, self._keyring, user_id, source="dump", trust="user_direct",
+                        text=turn.text, occurred_at=spoken.astimezone(UTC),
+                    )  # fmt: skip
 
     async def answer(self, persona_id: str, question: Question) -> str:
         user_id, zone, ask_at = self._users[persona_id]

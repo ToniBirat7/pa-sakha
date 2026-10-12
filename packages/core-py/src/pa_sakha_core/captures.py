@@ -8,6 +8,7 @@ the crisis path or a minor's signal stopped, and nothing that reads as health or
 which reaches Sakha only through the facts made from it. A deleted capture is a deleted row.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from uuid import UUID
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pa_sakha_core.crypto import field_aad, key_version_of, open_sealed
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Extraction
+from pa_sakha_core.dump.extract import planted
 from pa_sakha_core.memory.gate import USER_TRUST
 from pa_sakha_core.memory.text import tokens
 from pa_sakha_core.safety import is_crisis, is_minor_signal, is_sensitive
@@ -42,7 +44,34 @@ class Found:
 
 
 def _theirs(text: str) -> bool:
-    return not (is_sensitive(text) or is_crisis(text) or is_minor_signal(text))
+    """Not health or money, not the crisis path, and no quoted words aimed at Sakha: the dump
+    gate lets a pasted instruction through as the person's own words, and this must not."""
+    return not (
+        is_sensitive(text)
+        or is_crisis(text)
+        or is_minor_signal(text)
+        or (QUOTES.search(text) is not None and bool(planted(text)))
+    )
+
+
+QUOTES = re.compile(r'["\u201c]')  # `planted` looks at quoted words only; most captures have none
+_PARTS = re.compile(r"(?<=[.!?\u0964])\s+|\n+")
+
+
+def _window(text: str, asked: set[str]) -> str:
+    """At most CUT characters of `text`: the whole of it if short, else the sentences that name
+    `asked` (the first ones that fit), else its start. A week of lines is long, and its first
+    lines are rarely the ones that were asked for."""
+    if len(text) <= CUT:
+        return text
+    parts = [p for p in _PARTS.split(text) if p]
+    chosen = [p for p in parts if asked & set(tokens(p))] if asked else []
+    said = ""
+    for part in chosen or parts:
+        if said and len(said) + 1 + len(part) > CUT:
+            break
+        said = f"{said} {part}".strip()
+    return said if len(said) <= CUT else said[:CUT].rstrip() + "..."
 
 
 async def past_captures(
@@ -77,20 +106,27 @@ async def past_captures(
         .order_by(Event.occurred_at, Event.id)
     )
     asked = set(tokens(words))
+    # A stem of plain letters is the start of every word that has it, so a capture without it
+    # in its lowered text needs no tokenizing (a third of the time at 4,000 captures).
+    cheap = bool(asked) and all(w.isascii() and w.isalpha() for w in asked)
     keys: dict[int, bytes] = {}
-    found: list[Capture] = []
-    matched = 0
+    matches: list[tuple[int, int, date, str]] = []  # overlap, order, day, text
     for event_id, occurred_at, sealed in rows:
         version = key_version_of(sealed)
         if version not in keys:
             keys[version] = await keyring.get(db, user_id, version)
         aad = field_aad(user_id, "events", "content", event_id)
         text = open_sealed(keys[version], sealed, aad=aad).decode()
-        # Cheapest test first: the safety patterns cost four searches a capture.
-        if (asked and not asked & set(tokens(text))) or not _theirs(text):
+        if cheap and not any(w in text.casefold() for w in asked):
             continue
-        matched += 1
-        if len(found) < SHOWN:
-            said = text if len(text) <= CUT else text[:CUT].rstrip() + "..."
-            found.append(Capture(occurred_at.astimezone(zone).date(), said))
-    return Found(found, matched)
+        # Cheapest test first: the safety patterns cost four searches a capture.
+        overlap = len(asked & set(tokens(text))) if asked else 0
+        if (asked and not overlap) or not _theirs(text):
+            continue
+        matches.append((overlap, len(matches), occurred_at.astimezone(zone).date(), text))
+    # Of several words, the captures naming most of them are the ones shown; still oldest first.
+    best = sorted(matches, key=lambda m: (-m[0], m[1]))[:SHOWN]
+    shown = [
+        Capture(day, _window(text, asked)) for _, _, day, text in sorted(best, key=lambda m: m[1])
+    ]
+    return Found(shown, len(matches))
