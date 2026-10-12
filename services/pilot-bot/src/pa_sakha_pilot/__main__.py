@@ -3,6 +3,9 @@
 import asyncio
 import logging
 
+import httpx2
+
+from pa_sakha_core.alerting import ErrorsToAlerts, create_alerts
 from pa_sakha_core.blobs import create_blob_store
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
@@ -58,6 +61,8 @@ async def main() -> None:
         raise SystemExit(
             "PA_SAKHA_PILOT_TELEGRAM_BOT_TOKEN is not set (create a bot with @BotFather)"
         )
+    http = httpx2.AsyncClient(timeout=10)
+    logging.getLogger("pa_sakha_pilot").addHandler(ErrorsToAlerts(create_alerts(settings, http)))
     engine = create_app_engine(settings)
     sessions = create_sessionmaker(engine)
     tracer_provider = configure_tracing(settings)
@@ -77,6 +82,7 @@ async def main() -> None:
             tasks.create_task(schedule(bot))
     finally:
         await client.close()
+        await http.aclose()
         await engine.dispose()
         if tracer_provider is not None:
             tracer_provider.shutdown()

@@ -28,6 +28,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Ritual
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import BlobStore
+from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_pilot import store, texts
@@ -209,7 +210,11 @@ class PilotBot:
             earlier = await store.history(session, self._keyring, user_id)
         try:
             result = await self._runtime.run(
-                self._agent, build_prompt(earlier, ritual, said), user_id=user_id, tier="fast"
+                self._agent,
+                build_prompt(earlier, ritual, said),
+                user_id=user_id,
+                tier="fast",
+                also=(schema_words(PilotReply),),
             )
         except BudgetExceededError:
             await self._save(user_id, (store.USER, said))
