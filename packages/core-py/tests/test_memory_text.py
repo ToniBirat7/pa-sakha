@@ -50,3 +50,9 @@ def test_tokens_and_names_in_both_scripts() -> None:
     assert tokens("Sita lives in Pokhara") == ["sita", "liv", "pokhara"]  # Latin is as it was
     assert fold("Sita दिदीलाई") == "sita दिदी"
     assert fold("को हो सीताको") == "को हो सीता"  # a name is compared whole, nothing dropped
+
+
+def test_a_plural_in_ings_meets_its_singular() -> None:
+    for word in ("morning", "evening", "meeting", "building"):
+        assert tokens(word + "s") == tokens(word), word
+    assert tokens("things") == ["thing"]  # nothing is left of "ings" to take off

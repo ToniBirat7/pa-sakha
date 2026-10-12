@@ -16,7 +16,7 @@ STOPWORDS = frozenset(
     "को मा ले लाई हो छ र के कहिले कहाँ कुन मेरो म "
     "है का की के क्या में से कब मेरा मेरी मैं".split()
 )
-_SUFFIXES = ("ing", "ed", "es", "s")
+_SUFFIXES = ("ings", "ing", "ed", "es", "s")  # "ings" first: "mornings" meets "morning"
 # Nepali writes its case markers and its plural onto the word ("सीताको", "घरमा", "साथीहरूलाई"),
 # so the word a fact was stored under is the start of the word a question uses. Longest first.
 _JOINED = (
