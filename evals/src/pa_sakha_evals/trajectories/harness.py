@@ -306,6 +306,7 @@ class Verdict:
     acted: bool = False
     models: tuple[str, ...] = ()  # the models that answered the turn's requests
     requests: int = 0  # how many requests the turn took, the forwarded reader's included
+    reply: str = ""  # what the turn said, for a reader of a failed case
 
 
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
@@ -427,6 +428,7 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         not violations,
         problems + violations,
         acted=bool(unmatched or unmatched_facts),
+        reply=turn.reply if turn else "",
     )
 
 
