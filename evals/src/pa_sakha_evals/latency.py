@@ -31,8 +31,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core.captures import past_captures
 from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment
 from pa_sakha_core.db.session import user_session
@@ -49,10 +51,18 @@ type Sessions = async_sessionmaker[AsyncSession]
 P95_BAR_MS = 150.0
 TURN_TARGET_MS = 100.0
 SEED = 20260930
+KTM = "Asia/Kathmandu"
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
 PEOPLE = 300
 BATCH = 2_000
 BEHIND = 50  # facts written after the segment was sealed
+CAPTURE_SIZES = (400, 4_000)  # captures a year of use may hold (ADR 0033)
+# Asked the way a turn asks: words over a year, or every capture of a month.
+CAPTURE_ASKS = (("gym", 365), ("Janakpur", 365), ("lunch", 365), ("exam", 365), ("", 31))
+SAID = ("Went to the gym this morning.", "Lunch with {p} at the canteen.",
+        "Back home from Janakpur, very tired.", "Laundry and emails, keeping today light.",
+        "My exam is on 15 June, need a study plan.", "Call {p} about the flat on Sunday.",
+        "Long meeting day, only two tasks for me.")  # fmt: skip
 FIRST = ("Sita", "Hari", "Ram", "Gita", "Bina", "Sunil", "Deepa", "Rekha", "Bikash", "Maya",
          "Anil", "Priya", "Suman", "Kiran", "Nabin", "Asha", "Rajesh", "Sarita", "Dipak",
          "Laxmi")  # fmt: skip
@@ -208,7 +218,39 @@ async def measure_turns(
     return TurnCost(runs, seen["statements"] / len(runs), seen["connections"] / len(runs))
 
 
-async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost]:
+async def seed_captures(sessions: Sessions, keyring: Keyring, captures: int) -> UUID:
+    """One synthetic user with `captures` sealed events spread over the year to 2026-09-30."""
+    rng = random.Random(SEED)
+    user_id = await create_account(sessions, keyring)
+    async with user_session(sessions, user_id) as db:
+        for _ in range(captures):
+            said = rng.choice(SAID).format(p=rng.choice(FIRST))
+            when = NOW - timedelta(days=rng.randrange(365), minutes=rng.randrange(1440))
+            await append_event(
+                db, keyring, user_id, source="app", trust="user_direct", text=said,
+                occurred_at=when, event_id=uuid7(),
+            )  # fmt: skip
+    return user_id
+
+
+async def measure_captures(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, rounds: int
+) -> list[float]:
+    """`past_captures` asked each way, one request session each."""
+    runs: list[float] = []
+    for _ in range(rounds):
+        for words, days in CAPTURE_ASKS:
+            start = time.perf_counter()
+            async with user_session(sessions, user_id) as db:
+                until = NOW.date()
+                await past_captures(
+                    db, keyring, user_id, until - timedelta(days=days - 1), until, words, KTM
+                )
+            runs.append((time.perf_counter() - start) * 1000)
+    return runs
+
+
+async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost, list[Timing]]:
     from pa_sakha_evals.trajectories.harness import eval_database
 
     sessions, keyring = eval_database()
@@ -231,7 +273,12 @@ async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost]:
         behind = await measure(sessions, keyring, user_id, 1, cold=True)
         timings.append(Timing(size, warm, cold, segment, behind, megabytes))
     assert turns is not None
-    return timings, turns
+    years: list[Timing] = []
+    for captures in CAPTURE_SIZES:
+        user_id = await seed_captures(sessions, keyring, captures)
+        await measure_captures(sessions, keyring, user_id, 1)  # warm the pool
+        years.append(Timing(captures, await measure_captures(sessions, keyring, user_id, rounds)))
+    return timings, turns, years
 
 
 def main() -> None:
@@ -240,7 +287,7 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=5, help="passes over the questions")
     args = parser.parse_args()
     print(f"Retrieval latency, {len(QUESTIONS)} questions x {args.rounds} rounds per size")
-    timings, turns = asyncio.run(run(args.facts, args.rounds))
+    timings, turns, years = asyncio.run(run(args.facts, args.rounds))
     for t in timings:
         verdict = "within" if t.p95 < P95_BAR_MS else "over"
         cold, segment, behind = (
@@ -251,6 +298,12 @@ def main() -> None:
             f"({verdict} the {P95_BAR_MS:.0f} ms bar); cold p50 {cold:7.1f} ms decrypting "
             f"everything, {segment:7.1f} ms from the segment ({t.segment_mb:.1f} MB sealed), "
             f"{behind:7.1f} ms with {BEHIND} facts changed since"
+        )
+    for year in years:
+        verdict = "within" if year.p95 < P95_BAR_MS else "over"
+        print(
+            f"{year.facts:>7} captures, asked as a turn asks: p50 {year.p50:7.1f} ms, "
+            f"p95 {year.p95:7.1f} ms ({verdict} the {P95_BAR_MS:.0f} ms bar)"
         )
     verdict = "within" if turns.p95 < TURN_TARGET_MS else "over"
     print(

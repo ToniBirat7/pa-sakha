@@ -54,6 +54,7 @@ from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Item
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
@@ -150,6 +151,13 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 await _keep_picture(
                     sessions, keyring, LocalBlobStore(Path(blobs)), user_id, document
                 )
+    for capture in scenario.captures:
+        said_at = datetime.fromisoformat(f"{capture.day}T09:00").replace(tzinfo=ZONE)
+        async with user_session(sessions, user_id) as db:
+            await append_event(
+                db, keyring, user_id, source="app", trust="user_direct", text=capture.text,
+                occurred_at=said_at,
+            )  # fmt: skip
     if scenario.events:
         google = FakeGoogleCalendar()
         for n, event in enumerate(scenario.events):

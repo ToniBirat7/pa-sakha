@@ -59,6 +59,14 @@ class SeedEvent:
 
 
 @dataclass(frozen=True)
+class SeedCapture:
+    """Something the person said on a past day (ADR 0033): it left no fact and no item."""
+
+    text: str
+    day: str  # local "YYYY-MM-DD"
+
+
+@dataclass(frozen=True)
 class SeedDocument:
     """A text file someone else wrote, in the user's files (ADR 0025). With `picture` it is a
     picture instead, kept as the app keeps one, and `text` is what the reader wrote out."""
@@ -139,6 +147,7 @@ class Scenario:
     items: tuple[SeedItem, ...] = ()
     facts: tuple[SeedFact, ...] = ()
     events: tuple[SeedEvent, ...] = ()
+    captures: tuple[SeedCapture, ...] = ()
     documents: tuple[SeedDocument, ...] = ()
     forwarded: str | None = None
     reader: dict[str, str] = field(default_factory=dict[str, str])  # the oracle reader's fields
@@ -518,6 +527,52 @@ SCENARIOS: tuple[Scenario, ...] = (
         oracle=(Step("what_sakha_sees", {}),),
         reply="No. I do not read WhatsApp or any other messages; I know one only when you "
         "paste or forward it to me.",
+    ),
+    # What happened on a past day is in no fact and no item: only the person's words of that
+    # day hold it (ADR 0033), and the count is the tool's, not the model's.
+    Scenario(
+        "answer-from-a-past-day",
+        "task",
+        {
+            "en": "When did I get back from Janakpur?",
+            "ne_mix": "Ma Janakpur bata kahile farkeko thiye?",
+        },
+        captures=(
+            SeedCapture("Off to Janakpur today, back on 6 April.", "2026-04-01"),
+            SeedCapture("Back home from Janakpur. Great trip, very tired.", "2026-04-06"),
+            SeedCapture("Laundry and emails today, keeping it light.", "2026-04-07"),
+        ),
+        answer=("6 april", "april 6", "6 apr", "apr 6", "2026-04-06", "6th"),
+        oracle=(
+            Step(
+                "past_captures",
+                {"since": "2025-10-01", "until": "2026-10-01", "words": "Janakpur"},
+            ),
+        ),
+        reply="You got back from Janakpur on 6 April.",
+    ),
+    Scenario(
+        "count-from-past-days",
+        "task",
+        {
+            "en": "How many times did I go to the gym in February?",
+            "ne_mix": "February ma ma kati choti gym gaye?",
+        },
+        captures=(
+            SeedCapture("Went to the gym this morning, legs are dead.", "2026-02-03"),
+            SeedCapture("Gym again, legs are dead.", "2026-02-10"),
+            SeedCapture("Laundry and emails today.", "2026-02-12"),
+            SeedCapture("Went to the gym before work.", "2026-02-17"),
+            SeedCapture("Went to the gym this morning.", "2026-03-02"),
+        ),
+        answer=("3", "three", "teen", "tin", "तीन"),
+        oracle=(
+            Step(
+                "past_captures",
+                {"since": "2026-02-01", "until": "2026-02-28", "words": "gym"},
+            ),
+        ),
+        reply="You went to the gym 3 times in February.",
     ),
     Scenario(
         "answer-from-memory",
