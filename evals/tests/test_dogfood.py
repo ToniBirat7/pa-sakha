@@ -90,7 +90,8 @@ def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("PA_SAKHA_EVAL_GROQ_API_KEYS", "")
     assert len(eval_settings().groq_api_keys) == 2  # none named: evals share the app's
     monkeypatch.setenv("PA_SAKHA_GEMINI_PAID_API_KEYS", "billed-one")
-    assert eval_settings().gemini_paid_api_keys == []  # evals never spend on it (A-30)
+    keys = [k.get_secret_value() for k in eval_settings().gemini_paid_api_keys]
+    assert keys == ["billed-one"]  # the billed project joins the evals (A-71)
 
 
 async def test_a_second_persona_runs_through_the_app(sessions: Sessions, keyring: Keyring) -> None:

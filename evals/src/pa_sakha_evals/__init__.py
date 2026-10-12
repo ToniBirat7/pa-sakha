@@ -16,5 +16,7 @@ def eval_settings(*, model_trials: bool = False, training: bool = True) -> Setti
     )  # fmt: skip
     if settings.eval_groq_api_keys:
         settings = settings.model_copy(update={"groq_api_keys": settings.eval_groq_api_keys})
-    # A billed Gemini project is for the founder's own use (A-30); evals never spend on it.
-    return settings.model_copy(update={"gemini_paid_api_keys": []})
+    # The billed Gemini project joins the evals (A-71, superseding the evals clause of A-30 and
+    # A-31): it sits behind the free endpoints in each chain, so it takes the overflow when a
+    # free key is out for the day, and it does not train on what it gets.
+    return settings
