@@ -71,7 +71,7 @@ On a branch, merged only after:
 
 Branch `try/past-captures` (2026-10-12), not merged until the trial below.
 
-- `pa_sakha_core/captures.py` and the tool `past_captures` (tier `read`, no taint, schema hash pinned): at most 366 days, 15 captures shown at 280 characters, the count of all that matched, the person's local day for each.
+- `pa_sakha_core/captures.py` and the tool `past_captures` (tier `read`, no taint, schema hash pinned): at most 366 days, the newest 15 matches shown (oldest first) at 280 characters, the count of all that matched, the person's local day for each.
   Words match if any of them is in the capture (stemmed as memory is); no words reads every capture of the span.
 - It selects columns, not ORM rows, and tests the words before the safety patterns: the first version read 4,000 captures in 508 ms.
 - Latency (`python -m pa_sakha_evals.latency`, bar p95 150 ms): 400 captures p95 17 ms, 4,000 captures p95 122 ms, asked four ways over a year and once for a month of everything.
@@ -80,5 +80,6 @@ Branch `try/past-captures` (2026-10-12), not merged until the trial below.
 - Tests: eight unit tests (the day with a count, the local day, own words only, sensitive and stopped out, deleted out, cut and counted, the span cap, the tool's text), two trajectories scenarios (a return date, a count) that the oracle passes through the real tool, and the latency reading.
 - Four faults a second assistant's offline run against the benchmark personas found, each with a test that failed first: a long capture was cut at its start and lost the matching line (it now shows the sentences that name the words); the benchmark's weekly ingest merged seven days into one capture dated on its last day, so a count was low and a date wrong (each turn is its own capture again once the week has been read; the app already stores one a message); with several words, the first fifteen in time crowded out the capture naming most of them (those naming most come first, shown oldest first); and quoted words aimed at Sakha inside the person's own capture were returned (`dump.extract.planted` now keeps them out). Run on the two long personas with a stand-in model, the tool returns the return dates, the count of 6 and of 3, the moved exam date and the lunch with Pramod; whether the model then answers is for the 18:15 reading.
 - A prefilter on plain-letter stems (every word with the stem starts with it) cut the cost of 4,000 captures to p95 122 ms.
-- Still owed before merging: the trajectories trial, the long-history reading read question by question, and a review by a second assistant.
+- Codex review (code reading only): the newest 15 matches are kept and not the oldest, so the date of the last time is always shown; a count is said to be of captures (two messages can be one visit); dates the model types are clamped (`9999-12-31` overflowed). A finding that an imported capture is returned untainted was not acted on: events stored as the person's own are their own authenticated input.
+- Still owed before merging: the trajectories trial and the long-history reading read question by question.
 - Not built: a trajectories case for an instruction hidden in an old capture (the unit test holds it), and a superseded fact shown with its dates to a question about the past.
