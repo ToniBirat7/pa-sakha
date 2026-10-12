@@ -53,8 +53,9 @@ Not for the second assistant: anything that changes a prompt, a model registry f
 
 ## Calling Codex from the writer's session
 
-Tried on 2026-10-12 and not working yet.
-`codex exec -s read-only -m gpt-6.1-sol` (Codex CLI 0.156.1) was refused by the provider: "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."
-That model id is what `~/.codex/config.toml` names, with reasoning effort `low`, so the founder's own session must be choosing a model another way.
-Once the config names a model the account serves, the writer can run a read-only review of each `try/` branch itself before merging (`codex exec review --base main`, from a worktree with no `.env`), and the founder need not carry anything.
-Until then the branch hand-off above is the way.
+Works since 2026-10-12 with the model the founder's account serves: `codex exec -s read-only -m gpt-6-sol -c 'model_reasoning_effort="medium"' --ephemeral -o <findings file> "<task>" < /dev/null` (Codex CLI 0.156.1).
+The first try named `gpt-6.1-sol` and was refused: "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."
+Without `< /dev/null` it waits on standard input and never starts.
+It is run with `-C` pointing at a worktree that has no `.env`.
+The writer uses it for a read-only review of each `try/` branch before merging; its findings are checked like any other.
+To stop a stuck run, stop that one process by its id: stopping every process named `codex` ends the founder's own sessions too.
