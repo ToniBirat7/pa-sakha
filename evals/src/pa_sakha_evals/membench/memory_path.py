@@ -12,6 +12,7 @@ transcript directly, so the score is what a user of the app would get. Synthetic
 
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.llm.registry import Budget, Registry
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
@@ -32,6 +34,17 @@ from pa_sakha_evals.membench.model import Question, Session
 
 type Sessions = async_sessionmaker[AsyncSession]
 SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
+
+
+def without_daily_caps(registry: Registry) -> Registry:
+    """The registry with every plan's daily cap out of the way. A persona's year is played in
+    one real day, on one user, so the app's cap on a person's day (300,000 tokens on the free
+    plan) ended a run at its sixth question and, past the soft cap, moved the rest of the
+    questions to the fast tier. What the suite measures is memory, not that cap."""
+    lifted = Budget(
+        soft_usd=Decimal(10**6), hard_usd=Decimal(10**6), soft_tokens=10**12, hard_tokens=10**12
+    )
+    return registry.model_copy(update={"budgets": dict.fromkeys(registry.budgets, lifted)})
 
 
 def zones() -> dict[str, str]:

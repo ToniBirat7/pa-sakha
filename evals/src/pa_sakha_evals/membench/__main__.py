@@ -34,7 +34,7 @@ from pa_sakha_evals.membench.dumps import (
     load_dumps,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
     FullContextSystem,
@@ -73,9 +73,8 @@ def build(name: str, tier: str, weekly: bool = False) -> MemorySystem:
             from pa_sakha_evals.trajectories.harness import eval_database
 
             settings = eval_settings()
-            router = Router(
-                load_registry(settings.model_registry), settings, provider_builder(settings)
-            )
+            registry = without_daily_caps(load_registry(settings.model_registry))
+            router = Router(registry, settings, provider_builder(settings))
             sessions, keyring = eval_database()
             runtime = LlmRuntime(router, sessions)
             return MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=weekly)

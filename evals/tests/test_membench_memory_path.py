@@ -1,3 +1,6 @@
+from importlib.resources import files
+from pathlib import Path
+
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -6,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.runtime import LlmRuntime, Spent, budget_state
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.generate import generate
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -22,6 +25,18 @@ def _builder(endpoint: Endpoint) -> Model:
         return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
 
     return FunctionModel(respond, model_name=endpoint.model)
+
+
+def test_a_year_of_one_persona_does_not_meet_the_apps_daily_cap() -> None:
+    registry = load_registry(Path(str(files("pa_sakha_core.llm").joinpath("models.free.toml"))))
+    plans = set(registry.budgets)
+    assert plans
+    played = Spent(tokens=3_000_000)  # ten times the free plan's day
+    assert all(budget_state(played, b) != "ok" for b in registry.budgets.values())
+    lifted = without_daily_caps(registry)
+    assert set(lifted.budgets) == plans
+    assert all(budget_state(played, b) == "ok" for b in lifted.budgets.values())
+    assert lifted.endpoints == registry.endpoints and lifted.tiers == registry.tiers
 
 
 def test_every_persona_has_a_time_zone() -> None:
