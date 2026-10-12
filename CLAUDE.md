@@ -38,6 +38,7 @@ Toolchain pinned in mise.toml (`mise install`); `uv sync` and `pnpm install`. No
 - No scraping, userbots, Accessibility harvesting, or SMS reading (ADR 0012).
 - Dependencies follow the license policy in ADR 0014; no AGPL/GPL/SSPL/BSL in shipped code.
 - Issues use `type:`, `area:` and `priority:` labels and a milestone M0-M7.
+- One assistant writes to `main` and spends the provider quota at a time (A-50); a second one (Codex reads this file as `AGENTS.md`) follows docs/plan/working-with-a-second-assistant.md: no commits to `main`, no model calls, no `.env`, its own `codex/<topic>` worktree branches.
 
 ## Gotchas
 

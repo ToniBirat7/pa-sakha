@@ -315,11 +315,12 @@ What the day measured changes the order inside the brain work.
 | Step | What | Gate | State |
 |---|---|---|---|
 | T1 | `try/retrieval-fixes` (relation hop, "-ings", Nepali relation words) | One trajectories trial right after the 12:45 reset on 2026-10-13, before any reading | Queued for 12:50 |
-| T2 | `try/romanised-deu-words` | Trajectories trial | Queued 17:40 today on spent Flash-Lite; read with that in mind |
-| T3 | Uncapped memory reading, then full context on the agent tier, then the S7 rerun | The readings, one an hour | 16:35, 18:45, 19:50 today |
-| T4 | Read each memory miss against update, temporal, aggregation, sycophancy and abstention before changing code; the open candidates are the 12-item oldest-first window in `chat_items` and the benchmark path not filing facts under life areas | A trial for any change to what a prompt holds (ADR 0027) | After T3 |
-| T5 | Should the 24 S7 cases join the trajectories gate | The founder decides; they cost 24 turns on top of 105 and need a baseline of their own | After the S7 rerun |
+| T2 | `try/romanised-deu-words` | Trajectories trial | The 17:40 trial lost 7 of 105 turns to rate limits, so it is not a reading; again on 2026-10-13 at 13:55 |
+| T3 | Uncapped memory reading, then full context on the agent tier, then the S7 rerun | The readings, one an hour | Memory read: 59.4% on 32 questions, all answered. Full context gave no score (request too large for Groq, Gemini spent); owed to a paid key or the hour after a reset. S7 rerun: 22 of 24, the three bars held |
+| T4 | The 13 memory misses, read: 7 never stored (trip return, corrected exam date, gym visits, one lunch), 2 superseded and not shown to a question about the past, 2 with no date on the trip, 2 pending or conflict losing to the older value | Read how the generator says the seven and what the extraction prompt does with them; a prompt change gets a trial (ADR 0027) | Next, offline first |
+| T5 | Should the 24 S7 cases join the trajectories gate | The founder decides; they cost 24 turns on top of 105 and need a baseline of their own. They stay in `pa_sakha_evals.clarify` until then | Read (22 of 24, bars held twice); waits on the founder |
 | T6 | A paid Gemini key (A-30) | The founder; it carries three-trial baselines and the long-history readings the free keys cannot | First among the founder's items |
+| T7 | A second assistant (Codex) beside the writer | [Working with a second assistant](working-with-a-second-assistant.md): one writer, one spender of quota, hand-off by `codex/` branches | Rules written; the founder confirms rule 5 and a model id |
 
 ## Where the project stands, said plainly (2026-10-05)
 
