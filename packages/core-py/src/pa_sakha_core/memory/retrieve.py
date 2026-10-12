@@ -434,6 +434,21 @@ async def retrieve(
     for token in query_tokens:
         for i in facts.postings.get(token, ()):
             lexical[i] = lexical.get(i, 0.0) + memory.idf[token]
+    # One hop through the person's own relations: "my brother" names nobody, but a fact about
+    # the person whose predicate is in the question ("brother") and whose whole value is
+    # someone's name says who is meant. What is known of that person is then found as if they
+    # had been named; a sensitive fact still needs its own words in the question.
+    by_name = {n: e for e, entity_names in memory.names.items() for n in entity_names}
+    for i in lexical:
+        content = facts.contents[i]
+        if content[_SUBJECT] != gate.SELF or i in memory.dead or facts.pending[i]:
+            continue
+        until = facts.valid_to[i]
+        if until is not None and until <= now.timestamp():
+            continue
+        related = by_name.get(fold(str(content[_VALUE])))
+        if related is not None and query_tokens & set(tokens(str(content[_PREDICATE]))):
+            mentioned.add(related)
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
     at = now.timestamp()
