@@ -650,7 +650,8 @@ _ROMANISED = frozenset(
     "kahile kaha aaja bholi hijo ahile ajhai hai hain nahi nahin kya kaise kab kahan mera "
     "meri mujhe aap tum karna karo raha rahi tha thi se ne bhi aur yo tyo tara ani dinu "
     "dinus baje samma dekhi thik thapa thapidinu samjhaidinu lekhidinu parcha parchha huncha "
-    "hunchha sakdina garchu garchhu jane jadai linu tirna tirne padhnu rakhnu".split()
+    "hunchha sakdina garchu garchhu jane jadai linu tirna tirne padhnu rakhnu usko unko uslai "
+    "unlai deu rakhdeu halideu garideu gardeu metai".split()
 )
 Language = Literal["Devanagari", "English", "romanised"]
 # Words of a request to write something another person will read, in English and in Nepali or

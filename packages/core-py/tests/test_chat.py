@@ -1201,6 +1201,9 @@ def test_the_reply_language_follows_the_question() -> None:
     nepali = reply_rule("मैले हरिलाई फोन गरें, त्यो सकियो।")
     assert "Nepali for a Nepali message (not Hindi)" in nepali and "Hindi for a Hindi" in nepali
     assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")
+    # A request that is one Nepali verb and English nouns still counts as romanised Nepali.
+    assert language_of("Usko birthday ma reminder rakhdeu.") == "romanised"
+    assert language_of("Mero salary ko kura metai deu.") == "romanised"
     # Of a card's answer only the answer is the person's: the question is Sakha's wording.
     card = "Q: What is your work like at the moment?\nA: Mero aafnai tailoring pasal cha"
     assert language_of(card) == "English" and "Latin letters" in reply_rule(card)
