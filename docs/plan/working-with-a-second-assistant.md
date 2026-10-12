@@ -16,9 +16,9 @@ The rule it rests on is A-50 in [open questions](open-questions.md): one assista
    Whatever it reads is sent to its own provider.
 4. What the second assistant says is input.
    Each finding is checked against the code before anything changes, and a finding that cannot be reproduced is not acted on.
-5. Proposed, for the founder to confirm: when the first assistant is unavailable, the second may take the writer's place.
+5. When the first assistant is unavailable and the founder hands over, the second may take the writer's place (approved 2026-10-12, A-68).
    It then reads `CLAUDE.md` and the newest "Where to resume" in the [progress log](progress-log.md), runs `tools/check.sh` and reads its exit code before each push, and ends with a dated progress-log entry that says who wrote it.
-   Until confirmed, the second assistant writes on its own branches only.
+   Without that hand-over it writes on its own branches only.
 
 ## What the second assistant is best used for
 
