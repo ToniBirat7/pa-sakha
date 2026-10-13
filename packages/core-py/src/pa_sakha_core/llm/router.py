@@ -162,7 +162,10 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                         openai_client=openai_client(key, "https://api.deepseek.com")
                     ),
                 )
-                return OpenAIChatModel(name, provider=made, settings=settings)
+                # Thinking is on by default and refuses a forced tool call, which is how a
+                # typed answer is asked for (400 on 2026-10-14).
+                quiet = ModelSettings(extra_body={"thinking": {"type": "disabled"}})
+                return OpenAIChatModel(name, provider=made, settings={**(settings or {}), **quiet})
             case "openai":
                 made = kept(endpoint, key, lambda: OpenAIProvider(openai_client=openai_client(key)))
                 return OpenAIResponsesModel(name, provider=made, settings=settings)

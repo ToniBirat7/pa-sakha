@@ -417,6 +417,23 @@ def test_nvidia_serves_evals_only_and_is_in_no_chain() -> None:
     assert app.chain("fast", intimate=False) == ["qwen"]
 
 
+def test_deepseek_is_the_last_route_for_evals_and_never_the_apps() -> None:
+    """Prepaid credit as overflow for synthetic evals alone (A-82)."""
+    keyed = {"groq_api_keys": "k1", "deepseek_api_keys": "d1"}
+    evals = _settings(**keyed, allow_training_endpoints=True)
+    for tier in ("decider", "fast", "agent", "deep", "batch"):
+        assert FREE.tiers[tier].chain[-1] == "deepseek_flash", tier
+        app = Router(FREE, _settings(**keyed), provider_builder(_settings(**keyed)))
+        assert "deepseek_flash" not in app.chain(tier, intimate=False), tier
+        ours = Router(FREE, evals, provider_builder(evals))
+        assert ours.chain(tier, intimate=False)[-1] == "deepseek_flash", tier
+    built = provider_builder(evals)(FREE.endpoints["deepseek_flash"])
+    assert isinstance(built, RotatingModel)
+    # Thinking refuses the forced tool call a typed answer is asked with.
+    assert (built.models[0].settings or {}).get("extra_body") == {"thinking": {"type": "disabled"}}
+    assert (built.models[0].settings or {}).get("timeout") == 60
+
+
 async def _provider(answer: bytes | None, seen: list[bytes]) -> asyncio.Server:
     """A stand-in provider on a local port: it notes each request, then answers with `answer`
     or, given None, says nothing until the caller gives up."""
