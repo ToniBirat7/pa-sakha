@@ -311,11 +311,16 @@ async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> No
 
 def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
     settings = _settings(
-        gemini_api_key=SecretStr("g1"), gemini_api_keys="g1, g2,,g3 ", groq_api_keys="q1"
+        gemini_api_key=SecretStr("g1"),
+        gemini_api_keys="g1, g2,,g3 ",
+        groq_api_keys="q1",
+        deepseek_api_key=SecretStr("d1"),
+        deepseek_api_keys="d1, d2 ",
     )
     assert api_keys(settings, "google") == ["g1", "g2", "g3"]
     assert api_keys(settings, "groq") == ["q1"]
     assert api_keys(settings, "mistral") == []
+    assert api_keys(settings, "deepseek") == ["d1", "d2"]
     build = provider_builder(settings)
     gemini = build(FREE.endpoints["flash_lite"])
     assert isinstance(gemini, RotatingModel) and len(gemini.models) == 3
