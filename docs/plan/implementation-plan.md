@@ -328,9 +328,9 @@ What the day measured changes the order inside the brain work.
 The founder's [third brief](../product/brief-2026-10-13.md) says Sakha is to know and remember everything a person tells it and to listen and console as well as plan, with sensitive figures hidden from the model provider and one agreement at sign-up; a second assistant's blueprint came with it.
 The [review](../research/review-of-the-digital-clone-blueprint.md) found the direction continuous with the vision (the first brief already says "digital clone") and several of the blueprint's claims about the code wrong: health and money facts are stored and active today, nothing a person says is discarded, and the second assistant may already write code on its own branches.
 [ADR 0034](../adr/0034-the-whole-life-kept-and-sensitive-figures-masked.md) proposes the smaller design: episodes as one new kind of memory, a masker under the model runtime, a listening reply to a rant, a plain statement at sign-up with named switches.
-The founder accepted episodes, the masker and the listening reply the same day (A-72 to A-74) and kept Codex on branches (A-75); Q-58, Q-61, Q-62 and Q-65 are open.
+The founder accepted episodes, the masker and the listening reply the same day (A-72 to A-74) and kept Codex on branches (A-75); on 2026-10-14 the founder answered the rest as recommended (A-77 to A-80).
 
-What does not move: every capability ships behind an eval bar (ADR 0027), surfaces wait for the brain gate unless Q-62 says otherwise, intimate turns go only to routes that keep nothing, the copy rules, one writer to `main` and one spender of the quota.
+What does not move: every capability ships behind an eval bar (ADR 0027), surfaces wait for the brain gate (A-79), intimate turns go only to routes that keep nothing, the copy rules, one writer to `main` and one spender of the quota.
 
 What moves inside the brain work: episodes become part of memory (they were in ADR 0006 and never built), and the long-history benchmark gets questions only an episode can answer.
 
@@ -344,9 +344,9 @@ Each step is cut in two: the part that needs no model goes to Codex on a `codex/
 | U4 | The masker wired under `LlmRuntime`: the turn's handles, the reply mapped back, tool arguments mapped back, extraction's quote check against the masked text | Writer | The canary test (no request body carries a seeded figure), the latency reading, one trajectories trial with masking on | After U2 (A-73) |
 | U5 | Episodes: the migration, the sealed column and index, extraction's new kind, `recent.md` and a page per month, "What Sakha knows" | Writer (migration, prompt); Codex for the page compiler and its tests | The dumps suite with new cases, the long-history reading | Extraction and its checks built on `try/episodes` with SakhaMemBench episodes v1 (32 dumps, oracle 68 of 68); first model reading queued for 2026-10-14; a sealed `episodes` table written by the sort (migration 0052, b21f171); export, routes, retrieval and pages next |
 | U6 | The listening reply: rules for "this is a rant", the prompt lines, a suite of rant cases in three scripts | Writer (prompt, trial); Codex for the rules and their test table | The new suite's bars; crisis cases unchanged | After U5's cases (A-74) |
-| U7 | The sign-up statement and the named switches | Writer, with counsel's wording | Onboarding tests on web and Android | After Q-61 |
+| U7 | The sign-up statement and the named switches | Writer, with counsel's wording | Onboarding tests on web and Android | Answered (A-78): a statement plus named switches; waits for counsel's wording and for surfaces to resume |
 | U8 | The decision model | Nobody yet | The decider suite the day a Jev key arrives (Q-15); never on a rant, health or money | Unchanged |
-| U9 | Device sources | Nobody yet | After the brain gate (ADR 0029), unless Q-62 | Unchanged |
+| U9 | Device sources | Nobody yet | After the brain gate (ADR 0029, A-79) | Unchanged |
 
 ## Where the project stands, said plainly (2026-10-05)
 
