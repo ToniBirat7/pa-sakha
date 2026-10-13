@@ -28,6 +28,7 @@ from pa_sakha_core.db.models import (
     ACTIONABLE_KINDS,
     AuditEntry,
     Direction,
+    Episode,
     Event,
     Extraction,
     ExtractionStatus,
@@ -64,7 +65,8 @@ RETRY_FAILED_AFTER = timedelta(minutes=10)
 # busy dump waits as long as it takes instead of spending its three failed attempts.
 RETRY_BUSY_AFTER = timedelta(minutes=15)
 COUNTS: tuple[str, ...] = (
-    "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved"
+    "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved",
+    "episodes",
 )  # fmt: skip
 OPEN_IN_PROMPT = 60  # the most recent open tasks and promises the extraction can close or move
 NOTES_IN_PROMPT = 20  # and the most recent notes, so a correction can retire an outdated one
@@ -79,6 +81,16 @@ class ItemContent(BaseModel):
     quote: str
     person: str | None = None
     why: str | None = None  # a goal's reason, in the user's words (ADR 0024)
+
+
+class EpisodeContent(BaseModel):
+    """The sealed part of an episode: the person's words, and only names they said."""
+
+    quote: str
+    people: list[str] = []
+    places: list[str] = []
+    feeling: str | None = None
+    sensitivity: Sensitivity = "low"
 
 
 @dataclass(frozen=True)
@@ -180,7 +192,11 @@ def summary(result: Result) -> str:
     ]
     parts += [
         f"{n} {label}"
-        for key, label in (("completed", "marked done"), ("moved", "moved"))
+        for key, label in (
+            ("completed", "marked done"),
+            ("moved", "moved"),
+            ("episodes", "kept from your day"),
+        )
         if (n := result.counts.get(key, 0))
     ]
     return f"Got it: {', '.join(parts)}." if parts else "Got it. Nothing to sort out."
@@ -371,7 +387,7 @@ async def said_in_chat(
     facts = [
         f for f in out.facts if (normalize(f.person or "me"), normalize(f.predicate)) not in stored
     ]
-    return DumpExtraction(facts=facts, people=out.people)
+    return DumpExtraction(facts=facts, people=out.people, episodes=out.episodes)
 
 
 async def extract_event(
@@ -671,7 +687,9 @@ async def _apply(
     """Stores the items and facts, closes or moves the open items the dump says; returns the
     counts and the goals to propose. A fact it replaces ends on the day the dump was said (its
     event's time), which is when the person said it and not when it was sorted."""
-    sorted_out = sort_output(out, text, zone, [c.title for _, c in open_items])
+    said_on = (spoken_at or datetime.now(UTC)).astimezone(zone).date()
+    titles = [c.title for _, c in open_items]
+    sorted_out = sort_output(out, text, zone, titles, said_on=said_on)
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
     sealer = Sealer(session, keyring, user_id)
@@ -733,6 +751,22 @@ async def _apply(
         )
         if outcome.action != "rejected":
             counts["facts"] += 1
+    for episode in sorted_out.episodes:
+        episode_id = uuid7()
+        kept = EpisodeContent(
+            quote=episode.quote, people=list(episode.people), places=list(episode.places),
+            feeling=episode.feeling, sensitivity=episode.sensitivity,
+        )  # fmt: skip
+        session.add(
+            Episode(
+                id=episode_id,
+                user_id=user_id,
+                source_event_id=event_id,
+                day=episode.day or said_on,
+                content=await sealer.seal("episodes", episode_id, kept),
+            )
+        )
+        counts["episodes"] += 1
     await session.flush()
     return counts, sorted_out.goals
 
