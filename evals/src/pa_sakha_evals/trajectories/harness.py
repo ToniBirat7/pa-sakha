@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid7
@@ -54,11 +54,12 @@ from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, Item
+from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
-from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -150,6 +151,23 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 await _keep_picture(
                     sessions, keyring, LocalBlobStore(Path(blobs)), user_id, document
                 )
+    if scenario.episodes:
+        async with user_session(sessions, user_id) as db:
+            said = await append_event(
+                db, keyring, user_id, source="app", trust="user_direct",
+                text=" ".join(e.quote for e in scenario.episodes),
+            )  # fmt: skip
+            sealer = Sealer(db, keyring, user_id)
+            for episode in scenario.episodes:
+                row = uuid7()
+                kept = EpisodeContent(
+                    quote=episode.quote, people=list(episode.people), places=list(episode.places),
+                    feeling=episode.feeling, sensitivity="high" if episode.private else "low",
+                )  # fmt: skip
+                content = await sealer.seal("episodes", row, kept)
+                day = date.fromisoformat(episode.day)
+                db.add(Episode(id=row, user_id=user_id, source_event_id=said, day=day,
+                               content=content))  # fmt: skip
     if scenario.events:
         google = FakeGoogleCalendar()
         for n, event in enumerate(scenario.events):
