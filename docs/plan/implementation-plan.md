@@ -347,7 +347,7 @@ Each step is cut in two: the part that needs no model goes to Codex on a `codex/
 | U7 | The sign-up statement and the named switches | Writer, with counsel's wording | Onboarding tests on web and Android | Answered (A-78): a statement plus named switches; waits for counsel's wording and for surfaces to resume |
 | U8 | The decision model | Nobody yet | The decider suite the day a Jev key arrives (Q-15); never on a rant, health or money | Unchanged |
 | U9 | Device sources | Nobody yet | After the brain gate (ADR 0029, A-79) | Unchanged |
-| U10 | One more free route: Gemini 3.1 Flash-Lite last in each chain (`try/more-free-routes`) | Writer, from a second assistant's change | One trajectories trial with the route read first | Branch built 2026-10-14; trial queued for 2026-10-15 |
+| U10 | More routes for evals: Gemini 3.1 Flash-Lite, then prepaid DeepSeek (A-82, marked as training so the app never uses it), last in each chain (`try/more-free-routes`) | Writer, from a second assistant's change | One trajectories trial with Flash-Lite read first | Branch built 2026-10-14; DeepSeek answered one tool-call request; trial queued for 2026-10-15 |
 
 ## Where the project stands, said plainly (2026-10-05)
 
