@@ -27,7 +27,7 @@ from pa_sakha_core.db.undone import KEPT, Note, notes
 from pa_sakha_core.debug import revoke
 from pa_sakha_core.documents import BlobStore, delete_document
 from pa_sakha_core.memory.store import forget
-from pa_sakha_core.rights import delete_event
+from pa_sakha_core.rights import delete_event, forget_episode
 
 PREFIX = "erased/"
 
@@ -128,6 +128,8 @@ async def replay_items(
                 again = await forget(session, one.user_id, one.row_id)
             elif one.kind == "event":
                 again = await delete_event(session, one.user_id, one.row_id) is not None
+            elif one.kind == "episode":
+                again = await forget_episode(session, one.user_id, one.row_id)
             elif one.kind == "document":
                 found = await delete_document(session, blobs, one.user_id, one.row_id)
                 again, stored = found is not None, found or []

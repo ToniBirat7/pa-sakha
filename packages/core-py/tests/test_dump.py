@@ -27,8 +27,8 @@ from pa_sakha_core.db.models import Episode, Extraction, Fact, FactVersion, Item
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
     EXTRACT_WORDS,
-    EpisodeContent,
     MAX_FAILED_ATTEMPTS,
+    EpisodeContent,
     Replayable,
     due_for_replay,
     extract_event,

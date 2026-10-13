@@ -1,5 +1,6 @@
 """What a person deleted or withdrew, short of their account, that a restored database has
-not heard of: a fact forgotten, a capture or a document deleted, sharing stopped.
+not heard of: a fact or an episode forgotten, a capture or a document deleted, sharing
+stopped.
 
 A backup taken before holds the row again, so each is written down outside the database, in
 the blob store, as a name and nothing else: the time, the kind, the person's id and the
@@ -23,7 +24,7 @@ PREFIX = "undone/"
 KEPT = timedelta(days=35)
 STAMP = "%Y%m%dT%H%M%S%f"
 
-Kind = Literal["fact", "event", "document", "sharing"]
+Kind = Literal["fact", "event", "document", "sharing", "episode"]
 
 
 @dataclass(frozen=True)
