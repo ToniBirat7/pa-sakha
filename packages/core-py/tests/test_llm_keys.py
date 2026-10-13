@@ -379,11 +379,12 @@ def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
 def test_the_free_registry_is_marked_honestly() -> None:
     for name, endpoint in FREE.endpoints.items():
         assert endpoint.zdr == (endpoint.provider == "groq"), name  # ZDR on since 2026-09-30
-        paid = endpoint.provider == "google_paid"  # A-30: billed, keeps abuse logs 55 days
+        # A-30: billed, keeps abuse logs 55 days; A-82: prepaid, synthetic evals alone
+        paid = endpoint.provider in ("google_paid", "deepseek")
         assert (endpoint.price.input > 0) == paid, name  # every other endpoint is a free tier
-        # Free Gemini trains, and so does NVIDIA's trial catalog; Groq never does; Mistral
-        # stopped when the founder opted out.
-        assert endpoint.trains == (endpoint.provider in ("google", "nvidia")), name
+        # Free Gemini trains, and so do NVIDIA's trial catalog and DeepSeek; Groq never does;
+        # Mistral stopped when the founder opted out.
+        assert endpoint.trains == (endpoint.provider in ("google", "nvidia", "deepseek")), name
 
 
 def test_free_and_paid_gemini_are_told_apart_by_the_chain_that_ran() -> None:

@@ -350,15 +350,32 @@ source = "https://help.mistral.ai/en/articles/347614-can-i-opt-out-of-my-input-o
 # trajectories (23 vs 19 of 24) and dumps (precision 0.76 vs 0.60); on the decider they tied
 # (0.68) and Qwen answers in under a second. Gemini 3.8 Flash returned 503 on 101 of 108
 # requests, so it waits at the end of the chains until it answers.
+# DeepSeek's own API on the founder's prepaid credit (A-82): overflow for synthetic evals alone,
+# the last route of a chain, so a run meets it only when every free route is used up. Its
+# privacy policy (updated 2026-02-10, read 2026-10-14) uses prompts to train its models and
+# stores them in the PRC, so it is marked `trains` and the app never routes to it.
+# https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html
+[endpoints.deepseek_flash]  # priced at peak; off-peak is half
+provider = "deepseek"
+model = "deepseek-flash"
+price = { input = "0.30", cache_read = "0.006", output = "1.20" }
+context_window = 1_000_000
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 3650  # no published limit; treat as indefinite
+checked = 2026-10-14
+source = "https://api-docs.deepseek.com/quick_start/pricing"
+
 [tiers]
 # The app drops every endpoint that trains, so its chains are what is left in order: Groq's
 # qwen, then Groq's gpt-oss, then paid Gemini once its key is set (A-30), then Cerebras (no
 # key: A-30 declined the card trial). Intimate turns keep only the ZDR ones (Groq).
-decider = { chain = ["qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "flash_lite", "flash_31_lite"] }
-fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "flash_31_lite"] }
-agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite"] }
-deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite"] }
-batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss", "flash_31_lite"] }
+decider = { chain = ["qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "flash_lite", "flash_31_lite", "deepseek_flash"] }
+fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "flash_31_lite", "deepseek_flash"] }
+agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
+deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
+batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss", "flash_31_lite", "deepseek_flash"] }
 # Pictures (report 26, A-54). A real picture takes the route that keeps nothing (A-48), which
 # here is Groq's Qwen alone: 2,048 tokens a picture, so under a hundred a day per organization.
 # Flash-Lite, free or paid, reads only the synthetic pages of the evals.
