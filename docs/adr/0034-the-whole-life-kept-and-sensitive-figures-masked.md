@@ -1,6 +1,6 @@
 # 0034. The whole of a life kept: episodes, a listening reply, and sensitive figures masked before a provider sees them
 
-- Status: Proposed (2026-10-13); waits for the founder's answers to Q-58 to Q-65 in [open questions](../plan/open-questions.md)
+- Status: Accepted in part (2026-10-13): episodes (A-72), the masker (A-73) and the listening reply (A-74) are accepted as written below; the sign-up statement waits for Q-61, and Q-58, Q-62 and Q-65 are open ([open questions](../plan/open-questions.md))
 - Date: 2026-10-13
 - Deciders: founder
 - Refines, if accepted: [0006](0006-memory-architecture.md), [0009](0009-security-privacy-baseline.md), [0011](0011-user-safety-and-compliance.md), [0024](0024-life-model-and-goal-hierarchy.md), [0029](0029-context-sources-and-coverage-map.md), [0033](0033-reading-the-persons-own-past-captures.md)
@@ -25,7 +25,7 @@ What is true today:
 2. The smaller design below: one new kind of memory, a masker under the model runtime, a listening reply, a plain statement with named switches.
 3. No change: the vision already covers the direction, and the brain gate is not passed.
 
-## Decision (proposed)
+## Decision
 
 Option 2.
 
@@ -65,7 +65,7 @@ Option 2.
 ### What does not change
 
 - Copy never says therapy, counselling, treatment, "zero-knowledge" or "digital clone", unless the founder answers Q-58 otherwise.
-- `past_captures` does not return a health or money capture (A-70), unless the founder answers Q-60 otherwise.
+- `past_captures` does not return a health or money capture (A-70), and the founder kept that on 2026-10-13 (A-73).
 - Device sources follow the ladder of ADR 0029 and stay after the brain gate, unless the founder answers Q-62 otherwise; never screen contents, Accessibility harvesting or SMS (ADR 0012).
 - One writer to `main` and one spender of the provider quota (A-50).
 
@@ -85,4 +85,4 @@ Each part on its own branch, merged after its own reading.
 - Memory grows faster: a year of one persona has more episodes than lasting facts, so the sealed index and the pages are measured at that size before episodes ship.
 - "What Sakha knows" shows episodes and lets the person correct or delete them.
 - The extraction prompt changes for every dump, so every extraction baseline is written again.
-- The masker makes some answers worse (a model reasoning about a figure it cannot see); the eval says how much, and a person can turn masking of their own figures off only if the founder decides that (Q-60).
+- The masker makes some answers worse (a model reasoning about a figure it cannot see); the eval says how much, and a person cannot turn masking of their own figures off in v1.

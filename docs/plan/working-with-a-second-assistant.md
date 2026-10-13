@@ -63,7 +63,7 @@ To stop a stuck run, stop that one process by its id: stopping every process nam
 ## Working in parallel (from 2026-10-13)
 
 The founder wants Codex to carry a real share of the building, on tasks the writer writes ([third brief](../product/brief-2026-10-13.md)).
-The rules above do not change (whether Codex may commit to `main` by itself is Q-64).
+The rules above do not change: the founder chose branches that the writer merges (A-75).
 What changes is the habit: every step of the plan is cut into a part that needs no model, which goes to Codex with a written task, and a part that needs a model, a migration or a prompt, which stays with the writer.
 The founder pastes a task into a new Codex session; Codex leaves a branch; the writer reproduces, gates and cherry-picks.
 

@@ -13,12 +13,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 5. External facts checked today: New York's companion law in force since 2025-11-05 and California's SB 243 since 2026-01-01 with a private right of action ([Morrison Foerster](https://www.mofo.com/resources/insights/251120-new-york-and-california-enact-landmark-ai), law-firm summary); Jev's price and its 70 to 500 ms unchanged and still no retention terms or independent evaluation found; no study found that measures what masking figures costs in answer quality, so that is ours to measure.
 6. The eleventh replan cuts each step into a part for Codex (no model) and a part for the writer (model, migration, prompt). Two Codex tasks are written out in full in [working with a second assistant](working-with-a-second-assistant.md): C1 the masker with its tests, C2 a read-only list of where extraction assumes its four kinds.
 
+7. The founder answered four of the eight through the question card: episodes in the person's own words with no scores or profile table (A-72), masking with no clinical labels and A-70 kept (A-73), a listening reply before the advisory board, listening only (A-74), and Codex on branches that the writer merges (A-75). ADR 0034 is accepted in part; Q-58 (the word in copy), Q-61 (consent), Q-62 (device sources) and Q-65 (order) are open, and until they are answered the copy ban, the brain-gate order and today's sign-up stand.
+
 ### Where to resume
 
 - Read the six logs in the scratchpad (`fixes-trial.log`, `rom-trial.log`, `pc-trial.log`, `pc-memory.log`, `fullctx.log`, `memory-main.log`); each ends with "exit N". Merge a branch only after the full gate and only if no case attributable to it is worse; `try/past-captures` rebases if `try/retrieval-fixes` merges first. If the machine restarted again, the logs are gone: relaunch.
-- The founder's, first: Q-58 to Q-65 (ADR 0034), then the billed key (Day 16 item 30), then the older list (176 S7 labels, the NVIDIA letter by 2026-11-01, the Windows hour, a phone run, the Telegram bot token, an AWS account).
-- Codex: paste task C1, then C2, each into a new session. The writer reproduces `codex/masker` (its four commands, then the gate) before any cherry-pick, and wires it (step U4) only after Q-60.
-- After Q-59: the episode's migration and extraction change on a `try/` branch, with new dumps cases written first.
+- The founder's, first: Q-58, Q-61, Q-62 and Q-65 (ADR 0034), then the billed key (Day 16 item 30), then the older list (176 S7 labels, the NVIDIA letter by 2026-11-01, the Windows hour, a phone run, the Telegram bot token, an AWS account).
+- Codex: paste task C1, then C2, each into a new session. The writer reproduces `codex/masker` (its four commands, then the gate) before any cherry-pick, and then wires it (step U4, A-73).
+- Next for the writer (A-72): the episode's migration and extraction change on a `try/` branch, with new dumps cases written first.
 
 ## 2026-10-12 - Day 16: the first S7 reading, a void memory reading, and fixes that wait for a trial
 
