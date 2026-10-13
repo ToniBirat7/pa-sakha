@@ -744,3 +744,57 @@ async def test_a_fact_replaced_by_a_later_dump_ends_on_the_day_that_dump_was_sai
         rows = {f.status: f for f in await session.scalars(select(Fact))}
     assert set(rows) == {"active", "superseded"}
     assert rows["superseded"].valid_to == march
+
+
+DAY = "Went to Bandipur with Sita didi yesterday, felt really happy. Need to buy eggs. So tired."
+
+
+def _episodes(entries: list[dict[str, Any]], text: str = DAY, **more: Any) -> Any:
+    out = DumpExtraction.model_validate({"episodes": entries, **more})
+    return sort_output(out, text, ZoneInfo(KTM), said_on=datetime(2026, 10, 13).date())
+
+
+def test_an_episode_keeps_the_day_people_places_and_feeling_the_dump_gives() -> None:
+    kept = _episodes([
+        {"quote": "Went to Bandipur with Sita didi yesterday, felt really happy.",
+         "day": "2026-10-12", "people": ["Sita didi", "Hari"], "places": ["Bandipur", "Pokhara"],
+         "feeling": "really happy"},
+        {"quote": "So tired.", "feeling": "exhausted and low"},
+    ])  # fmt: skip
+    first, second = kept.episodes
+    assert (first.day.isoformat(), first.people, first.places) == (
+        "2026-10-12", ("Sita didi",), ("Bandipur",),
+    )  # fmt: skip
+    assert (first.feeling, first.sensitivity) == ("really happy", "low")
+    # No day said is the day it was said; a feeling the person did not word is not kept.
+    assert (second.day.isoformat(), second.feeling) == ("2026-10-13", None)
+    assert kept.dropped == 0
+
+
+def test_an_episode_is_never_a_plan_an_invention_or_a_second_kind() -> None:
+    kept = _episodes(
+        [{"quote": "Went to Bandipur with Sita didi", "day": "2026-10-20"},  # still ahead
+         {"quote": "Met the mayor"},  # not in the dump
+         {"quote": "Need to buy eggs."}],  # already a task
+        tasks=[{"title": "Buy eggs", "quote": "Need to buy eggs."}],
+    )  # fmt: skip
+    assert (kept.episodes, kept.dropped) == ([], 2)
+    assert [d.content.title for d in kept.items] == ["Buy eggs"]
+
+
+def test_an_episode_never_comes_from_someone_elses_message() -> None:
+    text = 'Need to buy eggs. My cousin wrote: "We reached Goa yesterday, it is wonderful."'
+    kept = _episodes([{"quote": "We reached Goa yesterday", "places": ["Goa"]}], text)
+    assert (kept.episodes, kept.dropped) == ([], 1)
+
+
+def test_an_episode_about_health_or_money_is_highly_sensitive_whatever_the_model_says() -> None:
+    text = "Checked my blood pressure this morning, it was 150 over 95. Watched Loot."
+    kept = _episodes([{"quote": "Checked my blood pressure this morning", "sensitivity": "low"},
+                      {"quote": "Watched Loot."}], text)  # fmt: skip
+    assert [e.sensitivity for e in kept.episodes] == ["high", "low"]
+
+
+def test_the_prompt_asks_for_episodes_and_no_longer_discards_a_feeling() -> None:
+    assert "episode" in INSTRUCTIONS
+    assert "is nothing" not in INSTRUCTIONS

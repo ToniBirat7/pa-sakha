@@ -110,6 +110,21 @@ The gate runs it as the `followups` suite.
 .venv/bin/python -m pa_sakha_evals.membench dumps --followups --system model
 ```
 
+### Episodes v1
+
+32 more dumps in their own snapshot (`--episodes`, ADR 0034, A-72): 24 tell two or three things that happened or were felt (an outing with someone, an argument at work, a chore done, tiredness, a blood pressure reading, a film watched), most with one thing still to do, and 8 carry a message someone else wrote about their own day.
+A stored episode is matched to a gold one by quote.
+It is wrong when it says something the dump does not: another day, a feeling the person did not word for it, a name from another sentence, a health reading not kept highly sensitive, or words that are a task still to do.
+It is right when it also has every person, place and feeling the dump gives; one that lacks some is incomplete, which costs recall only.
+Nothing in the forwarded message may become an episode, and the app's own check drops it before the scorer sees it.
+A weekday said for the past ("on Monday we went") is not covered yet.
+The gate does not run this track until its first model reading sets a bar.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.membench dumps --episodes --system oracle   # 68 of 68 episodes
+.venv/bin/python -m pa_sakha_evals.membench dumps --episodes --system model --misses
+```
+
 ### Chat read into memory v0 (C2, #122)
 
 12 chat messages, 4 per style, each put through one real turn and then the sorting of that message, as the app does after a turn (A-41).
