@@ -57,9 +57,11 @@ from pa_sakha_core.dump.extract import (
 )
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
+from pa_sakha_core.llm.masked import restored_so_far
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.pages import MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
@@ -1067,6 +1069,11 @@ async def _turn(
         )
         # What the model stores through its tools in this turn is marked as written under
         # these instructions and this registry (ADR 0030).
+        vault = Vault()  # the turn's masked figures: text shown early reads them back
+
+        def while_written(written: str) -> str:
+            return shown_text(restored_so_far(vault, written))
+
         async with asyncio.timeout(TURN_DEADLINE.total_seconds()):
             also = words_around(tools)
             with answering(turn_id), written_by(runtime.registry.version, INSTRUCTIONS, *also):
@@ -1079,7 +1086,8 @@ async def _turn(
                     also=also,
                     # Crisis turns are never kept for debugging, even when the user shares (#70).
                     capture=False if in_crisis else (lambda reply: reply.risk != "crisis"),
-                    on_events=Shown(say, shown_text).handler if say else None,
+                    on_events=Shown(say, while_written).handler if say else None,
+                    vault=vault,
                 )
     except TimeoutError:  # slower than any turn should be: held, and answered when it can be
         return await answer(UNAVAILABLE["busy"], held=True, retry=True)

@@ -269,7 +269,8 @@ async def test_money_owed_to_the_user_is_not_planned_as_their_own_payment(
         _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
     )
     listed = planner.prompts[0].split("Open items:\n")[1].split("\n\nCalendar")[0]
-    assert "owed to the user: 450 dollars for the logo" in listed
+    # The amount goes to the model as a handle (ADR 0034) and comes back in the plan.
+    assert "owed to the user: [m1 money] for the logo" in listed
     assert "promise the user made: Send Ram the photos" in listed
     ((_, plan),) = await _rituals(sessions, keyring, user)
     assert [p.title for p in plan.priorities] == [
