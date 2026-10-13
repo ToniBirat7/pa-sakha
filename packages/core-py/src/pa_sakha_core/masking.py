@@ -80,7 +80,8 @@ _GLUCOSE_UNIT = re.compile(
 )
 _FILLERS = r"(?:(?:is|was|cha|chha|xa|hai|थियो|छ|है)\s+){0,2}"
 _GLUCOSE_LABEL = re.compile(
-    rf"(?i)(?<![\w\d])(?:glucose|sugar|सुगर)(?![\w\d])\s*[:=-]?\s*{_FILLERS}"
+    rf"(?i)(?<![\w\d])(?:glucose|sugar|सुगर)(?![\w\d])\s*[:=-]?\s*"
+    rf"(?:(?:fasting|random|khali pet|खाली पेट)\s+)?{_FILLERS}"
     rf"(?P<reading>{_DECIMAL})(?![\w\d])"
 )
 _GLUCOSE_UNIT_LABEL = re.compile(
@@ -136,7 +137,7 @@ _MONEY_CONTEXT = re.compile(
     rf"(?i)(?<![\w\d])(?:salary|talab|tankha|income|kamai|loan|rin|karja|debt|"
     rf"emi|kista|bachat|savings|balance|rent|bhada|kiraya|fee|bill|तलब|तनखा|"
     rf"ऋण|कर्जा|बचत|भाडा|किराया)(?![\w\d])(?:\s+[\w]+){{0,3}}?\s+"
-    rf"(?P<amount>{_DECIMAL})(?![\w\d])"
+    rf"(?P<amount>{_AMOUNT})(?![\w\d])"
 )
 _ACCOUNT_MONEY = re.compile(
     rf"(?i)(?<![\w\d])account(?![\w\d])\s+(?:ma|मा)\s+"
@@ -286,7 +287,9 @@ class Vault:
             value = match.group("amount")
             following = text[match.end("amount") :]
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
-            if not _is_year(value) and digit_count >= 3 and not following.startswith("%"):
+            scaled = not value[-1].isdigit()  # "5 lakh", "85k"
+            enough = digit_count >= 3 or scaled
+            if not _is_year(value) and enough and not following.startswith("%"):
                 add("money", *match.span("amount"), value)
         for match in _ACCOUNT_MONEY.finditer(text):
             value = match.group("amount")

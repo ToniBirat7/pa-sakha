@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    deepseek_api_keys: Annotated[list[SecretStr], NoDecode] = []
     typesafe_api_key: SecretStr | None = None
     # Comma-separated key lists, used in turn (llm/keys.py); the single Gemini key joins its list.
     gemini_api_keys: Annotated[list[SecretStr], NoDecode] = []
@@ -119,6 +120,7 @@ class Settings(BaseSettings):
         "nvidia_api_keys",
         "gemini_paid_api_keys",
         "eval_groq_api_keys",
+        "deepseek_api_keys",
         mode="before",
     )
     @classmethod
