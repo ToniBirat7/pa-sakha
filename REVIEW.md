@@ -8,7 +8,7 @@ worktree setup instructions.
 `.venv/bin/python -m pytest -q packages/core-py/tests/test_masking.py`
 
 ```text
-265 passed in 0.21s
+223 passed in 0.57s
 ```
 
 `.venv/bin/python -m ruff check packages/core-py/src/pa_sakha_core/masking.py packages/core-py/tests/test_masking.py`
@@ -31,19 +31,24 @@ All checks passed!
 
 ## Timing
 
-Median mask time was 2.378 ms for a 4,000-character prompt over 200 runs.
-Each sample used a new `Vault` and `time.perf_counter`.
+Median mask time was 3.457 ms for a 4,000-character prompt over 200 runs.
+It is under the 5 ms target.
+Each run used a new `Vault` and `time.perf_counter`.
 
 ## Known misses
 
-- Figures written as words are not recognized, for example "one hundred twenty rupees".
-- Amounts without a listed currency marker are not masked, for example "I paid 500".
-- Phone formats outside the listed Nepal mobile, Nepal landline, and +91 forms can be missed,
-  for example an unprefixed Indian mobile number.
-- Account, citizenship, passport, and Nepal tax numbers need their supported nearby label;
-  a bare `123456789` is left alone to protect dates and counts.
-- Health readings need the supported label or unit, except plausible standalone blood pressure;
-  for example "my fasting level was 120" is not recognized.
-- Labels and number words beyond the implemented English, romanised Nepali, Hindi, and
-  Devanagari spellings are not recognized, for example a Bengali currency label.
-- Currency symbols and words not in the accepted list are missed, for example `€50`.
+- Amounts spelled entirely as words are not recognized, for example "five hundred rupees".
+- An amount with neither a recognized currency nor a nearby money label is left alone, for
+  example "I paid 500".
+- Indian mobile numbers without the `+91` prefix and outside Nepal's `98` and `97` prefixes are
+  not masked, for example "9123456789".
+- Nepal landlines outside the configured zero-prefixed area code and hyphen form can be missed,
+  for example "01 4412345".
+- Unlabelled health figures without a supported unit are left alone, for example "my level was
+  110".
+- Blood pressure separators beyond slash, over, upon, by, bai, and बाई are not recognized,
+  for example "150 on 95".
+- Money context labels allow up to three short intervening words, so a longer phrase can miss,
+  for example "salary for the last two months 85000".
+- Spellings and languages outside the implemented set are not recognized, for example a Bengali
+  currency label or `€50`.
