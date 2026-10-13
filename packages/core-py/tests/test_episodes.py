@@ -1,0 +1,107 @@
+"""Reading back what was kept from the person's days (ADR 0034): only what may be shown."""
+
+from datetime import date
+from uuid import UUID, uuid7
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import append_event
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Episode
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import EpisodeContent
+from pa_sakha_core.episodes import SHOWN, past_days
+from pa_sakha_core.memory.store import Sealer
+
+Sessions = async_sessionmaker[AsyncSession]
+KTM = "Asia/Kathmandu"
+
+
+async def _kept(
+    sessions: Sessions, keyring: Keyring, user: UUID, days: list[tuple[str, EpisodeContent]]
+) -> None:
+    async with user_session(sessions, user) as session:
+        event = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text="what I said"
+        )
+        sealer = Sealer(session, keyring, user)
+        for day, kept in days:
+            row = uuid7()
+            session.add(
+                Episode(
+                    id=row,
+                    user_id=user,
+                    source_event_id=event,
+                    day=date.fromisoformat(day),
+                    content=await sealer.seal("episodes", row, kept),
+                )
+            )
+
+
+async def test_a_span_of_days_comes_back_oldest_first_with_who_where_and_what_was_felt(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, other = await create_account(sessions, keyring), await create_account(sessions, keyring)
+    momo = EpisodeContent(
+        quote="Had momo with Sita didi in Patan", people=["Sita didi"], places=["Patan"],
+        feeling="really happy",
+    )  # fmt: skip
+    await _kept(
+        sessions, keyring, user,
+        [
+            ("2026-10-09", EpisodeContent(quote="Walked to Swayambhu alone")),
+            ("2026-10-03", momo),
+            ("2026-09-01", EpisodeContent(quote="Long day at the office")),
+        ],
+    )  # fmt: skip
+    await _kept(sessions, keyring, other, [("2026-10-05", EpisodeContent(quote="Not theirs"))])
+    since, until = date(2026, 10, 1), date(2026, 10, 31)
+    async with user_session(sessions, user) as db:
+        found = await past_days(db, keyring, user, since, until)
+        named = await past_days(db, keyring, user, since, until, "sita swayambhu didi")
+        none = await past_days(db, keyring, user, since, until, "janakpur")
+        backwards = await past_days(db, keyring, user, until, since)
+    assert [d.quote for d in found.shown] == [momo.quote, "Walked to Swayambhu alone"]
+    assert found.matched == 2 and (none.shown, none.matched) == ([], 0)
+    assert [d.day for d in named.shown] == [date(2026, 10, 3), date(2026, 10, 9)]
+    assert backwards.matched == 0
+    (tool,) = [t for t in user_tools(sessions, keyring, user, KTM) if t.name == "past_days"]
+    said = await tool.run(tool.args(since=since, until=until, words="didi"))
+    assert said.splitlines()[1:] == [
+        "2026-10-03: Had momo with Sita didi in Patan; with Sita didi; at Patan; felt: really happy"
+    ]
+    nothing = await tool.run(tool.args(since=since, until=until, words="janakpur"))
+    assert nothing == "Nothing kept from those days matches."
+
+
+async def test_health_money_and_a_crisis_never_come_back(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _kept(
+        sessions, keyring, user,
+        [
+            ("2026-10-02", EpisodeContent(quote="Saw the doctor", sensitivity="high")),
+            # Kept before a pattern knew it: the words are read again.
+            ("2026-10-03", EpisodeContent(quote="My BP was 150/95 at the clinic")),
+            ("2026-10-04", EpisodeContent(quote="Rough day", feeling="I want to end my life")),
+            ("2026-10-05", EpisodeContent(quote="Tea with Hari")),
+        ],
+    )  # fmt: skip
+    async with user_session(sessions, user) as db:
+        found = await past_days(db, keyring, user, date(2026, 10, 1), date(2026, 10, 31))
+    assert [d.quote for d in found.shown] == ["Tea with Hari"] and found.matched == 1
+
+
+async def test_a_long_span_is_cut_to_a_year_and_the_newest_are_shown(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    days = [(f"2026-09-{n:02d}", EpisodeContent(quote=f"Day {n}")) for n in range(1, SHOWN + 6)]
+    await _kept(sessions, keyring, user, [("2024-01-01", EpisodeContent(quote="Old")), *days])
+    async with user_session(sessions, user) as db:
+        found = await past_days(db, keyring, user, date(2020, 1, 1), date(2026, 10, 1))
+    assert found.matched == SHOWN + 5 and len(found.shown) == SHOWN
+    assert found.shown[0].quote == "Day 6" and found.shown[-1].quote == f"Day {SHOWN + 5}"
