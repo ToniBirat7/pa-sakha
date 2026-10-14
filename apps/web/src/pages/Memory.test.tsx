@@ -151,6 +151,71 @@ describe('Memory episodes', () => {
     })
     expect(section.textContent).toContain('Feeling: Relieved')
     expect(section.textContent).toContain('I met Sita.')
+    expect(section.querySelector('input[type="date"]')).toBeNull()
+  })
+
+  it('keeps a rejected correction open with its draft and shows the error', async () => {
+    days = [episode('correct', '2026-10-12', 'I met Sita.')]
+    let rejectCorrection: (reason: Error) => void = () => {}
+    apiMocks.PATCH.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectCorrection = reject
+        }),
+    )
+    const section = await render()
+    await act(async () => {
+      section.querySelector<HTMLButtonElement>('button[aria-label^="Correct the day of"]')?.click()
+    })
+    const feeling = [...section.querySelectorAll('label')]
+      .find((label) => label.textContent?.includes('Feeling'))
+      ?.querySelector('input') as HTMLInputElement
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setValue?.call(feeling, 'Relieved')
+      feeling.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    await act(async () => {
+      ;[...section.querySelectorAll('button')].find((button) => button.textContent === 'Save')?.click()
+    })
+    expect(section.querySelector('input[type="date"]')).not.toBeNull()
+    expect(feeling.value).toBe('Relieved')
+
+    await act(async () => rejectCorrection(new Error('Correction rejected')))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Correction rejected')
+    expect(section.querySelector('input[type="date"]')).not.toBeNull()
+    expect(feeling.value).toBe('Relieved')
+  })
+
+  it('limits the correction day to today in the local calendar', async () => {
+    days = [episode('correct', '2026-10-12', 'I met Sita.')]
+    const section = await render()
+    await act(async () => {
+      section.querySelector<HTMLButtonElement>('button[aria-label^="Correct the day of"]')?.click()
+    })
+    const today = new Date()
+    const expected = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    expect(section.querySelector('input[type="date"]')?.getAttribute('max')).toBe(expected)
+  })
+
+  it('names actions with the day and the start of each quote', async () => {
+    days = [
+      episode('patan', '2026-10-12', 'Went to Patan with Sita and her family.'),
+      episode('market', '2026-10-12', 'Bought rice at the market with Mira.'),
+    ]
+    const section = await render()
+    const correct = [...section.querySelectorAll('button[aria-label^="Correct the day of"]')]
+    const remove = [...section.querySelectorAll('button[aria-label^="Delete the day of"]')]
+
+    expect(correct.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Correct the day of Oct 12, 2026: Went to Patan with Sita',
+      'Correct the day of Oct 12, 2026: Bought rice at the market',
+    ])
+    expect(remove.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Delete the day of Oct 12, 2026: Went to Patan with Sita',
+      'Delete the day of Oct 12, 2026: Bought rice at the market',
+    ])
   })
 
   it('shows a plain empty state', async () => {

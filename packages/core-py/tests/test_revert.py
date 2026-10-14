@@ -138,3 +138,40 @@ async def test_revert_counts_and_removes_only_uncorrected_episodes_by_the_writer
     async with user_session(sessions, user) as db:
         assert set(await db.scalars(select(Episode.id))) == set(ids[1:])
     assert await revert(sessions, keyring, user, writer) == Reverted(0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [EpisodeChange(), EpisodeChange(day=date(2026, 10, 1), people=[], places=[], feeling=None)],
+)
+async def test_a_correction_that_changes_nothing_keeps_the_writer_stamp(
+    sessions: Sessions, keyring: Keyring, change: EpisodeChange
+) -> None:
+    user = await create_account(sessions, keyring)
+    episode_id = uuid7()
+    async with user_session(sessions, user) as db:
+        event = await append_event(
+            db, keyring, user, source="app", trust="user_direct", text="A day."
+        )
+        db.add(
+            Episode(
+                id=episode_id,
+                user_id=user,
+                source_event_id=event,
+                day=date(2026, 10, 1),
+                content=await Sealer(db, keyring, user).seal(
+                    "episodes", episode_id, EpisodeContent(quote="A day.")
+                ),
+                registry_version=7,
+                prompt=prompt_hash(BAD),
+            )
+        )
+    async with user_session(sessions, user) as db:
+        await correct_episode(db, keyring, user, episode_id, change)
+        corrected = await db.get_one(Episode, episode_id)
+        assert (corrected.registry_version, corrected.prompt) == (7, prompt_hash(BAD))
+
+    writer = Writer(registry_version=7, prompt=prompt_hash(BAD))
+    assert await revert(sessions, keyring, user, writer) == Reverted(0, 0, 0, 1)
+    async with user_session(sessions, user) as db:
+        assert await db.get(Episode, episode_id) is None
