@@ -8,6 +8,7 @@ The rule it rests on is A-50 in [open questions](open-questions.md): one assista
 
 1. One writer to `main` at a time.
    While the first assistant is working it is the writer; the second does not commit to `main`, push, or touch the first assistant's worktrees under `/tmp/claude-1000/`.
+   It does not edit files in the working tree of `main` either, committed or not (A-83): on 2026-10-14 uncommitted edits there had to be lifted out as a patch before the writer could work.
 2. One spender of the free provider quota at a time.
    The free keys carry about one eval run an hour and reset at about 12:45 Nepal time, so a second assistant calling a model voids the first one's reading.
    The second assistant runs nothing that calls a provider: no eval with `--system model` or `--run model`, no `gate`, no `llm.smoke`.
@@ -152,6 +153,95 @@ of the four commands, (2) the median time to mask a 4,000-character prompt, meas
 time.perf_counter over 200 runs, (3) an honest list of what the patterns miss (figures written
 as words, amounts with no currency, anything else you found), each with an example. Do not
 paper over a miss by widening a pattern until the never list breaks.
+```
+
+### Task C1b: the masker, second pass (2026-10-13)
+
+The first hand-back (`codex/masker` at 9b4e411) was reproduced: its four commands pass as its REVIEW.md says.
+It is not picked, because inputs the task did not list break it; every row below was run against that commit.
+Paste this into the same Codex session, or a new one in the same worktree.
+
+```text
+You are the second assistant on pa-sakha, continuing branch codex/masker in the worktree
+~/.cache/pa-sakha/codex-wt/masker. Same rules as before: no main, no push, no .env, no model, no
+new dependency, wire it into nothing. Files: packages/core-py/src/pa_sakha_core/masking.py,
+packages/core-py/tests/test_masking.py, REVIEW.md.
+
+The writer ran your commit 9b4e411 against inputs your tests do not have. Add every row below
+as a test first, see it fail, then fix the module. Do not widen a pattern to pass one row if it
+breaks another.
+
+A. Text is lost (unmask(mask(t)) != t). These are the serious ones.
+  1. "My sugar was high yesterday, I walked and then it was 110 mg/dL" comes back as
+     "My sugar 110 mg/dL": the branch that looks for a unit later in the text replaces the whole
+     stretch. A handle must replace exactly the characters it holds, always. Remove the
+     look-ahead; a number with mg/dL or mmol/L is glucose on its own.
+  2. "my m1 mac cost Rs 500" comes back as "my Rs 500 mac cost Rs 500", and
+     "flat is 50 m2 and rent NPR 20,000 plus Rs 500" loses "m2". A Vault must never give out a
+     handle number that any text it has masked already contains as a literal "m<number>",
+     "[m<number>...]" or "(m<number>)": collect those numbers on every mask call and skip them.
+  3. "glucose [m2 glucose] 5 mmol/L" in a new Vault comes back without the bracket text. Text
+     that already looks like a handle is literal text: left as it is, its number never given
+     out.
+  Add a property test: for 2,000 strings built by joining random pieces from every test row
+  (masked kinds, never-list rows, literal handle look-alikes, Devanagari), with a fixed seed,
+  unmask(mask(t)) == t and mask(mask(t)) == mask(t).
+
+B. Masked when it must not be (the never list: dates, years, counts, plain words).
+  4. "Fiscal year 2082/083 tax" becomes "2[m1 blood pressure]": a figure never starts or ends
+     inside a longer run of digits.
+  5. "Scored 85/100 in maths": an unlabelled pair is blood pressure only when the first number
+     is larger than the second and both are in range. "12/10", "27/06/2082", "3/4" stay.
+  6. "passport 2026-10-13 renew" and "citizenship 2082 issued": a date or a bare year after the
+     word is not the number. A citizenship number has at least 5 digits in all; a passport
+     number is one token of letters and digits with at least 6 digits.
+  7. "Buy sugar 2 kg and rice", "sugar 3 times a day": next to sugar or glucose with no unit,
+     only a value from 40 to 600 (mg/dL) or a decimal from 2.0 to 33.0 (mmol/L) is a reading,
+     and never when kg, g, packet, times, tsp, spoon, चम्चा or किलो follows it.
+  8. "Japan 123456789 trip": every label word matches as a whole word (pan, vat, bp, khata, a/c,
+     account, sugar and the rest), in either case.
+  9. "ticket 12 rsvp": a currency word after an amount ends at a word boundary.
+
+C. Characters outside the figure are swallowed (the round trip passes, the model reads junk).
+ 10. "Rs 500 kinnu parne" becomes "[m1 money]innu parne": k, lakh, lac, crore and the Devanagari
+     words count only as whole words.
+ 11. "NPR 20,000 plus", "Rs. 1,50,000 and": the handle ends at the last character of the
+     figure; no trailing space, full stop or hyphen is inside it.
+ 12. "Call 9812345678. Then 9812345678 again" gives two handles for one number: same cause; the
+     same number with or without a trailing full stop is one handle.
+ 13. "5000 रुपैयाँ तिरेँ" becomes "[m1 money]पैयाँ": see D.14.
+
+D. Missed, and common in how people here write.
+ 14. Currency as a word, before or after, in any case: rupees, rupee, rupiya, rupaiya, rupaye,
+     rupay, रुपैयाँ, रुपैया, रुपये, रुपए, rs, dollars. "Paid 5000 rupees to Hari",
+     "2000 rupiya dina baki", "5000 रुपैयाँ तिरेँ", "1.5 lakh rupees" are each one money figure,
+     the currency word inside the handle.
+ 15. "BP 150 over 95", "pressure 150 upon 95", "प्रेसर १५० बाई ९५": next to a blood pressure
+     word, two numbers joined by over, upon, by, bai or बाई are one reading.
+ 16. "weight 65kg", "weight is 65 kg", "65 kg weight", "taul 65 kg", "तौल ६५ केजी",
+     "wajan 65 kg": the unit with or without a space, up to two short words between the label
+     and the number (is, was, cha, chha, xa, hai, थियो, छ, है), the label before or after.
+     The same for heart rate, temperature and glucose.
+ 17. An amount with a money word and no currency: a number of at least three digits within
+     three words after salary, talab, tankha, income, kamai, loan, rin, karja, debt, emi, kista,
+     bachat, savings, balance, rent, bhada, kiraya, fee, bill, तलब, तनखा, ऋण, कर्जा, बचत, भाडा,
+     किराया. "salary 85000 this month", "talab 85,000 aayo", "account ma 15000 halne" (money,
+     not an account number). A bare year (1900 to 2100, which covers Bikram Sambat) stays.
+
+E. The tests.
+ 18. Remove the loop that repeats every row five times with " entry N" added: 51 rows were
+     counted as 255. One test per distinct row.
+ 19. The never list needs at least 40 distinct rows: every item of the task's never list in
+     English, romanised Nepali, Devanagari and Hindi, plus "OTP 482913", "pin 4821",
+     "Asoj 27, 2082-06-27, 27/06/2082", "room 204", "bus 9812", "page 145/300", "3/4 cup",
+     "24/7", "ward 12/3" (an address), "class 11/12", a UUID, "v2.14.3", "45%", "7 pm".
+ 20. One test that each masked row's handle holds exactly the figure: held() value has no
+     leading or trailing space or punctuation, and the masked text differs from the original
+     only inside the figure.
+
+Prove it with the same four commands, and rewrite REVIEW.md: the outputs, the median time
+(still under 5 ms for 4,000 characters; say so if it is not), and the list of what is still
+missed after this pass, each with an example. Commit on codex/masker; do not amend 9b4e411.
 ```
 
 ### Task C2: where extraction assumes its kinds (step U3, read-only)

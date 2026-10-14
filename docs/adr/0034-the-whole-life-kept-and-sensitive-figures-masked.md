@@ -1,6 +1,6 @@
 # 0034. The whole of a life kept: episodes, a listening reply, and sensitive figures masked before a provider sees them
 
-- Status: Accepted in part (2026-10-13): episodes (A-72), the masker (A-73) and the listening reply (A-74) are accepted as written below; the sign-up statement waits for Q-61, and Q-58, Q-62 and Q-65 are open ([open questions](../plan/open-questions.md))
+- Status: Accepted (2026-10-14): episodes (A-72), the masker (A-73) and the listening reply (A-74) on 2026-10-13; the sign-up statement with named switches (A-78), the copy ban kept (A-77), device sources after the brain gate (A-79) and the order of work (A-80) on 2026-10-14 ([decisions](../plan/open-questions.md))
 - Date: 2026-10-13
 - Deciders: founder
 - Refines, if accepted: [0006](0006-memory-architecture.md), [0009](0009-security-privacy-baseline.md), [0011](0011-user-safety-and-compliance.md), [0024](0024-life-model-and-goal-hierarchy.md), [0029](0029-context-sources-and-coverage-map.md), [0033](0033-reading-the-persons-own-past-captures.md)
@@ -64,9 +64,9 @@ Option 2.
 
 ### What does not change
 
-- Copy never says therapy, counselling, treatment, "zero-knowledge" or "digital clone", unless the founder answers Q-58 otherwise.
+- Copy never says therapy, counselling, treatment, "zero-knowledge" or "digital clone"; the founder kept the ban for copy and allowed the phrase in internal documents (A-77).
 - `past_captures` does not return a health or money capture (A-70), and the founder kept that on 2026-10-13 (A-73).
-- Device sources follow the ladder of ADR 0029 and stay after the brain gate, unless the founder answers Q-62 otherwise; never screen contents, Accessibility harvesting or SMS (ADR 0012).
+- Device sources follow the ladder of ADR 0029 and stay after the brain gate (A-79); never screen contents, Accessibility harvesting or SMS (ADR 0012).
 - One writer to `main` and one spender of the provider quota (A-50).
 
 ## How it is held (ADR 0027)
