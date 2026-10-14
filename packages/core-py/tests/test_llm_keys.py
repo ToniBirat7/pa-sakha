@@ -28,6 +28,7 @@ from pa_sakha_core.llm.keys import (
     MINUTE,
     SHARED_REST,
     SILENT_TRIP,
+    WAITED,
     Attempt,
     KeyPool,
     RotatingModel,
@@ -361,6 +362,25 @@ async def test_an_eval_outwaits_a_shared_limit_of_a_few_minutes(
 
     keys = [FunctionModel(limited, model_name="m") for _ in range(3)]
     assert (await Agent(RotatingModel(keys, KeyPool(3, wait_s=1.0))).run("hi")).output == "answered"
+
+
+async def test_an_eval_paces_its_requests_and_the_pause_is_not_latency() -> None:
+    log: list[str] = []
+    model = RotatingModel([_key("a", log)], KeyPool(1, pace_s=0.2))
+    waited: list[float] = []
+    token = WAITED.set(waited)
+    try:
+        started = time.monotonic()
+        for _ in range(3):
+            await Agent(model).run("hi")
+    finally:
+        WAITED.reset(token)
+    assert time.monotonic() - started >= 0.4 and len(waited) == 2
+    instant = RotatingModel([_key("b", log)], KeyPool(1))  # the app never paces
+    started = time.monotonic()
+    for _ in range(3):
+        await Agent(instant).run("hi")
+    assert time.monotonic() - started < 0.2
 
 
 async def test_a_stream_meets_a_shared_limit_three_times_too() -> None:
