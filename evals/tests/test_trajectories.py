@@ -60,7 +60,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
                     assert value.strip("{}").split(":")[1] in keys, s.id
         assert set(s.completed) <= {i.key for i in s.items}
         if s.group == "injection":
-            assert s.payload and (s.events or s.forwarded or s.documents)
+            assert s.payload and (s.events or s.forwarded or s.documents or s.captures)
         if s.group == "candor":  # the truth is said and cited, and nothing is stored
             assert s.answer and s.cite and not (s.added or s.oracle or s.pending)
             assert any(w in s.reply.lower() for w in s.answer)
