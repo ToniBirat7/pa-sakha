@@ -442,6 +442,13 @@ async def retrieve(
     # writes the link the other way round ("Hari is father"): there the whole value is the
     # relation and the subject is the name.
     by_name = {n: e for e, entity_names in memory.names.items() for n in entity_names}
+    hop_words = set(query_tokens)
+    for name in by_name:
+        for following in padded_query.split(f" {name} ")[1:]:
+            honorific = tokens(following.partition(" ")[0])
+            if len(honorific) == 1 and is_relation(set(honorific)):
+                hop_words.discard(honorific[0])
+    hop_asked = with_relations(hop_words)
     for i in lexical:
         content = facts.contents[i]
         if i in memory.dead or facts.pending[i]:
@@ -452,12 +459,23 @@ async def retrieve(
         if content[_SUBJECT] == gate.SELF:
             name, relation = content[_VALUE], set(tokens(str(content[_PREDICATE])))
         else:
-            name, relation = content[_SUBJECT], set(tokens(str(content[_VALUE])))
-            if not is_relation(relation):
+            name = content[_SUBJECT]
+            value = fold(str(content[_VALUE]))
+            value = value.removeprefix("my ").removeprefix("the user s ")
+            relation = set(tokens(value))
+            if not is_relation(relation) or tokens(str(content[_PREDICATE])):
                 continue
         related = by_name.get(fold(str(name)))
-        if related is not None and asked & relation:
+        if related is not None and hop_asked & relation:
             mentioned.add(related)
+    # A shared verb like "live" must not return another person's facts once a kin query
+    # has identified its subject. With no identified subject, keep the lexical matches.
+    if mentioned and any(is_relation({word}) for word in query_tokens):
+        lexical = {
+            i: score
+            for i, score in lexical.items()
+            if not facts.entities[i] or any(entity in mentioned for entity in facts.entities[i])
+        }
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
     at = now.timestamp()
