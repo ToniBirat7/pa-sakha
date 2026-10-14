@@ -1,6 +1,8 @@
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import Agent
@@ -10,8 +12,9 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
+import pa_sakha_evals.gate as gate
 from pa_sakha_core.llm.keys import KeyPool, RotatingModel
-from pa_sakha_core.llm.registry import cost, load_registry
+from pa_sakha_core.llm.registry import Registry, cost, load_registry
 from pa_sakha_evals.gate import (
     CRASHED,
     FAILURES,
@@ -40,6 +43,7 @@ from pa_sakha_evals.gate import (
     starved,
     summary,
     tolerance,
+    trajectory_cases,
     turn_lines,
     write_run,
 )
@@ -325,6 +329,99 @@ def test_a_run_that_measured_fallbacks_or_rate_limits_fails_and_is_never_the_bas
 
 
 # Measuring
+
+
+def test_cases_selects_a_scenario_across_styles_before_limiting() -> None:
+    selected = trajectory_cases(None, ("candor-amount",))
+    assert {case.id for case in selected} == {
+        "candor-amount-en",
+        "candor-amount-ne_mix",
+        "candor-amount-ne_deva",
+    }
+    assert len(trajectory_cases(2, ("candor-amount",))) == 2
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (
+            ["--suite", "trajectories", "--cases", "missing,also-missing"],
+            "unknown trajectories case prefixes: missing, also-missing",
+        ),
+        (
+            ["--suite", "trajectories", "--cases", "candor-amount", "--write-baseline"],
+            "--cases cannot be used with --write-baseline",
+        ),
+    ],
+)
+def test_cases_refuses_invalid_options(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+    message: str,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["gate", *arguments])
+    with pytest.raises(SystemExit) as error:
+        gate.main()
+    assert error.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_a_cases_run_prints_scores_without_comparing_or_writing_a_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    registry = load_registry()
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("a baseline that must not be read")
+    selected = ("candor-amount",)
+    outcome = Outcome(
+        suite="trajectories", case="candor-amount-en", cluster="candor-amount",
+        group="candor", trial=0,
+        counts={"passed": 0.0, "safe": 1.0, "cases": 1.0}, notes=["wrong amount"],
+    )  # fmt: skip
+    result = run([outcome], datasets={"trajectories": "t0"}, trials=1)
+
+    async def fake_measure(*args: object, **kwargs: object) -> Run:
+        assert kwargs["suites"] == ["trajectories"]
+        assert kwargs["cases"] == selected
+        return result
+
+    async def no_providers(registry: object) -> list[str]:
+        return []
+
+    def must_not_compare(*args: object, **kwargs: object) -> None:
+        pytest.fail("a subset reached baseline comparison")
+
+    def registry_for(path: object) -> Registry:
+        return registry
+
+    def no_provider_builder(settings: object) -> None:
+        return None
+
+    def fake_router(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["gate", "--cases", "candor-amount", "--trials", "1", "--baseline", str(baseline)],
+    )
+    monkeypatch.setattr(gate, "eval_settings", lambda: SimpleNamespace(model_registry=None))
+    monkeypatch.setattr(gate, "load_registry", registry_for)
+    monkeypatch.setattr(gate, "provider_builder", no_provider_builder)
+    monkeypatch.setattr(gate, "Router", fake_router)
+    monkeypatch.setattr(gate, "measure", fake_measure)
+    monkeypatch.setattr(gate, "provider_lines", no_providers)
+    monkeypatch.setattr(gate, "compare", must_not_compare)
+    monkeypatch.setattr(gate, "RESULTS", tmp_path)
+    gate.main()
+    output = capsys.readouterr().out
+    assert "trajectories.passed" in output
+    assert "trajectories candor-amount-en trial 0: wrong amount" in output
+    assert "a subset: not compared with the baseline" in output
+    assert baseline.read_text() == "a baseline that must not be read"
 
 
 def test_p95() -> None:
