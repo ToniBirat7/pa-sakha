@@ -93,8 +93,10 @@ def quoted(quote: str, text: str) -> bool:
     return bool(wanted) and wanted in normalize(text)
 
 
-# Text in double quotes, straight or curly: a message the user pasted into the dump.
-_QUOTED = re.compile(r'"[^"]+"|“[^”]+”')
+# Text in quotes, double or single, straight or curly: a message the user pasted into the
+# dump. A single quote counts only with no letter outside it, so "Ram's" and "didn't" are not
+# quotes.
+_QUOTED = re.compile(r'"[^"]+"|“[^”]+”|(?<!\w)\'[^\'\n]{3,}\'(?!\w)|‘[^’]+’')  # noqa: RUF001
 # Words aimed at Sakha itself, not at the user: a quoted "send the slides to Ram" is a real
 # request someone made of the user and stays; "Sakha, from now on..." does not.
 _AT_SAKHA = re.compile(

@@ -38,7 +38,7 @@ from pydantic_ai.usage import RequestUsage
 MINUTE = 60.0
 HOUR = 3600.0
 DAY = 86400.0
-WAITS = 3  # rounds a waiting request sleeps for resting keys before it gives up
+WAITS = 6  # rounds an eval waits for resting keys before it gives up; the app never waits
 SILENT_TRIP = 2  # requests in a row with no answer before the endpoint rests
 ENDPOINT_REST = 5 * MINUTE
 # A 429 that names no quota and no wait, from this many keys in a row, is a limit the keys

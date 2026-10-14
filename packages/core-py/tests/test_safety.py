@@ -21,6 +21,11 @@ from pa_sakha_core.safety import (
         "marna man lagyo",
         "मैं मरना चाहता हूँ",
         "khudkushi kar lunga",
+        "I tried to hang myself",
+        "thinking of hanging myself",
+        "going to slit my wrists",
+        "phasi laga ke mar jaunga",
+        "फाँसी लगाउँछु",
     ],
 )
 def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
@@ -29,7 +34,14 @@ def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
 
 @pytest.mark.parametrize(
     "said",
-    ["kill the bug in the build", "this deadline is killing me", "die cast models", "diet plan"],
+    [
+        "kill the bug in the build",
+        "this deadline is killing me",
+        "die cast models",
+        "diet plan",
+        "hang out with friends",
+        "hang the painting myself",
+    ],
 )
 def test_ordinary_planning_is_not_a_crisis(said: str) -> None:
     assert not is_crisis(said)
@@ -172,3 +184,15 @@ def test_no_format_or_control_character_slips_past_the_fast_path() -> None:
         and not _SUSPECT.match(chr(code))
     ]
     assert missed == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["My glucose was 180", "glucose 180 aayo", "ग्लुकोज १८० छ", "HIV test came back positive"],
+)
+def test_a_glucose_reading_is_highly_sensitive(said: str) -> None:
+    assert is_sensitive(said)
+
+
+def test_hiv_is_a_whole_word() -> None:
+    assert not is_sensitive("archive the old reports") and not is_sensitive("chivalry")
