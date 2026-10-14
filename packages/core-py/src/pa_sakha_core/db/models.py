@@ -507,6 +507,8 @@ class Episode(Base):
     day: Mapped[date] = mapped_column(Date)  # the local day it happened
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    registry_version: Mapped[int | None] = mapped_column(Integer)
+    prompt: Mapped[str | None] = mapped_column(Text)
 
 
 # Agent safety (ADR 0010, #35). Arguments are sealed: the exact recipient and content are the

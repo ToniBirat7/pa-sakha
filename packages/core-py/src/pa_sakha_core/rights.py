@@ -360,6 +360,8 @@ async def correct_episode(
     if is_sensitive(f"{kept.quote} {kept.feeling or ''}"):
         kept.sensitivity = "high"
     row.content = await sealer.seal("episodes", row.id, kept)
+    row.registry_version = None
+    row.prompt = None
     await session.flush()
     return await _episode_view(sealer, row)
 

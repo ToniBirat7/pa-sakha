@@ -854,6 +854,10 @@ async def test_an_episode_is_stored_sealed_counted_and_deleted_with_its_capture(
     async with user_session(sessions, user) as session:
         (row,) = await session.scalars(select(Episode))
         assert (row.source_event_id, row.day.isoformat()) == (event, "2020-01-01")
+        assert (row.registry_version, row.prompt) == (
+            load_registry().version,
+            prompt_hash(INSTRUCTIONS, *EXTRACT_WORDS),
+        )
         assert b"Bandipur" not in row.content and b"happy" not in row.content
         kept = await Sealer(session, keyring, user).open(
             EpisodeContent, "episodes", row.id, row.content

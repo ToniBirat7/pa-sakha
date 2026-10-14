@@ -51,7 +51,7 @@ from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent, Sensitivity
-from pa_sakha_core.memory.store import Sealer, remember, resolve_entity, written_by
+from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
 from pa_sakha_core.memory.text import normalize
 from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
 
@@ -764,6 +764,7 @@ async def _apply(
             counts["facts"] += 1
     for episode in sorted_out.episodes:
         episode_id = uuid7()
+        registry_version, prompt = current_writer()
         kept = EpisodeContent(
             quote=episode.quote, people=list(episode.people), places=list(episode.places),
             feeling=episode.feeling, sensitivity=episode.sensitivity,
@@ -775,6 +776,8 @@ async def _apply(
                 source_event_id=event_id,
                 day=episode.day or said_on,
                 content=await sealer.seal("episodes", episode_id, kept),
+                registry_version=registry_version,
+                prompt=prompt,
             )
         )
         counts["episodes"] += 1
