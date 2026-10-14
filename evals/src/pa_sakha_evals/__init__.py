@@ -3,6 +3,9 @@ from pa_sakha_core.settings import Settings
 # A live eval request waits this long for a rate-limited key instead of failing its case, so a
 # per-minute limit costs a pause, not a suite (pa_sakha_core.llm.keys).
 EVAL_KEY_WAIT_S = 90.0
+# And it sends to one endpoint no more often than this: the free Gemini keys share one limit
+# of about 60,000 input tokens a minute, and a chat turn's request carries 5,000 to 7,000.
+EVAL_KEY_PACE_S = 6.0
 
 
 def eval_settings(*, model_trials: bool = False, training: bool = True) -> Settings:
@@ -12,6 +15,7 @@ def eval_settings(*, model_trials: bool = False, training: bool = True) -> Setti
     never spends the daily token cap the founder's own use needs."""
     settings = Settings(
         allow_training_endpoints=training, model_key_wait_s=EVAL_KEY_WAIT_S,
+        model_key_pace_s=EVAL_KEY_PACE_S,
         model_trials=model_trials,
     )  # fmt: skip
     if settings.eval_groq_api_keys:

@@ -159,7 +159,11 @@ class KeyPool:
     limit instead of failing every case until it resets."""
 
     def __init__(
-        self, size: int, clock: Callable[[], float] = time.monotonic, wait_s: float = 0.0
+        self,
+        size: int,
+        clock: Callable[[], float] = time.monotonic,
+        wait_s: float = 0.0,
+        pace_s: float = 0.0,
     ) -> None:
         if size < 1:
             raise ValueError("a key pool needs at least one key")
@@ -167,8 +171,27 @@ class KeyPool:
         self._next = 0
         self._clock = clock
         self.wait_s = wait_s
+        self.pace_s = pace_s
+        self._last_sent = float("-inf")
+        self._pacing: asyncio.Lock | None = None
         self._silent = 0
         self._closed_until = 0.0
+
+    async def paced(self) -> None:
+        """Evals only (`pace_s`): requests to the endpoint at least `pace_s` apart, so a run
+        stays under the keys' shared limit instead of meeting it (item 33 of 2026-10-14's log:
+        two trials lost cases to it). The wait is noted in `WAITED`, out of latency."""
+        if self.pace_s <= 0:
+            return
+        if self._pacing is None:
+            self._pacing = asyncio.Lock()
+        async with self._pacing:
+            wait = self._last_sent + self.pace_s - self._clock()
+            if wait > 0:
+                if (waited := WAITED.get()) is not None:
+                    waited.append(wait)
+                await asyncio.sleep(wait)
+            self._last_sent = self._clock()
 
     def order(self) -> list[int]:
         """The keys to try for one request: the ones not resting, starting after the last
@@ -253,6 +276,7 @@ class RotatingModel(WrapperModel):
     ) -> ModelResponse:
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
             together = 0
@@ -296,6 +320,7 @@ class RotatingModel(WrapperModel):
         goes wrong after that is noted and goes to the caller."""
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
             together = 0
