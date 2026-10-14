@@ -139,3 +139,11 @@ class Settings(BaseSettings):
         if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):
             raise ValueError("PA_SAKHA_AUTH_MODE=workos needs WORKOS_API_KEY and WORKOS_CLIENT_ID")
         return self
+
+
+def refuse_eval_routes(settings: Settings) -> None:
+    """The API and the pilot serve people: they never start with a flag that lets a turn reach
+    an endpoint that trains on it or keeps an intimate turn (only synthetic evals set them)."""
+    for flag in ("allow_training_endpoints", "allow_non_zdr_intimate"):
+        if getattr(settings, flag):
+            raise SystemExit(f"PA_SAKHA_{flag.upper()} is for synthetic evals; this serves people")

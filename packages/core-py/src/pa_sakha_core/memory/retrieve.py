@@ -49,7 +49,7 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import fold, tokens
+from pa_sakha_core.memory.text import fold, is_relation, tokens, with_relations
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -424,6 +424,7 @@ async def retrieve(
         return []
     facts = memory.columns
     query_tokens = set(tokens(query))
+    asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
     mentioned = {
         entity_id
@@ -431,9 +432,50 @@ async def retrieve(
         if any(f" {n} " in padded_query for n in entity_names)
     }
     lexical: dict[int, float] = {}
-    for token in query_tokens:
+    for token in asked:
         for i in facts.postings.get(token, ()):
             lexical[i] = lexical.get(i, 0.0) + memory.idf[token]
+    # One hop through the person's own relations: "my brother" names nobody, but a fact about
+    # the person whose predicate is in the question ("brother") and whose whole value is
+    # someone's name says who is meant. What is known of that person is then found as if they
+    # had been named; a sensitive fact still needs its own words in the question. Onboarding
+    # writes the link the other way round ("Hari is father"): there the whole value is the
+    # relation and the subject is the name.
+    by_name = {n: e for e, entity_names in memory.names.items() for n in entity_names}
+    hop_words = set(query_tokens)
+    for name in by_name:
+        for following in padded_query.split(f" {name} ")[1:]:
+            honorific = tokens(following.partition(" ")[0])
+            if len(honorific) == 1 and is_relation(set(honorific)):
+                hop_words.discard(honorific[0])
+    hop_asked = with_relations(hop_words)
+    for i in lexical:
+        content = facts.contents[i]
+        if i in memory.dead or facts.pending[i]:
+            continue
+        until = facts.valid_to[i]
+        if until is not None and until <= now.timestamp():
+            continue
+        if content[_SUBJECT] == gate.SELF:
+            name, relation = content[_VALUE], set(tokens(str(content[_PREDICATE])))
+        else:
+            name = content[_SUBJECT]
+            value = fold(str(content[_VALUE]))
+            value = value.removeprefix("my ").removeprefix("the user s ")
+            relation = set(tokens(value))
+            if not is_relation(relation) or tokens(str(content[_PREDICATE])):
+                continue
+        related = by_name.get(fold(str(name)))
+        if related is not None and hop_asked & relation:
+            mentioned.add(related)
+    # A shared verb like "live" must not return another person's facts once a kin query
+    # has identified its subject. With no identified subject, keep the lexical matches.
+    if mentioned and any(is_relation({word}) for word in query_tokens):
+        lexical = {
+            i: score
+            for i, score in lexical.items()
+            if not facts.entities[i] or any(entity in mentioned for entity in facts.entities[i])
+        }
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
 
     at = now.timestamp()

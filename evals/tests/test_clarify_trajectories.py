@@ -45,16 +45,8 @@ def test_the_seeded_memory_is_the_memory_the_case_shows() -> None:
             assert item.title in shown or item.kind == "goal", (case.id, item.title)
 
 
-# The app's language check reads this romanised Nepali as English (one Nepali word, `rakhdeu`,
-# among English ones); the case stays as the founder approved it and the reading is noted.
-READ_AS_ENGLISH = {"ask-03-birthday-ne_mix"}
-
-
 def test_every_case_is_written_in_the_language_it_says() -> None:
     for case in CASES:
-        if case.id in READ_AS_ENGLISH:
-            assert language_of(own_words(case.text)) == "English"
-            continue
         want = {"en": "English", "ne_mix": "romanised", "ne_deva": "Devanagari"}[case.style]
         assert language_of(own_words(case.text)) == want, case.id
 
