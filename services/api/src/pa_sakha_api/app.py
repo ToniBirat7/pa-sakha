@@ -46,7 +46,7 @@ from pa_sakha_core.links import LinkFetcher, Throttle
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.settings import Settings
+from pa_sakha_core.settings import Settings, refuse_eval_routes
 from pa_sakha_core.telemetry import configure_tracing
 
 
@@ -87,6 +87,7 @@ def create_app(
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
     settings = settings or Settings()
+    refuse_eval_routes(settings)
     tracer_provider = configure_tracing(settings, span_exporter)
 
     @asynccontextmanager

@@ -13,7 +13,7 @@ from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
-from pa_sakha_core.settings import Settings
+from pa_sakha_core.settings import Settings, refuse_eval_routes
 from pa_sakha_core.telemetry import configure_tracing
 from pa_sakha_pilot.bot import PilotBot
 from pa_sakha_pilot.settings import PilotSettings
@@ -54,6 +54,7 @@ async def schedule(bot: PilotBot) -> None:
 
 async def main() -> None:
     settings = Settings()
+    refuse_eval_routes(settings)
     if settings.service_name == "pa-sakha-api":
         settings = settings.model_copy(update={"service_name": "pa-sakha-pilot"})
     pilot = PilotSettings()
