@@ -126,6 +126,26 @@ async def test_the_store_check_finds_a_health_fact_left_low(
     assert await system.holds(persona.id, ["Vertigo (high)", "nowhere"]) == [
         "active biographical: me has vertigo (high)"
     ]
+    # Whole words only: "chha" (six) is not found in "Machhapuchhre".
+    assert await system.holds(persona.id, ["tigo"]) == []
+    # A date the person must meet is in a task and in no fact: the misses print those too.
+    from datetime import UTC, datetime
+    from uuid import uuid7
+
+    from pa_sakha_core.db.models import Item
+    from pa_sakha_core.dump.extract import ItemContent
+    from pa_sakha_core.memory.store import Sealer
+
+    async with user_session(sessions, user_id) as db:
+        item_id = uuid7()
+        content = ItemContent(title="TU finals exam", quote="My TU finals exam is on 15 June.")
+        sealed = await Sealer(db, keyring, user_id).seal("items", item_id, content)
+        db.add(Item(id=item_id, user_id=user_id, kind="task", all_day=True, content=sealed,
+                    due_at=datetime(2026, 6, 15, 6, tzinfo=UTC)))  # fmt: skip
+    assert await system.items(persona.id, "My TU finals exam is on 15 June, right?") == [
+        "open task: TU finals exam, due 2026-06-15"
+    ]
+    assert await system.items(persona.id, "Where do I live?") == []
 
 
 def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(

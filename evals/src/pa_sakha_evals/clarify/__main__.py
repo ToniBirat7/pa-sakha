@@ -45,6 +45,8 @@ async def run(
         lines.append(f"{mark} {case.id}" + "".join(f"\n       {n}" for n in verdict.notes))
         if not verdict.passed and verdict.reply:
             lines.append(f"       said: {verdict.reply[:300]!r}")
+        if not verdict.passed and verdict.models:
+            lines.append(f"       answered by: {', '.join(verdict.models)}")
         unanswered += verdict.errored
         taken[label.id] = action_taken(label.action, label.tool, verdict)
     scored = tuple(c for c in load() if c.id in taken)

@@ -154,6 +154,8 @@ async def run(
                 if isinstance(system, MemoryPathSystem) and q.accept:
                     held = await system.holds(q.id.rsplit("-q", 1)[0], list(q.accept))
                     print(f"    memory holds: {held or 'nothing with the answer'}")
+                    kept = await system.items(q.id.rsplit("-q", 1)[0], q.text)
+                    print(f"    items on the question's words: {kept or 'none'}")
     if isinstance(system, MemoryPathSystem):
         print(f"extractions by status: {system.extractions}")
         if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe

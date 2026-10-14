@@ -16,21 +16,24 @@ from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Trust
+from pa_sakha_core.db.models import Item, Trust
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm.registry import Budget, Registry
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
+from pa_sakha_core.memory.text import tokens
 from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, PROFILES
 from pa_sakha_evals.membench.model import Question, Session
+from pa_sakha_evals.membench.score import contains, normalize
 
 type Sessions = async_sessionmaker[AsyncSession]
 SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
@@ -155,7 +158,6 @@ class MemoryPathSystem:
     async def holds(self, persona_id: str, words: list[str]) -> list[str]:
         """What memory holds that names any of `words`, as "status: subject predicate value":
         whether a missed answer was never stored, stored and replaced, or stored and not used."""
-        wanted = [w.casefold() for w in words]
         user_id = self.user_of(persona_id)
         async with user_session(self._sessions, user_id) as db:
             sealer = Sealer(db, self._keyring, user_id)
@@ -165,7 +167,7 @@ class MemoryPathSystem:
             f"{f.content.subject} {f.content.predicate} {f.content.value}"
             for f in facts
             if any(
-                w in f"{f.content.predicate} {f.content.value}".casefold() for w in wanted
+                contains(normalize(f"{f.content.predicate} {f.content.value}"), w) for w in words
             )
         ]  # fmt: skip
 
@@ -177,4 +179,22 @@ class MemoryPathSystem:
             text
             for _, sensitivity, text in await self.stored(persona_id)
             if sensitivity != "high" and any(w in text.casefold() for w in words)
+        ]
+
+    async def items(self, persona_id: str, text: str) -> list[str]:
+        """The items, open or done, whose title shares a word with `text`, as "status kind:
+        title, due day": a date the person must meet is kept in a task and in no fact."""
+        asked = set(tokens(text))
+        user_id, zone, _ = self._users[persona_id]
+        async with user_session(self._sessions, user_id) as db:
+            sealer = Sealer(db, self._keyring, user_id)
+            rows = list(await db.scalars(select(Item).order_by(Item.created_at, Item.id)))
+            titles = [
+                (await sealer.open(ItemContent, "items", r.id, r.content)).title for r in rows
+            ]
+        return [
+            f"{row.status} {row.kind}: {title}"
+            + (f", due {row.due_at.astimezone(ZoneInfo(zone)):%Y-%m-%d}" if row.due_at else "")
+            for row, title in zip(rows, titles, strict=True)
+            if asked & set(tokens(title))
         ]
