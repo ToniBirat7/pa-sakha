@@ -36,6 +36,7 @@ from pa_sakha_core.db.models import (
     ItemKind,
 )
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.ahead import told_ahead
 from pa_sakha_core.dump.schema import INSTRUCTIONS as EXTRACT_INSTRUCTIONS
 from pa_sakha_core.dump.schema import (
     DumpExtraction,
@@ -634,7 +635,11 @@ def sort_output(
     for episode in out.episodes:
         day = _day(episode.day)
         ahead = said_on is not None and day is not None and day > said_on
-        if ahead or not supported(episode.quote, text, others):
+        if (
+            ahead
+            or (not episode.day and told_ahead(episode.quote))
+            or not supported(episode.quote, text, others)
+        ):
             dropped += 1  # a plan, an invention, or what someone else wrote
             continue
         if normalize(episode.quote) in taken:
