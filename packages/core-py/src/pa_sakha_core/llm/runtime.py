@@ -18,6 +18,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     UserContent,
 )
+from pydantic_ai.models import ModelRequestContext
 from pydantic_ai.models.decision import DecisionModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import UsageLimits
@@ -31,8 +32,10 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import active_consent
 from pa_sakha_core.debug import capture as debug_capture
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
+from pa_sakha_core.llm.masked import masked_request, restored
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost, prompt_hash
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError, Router
+from pa_sakha_core.masking import Vault
 
 log = logging.getLogger(__name__)
 type BudgetState = Literal["ok", "soft", "hard"]
@@ -166,8 +169,12 @@ class LlmRuntime:
         sessions: async_sessionmaker[AsyncSession],
         tracer_provider: TracerProvider | None = None,
         keyring: Keyring | None = None,
+        masking: bool = True,
     ) -> None:
         self.router = router
+        # Exact figures as handles in every request (ADR 0034). Off only for a reading of the
+        # same cases without it: a person cannot turn it off.
+        self._masking = masking
         self.registry: Registry = router.registry
         self._sessions = sessions
         self._keyring = keyring  # seals consented debug captures (#70); None: never capture
@@ -185,13 +192,17 @@ class LlmRuntime:
         capture: Callable[[OutputT], bool] | bool = True,
         on_events: EventStreamHandler[None] | None = None,
         also: Sequence[str] = (),
+        vault: Vault | None = None,
     ) -> AgentRunResult[OutputT]:
         """`capture` says whether this run may be kept for debugging while the user shares
         (#70): False, or a test on the output, for turns that must never be kept. With
         `on_events` every model request of the run is streamed and its events passed there.
         `also` is what the caller says to the model besides the instructions (fixed sentences
         in the prompt, tool descriptions, the output schema): it is hashed with them into the
-        name each request is recorded under."""
+        name each request is recorded under. `vault` holds the figures masked in this run's
+        requests; a caller that shows text while it is written passes its own and reads the
+        handles back with it (`llm.masked.restored_so_far`)."""
+        vault = vault or Vault()
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
             spent = await spent_today(session, user_id)
@@ -230,11 +241,23 @@ class LlmRuntime:
                     response, usage=dataclasses.replace(response.usage, cost=call.cost_usd)
                 )
 
+            masked: dict[str, str] = {}
+
+            async def hidden(
+                ctx: RunContext[Any], /, *, request_context: ModelRequestContext, handler: Any
+            ) -> ModelResponse:
+                del ctx
+                sent = masked_request(vault, request_context, masked)
+                return restored(vault, await handler(sent))
+
+            hooks = Hooks[None](after_model_request=meter)
+            if self._masking:
+                hooks = Hooks[None](after_model_request=meter, model_request=hidden)
             try:
                 result = await agent.run(
                     prompt,
                     model=self.router.model(tier, intimate=intimate),
-                    capabilities=[Hooks(after_model_request=meter)],
+                    capabilities=[hooks],
                     event_stream_handler=on_events,
                     usage_limits=UsageLimits(
                         request_limit=MAX_REQUESTS,

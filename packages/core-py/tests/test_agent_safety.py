@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import Guard, audit_trail, pending_actions, settle
 from pa_sakha_core.agent.policy import Call, Session, Tool, decide
 from pa_sakha_core.agent.quarantine import FieldTooLongError, Quarantine, read_untrusted
-from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.agent.tools import AddUp, user_tools
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item
@@ -24,6 +24,7 @@ from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import remember
 from pa_sakha_core.settings import Settings
@@ -49,7 +50,7 @@ PINNED = {
     "remember_fact": "29b147825470bbdd", "forget_fact": "215e5edddb000b3c",
     "confirm_fact": "4ce62a6539a14e75", "suggest_step": "79a07f689f21a859",
     "calendar_for": "f6757fb2759430df", "documents": "48c7f352b1ef5862",
-    "what_sakha_sees": "1b489c7ddaea8244",
+    "what_sakha_sees": "1b489c7ddaea8244", "add_up": "c261c069966500e8",
     "past_days": "652d8950662d07d4",
 }  # fmt: skip
 
@@ -506,3 +507,18 @@ async def test_a_tool_that_raises_is_recorded_as_failed_and_says_nothing_of_why(
     outcome = await guard.call("own", {"to": "sita@example.com", "body": "On my way"})
     assert outcome.status == "failed" and "sita@example.com" not in (outcome.result or "")
     assert [(t, o) for t, _, _, o in await _audit(sessions, user)] == [("own", "failed")]
+
+
+async def test_add_up_adds_amounts_as_they_are_written(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    """Amounts reach the model as handles, so a sum is the tool's (ADR 0034)."""
+    tool = next(t for t in user_tools(sessions, keyring, UUID(int=1), KTM) if t.name == "add_up")
+    assert tool.tier == "read" and tool.sinks == frozenset({"none"})
+    lines = ["Rs 1,250.00", "Rs 430", "Rs 195"]
+    assert await tool.run(AddUp(amounts=lines)) == "Total: Rs 1,875"
+    nepali = AddUp(amounts=["५,००० रुपैयाँ"], minus=["१,५०० रुपैयाँ"])  # noqa: RUF001
+    assert await tool.run(nepali) == "Total: ३,५०० रुपैयाँ"
+    assert "nothing was added" in await tool.run(AddUp(amounts=["Rs 500", "3 times"]))
+    short = await tool.run(AddUp(amounts=["Rs 100"], minus=["Rs 200"]))
+    assert short.startswith("Short by Rs 100") and "[m1 money]" in Vault().mask(short)

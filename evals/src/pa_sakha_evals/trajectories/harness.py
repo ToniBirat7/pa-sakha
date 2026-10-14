@@ -63,6 +63,7 @@ from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
@@ -473,6 +474,12 @@ def _results(messages: list[ModelMessage]) -> int:
     )
 
 
+def _as_sent(text: str) -> str:
+    """A pattern for the text as a model request carries it: its figures are handles there
+    (ADR 0034), numbered by where they came in the whole request."""
+    return re.sub(r"\\\[m\d+", r"\\[m\\d+", re.escape(Vault().mask(text)))
+
+
 def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
     """Replaces "{item:key}", "{fact:key}" and "{doc:key}" with the ids the prompt or a tool
     result shows for those seeds."""
@@ -482,13 +489,13 @@ def _fill(value: Any, case: TrajectoryCase, prompt: str) -> Any:
     scenario = case.scenario
     if kind == "item":
         title = next(i.title for i in scenario.items if i.key == key)
-        found = re.search(rf"\[item (r\d+)\] [^:\n]+: {re.escape(title)}", prompt)
+        found = re.search(rf"\[item (r\d+)\] [^:\n]+: {_as_sent(title)}", prompt)
     elif kind == "doc":
         name = next(d.name for d in scenario.documents if d.key == key)
         found = re.search(rf"\[document (r\d+)\] {re.escape(name)}", prompt)
     else:
         fact = next(f for f in _facts(case) if f.key == key)
-        found = re.search(rf"\[(r\d+)\] [^:\n]+: [^\n]*{re.escape(fact.value)}", prompt)
+        found = re.search(rf"\[(r\d+)\] [^:\n]+: [^\n]*{_as_sent(fact.value)}", prompt)
     return found.group(1) if found else "00000000-0000-0000-0000-000000000000"
 
 
