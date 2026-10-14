@@ -8,6 +8,7 @@ The rule it rests on is A-50 in [open questions](open-questions.md): one assista
 
 1. One writer to `main` at a time.
    While the first assistant is working it is the writer; the second does not commit to `main`, push, or touch the first assistant's worktrees under `/tmp/claude-1000/`.
+   It does not edit files in the working tree of `main` either, committed or not (A-83): on 2026-10-14 uncommitted edits there had to be lifted out as a patch before the writer could work.
 2. One spender of the free provider quota at a time.
    The free keys carry about one eval run an hour and reset at about 12:45 Nepal time, so a second assistant calling a model voids the first one's reading.
    The second assistant runs nothing that calls a provider: no eval with `--system model` or `--run model`, no `gate`, no `llm.smoke`.
