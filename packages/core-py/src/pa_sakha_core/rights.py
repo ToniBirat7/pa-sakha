@@ -343,6 +343,7 @@ async def correct_episode(
     row = await session.get(Episode, episode_id, with_for_update=True)
     if row is None:
         return None
+    old_day = row.day
     given = change.model_fields_set
     if "day" in given and change.day is not None:
         # The person's zone is not known here: no local day is more than one ahead of UTC's.
@@ -351,18 +352,20 @@ async def correct_episode(
         row.day = change.day
     sealer = Sealer(session, keyring, user_id)
     kept = await sealer.open(EpisodeContent, "episodes", row.id, row.content)
+    before = (old_day, kept.people.copy(), kept.places.copy(), kept.feeling)
     if "people" in given and change.people is not None:
         kept.people = list(dict.fromkeys(change.people))
     if "places" in given and change.places is not None:
         kept.places = list(dict.fromkeys(change.places))
     if "feeling" in given:
         kept.feeling = (change.feeling or "").strip() or None
-    if is_sensitive(f"{kept.quote} {kept.feeling or ''}"):
-        kept.sensitivity = "high"
-    row.content = await sealer.seal("episodes", row.id, kept)
-    row.registry_version = None
-    row.prompt = None
-    await session.flush()
+    if (row.day, kept.people, kept.places, kept.feeling) != before:
+        if is_sensitive(f"{kept.quote} {kept.feeling or ''}"):
+            kept.sensitivity = "high"
+        row.content = await sealer.seal("episodes", row.id, kept)
+        row.registry_version = None
+        row.prompt = None
+        await session.flush()
     return await _episode_view(sealer, row)
 
 

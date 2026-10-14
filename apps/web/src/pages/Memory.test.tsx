@@ -177,7 +177,9 @@ describe('Memory episodes', () => {
     })
 
     await act(async () => {
-      ;[...section.querySelectorAll('button')].find((button) => button.textContent === 'Save')?.click()
+      ;[...section.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Save')
+        ?.click()
     })
     expect(section.querySelector('input[type="date"]')).not.toBeNull()
     expect(feeling.value).toBe('Relieved')
@@ -209,12 +211,12 @@ describe('Memory episodes', () => {
     const remove = [...section.querySelectorAll('button[aria-label^="Delete the day of"]')]
 
     expect(correct.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Correct the day of Oct 12, 2026: Went to Patan with Sita',
-      'Correct the day of Oct 12, 2026: Bought rice at the market',
+      'Correct the day of Oct 12, 2026: Went to Patan with Sita and',
+      'Correct the day of Oct 12, 2026: Bought rice at the market with',
     ])
     expect(remove.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Delete the day of Oct 12, 2026: Went to Patan with Sita',
-      'Delete the day of Oct 12, 2026: Bought rice at the market',
+      'Delete the day of Oct 12, 2026: Went to Patan with Sita and',
+      'Delete the day of Oct 12, 2026: Bought rice at the market with',
     ])
   })
 

@@ -30,6 +30,10 @@ const TONE: Record<Seen['state'], 'success' | 'accent' | 'neutral'> = {
 
 // An episode's date has no time or zone; format that calendar day in the viewer's zone.
 const episodeDay = (day: string) => dayLabel(`${day}T12:00:00`)
+const localToday = () => {
+  const today = new Date()
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+}
 
 function EpisodeRow({
   episode,
@@ -37,7 +41,7 @@ function EpisodeRow({
   onDelete,
 }: {
   episode: Episode
-  onCorrect: (change: EpisodeChange) => void
+  onCorrect: (change: EpisodeChange) => Promise<boolean>
   onDelete: () => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -45,7 +49,9 @@ function EpisodeRow({
   const [people, setPeople] = useState(episode.people.join('\n'))
   const [places, setPlaces] = useState(episode.places.join('\n'))
   const [feeling, setFeeling] = useState(episode.feeling ?? '')
-  const label = `the day of ${episodeDay(episode.day)}`
+  const quote = episode.quote.trim().replace(/\s+/g, ' ')
+  const quoteStart = quote.match(/^.{1,30}(?= |$)/)?.[0] ?? quote.split(' ')[0]
+  const label = `the day of ${episodeDay(episode.day)}: ${quoteStart}`
   const names = (value: string) =>
     value
       .split('\n')
@@ -74,6 +80,7 @@ function EpisodeRow({
               <input
                 className="ps-input"
                 type="date"
+                max={localToday()}
                 value={day}
                 onChange={(e) => setDay(e.target.value)}
               />
@@ -122,9 +129,12 @@ function EpisodeRow({
         {editing ? (
           <>
             <Button
-              onClick={() => {
-                onCorrect({ day, people: names(people), places: names(places), feeling })
-                setEditing(false)
+              onClick={async () => {
+                if (
+                  await onCorrect({ day, people: names(people), places: names(places), feeling })
+                ) {
+                  setEditing(false)
+                }
               }}
             >
               Save
@@ -187,8 +197,10 @@ export function Memory() {
       await work()
       setNotice(done)
       await load()
+      return true
     } catch (e) {
       setError(errorText(e))
+      return false
     }
   }
 
@@ -343,7 +355,7 @@ export function Memory() {
                       key={episode.id}
                       episode={episode}
                       onCorrect={(change) =>
-                        void run(
+                        run(
                           () =>
                             must(
                               api.PATCH('/v1/memory/episodes/{episode_id}', {

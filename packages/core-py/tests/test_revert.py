@@ -94,8 +94,17 @@ async def test_a_writer_names_a_version_or_a_prompt(sessions: Sessions, keyring:
     assert user not in await roster(sessions, Writer(registry_version=6, prompt=prompt_hash(BAD)))
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        EpisodeChange(day=date(2026, 9, 30)),
+        EpisodeChange(people=["Sita"]),
+        EpisodeChange(places=["Patan"]),
+        EpisodeChange(feeling="Happy"),
+    ],
+)
 async def test_revert_counts_and_removes_only_uncorrected_episodes_by_the_writer(
-    sessions: Sessions, keyring: Keyring
+    sessions: Sessions, keyring: Keyring, change: EpisodeChange
 ) -> None:
     user = await create_account(sessions, keyring)
     ids: list[UUID] = []
@@ -121,7 +130,7 @@ async def test_revert_counts_and_removes_only_uncorrected_episodes_by_the_writer
                 )
             )
     async with user_session(sessions, user) as db:
-        await correct_episode(db, keyring, user, ids[2], EpisodeChange(people=["Sita"]))
+        await correct_episode(db, keyring, user, ids[2], change)
         corrected = await db.get_one(Episode, ids[2])
         assert (corrected.registry_version, corrected.prompt) == (None, None)
 
