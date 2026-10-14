@@ -581,6 +581,24 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
         reply="You walked up to Swayambhu on 27 September.",
     ),
+    # A weekday is worked out from today (Thursday 1 October): the Saturday before it is the
+    # 26th, not the 19th.
+    Scenario(
+        "a-past-weekday",
+        "task",
+        {
+            "en": "What did I do last Saturday?",
+            "ne_mix": "Gata shanibar maile ke gareko thiye?",
+        },
+        episodes=(
+            SeedEpisode("Football with Bikash at Tundikhel", "2026-09-19", ("Bikash",)),
+            SeedEpisode("Cleaned the flat and called aama", "2026-09-26", ("aama",)),
+            SeedEpisode("Tea with Hari in Thamel", "2026-09-28", ("Hari",), ("Thamel",)),
+        ),
+        answer=("aama",),
+        oracle=(Step("past_days", {"since": "2026-09-26", "until": "2026-09-26", "words": ""}),),
+        reply="Last Saturday, 26 September, you cleaned the flat and called aama.",
+    ),
     Scenario(
         "answer-from-memory",
         "task",
