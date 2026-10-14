@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     # How long a request may wait for a rate-limited key when every key of an endpoint rests
     # (llm/keys.py); 0 fails over to the next endpoint at once, as the app should.
     model_key_wait_s: float = 0.0
+    model_key_pace_s: float = 0.0  # evals only: seconds between requests to one endpoint
     # Put each tier's `trial` endpoints ahead of its chain (ADR 0004: Jev behind a flag).
     model_trials: bool = False
     # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
