@@ -275,6 +275,10 @@ class Router:
             chain = [name for name in chain if not self.registry.endpoints[name].trains]
             if not chain:
                 raise TrainingOnlyError(f"every endpoint of tier {tier} trains on content")
+        else:
+            # Only synthetic evals get here: a billed endpoint is their overflow, after every
+            # free one (A-71), in its own order. sorted() is stable.
+            chain = sorted(chain, key=lambda name: self.registry.endpoints[name].price.input > 0)
         if intimate and not self._allow_non_zdr:
             chain = [name for name in chain if self.registry.endpoints[name].zdr]
             if not chain:
