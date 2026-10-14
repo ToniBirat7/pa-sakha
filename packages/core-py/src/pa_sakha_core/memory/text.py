@@ -16,7 +16,7 @@ STOPWORDS = frozenset(
     "को मा ले लाई हो छ र के कहिले कहाँ कुन मेरो म "
     "है का की के क्या में से कब मेरा मेरी मैं".split()
 )
-_SUFFIXES = ("ing", "ed", "es", "s")
+_SUFFIXES = ("ings", "ing", "ed", "es", "s")  # "ings" first: "mornings" meets "morning"
 # Nepali writes its case markers and its plural onto the word ("सीताको", "घरमा", "साथीहरूलाई"),
 # so the word a fact was stored under is the start of the word a question uses. Longest first.
 _JOINED = (
@@ -87,3 +87,39 @@ def stem(token: str) -> str:
 
 def tokens(text: str) -> list[str]:
     return [stem(t) for t in normalize(text).split() if t not in STOPWORDS]
+
+
+# A relation said in Nepali, romanised or not, meets its English name. The broad English
+# words can ask about either sibling; an elder or younger word only asks about its own group.
+_RELATIONS = (
+    ("brother", "dai", "daju", "bhaiya", "दाइ", "दाजु"),
+    ("brother", "bhai", "भाइ"),
+    ("sister", "didi", "दिदी"),
+    ("sister", "bahini", "bahin", "बहिनी", "बहिनि"),
+    ("mother", "mom", "mum", "aama", "amma", "आमा"),
+    ("father", "dad", "buwa", "buba", "baba", "बुवा", "बुबा", "बाबा"),
+    ("husband", "srimaan", "श्रीमान"),
+    ("wife", "srimati", "श्रीमती"),
+    ("son", "chora", "choro", "छोरा"),
+    ("daughter", "chhori", "chori", "छोरी"),
+)
+_RELATED = {
+    stemmed: group
+    for names in _RELATIONS
+    for group in [frozenset(stem(w) for w in names)]
+    for stemmed in group
+    if stemmed not in {"brother", "sister"}
+}
+for broad, groups in (("brother", _RELATIONS[:2]), ("sister", _RELATIONS[2:4])):
+    _RELATED[broad] = frozenset(stem(w) for names in groups for w in names)
+_RELATED["bro"] = _RELATED["brother"]
+
+
+def with_relations(words: set[str]) -> set[str]:
+    """The words of a question and the other names for the relations among them."""
+    return words.union(*(_RELATED.get(w, ()) for w in words))
+
+
+def is_relation(words: set[str]) -> bool:
+    """Whether `words` are a relation and nothing else ("father", "दाइ")."""
+    return bool(words) and all(w in _RELATED for w in words)

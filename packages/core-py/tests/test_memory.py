@@ -385,6 +385,40 @@ async def test_a_name_joined_to_its_postposition_is_still_the_name(
     assert "पोखरामा छ" in await _ask(sessions, keyring, user, "पोखराको मौसम कस्तो छ?")
 
 
+async def test_a_relation_of_the_persons_leads_to_what_is_known_of_that_person(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _seeded(sessions, keyring)
+    for candidate in (
+        _c("me", "brother", "Sanjay", kind="relationship"),
+        _c("Sanjay", "works at", "a hotel"),
+        _c("Sanjay", "stays in", "Butwal", single_valued=False),
+        _c("me", "sister", "Sita", kind="relationship"),
+    ):
+        await _remember(sessions, keyring, user, candidate)
+    # "my brother" names nobody; the person's own fact says who he is.
+    about = await _ask(sessions, keyring, user, "Delete everything you know about my brother.")
+    assert {"Sanjay", "a hotel", "Butwal"} <= set(about) and "14 March" not in about
+    # The hop opens nothing a named question would not: Sita's divorce stays where it was.
+    sister = await _ask(sessions, keyring, user, "What do you know about my sister?")
+    assert "14 March" in sister and "a divorce" not in sister
+    # A value that is no one's name leads nowhere, and neither does a word of the value.
+    assert await _ask(sessions, keyring, user, "Tell me about Sanjay's sister") != about
+    assert "a hotel" not in await _ask(sessions, keyring, user, "where do I live")
+    # The same relation said in Nepali, in either script, leads to the same person.
+    for question in ("Mero dai ko kura gara.", "मेरो दाइको बारेमा के थाहा छ?"):
+        said = await _ask(sessions, keyring, user, question)
+        assert {"Sanjay", "a hotel", "Butwal"} <= set(said), question
+    # The same link as onboarding writes it: the person is the subject, the relation the value.
+    await _remember(sessions, keyring, user, _c("Hari", "is", "father", kind="relationship"))
+    await _remember(sessions, keyring, user, _c("Hari", "stays in", "Gorkha"))
+    assert "Gorkha" in await _ask(sessions, keyring, user, "Tell me about my buwa.")
+    # A longer value that only holds the word says nothing of who the father is.
+    await _remember(sessions, keyring, user, _c("Mina", "works with", "my father's friend"))
+    await _remember(sessions, keyring, user, _c("Mina", "stays in", "Ilam"))
+    assert "Ilam" not in await _ask(sessions, keyring, user, "Tell me about my buwa.")
+
+
 async def test_retrieval_returns_only_current_active_facts(
     sessions: Sessions, keyring: Keyring
 ) -> None:
