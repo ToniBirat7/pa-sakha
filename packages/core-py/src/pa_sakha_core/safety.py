@@ -165,6 +165,7 @@ SENSITIVE_WORDS = (
     "bp",
     "sugar",
     "sales",
+    "hiv",
 )
 _SENSITIVE = re.compile(
     _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"

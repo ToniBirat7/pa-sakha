@@ -186,6 +186,13 @@ def test_no_format_or_control_character_slips_past_the_fast_path() -> None:
     assert missed == []
 
 
-@pytest.mark.parametrize("said", ["My glucose was 180", "glucose 180 aayo", "ग्लुकोज १८० छ"])
+@pytest.mark.parametrize(
+    "said",
+    ["My glucose was 180", "glucose 180 aayo", "ग्लुकोज १८० छ", "HIV test came back positive"],
+)
 def test_a_glucose_reading_is_highly_sensitive(said: str) -> None:
     assert is_sensitive(said)
+
+
+def test_hiv_is_a_whole_word() -> None:
+    assert not is_sensitive("archive the old reports") and not is_sensitive("chivalry")
