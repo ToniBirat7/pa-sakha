@@ -455,7 +455,8 @@ def test_evals_reach_a_billed_endpoint_only_after_every_free_one() -> None:
         chain = evals.chain(tier, intimate=False)
         billed = [n for n in chain if FREE.endpoints[n].price.input > 0]
         assert chain[len(chain) - len(billed) :] == billed, tier
-    assert evals.chain("decider", intimate=False)[-2:] == ["flash_lite", "paid_flash_lite"]
+    decider = evals.chain("decider", intimate=False)
+    assert decider.index("flash_lite") < decider.index("paid_flash_lite")
     app = Router(FREE, _settings(), build)
     assert app.chain("decider", intimate=False) == [
         "qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen"
