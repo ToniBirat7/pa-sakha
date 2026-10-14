@@ -33,6 +33,27 @@ NOW = datetime(2026, 9, 26, tzinfo=UTC)
             "Pokhara",
             "Butwal",
         ),
+        (
+            [
+                ("me", "sister", "Mina"),
+                ("Mina", "lives in", "Ilam"),
+                ("Srijana", "lives in", "Kathmandu"),
+            ],
+            "Where does Srijana didi live?",
+            "Kathmandu",
+            "Ilam",
+        ),
+        (
+            [
+                ("me", "mother", "Maya"),
+                ("Maya", "lives in", "Kathmandu"),
+                ("Rita", "wants to become", "mother"),
+                ("Rita", "lives in", "Pokhara"),
+            ],
+            "Where does my mother live?",
+            "Kathmandu",
+            "Pokhara",
+        ),
     ],
 )
 async def test_kin_terms_in_snapshot_without_database(
@@ -106,3 +127,47 @@ async def test_dai_does_not_follow_bhai(sessions: Sessions, keyring: Keyring) ->
     )
     assert "Pokhara" in values
     assert "Butwal" not in values
+
+
+@pytest.mark.parametrize(
+    ("facts", "query", "wanted", "unwanted"),
+    [
+        (
+            [
+                ("me", "sister", "Mina"),
+                ("Mina", "lives in", "Ilam"),
+                ("Srijana", "lives in", "Kathmandu"),
+            ],
+            "Where does Srijana didi live?",
+            "Kathmandu",
+            "Ilam",
+        ),
+        (
+            [
+                ("me", "mother", "Maya"),
+                ("Maya", "lives in", "Kathmandu"),
+                ("Rita", "wants to become", "mother"),
+                ("Rita", "lives in", "Pokhara"),
+            ],
+            "Where does my mother live?",
+            "Kathmandu",
+            "Pokhara",
+        ),
+    ],
+)
+async def test_kin_hop_only_follows_named_relation(
+    sessions: Sessions,
+    keyring: Keyring,
+    facts: list[tuple[str, str, str]],
+    query: str,
+    wanted: str,
+    unwanted: str,
+) -> None:
+    values = await _ask(
+        sessions,
+        keyring,
+        [FactContent(subject=s, predicate=p, value=v) for s, p, v in facts],
+        query,
+    )
+    assert wanted in values
+    assert unwanted not in values
