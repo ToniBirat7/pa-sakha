@@ -40,7 +40,7 @@ _FEELING = _words(
         "anxious", "worried", "scared", "ashamed", "embarrassed", "disappointed", "hopeless",
         "miserable", "cried", "crying", "sick of", "cant take", "cannot take", "hate my",
         "hate this", "so unfair", "nobody listens", "no one listens", "nobody cares",
-        "worst day", "bad day", "awful day", "rough day", "terrible day",
+        "worst day", "bad day", "awful day", "day was awful", "rough day", "terrible day",
         "thakeko", "thakyo", "thakai", "dikka", "dikkai", "risa", "ris uthyo", "ris uthcha",
         "dukha", "dukhi", "eklo", "ekdam garo", "garo bhayo", "garho bhayo", "tension",
         "pir", "chinta", "dar lagyo", "dar lagcha", "laaj", "runu", "roye", "royeko",
@@ -59,20 +59,32 @@ _ASKED = _words(
         "will you", "please", "help me", "advise", "advice", "suggest", "any idea", "any tips",
         "tell me", "remind me", "remember to", "add to", "add a", "schedule", "set a", "note that",
         "plan my", "plan for", "draft", "write a", "find out", "look up",
-        "ke garne", "ke garu", "k garne", "k garu", "kasari", "sallah", "sujhav", "bhana na",
+        "why does", "why do", "why is", "why did",
+        "ke garne", "ke garu", "k garne", "k garu", "kasari", "kina kasaile",
+        "sallah", "sujhav", "bhana na",
         "bhannus", "bhanidinu", "samjhau", "samjhaideu", "samjhaidinu", "yaad dilau", "rakhdeu",
         "rakhideu", "rakhidinu", "garideu", "garidinu", "help gara", "maddat",
         "kya karu", "kya karun", "kya karna", "kaise", "batao", "bata do", "yaad dila",
-        "के गर्ने", "के गरुँ", "के गरूँ", "कसरी", "सल्लाह", "सुझाव", "भन न", "भन्नुस्",
+        "के गर्ने", "के गरुँ", "के गरूँ", "कसरी", "किन कसैले", "सल्लाह", "सुझाव", "भन न", "भन्नुस्",
         "सम्झाऊ", "सम्झाइदेऊ", "सम्झाइदिनु", "राखिदेऊ", "राखिदिनु", "गरिदेऊ", "गरिदिनु", "मद्दत",
-        "क्या करूँ", "क्या करूं", "क्या करना", "कैसे", "बताओ", "बता दो", "याद दिला",
+        "क्या करूँ", "क्या करूं", "क्या करना", "कैसे", "क्यों कोई", "बताओ", "बता दो", "याद दिला",
     )
 )  # fmt: skip
 # A day, a time or an amount of work to do: the shape of a task or an appointment.
 _TASK = re.compile(
     r"(?<![a-z])(?:tomorrow|tonight|by (?:mon|tues|wednes|thurs|fri|satur|sun)day|deadline|"
-    r"due|at [0-9]{1,2}(?: ?[ap]m|:[0-9]{2})|bholi|parsi|[0-9]{1,2} baje|भोलि|पर्सि|बजे)(?![a-z])"
+    r"due|at [0-9]{1,2}(?: ?[ap]m|:[0-9]{2})|bholi|parsi|kal|note|"
+    r"[0-9]{1,2} baje|भोलि|पर्सि|बजे|कल)(?![a-z])"
 )
+_UNCERTAIN = _words(
+    (
+        "felt a bit off", "naramro lagyo", "ajeeb sa lag", "नरमाइलो लाग्यो",
+        "boss said", "she wrote", "usle malai", "usne kaha", "उसले भन्यो", "उसने कहा",
+        "great just what", "love being ignored", "wah kya din", "वाह कस्तो राम्रो दिन",
+        "वाह क्या दिन",
+    )
+)  # fmt: skip
+_SOCIAL = _words(("hi", "thanks", "thank you"))
 _FIRST_PERSON = _words(
     (
         "i",
@@ -105,9 +117,11 @@ def heard(text: str) -> Verdict:
     if "?" in unicodedata.normalize("NFKC", text) or _ASKED.search(said):
         return "other"
     feeling = _FEELING.search(said) is not None
+    if _UNCERTAIN.search(said) or (feeling and _SOCIAL.match(said)):
+        return "unsure"  # a quoted feeling, sarcasm or a greeting is not a clear rant
     if not feeling:
         # No feeling word: a note, a fact or a task, unless it is long talk about themselves.
-        long_talk = len(said.split()) >= 4 * MIN_WORDS and _FIRST_PERSON.search(said)
+        long_talk = len(said.split()) >= 8 and _FIRST_PERSON.search(said)
         return "unsure" if long_talk and not _TASK.search(said) else "other"
     if _TASK.search(said):
         return "unsure"  # "so tired, and the report is due tomorrow": a feeling and a task

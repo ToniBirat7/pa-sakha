@@ -124,7 +124,10 @@ _MONEY_WORD_SUFFIX = (
     r"रु|रू|रुपैयाँ|रुपैया|रुपये|रुपए"
 )
 _MULTIPLIER = r"(?:thousand|hajar|hazar|lakh|lac|crore|karod|million|हजार|लाख|करोड)"
-_AMOUNT = rf"{_DECIMAL}(?:(?:k)(?![\w\d])|\s+{_MULTIPLIER}(?![\w\d]))?"
+_AMOUNT = (
+    rf"{_DECIMAL}(?:(?:k)(?![\w\d])|[ \t]+{_MULTIPLIER}"
+    rf"(?:[ \t]+{_DECIMAL}[ \t]+{_MULTIPLIER})*(?![\w\d]))?"
+)
 _MONEY_PREFIX = re.compile(
     rf"(?i)(?<![\w\d-])(?P<currency>{_MONEY_WORD})(?![\w\d])\s*"
     rf"(?P<amount>{_AMOUNT})"
@@ -145,10 +148,22 @@ _MONEY_DONE = (
 _BEFORE_MONEY = rf"(?<![\w\d])(?:{_MONEY_SAID})(?![\w\d])(?:\s+[\w]+){{0,3}}?\s+"
 _MONEY_CONTEXT = re.compile(rf"(?i){_BEFORE_MONEY}(?P<amount>{_AMOUNT})(?![\w\d])")
 _MONEY_PAID = re.compile(rf"(?i)(?<![\w\d])(?P<amount>{_AMOUNT})\s+(?:{_MONEY_DONE})(?![\w\d])")
+_MONEY_FOR = re.compile(
+    rf"(?i)(?<![\w\d])(?:bought|buy|sold|kine|kineko|किने|किनेँ)"
+    rf"(?:\s+[\w]+){{0,5}}?\s+for\s+(?P<amount>{_AMOUNT})(?![\w\d])"
+)
+# Lakh and crore are money on their own here; a thousand or a hundred needs a money word.
+_BIG = r"(?:lakh|lac|crore|karod|लाख|करोड)"
+_BIG_WORD = re.compile(rf"(?i)(?<![\w\d]){_BIG}(?![\w\d])")
+_MONEY_SCALE = re.compile(
+    rf"(?i)(?<![\w\d])(?P<amount>{_DECIMAL}[ \t]+{_BIG}"
+    rf"(?:[ \t]+{_DECIMAL}[ \t]+{_MULTIPLIER})*)(?![\w\d])"
+)
 # What makes a figure a count or a length of time, never an amount.
 _NOT_MONEY = re.compile(
     r"(?i)\s*(?:%|(?:percent|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times|"
-    r"people|persons?|books?|km|kg|din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
+    r"people|persons?|books?|copies|items?|tickets?|pages?|points?|rooms?|steps|km|kg|"
+    r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
     r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d]))"
 )
 # An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
@@ -165,8 +180,8 @@ _SCALE_WORD = (
 )
 _SCALED = re.compile(rf"(?i)(?<![\w\d])(?:{_SCALE_WORD})(?![\w\d])")
 _AMOUNT_IN_WORDS = re.compile(
-    rf"(?i)(?<![\w\d])(?:{_NUMBER_WORD}|{_SCALE_WORD})(?![\w\d])"
-    rf"(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD}|{_SCALE_WORD})(?![\w\d]))*"
+    rf"(?i)(?<![\w\d])(?:{_NUMBER_WORD})(?![\w\d])"
+    rf"(?:[ \t-]+(?:and[ \t]+)?(?:{_NUMBER_WORD}|{_SCALE_WORD})(?![\w\d]))*"
 )
 _CURRENCY_NEXT = re.compile(rf"(?i)\s+(?:{_MONEY_WORD_SUFFIX})(?![\w\d])")
 _SAID_BEFORE = re.compile(rf"(?i)(?:{_BEFORE_MONEY}|(?<![\w\d-])(?:{_MONEY_WORD})\s*)$")
@@ -177,6 +192,8 @@ _NOT_A_NUMBER = re.compile(
     r"mero|hamro|lagbhag|jati|करिब|लगभग|मेरो)$"
 )
 _DONE_NEXT = re.compile(rf"(?i)\s+(?:{_MONEY_DONE})(?![\w\d])")
+_CODE_BEFORE = re.compile(r"(?i)(?<![\w\d])(?:otp|pin|ओटीपी|पिन)\s*[:#-]?\s*$")
+_CODE_AFTER = re.compile(r"(?i)^\s*(?:otp|pin|ओटीपी|पिन)(?![\w\d])")
 _ACCOUNT_MONEY = re.compile(
     rf"(?i)(?<![\w\d])account(?![\w\d])\s+(?:ma|मा)\s+"
     rf"(?P<amount>{_DECIMAL})(?![\w\d])"
@@ -215,6 +232,7 @@ class Vault:
         for match in literals:
             candidates.append((*match.span(), "text", match.group()))
         uuid_spans = [match.span() for match in _UUID.finditer(text)]
+        date_spans = [match.span() for match in _DATE_FIGURE.finditer(text)]
         phone_spans = [match.span() for match in _PHONE.finditer(text)]
         phone_card_spans = list(phone_spans)
 
@@ -227,6 +245,13 @@ class Vault:
             ):
                 return
             candidates.append((start, end, kind, value))
+
+        def not_money(start: int, end: int) -> bool:
+            return (
+                any(start < date_end and end > date_start for date_start, date_end in date_spans)
+                or _CODE_BEFORE.search(text[max(0, start - 16) : start]) is not None
+                or _CODE_AFTER.match(text[end:]) is not None
+            )
 
         if "phone" in self._kinds:
             for match in _PHONE.finditer(text):
@@ -314,9 +339,10 @@ class Vault:
                 add(kind, *match.span(group), match.group(group))
 
         for match in _MONEY_PREFIX.finditer(text):
-            add("money", *match.span(), match.group())
+            if not not_money(*match.span("amount")):
+                add("money", *match.span(), match.group())
         for match in _MONEY_SUFFIX.finditer(text):
-            if not any(
+            if not not_money(*match.span("amount")) and not any(
                 match.start() < strong_end and match.end() > strong_start
                 for strong_start, strong_end in phone_card_spans
             ):
@@ -327,13 +353,34 @@ class Vault:
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
             scaled = not value[-1].isdigit()  # "5 lakh", "85k"
             enough = digit_count >= 3 or scaled
-            if not _year_not_amount(value) and enough and not _NOT_MONEY.match(following):
+            if (
+                not not_money(*match.span("amount"))
+                and not _year_not_amount(value)
+                and enough
+                and not _NOT_MONEY.match(following)
+            ):
+                add("money", *match.span("amount"), value)
+        for match in _MONEY_FOR.finditer(text):
+            value = match.group("amount")
+            if (
+                not not_money(*match.span("amount"))
+                and not _year_not_amount(value)
+                and not _NOT_MONEY.match(text[match.end("amount") :])
+                and (len(re.sub(r"\D", "", _ascii_digits(value))) >= 3 or not value[-1].isdigit())
+            ):
                 add("money", *match.span("amount"), value)
         for match in _MONEY_PAID.finditer(text):
             value = match.group("amount")
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
-            if not _year_not_amount(value) and (digit_count >= 3 or not value[-1].isdigit()):
+            if (
+                not not_money(*match.span("amount"))
+                and not _year_not_amount(value)
+                and (digit_count >= 3 or not value[-1].isdigit())
+            ):
                 add("money", *match.span("amount"), value)
+        for match in _MONEY_SCALE.finditer(text):
+            if not _NOT_MONEY.match(text[match.end("amount") :]):
+                add("money", *match.span("amount"), match.group("amount"))
         for match in _AMOUNT_IN_WORDS.finditer(text):
             start, end = match.span()
             currency = _CURRENCY_NEXT.match(text, end)
@@ -342,17 +389,25 @@ class Vault:
                 continue
             if not _SCALED.search(match.group()) or _NOT_MONEY.match(text, end):
                 continue
-            if _SCALED.match(match.group()):
-                word = _WORD_BEFORE.search(text[max(0, start - 30) : start])
-                if word and not _NOT_A_NUMBER.match(word.group(1)):
-                    start -= len(word.group())
             near = text[max(0, start - 80) : start] + " "
-            if _SAID_BEFORE.search(near) or _DONE_NEXT.match(text, end):
+            said = _SAID_BEFORE.search(near) or _DONE_NEXT.match(text, end)
+            if said or _BIG_WORD.search(match.group()):
                 add("money", start, end, text[start:end])
+        for match in _SCALED.finditer(text):
+            word = _WORD_BEFORE.search(text[max(0, match.start() - 30) : match.start()])
+            if word and not _NOT_A_NUMBER.match(word.group(1)):
+                start = match.start() - len(word.group())
+                near = text[max(0, start - 80) : start] + " "
+                if _SAID_BEFORE.search(near) and not _NOT_MONEY.match(text[match.end() :]):
+                    add("money", start, match.end(), text[start : match.end()])
         for match in _ACCOUNT_MONEY.finditer(text):
             value = match.group("amount")
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
-            if not _year_not_amount(value) and digit_count >= 3:
+            if (
+                not not_money(*match.span("amount"))
+                and not _year_not_amount(value)
+                and digit_count >= 3
+            ):
                 add("money", *match.span("amount"), value)
 
         chosen: list[tuple[int, int, Kind, str]] = []
