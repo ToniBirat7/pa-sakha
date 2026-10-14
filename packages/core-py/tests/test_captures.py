@@ -5,7 +5,7 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.tools import PastCaptures, user_tools
-from pa_sakha_core.captures import MAX_SPAN, SHOWN, past_captures
+from pa_sakha_core.captures import CUT, MAX_SPAN, SHOWN, past_captures
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
@@ -61,6 +61,17 @@ async def test_it_finds_what_was_said_on_a_day_with_the_day_and_a_count(
     ]
     # No words: everything in the span, oldest first.
     assert (await _find(sessions, keyring, user)).matched == 5
+
+
+async def test_stopword_only_search_does_not_match_captures(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _say(sessions, keyring, user, "Lunch with Ram.", _at(2, 3))
+    for words in ("ma", "the of"):
+        found = await _find(sessions, keyring, user, words)
+        assert found.shown == [] and found.matched == 0
+    assert (await _find(sessions, keyring, user, "")).matched == 1
 
 
 async def test_a_day_is_the_persons_local_day(sessions: Sessions, keyring: Keyring) -> None:
@@ -172,6 +183,23 @@ async def test_a_long_capture_shows_the_sentences_that_matched(
     assert found.matched == 1
     assert "Back home from Janakpur on 17 April" in found.shown[0].text
     assert len(found.shown[0].text) <= 300
+
+
+async def test_a_long_early_sentence_does_not_hide_a_better_match(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    await _say(
+        sessions,
+        keyring,
+        user,
+        "Lunch " + "x" * 300 + ". Lunch with Ram at Lakeside Bakery.",
+        _at(4, 19),
+    )
+    found = await _find(sessions, keyring, user, "lunch Ram")
+    assert found.matched == 1
+    assert "Lakeside Bakery" in found.shown[0].text
+    assert len(found.shown[0].text) <= CUT
 
 
 async def test_with_several_words_the_captures_naming_most_of_them_come_first(

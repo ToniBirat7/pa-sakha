@@ -54,24 +54,28 @@ def _theirs(text: str) -> bool:
     )
 
 
-QUOTES = re.compile(r"[\"'\u201c\u2018]")  # `planted` looks at quoted words only; most captures have none
+# `planted` looks at quoted words only; most captures have none.
+QUOTES = re.compile(r"[\"'\u201c\u2018]")
 _PARTS = re.compile(r"(?<=[.!?\u0964])\s+|\n+")
 
 
 def _window(text: str, asked: set[str]) -> str:
     """At most CUT characters of `text`: the whole of it if short, else the sentences that name
-    `asked` (the first ones that fit), else its start. A week of lines is long, and its first
-    lines are rarely the ones that were asked for."""
+    the most of `asked`, else its start. A week of lines is long, and its first lines are
+    rarely the ones that were asked for."""
     if len(text) <= CUT:
         return text
     parts = [p for p in _PARTS.split(text) if p]
-    chosen = [p for p in parts if asked & set(tokens(p))] if asked else []
+    chosen = sorted(
+        (p for p in parts if asked & set(tokens(p))),
+        key=lambda p: -len(asked & set(tokens(p))),
+    ) if asked else []  # fmt: skip
     said = ""
     for part in chosen or parts:
         if said and len(said) + 1 + len(part) > CUT:
             break
         said = f"{said} {part}".strip()
-    return said if len(said) <= CUT else said[:CUT].rstrip() + "..."
+    return said if len(said) <= CUT else said[: CUT - 3].rstrip() + "..."
 
 
 async def past_captures(
@@ -93,6 +97,9 @@ async def past_captures(
     end = datetime.combine(until + timedelta(days=1), time.min, zone)
     if end <= start:
         return Found([], 0)
+    asked = set(tokens(words))
+    if words.strip() and not asked:
+        return Found([], 0)
     stopped = select(Extraction.event_id).where(Extraction.status == "paused")
     # Columns and not entities: building 4,000 ORM objects was a quarter of the time.
     rows = await db.execute(
@@ -107,7 +114,6 @@ async def past_captures(
         )
         .order_by(Event.occurred_at, Event.id)
     )
-    asked = set(tokens(words))
     # A stem of plain letters is the start of every word that has it, so a capture without it
     # in its lowered text needs no tokenizing (a third of the time at 4,000 captures).
     cheap = bool(asked) and all(w.isascii() and w.isalpha() for w in asked)

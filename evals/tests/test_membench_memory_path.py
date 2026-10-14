@@ -186,3 +186,80 @@ async def test_a_weekly_history_still_keeps_each_day_as_a_capture(
         said = sorted([await read_event_text(db, keyring, r.id) or "" for r in rows])
     assert said == sorted(turns)
     assert len({r.occurred_at.date() for r in rows}) > 10
+
+
+async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    from datetime import UTC, date, datetime
+    from uuid import uuid7
+
+    from sqlalchemy import select
+
+    from pa_sakha_core.captures import past_captures
+    from pa_sakha_core.db.accounts import create_account
+    from pa_sakha_core.db.events import append_event, read_event_text
+    from pa_sakha_core.db.models import Event, Fact, Item
+    from pa_sakha_core.db.session import user_session
+    from pa_sakha_core.dump.extract import ItemContent
+    from pa_sakha_core.memory.gate import Candidate, FactContent
+    from pa_sakha_core.memory.store import Sealer, remember
+    from pa_sakha_evals.membench.model import Session, Turn
+
+    user_id = await create_account(sessions, keyring)
+    history = [
+        Session(id="day-1", on=date(2026, 1, 5), turns=[Turn(role="user", text="Lunch with Ram.")]),
+        Session(
+            id="day-2",
+            on=date(2026, 1, 6),
+            turns=[Turn(role="user", text="Visited Lakeside Bakery.")],
+        ),
+    ]
+    async with user_session(sessions, user_id) as db:
+        batch = await append_event(
+            db,
+            keyring,
+            user_id,
+            source="dump",
+            trust="user_direct",
+            text="Lunch with Ram.\nVisited Lakeside Bakery.",
+            occurred_at=datetime(2026, 1, 6, 13, 15, tzinfo=UTC),
+        )
+        await remember(
+            db,
+            keyring,
+            user_id,
+            Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me",
+                    predicate="knows",
+                    value="Ram",
+                ),
+                trust="user_direct",
+                confidence=1.0,
+                evidence_event_ids=(batch,),
+            ),
+            actor="extractor",
+        )
+        item_id = uuid7()
+        content = ItemContent(title="Visit Ram", quote="Lunch with Ram.")
+        sealed = await Sealer(db, keyring, user_id).seal("items", item_id, content)
+        db.add(Item(id=item_id, user_id=user_id, kind="task", content=sealed,
+                    source_event_id=batch))  # fmt: skip
+
+    system = MemoryPathSystem(None, sessions, keyring, {"p": "Asia/Kathmandu"}, weekly=True)  # pyright: ignore[reportArgumentType]
+    await system._keep_each_turn(user_id, "Asia/Kathmandu", history, [batch])  # pyright: ignore[reportPrivateUsage]
+
+    async with user_session(sessions, user_id) as db:
+        events = list(await db.scalars(select(Event).where(Event.user_id == user_id)))
+        text_by_id = {row.id: (await read_event_text(db, keyring, row.id)) or "" for row in events}
+        fact = (await db.scalars(select(Fact).where(Fact.user_id == user_id))).one()
+        item = (await db.scalars(select(Item).where(Item.user_id == user_id))).one()
+        found = await past_captures(
+            db, keyring, user_id, date(2026, 1, 5), date(2026, 1, 6), "", "Asia/Kathmandu"
+        )
+    assert sorted(text_by_id.values()) == ["Lunch with Ram.", "Visited Lakeside Bakery."]
+    assert [text_by_id[e] for e in fact.evidence_event_ids] == ["Lunch with Ram."]
+    assert item.source_event_id is None
+    assert found.matched == 2
