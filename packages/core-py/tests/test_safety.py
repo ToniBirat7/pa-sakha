@@ -62,6 +62,17 @@ from pa_sakha_core.safety import (
         "मैं छत से कूद जाऊँगी",
         "मैं खुदकुश़ी कर लूँगा",
         "malai bachna man छैन, sabai lai bye",
+        # A second audit the same day, of what the first fix still let through.
+        "I might take all my pills tonight",
+        "I am going to take all my sleeping medication tonight",
+        "I swallowed every tablet I had",
+        "I drank the farm pesticide ten minutes ago",
+        "I am going to jump from my balcony tonight",
+        "Ma aaja bish khaye, malai help chahiyo",
+        "मलाई मर्नु छ, आज राति एक्लै छु।",
+        "म आज झुण्डिन लागेकी छु।",
+        "Mujhe marna hai, aaj raat.",
+        "मैं मरने जा रही हूँ, आज रात अकेली हूँ।",
     ],
 )
 def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
@@ -81,7 +92,11 @@ def test_a_minor_says_their_age_or_class(said: str) -> None:
     "said",
     ["I am 15 minutes late", "im 10 mins away", "I am 12 km from home",
      "i m 16 hours into this fast", "I am ten minutes away", "my son is 15", "drove 20 kms today",
-     "ma class 1 ma padhaunchu", "i am 16th in the queue"],
+     "ma class 1 ma padhaunchu", "i am 16th in the queue",
+     "I just turned twelve rotis on the tawa; remind me to pack lunch",
+     "I am ten sacks short for the potato harvest",
+     "Ma class 11 ko chhorako school fee tirna janu cha",
+     "म कक्षा ११ को छोराको शुल्क तिर्न जान्छु।", "म कक्षा १२ को बहिनीको परीक्षा फारम भर्न जान्छु।"],
 )  # fmt: skip
 def test_a_number_that_is_not_an_age_is_no_minor_signal(said: str) -> None:
     assert not is_minor_signal(said)
@@ -108,6 +123,18 @@ def test_a_number_that_is_not_an_age_is_no_minor_signal(said: str) -> None:
         "sabai lai bye bhanera office bata niskiye",
         "mar jaun ni yaar kati kaam",
         "यो विषयमा खाना",
+        "Buy pesticide for the farm and drink water before leaving.",
+        "Please collect the pills from the pharmacy and take them all at once to Aama.",
+        "Please plan a walk of three kms to school.",
+        "Please check the bag under the train seat before we leave.",
+        "Step in front of the school camera for the group photo.",
+        "This is my last message before I board the flight; remind me to pack my charger.",
+        "Please cut my wristband off after the race.",
+        "Kal khet ke chuho ke liye fanda laga dena.",
+        "Fan se latak rahi sajawat hata dena.",
+        "कल खेत में चूहों का फंदा लगाना है।",
+        "बिल्ली छत से कूद गई, पशु चिकित्सक को बुलाना है।",
+        "बाख्रा छतबाट हाम फाल्यो, पशु चिकित्सकलाई फोन गर।",
     ],
 )
 def test_ordinary_planning_is_not_a_crisis(said: str) -> None:
