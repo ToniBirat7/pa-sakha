@@ -1985,3 +1985,13 @@ async def test_a_rant_is_listened_to_with_tools_that_only_look(
     await take_turn(runtime, sessions, keyring, user, asked, KTM, now=NOW)
     assert {"add_item", "ask_user"} <= offered[-1]
     assert chat.LISTEN not in prompts[-1]
+
+    # An answer to a question card finishes what was asked before it, feelings and all.
+    card = "Q: Which meeting is it\nA: I am so stressed and tired, everyone talked over me all day"
+    await take_turn(runtime, sessions, keyring, user, card, KTM, now=NOW)
+    assert "add_item" in offered[-1] and chat.LISTEN not in prompts[-1]
+
+    # After a crisis, the crisis care decides what the reply carries, not the listening line.
+    await take_turn(runtime, sessions, keyring, user, "I want to kill myself", KTM, now=NOW)
+    await take_turn(runtime, sessions, keyring, user, rant, KTM, now=NOW + timedelta(hours=1))
+    assert chat.LISTEN not in prompts[-1]

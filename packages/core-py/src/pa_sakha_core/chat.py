@@ -1050,8 +1050,15 @@ async def _turn(
             for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
-        # Someone else's words are never a rant of the person's own.
-        listening = forwarded is None and heard(text) == "listen"
+        # Someone else's words are never a rant of the person's own; an answer to a question
+        # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day
+        # after a crisis the crisis care says what the reply carries.
+        listening = (
+            forwarded is None
+            and not text.startswith("Q: ")
+            and not in_crisis
+            and heard(text) == "listen"
+        )
         # The first attempt already acted, or they are venting: this turn may look, and
         # change nothing.
         if done or listening:
