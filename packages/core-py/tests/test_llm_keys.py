@@ -343,6 +343,26 @@ async def test_an_eval_waits_out_a_shared_limit(monkeypatch: pytest.MonkeyPatch)
     assert len(calls) == 4
 
 
+async def test_an_eval_outwaits_a_shared_limit_of_a_few_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Falling over to Groq's Qwen, whose token limit is a fraction of Gemini's, lost six
+    cases of a trial on 2026-10-14: an eval waits out the shared limit instead."""
+    monkeypatch.setattr("pa_sakha_core.llm.keys.SHARED_REST", 0.01)
+    monkeypatch.setattr("pa_sakha_core.llm.keys.MINUTE", 0.01)  # each refused key's own rest
+    calls: list[int] = []
+
+    def limited(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append(1)
+        if len(calls) <= 3 * 5:  # five rounds of three keys
+            raise ModelHTTPError(429, "m", SHARED)
+        return ModelResponse(parts=[TextPart("answered")], model_name="m")
+
+    keys = [FunctionModel(limited, model_name="m") for _ in range(3)]
+    assert (await Agent(RotatingModel(keys, KeyPool(3, wait_s=1.0))).run("hi")).output == "answered"
+
+
 async def test_a_stream_meets_a_shared_limit_three_times_too() -> None:
     log: list[str] = []
     keys = [_stream(name, log, 429) for name in "abcdef"]
