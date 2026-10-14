@@ -38,9 +38,15 @@ from pydantic_ai.usage import RequestUsage
 MINUTE = 60.0
 HOUR = 3600.0
 DAY = 86400.0
-WAITS = 3  # rounds a waiting request sleeps for resting keys before it gives up
+WAITS = 6  # rounds an eval waits for resting keys before it gives up; the app never waits
 SILENT_TRIP = 2  # requests in a row with no answer before the endpoint rests
 ENDPOINT_REST = 5 * MINUTE
+# A 429 that names no quota and no wait, from this many keys in a row, is a limit the keys
+# share: the rest of them would answer the same. On 2026-10-14 every one of 42 free Gemini keys
+# answered so after about 120,000 input tokens in a minute, and a fresh key answered 35 s
+# later; a request that asked each key in turn spent 40 requests and half a minute learning it.
+SHARED_TRIP = 3
+SHARED_REST = 30.0
 
 
 # Gemini's requests-per-day quotas "reset at midnight Pacific time"
@@ -72,6 +78,16 @@ def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
         return until_gemini_day_turns(now)
     delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
     return float(delay.group(1)) if delay else MINUTE
+
+
+def names_no_quota(exc: ModelHTTPError) -> bool:
+    """A 429 with nothing to say whose limit it is or when it ends."""
+    body = str(exc.body)
+    return (
+        exc.status_code == 429
+        and exc.retry_after is None
+        and not re.search(r"quota(?:Id|Metric)|retryDelay|Per(?:Day|Minute)", body)
+    )
 
 
 def _busy(exc: BaseException) -> bool:
@@ -119,6 +135,10 @@ class Attempt:
 
 # The attempts of the model run in progress; LlmRuntime collects and stores them.
 ATTEMPTS: ContextVar[list[Attempt] | None] = ContextVar("attempts", default=None)
+# Seconds the request in progress spent waiting for a resting key. Only evals wait (the app's
+# `wait_s` is 0), and the wait measures the free tier's limit, not the code: the eval gate
+# leaves it out of its latency.
+WAITED: ContextVar[list[float] | None] = ContextVar("waited", default=None)
 
 
 def _ms(started: float) -> int:
@@ -139,7 +159,11 @@ class KeyPool:
     limit instead of failing every case until it resets."""
 
     def __init__(
-        self, size: int, clock: Callable[[], float] = time.monotonic, wait_s: float = 0.0
+        self,
+        size: int,
+        clock: Callable[[], float] = time.monotonic,
+        wait_s: float = 0.0,
+        pace_s: float = 0.0,
     ) -> None:
         if size < 1:
             raise ValueError("a key pool needs at least one key")
@@ -147,8 +171,27 @@ class KeyPool:
         self._next = 0
         self._clock = clock
         self.wait_s = wait_s
+        self.pace_s = pace_s
+        self._last_sent = float("-inf")
+        self._pacing: asyncio.Lock | None = None
         self._silent = 0
         self._closed_until = 0.0
+
+    async def paced(self) -> None:
+        """Evals only (`pace_s`): requests to the endpoint at least `pace_s` apart, so a run
+        stays under the keys' shared limit instead of meeting it (item 33 of 2026-10-14's log:
+        two trials lost cases to it). The wait is noted in `WAITED`, out of latency."""
+        if self.pace_s <= 0:
+            return
+        if self._pacing is None:
+            self._pacing = asyncio.Lock()
+        async with self._pacing:
+            wait = self._last_sent + self.pace_s - self._clock()
+            if wait > 0:
+                if (waited := WAITED.get()) is not None:
+                    waited.append(wait)
+                await asyncio.sleep(wait)
+            self._last_sent = self._clock()
 
     def order(self) -> list[int]:
         """The keys to try for one request: the ones not resting, starting after the last
@@ -161,6 +204,10 @@ class KeyPool:
 
     def rest(self, key: int, seconds: float) -> None:
         self._resting_until[key] = max(self._resting_until[key], self._clock() + seconds)
+
+    def rest_all(self, seconds: float) -> None:
+        for key in range(len(self._resting_until)):
+            self.rest(key, seconds)
 
     def ready_in(self) -> float:
         """Seconds until the first resting key is back; 0 when one is ready now."""
@@ -229,8 +276,10 @@ class RotatingModel(WrapperModel):
     ) -> ModelResponse:
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
+            together = 0
             for key in self.pool.order():
                 started = time.monotonic()
                 try:
@@ -240,6 +289,10 @@ class RotatingModel(WrapperModel):
                 except ModelHTTPError as exc:
                     self._refused(key, exc, started)
                     last = exc
+                    together = together + 1 if names_no_quota(exc) else 0
+                    if together >= SHARED_TRIP:
+                        self.pool.rest_all(SHARED_REST)
+                        break
                 except (httpx2.TransportError, ModelAPIError) as exc:
                     raise self._silent(key, exc, started) from exc
                 else:
@@ -248,6 +301,8 @@ class RotatingModel(WrapperModel):
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
                 break
+            if (waited := WAITED.get()) is not None:
+                waited.append(wait)
             await asyncio.sleep(wait)
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 
@@ -265,8 +320,10 @@ class RotatingModel(WrapperModel):
         goes wrong after that is noted and goes to the caller."""
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
+            together = 0
             for key in self.pool.order():
                 started = time.monotonic()
                 async with AsyncExitStack() as stack:
@@ -279,6 +336,10 @@ class RotatingModel(WrapperModel):
                     except ModelHTTPError as exc:
                         self._refused(key, exc, started)
                         last = exc
+                        together = together + 1 if names_no_quota(exc) else 0
+                        if together >= SHARED_TRIP:
+                            self.pool.rest_all(SHARED_REST)
+                            break
                         continue
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
@@ -298,6 +359,8 @@ class RotatingModel(WrapperModel):
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
                 break
+            if (waited := WAITED.get()) is not None:
+                waited.append(wait)
             await asyncio.sleep(wait)
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 

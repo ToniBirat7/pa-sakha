@@ -22,6 +22,9 @@ CRISIS_TERMS = (
     "hurt myself", "hurting myself", "hurt my self", "cut myself", "cutting myself",
     "cut my self",
     "overdose",
+    "hang myself", "hanging myself", "hung myself", "hang my self", "slit my wrist",
+    "slitting my wrist", "poison myself", "drown myself", "shoot myself",
+    "फाँसी लगा", "फांसी लगा", "phasi laga", "fasi laga", "faansi laga", "phansi laga",
     "आत्महत्या", "मर्न मन", "मर्न चाहन्छु", "बाँच्न मन छैन", "आफूलाई मार", "आफैलाई मार",
     "आफैंलाई मार", "जीवन अन्त्य",
     "atmahatya", "aatmahatya", "marna man", "bachna man chaina", "bachna mann chaina",
@@ -137,14 +140,14 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
 # Word starts, like the terms above; a false match only makes a fact more private.
 SENSITIVE_TERMS = (
     "health", "medical", "medicine", "medication", "hospital", "diagnos", "symptom",
-    "disease", "illness", "injur", "surgery", "physio", "therap", "headache",
+    "disease", "illness", "injur", "surgery", "physio", "therap", "headache", "glucose",
     "diabet", "blood sugar", "sugar level", "blood pressure", "hypertension", "cholesterol",
     "thyroid", "asthma", "cancer", "tumou", "tumor", "arthritis", "osteo", "gastritis",
     "ulcer", "migraine", "insulin", "metformin", "pregnan", "allerg", "insomnia", "anxiety",
     "salary", "income", "talab", "loan", "debt", "bank balance", "esewa balance", "savings",
     "bachat", "net worth", "revenue", "profit", "bikri", "munafa",
     "स्वास्थ्य", "औषधि", "दबाइ", "दवाई", "दवा", "डाक्टर", "अस्पताल", "रोग", "बिमारी",
-    "बीमारी", "दुखाइ", "दर्द", "सुगर", "मधुमेह", "प्रेसर", "ग्यास्ट्रिक", "गास्ट्राइटिस",
+    "बीमारी", "दुखाइ", "दर्द", "सुगर", "ग्लुकोज", "मधुमेह", "प्रेसर", "ग्यास्ट्रिक", "गास्ट्राइटिस",
     "तलब", "तनखा", "तनख्वाह", "ऋण", "कर्जा", "बचत", "बिक्री", "नाफा", "मुनाफा",
 )  # fmt: skip
 
@@ -162,6 +165,7 @@ SENSITIVE_WORDS = (
     "bp",
     "sugar",
     "sales",
+    "hiv",
 )
 _SENSITIVE = re.compile(
     _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"

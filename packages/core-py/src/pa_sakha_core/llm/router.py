@@ -55,7 +55,7 @@ def api_keys(settings: Settings, provider: ProviderName) -> list[str]:
         "anthropic": (settings.anthropic_api_key, []),
         "openai": (settings.openai_api_key, []),
         "google": (settings.gemini_api_key, settings.gemini_api_keys),
-        "deepseek": (settings.deepseek_api_key, []),
+        "deepseek": (settings.deepseek_api_key, settings.deepseek_api_keys),
         "typesafe": (settings.typesafe_api_key, []),
         "groq": (None, settings.groq_api_keys),
         "mistral": (None, settings.mistral_api_keys),
@@ -178,6 +178,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
         if not keys:
             names = {
                 "google": "PA_SAKHA_GEMINI_API_KEY or PA_SAKHA_GEMINI_API_KEYS",
+                "deepseek": "PA_SAKHA_DEEPSEEK_API_KEY or PA_SAKHA_DEEPSEEK_API_KEYS",
                 "groq": "PA_SAKHA_GROQ_API_KEYS",
                 "mistral": "PA_SAKHA_MISTRAL_API_KEYS",
                 "cerebras": "PA_SAKHA_CEREBRAS_API_KEYS",
@@ -185,7 +186,7 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "google_paid": "PA_SAKHA_GEMINI_PAID_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
-        new = KeyPool(len(keys), wait_s=settings.model_key_wait_s)
+        new = KeyPool(len(keys), wait_s=settings.model_key_wait_s, pace_s=settings.model_key_pace_s)
         pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", new)
         label = f"{endpoint.provider}:{endpoint.model}"
         return RotatingModel([one(endpoint, k) for k in keys], pool, label)

@@ -1,6 +1,7 @@
 # Product vision
 
 Founder intent: [brief-original.md](brief-original.md) and the second brief, [brief-2026-09-29.md](brief-2026-09-29.md).
+A third brief, [brief-2026-10-13.md](brief-2026-10-13.md), asks for the whole of a life kept and for listening as well as planning; what it would change here is proposed in [ADR 0034](../adr/0034-the-whole-life-kept-and-sensitive-figures-masked.md) and nothing below moves until that is accepted.
 Evidence: [../research/00-synthesis.md](../research/00-synthesis.md).
 Decisions: [ADR 0002](../adr/0002-beachhead-and-positioning.md), [ADR 0003](../adr/0003-first-surfaces.md).
 
