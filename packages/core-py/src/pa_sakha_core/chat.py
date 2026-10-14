@@ -685,9 +685,9 @@ def language_of(text: str) -> Language:
     latin = sum(ch.isascii() and ch.isalpha() for ch in text)
     if devanagari > latin:
         return "Devanagari"
-    words = re.findall(r"[a-z']+", text.casefold())
-    romanised = sum(w in _ROMANISED for w in words)
-    english = sum(w in _ENGLISH for w in words)
+    words = re.findall(r"[A-Za-z']+", text)
+    romanised = sum(not w.isupper() and w.casefold() in _ROMANISED for w in words)
+    english = sum(w.casefold() in _ENGLISH for w in words)
     return "romanised" if romanised > 0 and romanised >= english else "English"
 
 
