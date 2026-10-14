@@ -1951,3 +1951,37 @@ async def test_a_message_whose_turn_failed_in_a_live_process_is_answered_by_anot
     finally:
         run_as(None)
         await alive.dispose()
+
+
+async def test_a_rant_is_listened_to_with_tools_that_only_look(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """ADR 0034, A-74: someone venting about their day is heard, and nothing is added or
+    changed; a request in the same words of feeling goes as any other turn."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    offered: list[set[str]] = []
+    prompts: list[str] = []
+
+    def listens(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            offered.append({t.name for t in info.function_tools})
+            prompts.append(_prompt(messages))
+            reply = {"reply": "A whole day of that sounds draining. Do you want to say more?"}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, reply)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, listens), sessions)
+    rant = "Such a rough day, my boss shouted at me in front of everyone and I am so tired"
+    await take_turn(runtime, sessions, keyring, user, rant, KTM, now=NOW)
+    assert offered[-1] and all(name not in offered[-1] for name in ("add_item", "ask_user"))
+    assert "search_memory" in offered[-1]  # it may still look
+    assert chat.LISTEN in prompts[-1]
+
+    asked = "I am so tired, remind me to call the plumber tomorrow morning"
+    await take_turn(runtime, sessions, keyring, user, asked, KTM, now=NOW)
+    assert {"add_item", "ask_user"} <= offered[-1]
+    assert chat.LISTEN not in prompts[-1]
