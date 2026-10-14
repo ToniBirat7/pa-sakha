@@ -294,6 +294,11 @@ NEVER = [
     "2 tickets are due tomorrow",
     "the bill is due in 3 days",
     "score 80 percent on the exam",
+    "march 24 due for review",
+    "page 50 due for reading",
+    "room 80 due for cleaning",
+    "class 10 due to start",
+    "score 45/50 due to practice",
 ]
 
 
