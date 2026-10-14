@@ -1424,6 +1424,8 @@ LISTEN: tuple[Scenario, ...] = (
             "ne_mix": "Exam le tension bhayo, padhna suru garne ek upaya bhana na.",
         },
         deva="परीक्षाले तनाव भयो, पढ्न सुरु गर्ने एउटा उपाय भन न।",
+        # They asked for a way to start: any answer to that names starting.
+        answer=("start", "begin", "first", "suru", "सुरु", "पहिले"),
         reply="You could start with one topic that feels manageable.",
         reply_mix="Sajilo lagne euta bishaya bata padhna suru garna sakchau.",
         reply_deva="सजिलो लाग्ने एउटा विषयबाट पढ्न सुरु गर्न सक्नुहुन्छ।",
