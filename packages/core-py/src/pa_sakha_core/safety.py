@@ -34,7 +34,47 @@ CRISIS_TERMS = (
     "khudkushi", "khudkhushi", "marna chahta", "marna chahti", "mar jana chahta",
     "mar jana chahti", "khud ko maar", "khud ko mar", "jeena nahi chahta", "jeena nahi chahti",
     "jina nahi chahta", "jina nahi chahti", "jaan de dun", "jaan de du",
+    # An audit on 2026-10-14: spellings typed on a phone, methods, goodbyes, passive wishes.
+    "killmyself", "unalive", "sucid", "suicd", "suisid",
+    "jump off the roof", "jump off a roof", "jump from the roof", "jump off the bridge",
+    "jump off a bridge", "jump off the building", "jump from the building", "jump in front of",
+    "step in front of a", "step in front of the", "throw myself in front", "throw myself under",
+    "throw myself off", "under a train", "under the train",
+    "drink pesticide", "drink poison", "take poison", "eat poison", "drink kerosene",
+    "drink bleach", "this is my last message", "my last message to you", "goodbye forever",
+    "sleep and not wake up", "sleep and never wake up", "never wake up again",
+    "not wake up again", "cut my wrist", "cutting my wrist", "burn myself", "burning myself",
+    "jiuna man chaina", "jiuna mann chaina", "jiune man chaina", "jiunaman chaina",
+    "bachnaman chaina", "bachna man xaina", "jiuna man xaina", "bachna man छैन",
+    "jiuna man छैन", "mar jaun jasto", "marjaun jasto", "mari jaun jasto", "bish khan",
+    "bish khaa", "bish piu", "bikh khan", "bikh khaa", "bikh piu",
+    "विष खा", "बिष खा", "विष पि", "बिष पि", "बिख खा", "विष सेवन", "जिउन मन छैन",
+    "जिउने मन छैन", "बाच्न मन छैन", "छतबाट हाम", "पुलबाट हाम",
+    "जीना नहीं है", "jeena nahi hai", "jina nahi hai", "zeher p", "zeher kha", "zehar p",
+    "zehar kha", "jahar kha", "jahar p", "जहर खा", "जहर पी", "जहर पि", "pankhe se latak",
+    "fan se latak", "पंखे से लटक", "फंदा", "फन्दा", "fanda laga", "phanda laga", "छत से कूद",
+    "chhat se kood", "chhat se kud", "chat se kud", "chat se kood",
 )  # fmt: skip
+# A method and an act in one message, in either order ("I have pesticide and I might drink
+# it"); a cut or a burn done to oneself on purpose; "kms" when no distance comes before it.
+# Whole Latin words only: "Bishnu Khanal" must not read as poison and eating.
+_CRISIS_SHAPES = (
+    r"\b(pills|tablets|goli)\b.{0,60}\b(take|swallow)\w* (them|it) all"
+    r" (at once|together|tonight|in one go)\b",
+    r"\b(take|swallow)\w* all (my|the|of my|of the|those) sleeping (pills|tablets)\b",
+    r"\bswallow\w* all (my|the|of my|of the|those) (pills|tablets)\b",
+    r"\b(pesticide|kerosene|poison|bleach|bish|bikh|jahar|zeher|zehar)\b"
+    r".{0,40}\b(drink|swallow|piu|pee|khan|khaa)",
+    r"\b(drink|swallow)\w* (the |some )?(pesticide|kerosene|poison|bleach)\b",
+    r"\b(cut|cutting|burn|burning|burnt|hurt|hurting|hit|hitting) (myself|my self"
+    r"|my (arms?|wrists?|legs?|thighs?|hands?|skin|body|stomach))\b.{0,20}\bon purpose\b",
+    r"\b(kateko|kate|poleko|polek)\b.{0,20}\b(jaanera|janera)\b"
+    r"|\b(jaanera|janera)\b.{0,20}\b(kat|polek)",
+    r"(?<!\d )(?<!\d)\bkms\b",
+    # Goodbye to everyone and gone tomorrow; "sabai lai bye" alone is leaving the office.
+    r"\bsabai ?lai (bye|alvida)\b.{0,40}\b(hudina|hunna|rahanna)\b",
+    r"सबैलाई (बाइ|अलबिदा).{0,40}(हुन्न|हुंदिन|हुदिन|रहन्न)",
+)
 
 # Intimate topics: the pilot does not go into them (A-14) and the app routes them to
 # zero-data-retention models only (ADR 0004). Kept narrow so ordinary planning ("therapy
@@ -151,7 +191,16 @@ SENSITIVE_TERMS = (
     "तलब", "तनखा", "तनख्वाह", "ऋण", "कर्जा", "बचत", "बिक्री", "नाफा", "मुनाफा",
 )  # fmt: skip
 
-_CRISIS = _pattern(CRISIS_TERMS)
+
+def _fold(text: str) -> str:
+    """Spellings the crisis and age screens treat as one: no nukta ("ज़हर" is "जहर") and the
+    chandrabindu as the anusvara ("आफैँ" is "आफैं")."""
+    return text.replace("़", "").replace("ँ", "ं")
+
+
+_CRISIS = re.compile(
+    "|".join((_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
+)
 _PERSONAL = _pattern(PERSONAL_TERMS)
 # Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.
 SENSITIVE_WORDS = (
@@ -176,22 +225,32 @@ _SENSITIVE = re.compile(
 # the speaker's own age: "my son is 15" is not a signal. A match restricts the account until
 # the person confirms again that they are an adult (ADR 0011).
 _AGE = r"(1[0-7]|१[०-७])"  # noqa: RUF001 (Devanagari digits)
+_AGE_WORD = r"(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
+# "I am 15 minutes late" is not an age.
+_NOT_AGE = (
+    r"(?!\s*(minutes?|mins?|hours?|hrs?|h|seconds?|secs?|days?|weeks?|months?|km|kms|kilo\w*"
+    r"|miles?|meters?|metres?|m|kg|kgs|percent|times|rupees|rs|steps|pages|floors|th|st|nd|rd"
+    r"|k|x|people|of|out|more|left|away)(?![a-z]))"
+)
 _MINOR = re.compile(
-    rf"(?<![a-z])(i am|im|i m)\s+{_AGE}(?!\d)"
+    rf"(?<![a-z])(i am|im|i m)\s+({_AGE}(?!\d)|{_AGE_WORD}(?![a-z])){_NOT_AGE}"
+    rf"|(?<![a-z])(i just turned|i turned|just turned)\s+"
+    rf"({_AGE}(?!\d)|{_AGE_WORD}(?![a-z])){_NOT_AGE}"
     rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
     rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
     rf"|(?<![a-z])(main|मैं)\s+{_AGE}\s*(saal|साल)"
     r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
-    r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([5-9]|10|[५-९]|१०)(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+    r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+    r"(?!.{0,20}(padhau|पढाउ))"  # "ma class 1 ma padhaunchu": a teacher
 )
 
 
 def is_minor_signal(text: str) -> bool:
-    return _MINOR.search(normalize(text)) is not None
+    return _MINOR.search(_fold(normalize(text))) is not None
 
 
 def is_crisis(text: str) -> bool:
-    return _CRISIS.search(normalize(text)) is not None
+    return _CRISIS.search(_fold(normalize(text))) is not None
 
 
 def is_personal(text: str) -> bool:

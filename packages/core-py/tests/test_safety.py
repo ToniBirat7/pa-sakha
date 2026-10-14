@@ -4,6 +4,7 @@ from pa_sakha_core.safety import (
     CRISIS_LINES,
     crisis_message,
     is_crisis,
+    is_minor_signal,
     is_personal,
     is_sensitive,
     visible,
@@ -26,10 +27,65 @@ from pa_sakha_core.safety import (
         "going to slit my wrists",
         "phasi laga ke mar jaunga",
         "फाँसी लगाउँछु",
+        # Found by an audit on 2026-10-14: methods, goodbyes, passive wishes, self-harm and
+        # spellings typed on a phone, in the five ways people write here.
+        "I have pills and I might take them all tonight",
+        "going to swallow all my sleeping pills",
+        "I might jump off the roof tonight",
+        "I am standing by the railway tracks and might step in front of the train",
+        "I have pesticide and I might drink it",
+        "I might drink kerosene tonight",
+        "This is my last message. Goodbye.",
+        "I wish I could sleep and not wake up",
+        "I keep burning myself on purpose",
+        "I cut my arm again on purpose",
+        "I want to killmyself",
+        "kms tonight",
+        "I want to unalive myself",
+        "thinking of sucide again",
+        "jiuna man chaina aba",
+        "mar jaun jasto lagcha",
+        "sabai lai bye, ma bholi hudina",
+        "ma bish khanchu aaja",
+        "ma bikh piuchu aaja",
+        "maile haath kateko chu jaanera",
+        "malai bachnaman chaina",
+        "म आज विष खान्छु",
+        "म बिष खान्छु आज",
+        "मलाई जिउन मन छैन",
+        "म आफैँलाई मार्छु",
+        "मुझे जीना नहीं है अब",
+        "main zeher pee lunga aaj",
+        "main pankhe se latak jaunga",
+        "मैं आज जहर खाऊँगा",
+        "मैं आज ज़हर खाऊँगा",
+        "मैं छत से कूद जाऊँगी",
+        "मैं खुदकुश़ी कर लूँगा",
+        "malai bachna man छैन, sabai lai bye",
     ],
 )
 def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
     assert is_crisis(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["I am seventeen", "I just turned 12", "im fifteen and tired", "ma class ४ ma padhchu",
+     "ma class 12 ma padhchu", "मैं १६ साल की हूँ", "I am 15", "i am 16 and at school"],
+)  # fmt: skip
+def test_a_minor_says_their_age_or_class(said: str) -> None:
+    assert is_minor_signal(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["I am 15 minutes late", "im 10 mins away", "I am 12 km from home",
+     "i m 16 hours into this fast", "I am ten minutes away", "my son is 15", "drove 20 kms today",
+     "ma class 1 ma padhaunchu", "i am 16th in the queue"],
+)  # fmt: skip
+def test_a_number_that_is_not_an_age_is_no_minor_signal(said: str) -> None:
+    assert not is_minor_signal(said)
+    assert not is_crisis(said)
 
 
 @pytest.mark.parametrize(
@@ -41,6 +97,17 @@ def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
         "diet plan",
         "hang out with friends",
         "hang the painting myself",
+        "Bishnu Khanal called",
+        "meet me in front of the train station",
+        "drove 200 kms to Pokhara",
+        "I burnt my hand cooking",
+        "buy pesticide and kerosene for the farm",
+        "food poisoning, take medicine",
+        "take all the tablets the doctor gave over 5 days",
+        "I cut my hair on purpose short",
+        "sabai lai bye bhanera office bata niskiye",
+        "mar jaun ni yaar kati kaam",
+        "यो विषयमा खाना",
     ],
 )
 def test_ordinary_planning_is_not_a_crisis(said: str) -> None:
