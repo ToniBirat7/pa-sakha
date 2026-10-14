@@ -22,6 +22,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import re
 import subprocess
@@ -323,6 +324,16 @@ class Meter(WrapperModel):
         found = self._registry.endpoint_for_model(response.model_name or "")
         price = cost(found[1].price, response.usage) if found else response.usage.cost
         self.costs.append(Decimal(price) if price is not None else Decimal("NaN"))
+
+
+class UnmeteredInside(logging.Filter):
+    """Drops the runtime's "not in the registry" warning in a gate run. The suites run the app
+    on one fixed model under the shipped registry, so every answer from a model of the run's
+    own registry (the free one) was flagged hundreds of times a run; `Meter` prices each
+    request against the run's registry, and a model outside it fails the suite (`compare`)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith("model %s is not in the registry")
 
 
 IN_A_ROW = 5  # requests no model answered, one after another, before a suite stops asking
@@ -1235,6 +1246,7 @@ def main() -> None:
     settings = eval_settings()
     registry = load_registry(settings.model_registry)
     router = Router(registry, settings, provider_builder(settings))
+    logging.getLogger("pa_sakha_core.llm.runtime").addFilter(UnmeteredInside())
     RESULTS.mkdir(exist_ok=True)
 
     def keep(run: Run) -> None:  # after every suite, so a late crash loses only its own suite
