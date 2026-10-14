@@ -183,3 +183,11 @@ def test_text_being_written_waits_for_the_end_of_a_handle() -> None:
     for cut in ("[", "[m", "[m1", "[m1 mon", "[m1 money"):
         assert restored_so_far(vault, f"It was {cut}") == "It was "
     assert restored_so_far(vault, "It was [m1 money] and [x") == "It was Rs 500 and [x"
+
+
+def test_the_chat_instructions_carry_nothing_the_masker_takes() -> None:
+    """A handle written into the prompt would be taken as one the person typed, and every
+    figure after it would get another number."""
+    from pa_sakha_core.chat import INSTRUCTIONS
+
+    assert Vault().mask(INSTRUCTIONS) == INSTRUCTIONS

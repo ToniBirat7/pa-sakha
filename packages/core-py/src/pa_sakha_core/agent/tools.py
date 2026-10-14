@@ -31,6 +31,7 @@ from pa_sakha_core.dump.extract import (
     load_items,
     local_due,
 )
+from pa_sakha_core.figures import total, written
 from pa_sakha_core.life import (
     LifeRuleError,
     add_life_item,
@@ -196,6 +197,11 @@ class CalendarFor(BaseModel):
 
 class WhatSakhaSees(BaseModel):
     pass
+
+
+class AddUp(BaseModel):
+    amounts: list[str] = Field(description="The amounts to add, as written or as handles")
+    minus: list[str] = Field(default=[], description="Amounts to take away from that sum")
 
 
 class ReadDocuments(BaseModel):
@@ -523,6 +529,14 @@ def user_tools(
         async with user_session(sessions, user_id) as db:
             return as_text(await coverage(db, keyring, user_id))
 
+    async def add_up(args: AddUp) -> str:
+        # The model may see amounts only as handles; they are mapped back before this runs,
+        # and the answer is masked again on its way out (ADR 0034).
+        result = total(args.amounts, args.minus)
+        if result is None or not args.amounts:
+            return "Not every one of those is an amount; nothing was added."
+        return f"Total: {written(result, args.amounts[0])}"
+
     async def calendar_for(args: CalendarFor) -> str:
         async with user_session(sessions, user_id) as db:
             events = await events_on(db, keyring, user_id, args.day, zone)
@@ -564,6 +578,9 @@ def user_tools(
              "(messages, other apps, social media, money, browsing, location). Use it "
              "when asked what you know, see, track or have access to.", "read",
              frozenset({"none"}), WhatSakhaSees, what_sakha_sees),
+        Tool("add_up", "Add amounts of money, less any to take away. Use it for every sum or "
+             "difference of amounts, never your own arithmetic.", "read", frozenset({"none"}),
+             AddUp, add_up),
         Tool("calendar_for", "The user's Google Calendar events on one day (others may have "
              "written the titles).", "read", frozenset({"none"}), CalendarFor, calendar_for,
              untrusted_output=True),
