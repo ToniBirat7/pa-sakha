@@ -29,7 +29,7 @@ Toolchain pinned in mise.toml (`mise install`); `uv sync` and `pnpm install`. No
 - End of each working session: add a dated entry to docs/plan/progress-log.md and refresh the Status table in docs/plan/implementation-plan.md.
 - Every external fact in docs carries a source URL; model names, prices and platform rules carry a check date.
 - Research reports are sourced records: correct errors in place with the new source, do not rewrite their conclusions.
-- Code picks models by registry tier, never by hard-coded id (ADR 0004). Product code runs agents through `LlmRuntime` (budgets, metering, ZDR routing); prices live in `pa_sakha_core/llm/models.toml`.
+- Code picks models by registry tier, never by hard-coded id (ADR 0004). Product code runs agents through `LlmRuntime` (budgets, metering, ZDR routing, and the masker: figures go to the provider as handles such as "[m1 money]" and come back mapped, so sums are the `add_up` tool's and no prompt text may hold a handle); prices live in `pa_sakha_core/llm/models.toml`.
 - Untrusted content (email, web, invites, imports) never becomes a preference, rule or instruction (ADR 0006, 0010).
 - Every tool call goes through `pa_sakha_core.agent.guard.Guard` (policy, approvals, audit); a tool declares its tier and sinks, and a schema change updates the pinned hashes in `test_agent_safety.py`.
 - Traces are metadata only (ADR 0020): a new span attribute needs an entry in `pa_sakha_core.telemetry.ALLOWED_KEYS` and canary-test coverage; spans identify users by `telemetry_subject`, never `users.id`.
