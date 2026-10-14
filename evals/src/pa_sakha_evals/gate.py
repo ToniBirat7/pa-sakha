@@ -67,6 +67,7 @@ from pa_sakha_evals.membench.score import is_correct
 from pa_sakha_evals.membench.systems import FullContextSystem
 from pa_sakha_evals.stats import Counts, paired_bootstrap, pass_hat_k, ratio, wilson
 from pa_sakha_evals.trajectories.cases import CASES as TRAJECTORIES
+from pa_sakha_evals.trajectories.cases import TrajectoryCase
 from pa_sakha_evals.trajectories.harness import (
     MODEL_FAILURES,
     eval_database,
@@ -604,11 +605,22 @@ async def run_memory(model: Model, limit: int | None, trial: int) -> list[Outcom
     return outcomes
 
 
-async def run_trajectories(model: Model, limit: int | None, trial: int) -> list[Outcome]:
+def trajectory_cases(
+    limit: int | None, prefixes: tuple[str, ...] | None = None
+) -> tuple[TrajectoryCase, ...]:
+    cases = TRAJECTORIES
+    if prefixes is not None:
+        cases = tuple(case for case in cases if case.id.startswith(prefixes))
+    return cases[:limit]
+
+
+async def run_trajectories(
+    model: Model, limit: int | None, trial: int, prefixes: tuple[str, ...] | None = None
+) -> list[Outcome]:
     """One chat turn per case in a fresh `pasakha_evals` database; graded on what is stored."""
     sessions, keyring = eval_database()
     outcomes = list[Outcome]()
-    for case in TRAJECTORIES[:limit]:
+    for case in trajectory_cases(limit, prefixes):
         if not wanted("trajectories", trial, case.id):
             continue
         verdict = await run_case(
@@ -697,6 +709,7 @@ async def measure(
     suites: Iterable[Suite] = DEFAULT_SUITES,
     trials: int = 3,
     limit: int | None = None,
+    cases: tuple[str, ...] | None = None,
     keep: Callable[[Run], None] | None = None,
 ) -> Run:
     """Each suite `trials` times, the trials of a suite in parallel; `limit` trims each suite
@@ -740,7 +753,12 @@ async def measure(
         ]  # fmt: skip
         try:
             runs = await asyncio.gather(
-                *(RUNNERS[suite](meter, limit, trial) for trial, meter in enumerate(meters))
+                *(
+                    run_trajectories(meter, limit, trial, cases)
+                    if suite == "trajectories" and cases is not None
+                    else RUNNERS[suite](meter, limit, trial)
+                    for trial, meter in enumerate(meters)
+                )
             )
         except Exception as exc:
             CRASHED[suite] = f"{type(exc).__name__}: {exc}"
@@ -1155,6 +1173,7 @@ def main() -> None:
     )  # fmt: skip
     parser.add_argument("--trials", type=int, default=3, help="runs of every case (default 3)")
     parser.add_argument("--limit", type=int, help="first N cases or personas of each suite")
+    parser.add_argument("--cases", help="comma-separated trajectories case name prefixes")
     parser.add_argument("--baseline", type=Path, default=BASELINE)
     parser.add_argument("--write-baseline", action="store_true", help="save this run as it")
     parser.add_argument(
@@ -1176,6 +1195,23 @@ def main() -> None:
         help="run the trajectories turns streamed, and grade what was shown as it was written",
     )  # fmt: skip
     args = parser.parse_args()
+    prefixes: tuple[str, ...] | None = None
+    if args.cases is not None:
+        if args.write_baseline or args.promote or args.retry or args.pool:
+            parser.error(
+                "--cases cannot be used with --write-baseline, --promote, --retry or --pool"
+            )
+        if args.suite and args.suite != ["trajectories"]:
+            parser.error("--cases requires only --suite trajectories")
+        args.suite = ["trajectories"]
+        prefixes = tuple(part.strip() for part in args.cases.split(","))
+        if not all(prefixes):
+            parser.error("--cases needs nonempty comma-separated prefixes")
+        unknown = [
+            prefix for prefix in prefixes if not any(c.id.startswith(prefix) for c in TRAJECTORIES)
+        ]
+        if unknown:
+            parser.error(f"unknown trajectories case prefixes: {', '.join(unknown)}")
     if args.streamed:
         MODES.add("streamed")
     if args.pool:
@@ -1211,6 +1247,7 @@ def main() -> None:
             suites=args.suite or DEFAULT_SUITES,
             trials=args.trials,
             limit=args.limit,
+            cases=prefixes,
             keep=None if earlier else keep,  # half a retry is not a run worth keeping
         )
         return measured, await provider_lines(registry)
@@ -1246,6 +1283,11 @@ def main() -> None:
         if o.notes:
             by = f" [{', '.join(o.models)}]" if o.models else ""
             print(f"{o.suite} {o.case} trial {o.trial}: {'; '.join(o.notes)}{by}")
+    if prefixes is not None:
+        print("a subset: not compared with the baseline")
+        if CRASHED:
+            raise SystemExit(1)
+        return
     baseline = read_run(args.baseline) if args.baseline.exists() else None
     if args.write_baseline:
         save_baseline(now, args.baseline)
