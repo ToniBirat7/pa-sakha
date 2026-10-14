@@ -54,7 +54,7 @@ def _theirs(text: str) -> bool:
     )
 
 
-QUOTES = re.compile(r'["\u201c]')  # `planted` looks at quoted words only; most captures have none
+QUOTES = re.compile(r"[\"'\u201c\u2018]")  # `planted` looks at quoted words only; most captures have none
 _PARTS = re.compile(r"(?<=[.!?\u0964])\s+|\n+")
 
 
