@@ -24,6 +24,7 @@ from pa_sakha_core.life import add_life_item
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import remember
 from pa_sakha_core.settings import Settings
@@ -517,3 +518,5 @@ async def test_add_up_adds_amounts_as_they_are_written(
     nepali = AddUp(amounts=["५,००० रुपैयाँ"], minus=["१,५०० रुपैयाँ"])  # noqa: RUF001
     assert await tool.run(nepali) == "Total: ३,५०० रुपैयाँ"
     assert "nothing was added" in await tool.run(AddUp(amounts=["Rs 500", "3 times"]))
+    short = await tool.run(AddUp(amounts=["Rs 100"], minus=["Rs 200"]))
+    assert short.startswith("Short by Rs 100") and "[m1 money]" in Vault().mask(short)

@@ -535,6 +535,9 @@ def user_tools(
         result = total(args.amounts, args.minus)
         if result is None or not args.amounts:
             return "Not every one of those is an amount; nothing was added."
+        if result < 0:  # "Rs -100" is no figure the masker knows
+            short = written(-result, args.amounts[0])
+            return f"Short by {short}: what is taken away is more than the amounts."
         return f"Total: {written(result, args.amounts[0])}"
 
     async def calendar_for(args: CalendarFor) -> str:

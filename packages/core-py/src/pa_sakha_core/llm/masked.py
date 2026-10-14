@@ -23,6 +23,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     RetryPromptPart,
     SystemPromptPart,
+    TextContent,
     TextPart,
     ThinkingPart,
     ToolCallPart,
@@ -37,12 +38,15 @@ _OPEN = re.compile(r"\[(m[0-9]*( [a-z_ ]*)?)?$")  # a handle still being written
 
 
 def _strings(value: Any, change: Callable[[str], str]) -> Any:
-    """The same value with every string in it changed; keys, numbers and the rest as they are."""
+    """The same value with every string in it changed, keys and text parts too; numbers,
+    pictures and the rest as they are."""
     if isinstance(value, str):
         return change(value)
+    if isinstance(value, TextContent):
+        return dataclasses.replace(value, content=change(value.content))
     if isinstance(value, dict):
         pairs = cast(dict[Any, Any], value).items()
-        return {key: _strings(inner, change) for key, inner in pairs}
+        return {_strings(key, change): _strings(inner, change) for key, inner in pairs}
     if isinstance(value, list | tuple):
         items = [_strings(inner, change) for inner in cast(list[Any], value)]
         return items if isinstance(value, list) else tuple(items)

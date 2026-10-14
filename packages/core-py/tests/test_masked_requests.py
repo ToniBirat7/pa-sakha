@@ -191,3 +191,19 @@ def test_the_chat_instructions_carry_nothing_the_masker_takes() -> None:
     from pa_sakha_core.chat import INSTRUCTIONS
 
     assert Vault().mask(INSTRUCTIONS) == INSTRUCTIONS
+
+
+def test_text_parts_and_keys_are_masked_like_any_string() -> None:
+    from pydantic_ai.messages import ModelRequest, TextContent, ToolReturnPart, UserPromptPart
+
+    from pa_sakha_core.llm.masked import _message  # pyright: ignore[reportPrivateUsage]
+
+    vault = Vault()
+    request = ModelRequest(
+        [
+            UserPromptPart([TextContent("Salary is Rs 500")]),
+            ToolReturnPart("balances", {"Rs 900": "due"}),
+        ]
+    )
+    sent = ModelMessagesTypeAdapter.dump_json([_message(request, vault.mask)]).decode()
+    assert "500" not in sent and "900" not in sent
