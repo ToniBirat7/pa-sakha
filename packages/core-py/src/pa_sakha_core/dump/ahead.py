@@ -3,7 +3,8 @@
 import re
 
 _PAST_OR_HABIT = re.compile(
-    r"\b(?:yesterday|last (?:night|week|month|year)|ago|used to|was going to|"
+    r"\b(?:yesterday|last (?:night|week|month|year|monday|tuesday|wednesday|thursday|"
+    r"friday|saturday|sunday)|ago|used to|was going to|"
     r"were going to|had planned|planned to|didn'?t|did not|already|every (?:day|week|"
     r"month|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|"
     r"hijo|asti|gare|gaye|gayeko|bhayo|thiyo|jaane wala tha|jaane wali thi|"
@@ -22,6 +23,15 @@ _EN_FUTURE = re.compile(
     r"flight|interview|exam)\b"
     r"|\b(?:appointment|meeting|flight|interview|exam)\s+is\s+"
     r"(?:tomorrow|next week|next month)\b",
+    re.IGNORECASE,
+)
+_EN_NAMED_DAY = re.compile(
+    r"\b(?:appointment|meeting|flight|interview|exam)\b.{0,50}\b"
+    r"(?:(?:on|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+    r"|this weekend|on the \d{1,2}(?:st|nd|rd|th))\b"
+    r"|\b(?:(?:on|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+    r"|this weekend|on the \d{1,2}(?:st|nd|rd|th))\b.{0,50}\b"
+    r"(?:appointment|meeting|flight|interview|exam)\b",
     re.IGNORECASE,
 )
 _ROMAN_TIME = re.compile(
@@ -51,7 +61,7 @@ def told_ahead(quote: str) -> bool:
     """Return true only for a clear future plan or scheduled event in the quote."""
     if _PAST_OR_HABIT.search(quote):
         return False
-    if _EN_FUTURE.search(quote) or _ROMAN_FUTURE.search(quote):
+    if _EN_FUTURE.search(quote) or _EN_NAMED_DAY.search(quote) or _ROMAN_FUTURE.search(quote):
         return True
     if _ROMAN_TIME.search(quote) and _ROMAN_WITH_TIME.search(quote):
         return True

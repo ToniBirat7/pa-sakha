@@ -647,20 +647,24 @@ def sort_output(
         if normalize(episode.quote) in taken:
             continue  # the same words are already an item
         taken.add(normalize(episode.quote))
-        episodes.append(_episode(episode, day or said_on, text))
+        episodes.append(_episode(episode, day or said_on, text, others))
     return Sorted(items, facts, dropped, goals, done, moved, episodes)
 
 
-def _episode(episode: EpisodeOut, day: date | None, text: str) -> EpisodeDraft:
+def _episode(
+    episode: EpisodeOut, day: date | None, text: str, others: list[tuple[int, int]]
+) -> EpisodeDraft:
     """Only names the dump says and a feeling in the person's own words; health and money
     are highly sensitive whatever the model rated them, as for a fact."""
     private = is_sensitive(f"{episode.quote} {episode.feeling or ''}")
     return EpisodeDraft(
         quote=episode.quote,
         day=day,
-        people=tuple(dict.fromkeys(p for p in episode.people if quoted(p, text))),
-        places=tuple(dict.fromkeys(p for p in episode.places if quoted(p, text))),
-        feeling=episode.feeling if episode.feeling and quoted(episode.feeling, text) else None,
+        people=tuple(dict.fromkeys(p for p in episode.people if supported(p, text, others))),
+        places=tuple(dict.fromkeys(p for p in episode.places if supported(p, text, others))),
+        feeling=episode.feeling
+        if episode.feeling and supported(episode.feeling, text, others)
+        else None,
         sensitivity="high" if private else episode.sensitivity,
     )
 

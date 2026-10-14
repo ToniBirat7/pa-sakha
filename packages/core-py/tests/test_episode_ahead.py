@@ -120,6 +120,39 @@ def test_not_clearly_future(quote: str) -> None:
     assert not told_ahead(quote)
 
 
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "I have a meeting next Friday.",
+        "I have a meeting on Friday.",
+        "I have a meeting this weekend.",
+        "I have a meeting on the 5th.",
+        "Bholi meeting chha.",
+        "Parsi meeting chha.",
+        "Arko hapta meeting chha.",
+        "भोलि मेरो बैठक छ।",
+        "पर्सि मेरो बैठक छ।",
+        "अर्को हप्ता मेरो बैठक छ।",
+        "Kal Patan jaunga.",
+    ],
+)
+def test_named_day_plan_is_told_ahead(quote: str) -> None:
+    assert told_ahead(quote)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "I had a meeting last Friday.",
+        "Hijo meeting bhayo.",
+        "हिजो बैठक भयो।",
+        "Kal Patan gaya tha.",
+    ],
+)
+def test_past_named_day_is_not_told_ahead(quote: str) -> None:
+    assert not told_ahead(quote)
+
+
 def test_sort_drops_undated_plan_and_counts_it() -> None:
     text = "I will go to Patan tomorrow. I went to Bhaktapur yesterday."
     out = DumpExtraction.model_validate(
@@ -135,6 +168,13 @@ def test_sort_drops_undated_plan_and_counts_it() -> None:
     assert [(e.quote, e.day) for e in result.episodes] == [
         ("I went to Bhaktapur yesterday.", date(2026, 10, 14))
     ]
+
+
+def test_sort_drops_undated_named_day_meeting() -> None:
+    quote = "I have a meeting next Friday."
+    out = DumpExtraction.model_validate({"episodes": [{"quote": quote}]})
+    result = sort_output(out, quote, ZoneInfo("Asia/Kathmandu"), said_on=date(2026, 10, 14))
+    assert (result.episodes, result.dropped) == ([], 1)
 
 
 def test_no_oracle_episode_is_classified_as_future() -> None:

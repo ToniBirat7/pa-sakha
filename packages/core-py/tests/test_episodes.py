@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid7
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.tools import user_tools
@@ -12,9 +13,37 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Episode
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import EpisodeContent
-from pa_sakha_core.episodes import SHOWN, past_days
+from pa_sakha_core.episodes import SHOWN, may_be_shown, past_days
 from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import Sealer
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "I converted to Islam today.",
+        "My religion is Islam.",
+        "I found faith in God.",
+        "Maile dharma pariwartan gare.",
+        "म धर्मान्तरण गरेँ।",
+        "मलाई धर्ममा आस्था छ।",
+    ],
+)
+def test_faith_episodes_are_not_shown(quote: str) -> None:
+    assert not may_be_shown(EpisodeContent(quote=quote))
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Went to Pashupati with mum.",
+        "Converted the report to PDF for Ram.",
+        "Plan ma pariwartan bhayo, Patan gayau.",
+    ],
+)
+def test_an_outing_or_a_change_of_plan_is_shown(quote: str) -> None:
+    assert may_be_shown(EpisodeContent(quote=quote))
+
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"

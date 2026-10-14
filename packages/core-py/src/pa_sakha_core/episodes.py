@@ -7,6 +7,7 @@ whose words read as a crisis or a minor's signal. Episodes stay sealed in Postgr
 0021): the span is decrypted and matched in the process.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
@@ -19,10 +20,19 @@ from pa_sakha_core.db.models import Episode
 from pa_sakha_core.dump.extract import EpisodeContent
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.memory.text import tokens
-from pa_sakha_core.safety import is_crisis, is_minor_signal, is_sensitive
+from pa_sakha_core.safety import is_crisis, is_minor_signal, is_sensitive, normalize
 
 MAX_SPAN = 366  # days; a longer span is cut to its last 366
 SHOWN = 20  # episodes put in front of the model; the count covers all that matched
+# Belief and conversion, never an outing: "went to Pashupati with mum" is shown, "converted
+# the file to PDF" and "plan ma pariwartan" (a change of plan) are not faith.
+_FAITH = re.compile(
+    r"\b(?:religion|religious|faith|baptiz(?:ed|ing)|dharma(?:ma)?|dharmantaran|aastha)\b"
+    r"|\bconver(?:t|ted|ting|sion) (?:to|into) (?:islam|christianity|hinduism|buddhism|"
+    r"sikhism|judaism|another religion|a new religion)\b|\bbecame a (?:christian|muslim|"
+    r"buddhist|hindu|sikh)\b"
+    r"|(?:धर्मान्तरण|धर्ममा|धर्म\s|आस्था|धर्म परिवर्तन)"
+)
 
 
 @dataclass(frozen=True)
@@ -49,7 +59,11 @@ def may_be_shown(kept: EpisodeContent) -> bool:
     and the words read again: a pattern added after the episode was kept still holds it back."""
     said = _said(kept)
     return not (
-        kept.sensitivity == "high" or is_sensitive(said) or is_crisis(said) or is_minor_signal(said)
+        kept.sensitivity == "high"
+        or is_sensitive(said)
+        or _FAITH.search(normalize(said)) is not None
+        or is_crisis(said)
+        or is_minor_signal(said)
     )
 
 
