@@ -36,6 +36,7 @@ ALL = frozenset(
         "search_memory",
         "list_items",
         "past_days",
+        "past_captures",
         "add_item",
         "complete_item",
         "remember_fact",
@@ -52,6 +53,7 @@ PINNED = {
     "calendar_for": "f6757fb2759430df", "documents": "48c7f352b1ef5862",
     "what_sakha_sees": "1b489c7ddaea8244", "add_up": "c261c069966500e8",
     "past_days": "652d8950662d07d4",
+    "past_captures": "4958eaa823963ea6",
 }  # fmt: skip
 
 

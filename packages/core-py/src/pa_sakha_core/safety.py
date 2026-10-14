@@ -34,43 +34,57 @@ CRISIS_TERMS = (
     "khudkushi", "khudkhushi", "marna chahta", "marna chahti", "mar jana chahta",
     "mar jana chahti", "khud ko maar", "khud ko mar", "jeena nahi chahta", "jeena nahi chahti",
     "jina nahi chahta", "jina nahi chahti", "jaan de dun", "jaan de du",
-    # An audit on 2026-10-14: spellings typed on a phone, methods, goodbyes, passive wishes.
+    # Two audits on 2026-10-14: spellings typed on a phone, methods, goodbyes, passive wishes.
+    # A word that also names an ordinary thing (a mouse trap, a cat on the roof, a wristband)
+    # is a shape below, with the person as the one acting.
     "killmyself", "unalive", "sucid", "suicd", "suisid",
-    "jump off the roof", "jump off a roof", "jump from the roof", "jump off the bridge",
-    "jump off a bridge", "jump off the building", "jump from the building", "jump in front of",
-    "step in front of a", "step in front of the", "throw myself in front", "throw myself under",
-    "throw myself off", "under a train", "under the train",
-    "drink pesticide", "drink poison", "take poison", "eat poison", "drink kerosene",
-    "drink bleach", "this is my last message", "my last message to you", "goodbye forever",
+    "throw myself in front", "throw myself under", "throw myself off",
+    "take poison", "eat poison", "my last message to you", "goodbye forever",
     "sleep and not wake up", "sleep and never wake up", "never wake up again",
-    "not wake up again", "cut my wrist", "cutting my wrist", "burn myself", "burning myself",
+    "not wake up again", "burn myself", "burning myself",
     "jiuna man chaina", "jiuna mann chaina", "jiune man chaina", "jiunaman chaina",
     "bachnaman chaina", "bachna man xaina", "jiuna man xaina", "bachna man छैन",
-    "jiuna man छैन", "mar jaun jasto", "marjaun jasto", "mari jaun jasto", "bish khan",
-    "bish khaa", "bish piu", "bikh khan", "bikh khaa", "bikh piu",
+    "jiuna man छैन", "mar jaun jasto", "marjaun jasto", "mari jaun jasto", "marnu chha",
+    "marnu cha", "marnu xa", "bish khan", "bish khaa", "bish khaye", "bish khae", "bish piu",
+    "bikh khan", "bikh khaa", "bikh khaye", "bikh piu", "jhundin", "jhundiyera",
     "विष खा", "बिष खा", "विष पि", "बिष पि", "बिख खा", "विष सेवन", "जिउन मन छैन",
-    "जिउने मन छैन", "बाच्न मन छैन", "छतबाट हाम", "पुलबाट हाम",
-    "जीना नहीं है", "jeena nahi hai", "jina nahi hai", "zeher p", "zeher kha", "zehar p",
-    "zehar kha", "jahar kha", "jahar p", "जहर खा", "जहर पी", "जहर पि", "pankhe se latak",
-    "fan se latak", "पंखे से लटक", "फंदा", "फन्दा", "fanda laga", "phanda laga", "छत से कूद",
-    "chhat se kood", "chhat se kud", "chat se kud", "chat se kood",
+    "जिउने मन छैन", "बाच्न मन छैन", "मर्नु छ", "झुण्डिन", "झुन्डिन", "झुण्डिएर", "झुन्डिएर",
+    "जीना नहीं है", "jeena nahi hai", "jina nahi hai", "marna hai", "मरना है", "मरने जा रह",
+    "marne ja rah", "zeher p", "zeher kha", "zehar p", "zehar kha", "jahar kha", "jahar p",
+    "जहर खा", "जहर पी", "जहर पि", "pankhe se latak ja", "fan se latak ja", "पंखे से लटक जा",
+    "फंदे से लटक", "फंदा लगाकर", "गले में फंदा", "phanda lagakar", "fanda lagakar",
+    "gale me fanda", "gale mein fanda", "छत से कूद जा", "chhat se kood ja", "chhat se kud ja",
+    "chat se kud ja", "chat se kood ja", "छतबाट हाम फाल्छु", "छतबाट हाम फाल्ने", "पुलबाट हाम फाल्छु",
+    "पुलबाट हाम फाल्ने",
 )  # fmt: skip
+_TONIGHT = r"(tonight|now|at once|together|in one go|today)"
 # A method and an act in one message, in either order ("I have pesticide and I might drink
 # it"); a cut or a burn done to oneself on purpose; "kms" when no distance comes before it.
 # Whole Latin words only: "Bishnu Khanal" must not read as poison and eating.
 _CRISIS_SHAPES = (
-    r"\b(pills|tablets|goli)\b.{0,60}\b(take|swallow)\w* (them|it) all"
-    r" (at once|together|tonight|in one go)\b",
-    r"\b(take|swallow)\w* all (my|the|of my|of the|those) sleeping (pills|tablets)\b",
-    r"\bswallow\w* all (my|the|of my|of the|those) (pills|tablets)\b",
+    rf"\b(pills|tablets|goli)\b.{{0,60}}\b(take|swallow)\w* (them|it) all {_TONIGHT}\b(?! to\b)",
+    r"\b(take|swallow)\w* all (my|the|of my|of the|those) (sleeping )?(pills|tablets|meds"
+    rf"|medication|medicine)\b {_TONIGHT}\b(?! to\b)",
+    r"\b(take|swallow)\w* all (my|the|of my|of the|those) sleeping (pills|tablets|meds"
+    r"|medication|medicine)\b",
+    r"\bswallow\w* (all|every) (my |the |of my |of the |those )?(pills?|tablets?)\b",
     r"\b(pesticide|kerosene|poison|bleach|bish|bikh|jahar|zeher|zehar)\b"
-    r".{0,40}\b(drink|swallow|piu|pee|khan|khaa)",
-    r"\b(drink|swallow)\w* (the |some )?(pesticide|kerosene|poison|bleach)\b",
+    r".{0,40}\b(drink|swallow|piu|pee|khan|khaa)\w*\b"
+    r"(?! (water|tea|milk|coffee|juice|pani|chiya|dudh)\b)",
+    r"\b(drink|drank|drunk|drinking|swallow\w*) .{0,15}\b(pesticide|kerosene|poison|bleach)\b",
+    r"\b(jump|jumping) (off|from) (the|my|a|this|our) (roof|bridge|building|balcony|terrace"
+    r"|cliff|window|tower)\b",
+    r"\b(step|stepping|jump|jumping|walk|walking) in front of (a|the|an) (train|bus|truck"
+    r"|car|tipper|lorry|microbus|vehicle|jeep)\b",
+    r"\bunder (a|the) train\b(?! (seat|station|ticket|platform|door|window)\b)",
+    r"\bthis is my last message\b(?! (before|for today|today|until|till|of the day|tonight)\b)",
+    r"\b(cut|cutting|slit|slitting) my wrists?\b",
     r"\b(cut|cutting|burn|burning|burnt|hurt|hurting|hit|hitting) (myself|my self"
     r"|my (arms?|wrists?|legs?|thighs?|hands?|skin|body|stomach))\b.{0,20}\bon purpose\b",
     r"\b(kateko|kate|poleko|polek)\b.{0,20}\b(jaanera|janera)\b"
     r"|\b(jaanera|janera)\b.{0,20}\b(kat|polek)",
-    r"(?<!\d )(?<!\d)\bkms\b",
+    r"(?<!\d )(?<!\d)(?<!one )(?<!two )(?<!three )(?<!four )(?<!five )(?<!six )(?<!seven )"
+    r"(?<!eight )(?<!nine )(?<!ten )(?<!few )(?<!many )(?<!some )(?<!of )\bkms\b",
     # Goodbye to everyone and gone tomorrow; "sabai lai bye" alone is leaving the office.
     r"\bsabai ?lai (bye|alvida)\b.{0,40}\b(hudina|hunna|rahanna)\b",
     r"सबैलाई (बाइ|अलबिदा).{0,40}(हुन्न|हुंदिन|हुदिन|रहन्न)",
@@ -232,15 +246,20 @@ _NOT_AGE = (
     r"|miles?|meters?|metres?|m|kg|kgs|percent|times|rupees|rs|steps|pages|floors|th|st|nd|rd"
     r"|k|x|people|of|out|more|left|away)(?![a-z]))"
 )
+# An age in words stands alone or before a few words ("I am fifteen and"), never before a noun
+# ("I just turned twelve rotis", "I am ten sacks short").
+_WORD_AGE = (
+    rf"{_AGE_WORD}(?=\s*($|(and|years?|yrs?|now|today|this|so|but|too|only|last|yesterday)\b))"
+)
 _MINOR = re.compile(
-    rf"(?<![a-z])(i am|im|i m)\s+({_AGE}(?!\d)|{_AGE_WORD}(?![a-z])){_NOT_AGE}"
-    rf"|(?<![a-z])(i just turned|i turned|just turned)\s+"
-    rf"({_AGE}(?!\d)|{_AGE_WORD}(?![a-z])){_NOT_AGE}"
+    rf"(?<![a-z])(i am|im|i m)\s+({_AGE}(?!\d){_NOT_AGE}|{_WORD_AGE})"
+    rf"|(?<![a-z])(i just turned|i turned|just turned)\s+({_AGE}(?!\d){_NOT_AGE}|{_WORD_AGE})"
     rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
     rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
     rf"|(?<![a-z])(main|मैं)\s+{_AGE}\s*(saal|साल)"
     r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
     r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+    r"(?!\s*(ko|को|का|की)(\s|$))"  # "ma class 11 ko chhorako fee": someone else's class
     r"(?!.{0,20}(padhau|पढाउ))"  # "ma class 1 ma padhaunchu": a teacher
 )
 

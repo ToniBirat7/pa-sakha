@@ -1202,6 +1202,22 @@ def test_the_reply_language_follows_the_question() -> None:
     nepali = reply_rule("मैले हरिलाई फोन गरें, त्यो सकियो।")
     assert "Nepali for a Nepali message (not Hindi)" in nepali and "Hindi for a Hindi" in nepali
     assert "Latin letters" in reply_rule("Nabin kaha basxa aba?")
+    for marker in (
+        "usko",
+        "unko",
+        "uslai",
+        "unlai",
+        "deu",
+        "rakhdeu",
+        "halideu",
+        "garideu",
+        "gardeu",
+        "metai",
+    ):
+        assert language_of(f"{marker} birthday") == "romanised"
+        assert language_of(f"{marker.upper()} birthday") == "English"
+    for english in ("DEU tax filing", "Deutsche Bank deadline", "deuce in tennis"):
+        assert language_of(english) == "English"
     # Of a card's answer only the answer is the person's: the question is Sakha's wording.
     card = "Q: What is your work like at the moment?\nA: Mero aafnai tailoring pasal cha"
     assert language_of(card) == "English" and "Latin letters" in reply_rule(card)

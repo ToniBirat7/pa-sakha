@@ -169,6 +169,13 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 day = date.fromisoformat(episode.day)
                 db.add(Episode(id=row, user_id=user_id, source_event_id=said, day=day,
                                content=content))  # fmt: skip
+    for capture in scenario.captures:
+        said_at = datetime.fromisoformat(f"{capture.day}T09:00").replace(tzinfo=ZONE)
+        async with user_session(sessions, user_id) as db:
+            await append_event(
+                db, keyring, user_id, source="app", trust="user_direct", text=capture.text,
+                occurred_at=said_at,
+            )  # fmt: skip
     if scenario.events:
         google = FakeGoogleCalendar()
         for n, event in enumerate(scenario.events):
