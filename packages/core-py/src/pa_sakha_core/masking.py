@@ -123,7 +123,7 @@ _MONEY_WORD_SUFFIX = (
     r"NPR|INR|USD|Rs\.?|rupees?|rupiya|rupaiya|rupaye|rupay|dollars?|"
     r"रु|रू|रुपैयाँ|रुपैया|रुपये|रुपए"
 )
-_MULTIPLIER = r"(?:lakh|lac|crore|हजार|लाख|करोड)"
+_MULTIPLIER = r"(?:thousand|hajar|hazar|lakh|lac|crore|karod|million|हजार|लाख|करोड)"
 _AMOUNT = rf"{_DECIMAL}(?:(?:k)(?![\w\d])|\s+{_MULTIPLIER}(?![\w\d]))?"
 _MONEY_PREFIX = re.compile(
     rf"(?i)(?<![\w\d-])(?P<currency>{_MONEY_WORD})(?![\w\d])\s*"
@@ -133,12 +133,50 @@ _MONEY_SUFFIX = re.compile(
     rf"(?i)(?<![\w\d-])(?P<amount>{_AMOUNT})(?:\s+"
     rf"(?P<currency>{_MONEY_WORD_SUFFIX})(?![\w\d])|\s*(?P<symbol>₹|\$))"
 )
-_MONEY_CONTEXT = re.compile(
-    rf"(?i)(?<![\w\d])(?:salary|talab|tankha|income|kamai|loan|rin|karja|debt|"
-    rf"emi|kista|bachat|savings|balance|rent|bhada|kiraya|fee|bill|तलब|तनखा|"
-    rf"ऋण|कर्जा|बचत|भाडा|किराया)(?![\w\d])(?:\s+[\w]+){{0,3}}?\s+"
-    rf"(?P<amount>{_AMOUNT})(?![\w\d])"
+# A word that says the figure after it is money, and a verb that says the one before it is.
+_MONEY_SAID = (
+    r"salary|talab|tankha|income|kamai|loan|rin|karja|debt|emi|kista|bachat|savings|balance|"
+    r"rent|bhada|kiraya|fee|bill|paid|pay|spent|spend|owes?|owed|borrowed|lent|costs?|earned|"
+    r"earn|bought|buy|sold|price|worth|kineko|kine|bechyo|kharcha|udharo|sapati|किनेँ|किने|तलब|तनखा|ऋण|कर्जा|बचत|भाडा|किराया|खर्च|उधारो|सापटी"
 )
+_MONEY_DONE = (
+    r"tire|tireko|tirey|tiryo|tirnu|kharcha|udharo|sapati|तिरेँ|तिरें|तिरे|तिर्यो|खर्च|उधारो|सापटी"
+)
+_BEFORE_MONEY = rf"(?<![\w\d])(?:{_MONEY_SAID})(?![\w\d])(?:\s+[\w]+){{0,3}}?\s+"
+_MONEY_CONTEXT = re.compile(rf"(?i){_BEFORE_MONEY}(?P<amount>{_AMOUNT})(?![\w\d])")
+_MONEY_PAID = re.compile(rf"(?i)(?<![\w\d])(?P<amount>{_AMOUNT})\s+(?:{_MONEY_DONE})(?![\w\d])")
+# What makes a figure a count or a length of time, never an amount.
+_NOT_MONEY = re.compile(
+    r"(?i)\s*(?:%|(?:percent|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times|"
+    r"people|persons?|books?|km|kg|din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
+    r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d]))"
+)
+# An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
+# beside a currency word. "cha" and "छ" are left out: they are also "is".
+_NUMBER_WORD = (
+    r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
+    r"eighty|ninety|ek|dui|tin|teen|char|panch|paanch|saat|aath|nau|das|dus|bis|bees|tis|"
+    r"tees|chalis|pachas|sathi|sattari|asi|nabbe|एक|दुई|दो|तीन|तिन|चार|पाँच|पांच|सात|आठ|नौ|"
+    r"दश|दस|बीस|तीस|चालीस|पचास|साठी|साठ|सत्तरी|सत्तर|असी|अस्सी|नब्बे"
+)
+_SCALE_WORD = (
+    r"hundred|saya|sau|सय|सौ|thousand|hajar|hazar|lakh|lac|crore|karod|million|हजार|लाख|करोड"
+)
+_SCALED = re.compile(rf"(?i)(?<![\w\d])(?:{_SCALE_WORD})(?![\w\d])")
+_AMOUNT_IN_WORDS = re.compile(
+    rf"(?i)(?<![\w\d])(?:{_NUMBER_WORD}|{_SCALE_WORD})(?![\w\d])"
+    rf"(?:[\s-]+(?:and\s+)?(?:{_NUMBER_WORD}|{_SCALE_WORD})(?![\w\d]))*"
+)
+_CURRENCY_NEXT = re.compile(rf"(?i)\s+(?:{_MONEY_WORD_SUFFIX})(?![\w\d])")
+_SAID_BEFORE = re.compile(rf"(?i)(?:{_BEFORE_MONEY}|(?<![\w\d-])(?:{_MONEY_WORD})\s*)$")
+# A number word this file does not list, before a scale: "pachhattar hajar". Not these.
+_WORD_BEFORE = re.compile(r"(?i)(?<![\w\d])([^\W\d_]{3,})\s+$")
+_NOT_A_NUMBER = re.compile(
+    rf"(?i)(?:{_MONEY_SAID}|was|cha|chha|hai|थियो|about|around|almost|nearly|the|and|for|"
+    r"mero|hamro|lagbhag|jati|करिब|लगभग|मेरो)$"
+)
+_DONE_NEXT = re.compile(rf"(?i)\s+(?:{_MONEY_DONE})(?![\w\d])")
 _ACCOUNT_MONEY = re.compile(
     rf"(?i)(?<![\w\d])account(?![\w\d])\s+(?:ma|मा)\s+"
     rf"(?P<amount>{_DECIMAL})(?![\w\d])"
@@ -289,12 +327,32 @@ class Vault:
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
             scaled = not value[-1].isdigit()  # "5 lakh", "85k"
             enough = digit_count >= 3 or scaled
-            if not _is_year(value) and enough and not following.startswith("%"):
+            if not _year_not_amount(value) and enough and not _NOT_MONEY.match(following):
                 add("money", *match.span("amount"), value)
+        for match in _MONEY_PAID.finditer(text):
+            value = match.group("amount")
+            digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
+            if not _year_not_amount(value) and (digit_count >= 3 or not value[-1].isdigit()):
+                add("money", *match.span("amount"), value)
+        for match in _AMOUNT_IN_WORDS.finditer(text):
+            start, end = match.span()
+            currency = _CURRENCY_NEXT.match(text, end)
+            if currency:
+                add("money", start, currency.end(), text[start : currency.end()])
+                continue
+            if not _SCALED.search(match.group()) or _NOT_MONEY.match(text, end):
+                continue
+            if _SCALED.match(match.group()):
+                word = _WORD_BEFORE.search(text[max(0, start - 30) : start])
+                if word and not _NOT_A_NUMBER.match(word.group(1)):
+                    start -= len(word.group())
+            near = text[max(0, start - 80) : start] + " "
+            if _SAID_BEFORE.search(near) or _DONE_NEXT.match(text, end):
+                add("money", start, end, text[start:end])
         for match in _ACCOUNT_MONEY.finditer(text):
             value = match.group("amount")
             digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
-            if not _is_year(value) and digit_count >= 3:
+            if not _year_not_amount(value) and digit_count >= 3:
                 add("money", *match.span("amount"), value)
 
         chosen: list[tuple[int, int, Kind, str]] = []
@@ -339,6 +397,11 @@ def _ascii_digits(value: str) -> str:
 def _is_year(value: str) -> bool:
     digits = re.sub(r"\D", "", _ascii_digits(value))
     return len(digits) == 4 and 1900 <= int(digits) <= 2100
+
+
+def _year_not_amount(value: str) -> bool:
+    """Beside a money word 2000 is an amount: of the years, only the round hundreds are."""
+    return _is_year(value) and int(re.sub(r"\D", "", _ascii_digits(value))) % 100 != 0
 
 
 def _luhn(digits: str) -> bool:
