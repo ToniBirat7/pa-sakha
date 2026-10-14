@@ -39,3 +39,5 @@ No stack choice is final until it has an Accepted ADR.
 | [0030](0030-turn-state-that-survives.md) | State that survives: taint, exactly-once messages and actions, durable turns (refines 0005, 0010, 0021) | Accepted |
 | [0031](0031-client-software-one-inbox.md) | Client software: one inbox, our own card types, push that only wakes (refines 0003, 0008) | Accepted |
 | [0032](0032-key-rotation.md) | Key rotation: three kinds, a role of its own, old versions destroyed after 30 days (refines 0017, 0026) | Accepted |
+| [0033](0033-reading-the-persons-own-past-captures.md) | What happened on a past day: a read tool over the person's own captures (refines 0021, 0030) | Accepted |
+| [0034](0034-the-whole-life-kept-and-sensitive-figures-masked.md) | The whole of a life kept: episodes, a listening reply, sensitive figures masked before a provider sees them | Accepted |

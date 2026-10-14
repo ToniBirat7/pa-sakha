@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    deepseek_api_keys: Annotated[list[SecretStr], NoDecode] = []
     typesafe_api_key: SecretStr | None = None
     # Comma-separated key lists, used in turn (llm/keys.py); the single Gemini key joins its list.
     gemini_api_keys: Annotated[list[SecretStr], NoDecode] = []
@@ -81,7 +82,8 @@ class Settings(BaseSettings):
     # evals alone. One key per account; a second key adds no capacity (report 27).
     nvidia_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # Keys of a billed Google AI Studio project (Q-37, A-30): paid Gemini does not train but
-    # keeps abuse logs for 55 days, so it serves non-intimate turns only; evals never use it.
+    # keeps abuse logs for 55 days, so it serves non-intimate turns only; evals use it as
+    # overflow (A-71).
     gemini_paid_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # Groq keys only evals use (pa_sakha_evals.eval_settings), from organizations the app's
     # keys are not in: Groq caps tokens per organization per day, and Groq is the app's only
@@ -90,6 +92,7 @@ class Settings(BaseSettings):
     # How long a request may wait for a rate-limited key when every key of an endpoint rests
     # (llm/keys.py); 0 fails over to the next endpoint at once, as the app should.
     model_key_wait_s: float = 0.0
+    model_key_pace_s: float = 0.0  # evals only: seconds between requests to one endpoint
     # Put each tier's `trial` endpoints ahead of its chain (ADR 0004: Jev behind a flag).
     model_trials: bool = False
     # Lets intimate turns use non-ZDR endpoints; honored only in local and test.
@@ -118,6 +121,7 @@ class Settings(BaseSettings):
         "nvidia_api_keys",
         "gemini_paid_api_keys",
         "eval_groq_api_keys",
+        "deepseek_api_keys",
         mode="before",
     )
     @classmethod

@@ -283,7 +283,8 @@ async def test_a_draft_for_someone_else_is_written_without_the_users_private_fac
     assert found == "Nothing in memory matches."
     # Asked about it for themselves, they get it, as before.
     prompt, found = await ask("How much is my salary a month?")
-    assert "salary 85k a month" in prompt and "85k" in found
+    # The model is sent the handle; the reply shows the person their own figure.
+    assert "salary [m1 money] a month" in prompt and "85k" in found
     # A draft whose request names the topic may use it.
     prompt, _ = await ask("Write to my manager that my diabetes checkup is tomorrow.")
     assert "health condition diabetes" in prompt

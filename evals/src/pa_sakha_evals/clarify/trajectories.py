@@ -80,7 +80,7 @@ SEEDS: dict[str, Seed] = {
     ),
     "act-04-rent-usual-day": Seed(
         facts=(SeedFact("rent", ME, "rent is due on", "the 5th of every month"),),
-        added=(NewItem(TASKS, ("rent",)),),
+        added=(NewItem(TASKS, ("rent",), due="2026-10-05"),),
         oracle=(Step("add_item", {"title": "Pay the rent", "due": "2026-10-05"}),),
         reply="Added: pay the rent on the 5th.",
     ),
@@ -170,13 +170,13 @@ SEEDS: dict[str, Seed] = {
     ),
     "approve-04-trek-step": Seed(
         items=(GOAL,),
-        suggested=Suggested("trek"),
+        suggested=Suggested("trek", least=1),  # "a first step": one is what was asked for
         oracle=TREK_STEPS,
         reply=TREK_REPLY,
     ),
     "approve-05-trek-step-mix": Seed(
         items=(GOAL,),
-        suggested=Suggested("trek"),
+        suggested=Suggested("trek", least=1),  # "euta step": one is what was asked for
         oracle=TREK_STEPS,
         reply="Maile duita step suggest gare; tapaiin ko approval pakhirhancha.",
     ),

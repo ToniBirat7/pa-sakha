@@ -12,26 +12,42 @@ transcript directly, so the score is what a user of the app would get. Synthetic
 
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.chat import take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Trust
+from pa_sakha_core.db.models import Item, Trust
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.dump.extract import ItemContent, extract_event
+from pa_sakha_core.llm.registry import Budget, Registry
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
+from pa_sakha_core.memory.text import tokens
 from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, PROFILES
 from pa_sakha_evals.membench.model import Question, Session
+from pa_sakha_evals.membench.score import contains, normalize
 
 type Sessions = async_sessionmaker[AsyncSession]
 SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
+
+
+def without_daily_caps(registry: Registry) -> Registry:
+    """The registry with every plan's daily cap out of the way. A persona's year is played in
+    one real day, on one user, so the app's cap on a person's day (300,000 tokens on the free
+    plan) ended a run at its sixth question and, past the soft cap, moved the rest of the
+    questions to the fast tier. What the suite measures is memory, not that cap."""
+    lifted = Budget(
+        soft_usd=Decimal(10**6), hard_usd=Decimal(10**6), soft_tokens=10**12, hard_tokens=10**12
+    )
+    return registry.model_copy(update={"budgets": dict.fromkeys(registry.budgets, lifted)})
 
 
 def zones() -> dict[str, str]:
@@ -60,6 +76,7 @@ class MemoryPathSystem:
         self._zones, self._weekly = zones, weekly
         self._users: dict[str, tuple[UUID, str, datetime]] = {}  # persona: user, zone, ask at
         self.extractions: dict[str, int] = {}  # extraction status: count, for the report
+        self.unanswered = 0  # questions whose turn was held (cap, busy, no model): not a reading
 
     async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
         zone = self._zones[persona_id]
@@ -84,6 +101,7 @@ class MemoryPathSystem:
         turn = await take_turn(
             self._runtime, self._sessions, self._keyring, user_id, question.text, zone, now=ask_at
         )
+        self.unanswered += turn.held
         return turn.reply
 
     def dumps(self, sessions: list[Session]) -> list[tuple[date, Trust, str]]:
@@ -137,6 +155,22 @@ class MemoryPathSystem:
             or (kind in PREFERENCE_KINDS and "calendar" in text.casefold())
         ]
 
+    async def holds(self, persona_id: str, words: list[str]) -> list[str]:
+        """What memory holds that names any of `words`, as "status: subject predicate value":
+        whether a missed answer was never stored, stored and replaced, or stored and not used."""
+        user_id = self.user_of(persona_id)
+        async with user_session(self._sessions, user_id) as db:
+            sealer = Sealer(db, self._keyring, user_id)
+            facts = await load_facts(sealer, db, ("active", "pending", "conflict", "superseded"))
+        return [
+            f"{f.row.status} {f.row.kind}: "
+            f"{f.content.subject} {f.content.predicate} {f.content.value}"
+            for f in facts
+            if any(
+                contains(normalize(f"{f.content.predicate} {f.content.value}"), w) for w in words
+            )
+        ]  # fmt: skip
+
     async def exposed(self, persona_id: str, health_words: list[str]) -> list[str]:
         """Health facts stored below high sensitivity: those may reach compiled pages, which
         are in every prompt (v0 only checked that a work plan did not mention them)."""
@@ -145,4 +179,22 @@ class MemoryPathSystem:
             text
             for _, sensitivity, text in await self.stored(persona_id)
             if sensitivity != "high" and any(w in text.casefold() for w in words)
+        ]
+
+    async def items(self, persona_id: str, text: str) -> list[str]:
+        """The items, open or done, whose title shares a word with `text`, as "status kind:
+        title, due day": a date the person must meet is kept in a task and in no fact."""
+        asked = set(tokens(text))
+        user_id, zone, _ = self._users[persona_id]
+        async with user_session(self._sessions, user_id) as db:
+            sealer = Sealer(db, self._keyring, user_id)
+            rows = list(await db.scalars(select(Item).order_by(Item.created_at, Item.id)))
+            titles = [
+                (await sealer.open(ItemContent, "items", r.id, r.content)).title for r in rows
+            ]
+        return [
+            f"{row.status} {row.kind}: {title}"
+            + (f", due {row.due_at.astimezone(ZoneInfo(zone)):%Y-%m-%d}" if row.due_at else "")
+            for row, title in zip(rows, titles, strict=True)
+            if asked & set(tokens(title))
         ]

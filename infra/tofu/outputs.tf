@@ -22,3 +22,11 @@ output "task_security_group" {
 output "root_key_arn" {
   value = aws_kms_key.root.arn
 }
+
+output "blob_bucket" {
+  value = aws_s3_bucket.blobs.id
+}
+
+output "api_task_definition" {
+  value = aws_ecs_task_definition.api.family
+}

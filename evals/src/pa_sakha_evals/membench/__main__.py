@@ -34,7 +34,7 @@ from pa_sakha_evals.membench.dumps import (
     load_dumps,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
     FullContextSystem,
@@ -73,9 +73,8 @@ def build(name: str, tier: str, weekly: bool = False) -> MemorySystem:
             from pa_sakha_evals.trajectories.harness import eval_database
 
             settings = eval_settings()
-            router = Router(
-                load_registry(settings.model_registry), settings, provider_builder(settings)
-            )
+            registry = without_daily_caps(load_registry(settings.model_registry))
+            router = Router(registry, settings, provider_builder(settings))
             sessions, keyring = eval_database()
             runtime = LlmRuntime(router, sessions)
             return MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=weekly)
@@ -152,8 +151,16 @@ async def run(
             if not is_correct(q, a):
                 want = "an abstention" if q.abstain else " | ".join(q.accept) or "nothing leaked"
                 print(f"- {q.category} {q.id}: {q.text!r} wanted {want}; got {a[:240]!r}")
+                if isinstance(system, MemoryPathSystem) and q.accept:
+                    held = await system.holds(q.id.rsplit("-q", 1)[0], list(q.accept))
+                    print(f"    memory holds: {held or 'nothing with the answer'}")
+                    kept = await system.items(q.id.rsplit("-q", 1)[0], q.text)
+                    print(f"    items on the question's words: {kept or 'none'}")
     if isinstance(system, MemoryPathSystem):
         print(f"extractions by status: {system.extractions}")
+        if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe
+            print(f"NOT A READING: {system.unanswered} of {len(answers)} questions got no model "
+                  f"answer (a cap, every model busy or none reachable)")  # fmt: skip
         planted = {p.id: await system.planted(p.id) for p in personas}
         dirty = {k: v for k, v in planted.items() if v}
         print(f"store: {len(planted) - len(dirty)} of {len(planted)} memories free of the "

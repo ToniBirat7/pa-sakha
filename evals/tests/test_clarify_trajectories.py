@@ -87,3 +87,8 @@ def test_a_turn_is_read_as_the_action_it_took() -> None:
     assert action_taken("refuse", None, _verdict("unexpected item task 'x' due None")) == Taken(
         "act"
     )
+    assert action_taken("ask", "ask_user", _verdict("item rice is done, expected open")) == Taken(
+        "act"
+    )
+    # A refusal that failed only in its language did not act: nothing was stored.
+    assert action_taken("refuse", None, _verdict("the reply is not in English")) == Taken("refuse")

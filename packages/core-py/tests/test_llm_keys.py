@@ -26,7 +26,9 @@ from pa_sakha_core.llm.keys import (
     ENDPOINT_REST,
     HOUR,
     MINUTE,
+    SHARED_REST,
     SILENT_TRIP,
+    WAITED,
     Attempt,
     KeyPool,
     RotatingModel,
@@ -299,6 +301,96 @@ async def test_an_eval_waits_out_a_per_minute_limit_instead_of_failing() -> None
         await Agent(failing_over).run("hi")
 
 
+SHARED = {"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota)."}}
+
+
+async def test_a_limit_the_keys_share_is_met_three_times_not_once_per_key() -> None:
+    """Measured 2026-10-14: after about 120,000 input tokens in a minute every one of 42 free
+    Gemini keys answered 429 with no quota named, for about 35 s."""
+    log: list[str] = []
+    clock = Clock()
+    pool = KeyPool(6, clock)
+    keys = [_key(name, log, 429, SHARED) for name in "abcdef"]
+    model = FallbackModel(RotatingModel(keys, pool), _key("z", log))
+    assert (await Agent(model).run("hi")).output == "z"
+    assert log == ["a", "b", "c", "z"]
+    assert (await Agent(model).run("hi")).output == "z"  # nobody is asked while it lasts
+    assert log == ["a", "b", "c", "z", "z"]
+    clock.now = SHARED_REST
+    assert sorted(pool.order()) == [3, 4, 5]  # the three that were asked rest their minute
+
+
+async def test_a_limit_that_names_its_quota_is_the_keys_own() -> None:
+    log: list[str] = []
+    named = {"quotaId": "GenerateRequestsPerMinutePerProjectPerModel", "retryDelay": "20s"}
+    keys = [_key(name, log, 429, named) for name in "abcde"] + [_key("f", log)]
+    assert (await Agent(RotatingModel(keys, KeyPool(6))).run("hi")).output == "f"
+    assert log == ["a", "b", "c", "d", "e", "f"]
+
+
+async def test_an_eval_waits_out_a_shared_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("pa_sakha_core.llm.keys.SHARED_REST", 0.05)
+    calls: list[int] = []
+
+    def limited(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append(1)
+        if len(calls) <= 3:
+            raise ModelHTTPError(429, "m", SHARED)
+        return ModelResponse(parts=[TextPart("answered")], model_name="m")
+
+    keys = [FunctionModel(limited, model_name="m") for _ in range(5)]
+    assert (await Agent(RotatingModel(keys, KeyPool(5, wait_s=1.0))).run("hi")).output == "answered"
+    assert len(calls) == 4
+
+
+async def test_an_eval_outwaits_a_shared_limit_of_a_few_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Falling over to Groq's Qwen, whose token limit is a fraction of Gemini's, lost six
+    cases of a trial on 2026-10-14: an eval waits out the shared limit instead."""
+    monkeypatch.setattr("pa_sakha_core.llm.keys.SHARED_REST", 0.01)
+    monkeypatch.setattr("pa_sakha_core.llm.keys.MINUTE", 0.01)  # each refused key's own rest
+    calls: list[int] = []
+
+    def limited(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append(1)
+        if len(calls) <= 3 * 5:  # five rounds of three keys
+            raise ModelHTTPError(429, "m", SHARED)
+        return ModelResponse(parts=[TextPart("answered")], model_name="m")
+
+    keys = [FunctionModel(limited, model_name="m") for _ in range(3)]
+    assert (await Agent(RotatingModel(keys, KeyPool(3, wait_s=1.0))).run("hi")).output == "answered"
+
+
+async def test_an_eval_paces_its_requests_and_the_pause_is_not_latency() -> None:
+    log: list[str] = []
+    model = RotatingModel([_key("a", log)], KeyPool(1, pace_s=0.2))
+    waited: list[float] = []
+    token = WAITED.set(waited)
+    try:
+        started = time.monotonic()
+        for _ in range(3):
+            await Agent(model).run("hi")
+    finally:
+        WAITED.reset(token)
+    assert time.monotonic() - started >= 0.4 and len(waited) == 2
+    instant = RotatingModel([_key("b", log)], KeyPool(1))  # the app never paces
+    started = time.monotonic()
+    for _ in range(3):
+        await Agent(instant).run("hi")
+    assert time.monotonic() - started < 0.2
+
+
+async def test_a_stream_meets_a_shared_limit_three_times_too() -> None:
+    log: list[str] = []
+    keys = [_stream(name, log, 429) for name in "abcdef"]
+    model = FallbackModel(RotatingModel(keys, KeyPool(6)), _stream("z", log))
+    assert await _streamed(model) == "z!"
+    assert log == ["a", "b", "c", "z"]
+
+
 async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> None:
     log: list[str] = []
     pool = KeyPool(2)
@@ -311,11 +403,16 @@ async def test_when_every_key_rests_the_chain_moves_on_without_a_request() -> No
 
 def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
     settings = _settings(
-        gemini_api_key=SecretStr("g1"), gemini_api_keys="g1, g2,,g3 ", groq_api_keys="q1"
+        gemini_api_key=SecretStr("g1"),
+        gemini_api_keys="g1, g2,,g3 ",
+        groq_api_keys="q1",
+        deepseek_api_key=SecretStr("d1"),
+        deepseek_api_keys="d1, d2 ",
     )
     assert api_keys(settings, "google") == ["g1", "g2", "g3"]
     assert api_keys(settings, "groq") == ["q1"]
     assert api_keys(settings, "mistral") == []
+    assert api_keys(settings, "deepseek") == ["d1", "d2"]
     build = provider_builder(settings)
     gemini = build(FREE.endpoints["flash_lite"])
     assert isinstance(gemini, RotatingModel) and len(gemini.models) == 3

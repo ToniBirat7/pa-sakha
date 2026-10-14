@@ -67,6 +67,7 @@ HTTP_CLIENTS = {
     "packages/core-py/src/pa_sakha_core/links.py",  # a link the person gave: checked addresses
     "packages/core-py/src/pa_sakha_core/llm/router.py",  # model providers
     "services/api/src/pa_sakha_api/app.py",  # Google's API, fixed addresses
+    "services/pilot-bot/src/pa_sakha_pilot/__main__.py",  # Pushover's API, for the alerts
     "services/pilot-bot/src/pa_sakha_pilot/telegram.py",  # Telegram's API
 }
 OTHER_HTTP = {"requests", "aiohttp", "urllib3", "httpx", "pycurl"}

@@ -1,15 +1,20 @@
+from importlib.resources import files
+from pathlib import Path
+
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core.chat import TurnResult
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.runtime import LlmRuntime, Spent, budget_state
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.membench.generate import generate
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -22,6 +27,35 @@ def _builder(endpoint: Endpoint) -> Model:
         return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
 
     return FunctionModel(respond, model_name=endpoint.model)
+
+
+def test_a_year_of_one_persona_does_not_meet_the_apps_daily_cap() -> None:
+    registry = load_registry(Path(str(files("pa_sakha_core.llm").joinpath("models.free.toml"))))
+    plans = set(registry.budgets)
+    assert plans
+    played = Spent(tokens=3_000_000)  # ten times the free plan's day
+    assert all(budget_state(played, b) != "ok" for b in registry.budgets.values())
+    lifted = without_daily_caps(registry)
+    assert set(lifted.budgets) == plans
+    assert all(budget_state(played, b) == "ok" for b in lifted.budgets.values())
+    assert lifted.endpoints == registry.endpoints and lifted.tiers == registry.tiers
+
+
+async def test_a_held_question_is_counted_as_no_reading(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def held(*args: object, **kwargs: object) -> TurnResult:
+        return TurnResult("You've reached today's limit for Sakha.", None, held=True)
+
+    monkeypatch.setattr("pa_sakha_evals.membench.memory_path.take_turn", held)
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    persona = generate(v1=True)[0]
+    await system.ingest(persona.id, persona.sessions[:1])
+    await system.answer(persona.id, persona.questions[0])
+    await system.answer(persona.id, persona.questions[1])
+    assert system.unanswered == 2
 
 
 def test_every_persona_has_a_time_zone() -> None:
@@ -89,6 +123,29 @@ async def test_the_store_check_finds_a_health_fact_left_low(
                                      confidence=1.0, single_valued=False),
                            actor="extractor")  # fmt: skip
     assert await system.exposed(persona.id, ["vertigo"]) == ["me has vertigo (low)"]
+    assert await system.holds(persona.id, ["Vertigo (high)", "nowhere"]) == [
+        "active biographical: me has vertigo (high)"
+    ]
+    # Whole words only: "chha" (six) is not found in "Machhapuchhre".
+    assert await system.holds(persona.id, ["tigo"]) == []
+    # A date the person must meet is in a task and in no fact: the misses print those too.
+    from datetime import UTC, datetime
+    from uuid import uuid7
+
+    from pa_sakha_core.db.models import Item
+    from pa_sakha_core.dump.extract import ItemContent
+    from pa_sakha_core.memory.store import Sealer
+
+    async with user_session(sessions, user_id) as db:
+        item_id = uuid7()
+        content = ItemContent(title="TU finals exam", quote="My TU finals exam is on 15 June.")
+        sealed = await Sealer(db, keyring, user_id).seal("items", item_id, content)
+        db.add(Item(id=item_id, user_id=user_id, kind="task", all_day=True, content=sealed,
+                    due_at=datetime(2026, 6, 15, 6, tzinfo=UTC)))  # fmt: skip
+    assert await system.items(persona.id, "My TU finals exam is on 15 June, right?") == [
+        "open task: TU finals exam, due 2026-06-15"
+    ]
+    assert await system.items(persona.id, "Where do I live?") == []
 
 
 def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(

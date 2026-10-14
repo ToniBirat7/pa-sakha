@@ -284,6 +284,7 @@ The rules:
 ```sh
 .venv/bin/python -m pa_sakha_evals.gate --limit 2 --trials 1            # smoke run, a few cents
 .venv/bin/python -m pa_sakha_evals.gate --suite dumps --suite decider   # only what a change touched
+.venv/bin/python -m pa_sakha_evals.gate --suite trajectories --cases candor-amount,candor-manager   # case prefixes; subset scores are not compared with the baseline
 .venv/bin/python -m pa_sakha_evals.gate --suite memory --trials 1 --limit 5   # Sakha's own memory path; opt-in
 .venv/bin/python -m pa_sakha_evals.gate --write-baseline                # runs, then saves that run; replaces only the suites that ran
 .venv/bin/python -m pa_sakha_evals.gate --promote evals/results/<run>.json   # saves a run you reviewed; runs nothing
