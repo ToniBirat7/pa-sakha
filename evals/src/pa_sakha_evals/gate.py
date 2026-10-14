@@ -46,6 +46,7 @@ from pydantic_ai.tools import RunContext
 
 from pa_sakha_core.dump.schema import DumpExtraction
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT
+from pa_sakha_core.llm.keys import WAITED
 from pa_sakha_core.llm.registry import Registry, cost, load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -279,9 +280,13 @@ class Meter(WrapperModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
-        started = time.perf_counter()
-        response = await super().request(messages, model_settings, model_request_parameters)
-        self._count(response, started)
+        started, waited = time.perf_counter(), list[float]()
+        token = WAITED.set(waited)
+        try:
+            response = await super().request(messages, model_settings, model_request_parameters)
+        finally:
+            WAITED.reset(token)
+        self._count(response, started + sum(waited))
         return response
 
     @asynccontextmanager
@@ -292,14 +297,19 @@ class Meter(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        started = time.perf_counter()
-        async with super().request_stream(
-            messages, model_settings, model_request_parameters, run_context
-        ) as stream:
-            yield stream
-            self._count(stream.get(), started)
+        started, waited = time.perf_counter(), list[float]()
+        token = WAITED.set(waited)
+        try:
+            async with super().request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as stream:
+                yield stream
+                self._count(stream.get(), started + sum(waited))
+        finally:
+            WAITED.reset(token)
 
     def _count(self, response: ModelResponse, started: float) -> None:
+        """`started` is moved on by the time spent waiting for a resting key (`WAITED`)."""
         self.latencies.append(time.perf_counter() - started)
         self.models[response.model_name or ""] += 1
         self.input_tokens += response.usage.input_tokens

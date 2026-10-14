@@ -135,6 +135,10 @@ class Attempt:
 
 # The attempts of the model run in progress; LlmRuntime collects and stores them.
 ATTEMPTS: ContextVar[list[Attempt] | None] = ContextVar("attempts", default=None)
+# Seconds the request in progress spent waiting for a resting key. Only evals wait (the app's
+# `wait_s` is 0), and the wait measures the free tier's limit, not the code: the eval gate
+# leaves it out of its latency.
+WAITED: ContextVar[list[float] | None] = ContextVar("waited", default=None)
 
 
 def _ms(started: float) -> int:
@@ -273,6 +277,8 @@ class RotatingModel(WrapperModel):
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
                 break
+            if (waited := WAITED.get()) is not None:
+                waited.append(wait)
             await asyncio.sleep(wait)
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 
@@ -328,6 +334,8 @@ class RotatingModel(WrapperModel):
             wait = self.pool.ready_in()
             if wait > self.pool.wait_s:
                 break
+            if (waited := WAITED.get()) is not None:
+                waited.append(wait)
             await asyncio.sleep(wait)
         raise last or ModelHTTPError(429, self.model_name, "every key is resting")
 

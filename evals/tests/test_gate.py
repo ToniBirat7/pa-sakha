@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
+from pa_sakha_core.llm.keys import KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import cost, load_registry
 from pa_sakha_evals.gate import (
     CRASHED,
@@ -356,6 +358,26 @@ async def test_every_request_is_priced_from_the_registry_and_timed() -> None:
     unknown = Meter(FunctionModel(stranger, model_name="x"), registry, "fast")
     await Agent().run("hi", model=unknown)
     assert unknown.costs[0].is_nan()  # never silently free
+
+
+async def test_time_waiting_for_a_resting_key_is_not_latency() -> None:
+    """Only an eval waits for a rate-limited key; the app moves on at once. The wait measures
+    the free tier's limit, not the code, so the latency bar leaves it out."""
+    calls: list[int] = []
+
+    def limited(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        calls.append(1)
+        if len(calls) == 1:
+            raise ModelHTTPError(429, "m", {"retryDelay": "0.4s"})
+        return ModelResponse(parts=[TextPart("ok")], model_name="gpt-6-luna")
+
+    waiting = RotatingModel([FunctionModel(limited, model_name="m")], KeyPool(1, wait_s=1.0))
+    meter = Meter(waiting, load_registry(), "fast")
+    started = time.perf_counter()
+    await Agent().run("hi", model=meter)
+    assert time.perf_counter() - started >= 0.4
+    assert len(calls) == 2 and meter.latencies[0] < 0.2
 
 
 async def test_measure_records_every_case_and_trial() -> None:
