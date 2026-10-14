@@ -78,6 +78,21 @@ OTHER = [
     "मैं थक गई हूँ कल माँ को फोन करने की याद दिला देना",
     "ma १६ barsa ko chu ra aaja ekdam dikka lagyo",
     "main १६ saal ki hu aur bahut udaas hu",
+    # A feeling beside something to do with their items or memory (Codex review, 2026-10-15):
+    # a rant's turn has no tool that writes, so these must keep theirs.
+    "I am embarrassed, forget what I told you about my salary",
+    "I am frustrated, correct my address to Lalitpur",
+    "I am exhausted after work, put picking up Mum's medicine on my list",
+    "I am tired but I finished paying the electricity bill",
+    "I am worried about Sita, when did I last call her",
+    "so upset, delete that note about the party from my list",
+    "Ma dherai thakeko chu, aama ko ausadhi lina kaam ma rakha",
+    "ekdam dikka lagyo, tyo party ko kura birsideu",
+    "dherai thakeko chu tara bijuli ko bill tiresakey",
+    "Main bahut pareshan hoon, mummy ki dawai lene ka kaam list mein daal do",
+    "bahut gussa hai, wo salary wali baat bhool jao",
+    "म धेरै थाकेको छु, आमाको औषधि लिन कामको सूचीमा राख्नु",
+    "धेरै दिक्क लाग्यो, त्यो पार्टीको कुरा बिर्सिदेऊ",
 ]
 
 UNSURE = [
