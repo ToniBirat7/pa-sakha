@@ -44,9 +44,9 @@ def _said(kept: EpisodeContent) -> str:
     return " ".join([kept.quote, *kept.people, *kept.places, kept.feeling or ""])
 
 
-def _open(kept: EpisodeContent) -> bool:
-    """The stored mark, and the words read again: a pattern added after the episode was kept
-    still holds it back."""
+def may_be_shown(kept: EpisodeContent) -> bool:
+    """Whether an episode may be read back in a turn or compiled into a page. The stored mark,
+    and the words read again: a pattern added after the episode was kept still holds it back."""
     said = _said(kept)
     return not (
         kept.sensitivity == "high" or is_sensitive(said) or is_crisis(said) or is_minor_signal(said)
@@ -74,7 +74,7 @@ async def past_days(
     for row in rows:
         kept = await sealer.open(EpisodeContent, "episodes", row.id, row.content)
         overlap = len(asked & set(tokens(_said(kept)))) if asked else 0
-        if (asked and not overlap) or not _open(kept):
+        if (asked and not overlap) or not may_be_shown(kept):
             continue
         day = Day(row.day, kept.quote, tuple(kept.people), tuple(kept.places), kept.feeling)
         matches.append((overlap, len(matches), day))

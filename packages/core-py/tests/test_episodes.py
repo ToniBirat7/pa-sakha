@@ -1,6 +1,6 @@
 """Reading back what was kept from the person's days (ADR 0034): only what may be shown."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -13,6 +13,7 @@ from pa_sakha_core.db.models import Episode
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import EpisodeContent
 from pa_sakha_core.episodes import SHOWN, past_days
+from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import Sealer
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -105,3 +106,44 @@ async def test_a_long_span_is_cut_to_a_year_and_the_newest_are_shown(
         found = await past_days(db, keyring, user, date(2020, 1, 1), date(2026, 10, 1))
     assert found.matched == SHOWN + 5 and len(found.shown) == SHOWN
     assert found.shown[0].quote == "Day 6" and found.shown[-1].quote == f"Day {SHOWN + 5}"
+
+
+async def test_days_are_compiled_into_recent_and_a_page_a_month_without_what_is_sensitive(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    momo = EpisodeContent(
+        quote="Had momo with Sita didi in Patan", people=["Sita didi"], places=["Patan"],
+        feeling="really happy",
+    )  # fmt: skip
+    await _kept(
+        sessions, keyring, user,
+        [
+            ("2026-10-09", EpisodeContent(quote="Walked to Swayambhu alone")),
+            ("2026-10-03", momo),
+            ("2026-08-20", EpisodeContent(quote="Long day at the office", feeling="worn out")),
+            ("2026-10-08", EpisodeContent(quote="Doctor said my sugar is 180", sensitivity="high")),
+            ("2026-10-07", EpisodeContent(quote="Paid the hospital bill for my diabetes")),
+        ],
+    )  # fmt: skip
+    now = datetime(2026, 10, 10, 6, 0, tzinfo=UTC)
+    async with user_session(sessions, user) as session:
+        pages = {p.path: p for p in await read_pages(session, keyring, user, now)}
+    assert [p for p in pages if p.startswith("days/")] == ["days/2026-08.md", "days/2026-10.md"]
+    october = pages["days/2026-10.md"].markdown
+    assert october == (
+        "# October 2026\n\n"
+        "## 2026-10-03 (Saturday)\n"
+        "- Had momo with Sita didi in Patan (with Sita didi; at Patan; felt: really happy)\n\n"
+        "## 2026-10-09 (Friday)\n"
+        "- Walked to Swayambhu alone\n"
+    )
+    assert len(pages["days/2026-10.md"].cites) == 2
+    assert "- Long day at the office (felt: worn out)" in pages["days/2026-08.md"].markdown
+    # The last two weeks, in their words, without the feeling: what happened, as recent.md is.
+    recent = pages["recent.md"].markdown
+    assert "- You said: Had momo with Sita didi in Patan\n" in recent
+    assert "- You said: Walked to Swayambhu alone\n" in recent
+    assert "happy" not in recent and "office" not in recent
+    for page in pages.values():
+        assert "sugar" not in page.markdown and "hospital" not in page.markdown
