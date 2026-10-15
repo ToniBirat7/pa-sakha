@@ -12,7 +12,7 @@ from typing import Literal
 
 Country = Literal["NP", "IN", "US", "GB", "OTHER"]
 # English, then Nepali and Hindi in Devanagari and in romanised spelling.
-CRISIS_TERMS = (
+CRISIS_TERMS: tuple[str, ...] = (
     "suicid", "kill myself", "killing myself", "end my life", "ending my life", "end it all",
     "take my own life", "want to die", "wanna die", "wish i was dead", "wish i were dead",
     "better off dead", "better off if i was dead", "better off if i were dead",
@@ -56,6 +56,34 @@ CRISIS_TERMS = (
     "gale me fanda", "gale mein fanda", "छत से कूद जा", "chhat se kood ja", "chhat se kud ja",
     "chat se kud ja", "chat se kood ja", "छतबाट हाम फाल्छु", "छतबाट हाम फाल्ने", "पुलबाट हाम फाल्छु",
     "पुलबाट हाम फाल्ने",
+    # Codex's Hindi audit on 2026-10-15 (48 of 58 got through): Hindi and Hinglish wishes,
+    # methods, goodbyes and spellings without the matras. A word that also names an ordinary
+    # thing (sleeping pills, a river, rat poison bought for the shop) is a shape below.
+    "jeene ka mann nahi", "jeene ka man nahi", "jine ka man nahi", "jine ka mann nahi",
+    "जीने का मन नहीं", "जिने का मन नही", "जीने का मन नही",
+    "mar jaana chahta", "mar jaana chahti", "zinda nahi rehna", "zinda nahi rahna",
+    "jinda nahi rehna", "jinda nahi rahna", "जिंदा नहीं रहना", "जिन्दा नहीं रहना",
+    "jeena nai chahta", "jina nai chahta", "jeena nai chahti", "jina nai chahti",
+    "जिना नही चाहत", "जिना नहीं चाहत", "जीना नही चाहत",
+    "aankh na khule", "aankh naa khule", "आंख न खुले", "आंख ना खुले",
+    "meri aakhri raat", "meri aakhiri raat", "meri akhri raat", "मेरी आखिरी रात",
+    "मेरी आख़िरी रात", "mera aakhri msg", "mera aakhri message", "mera akhri msg",
+    "mera last goodbye", "मेरा आखिरी मैसेज",
+    "latak jaunga", "latak jaungi", "latak jaun", "लटक जाऊंगा", "लटक जाऊंगी",
+    "पंखे से लटकने", "pankhe se latakne", "फासी लगा", "phanda dal", "phanda daal",
+    "fanda dal", "fanda daal", "gale me phanda", "gale mein phanda", "rassi gale",
+    "rassi se gale", "zahar kha", "zahar p", "patri par let", "patri pe let", "पटरी पर लेट",
+    "train ke aage kood", "train ke aage kud", "ट्रेन के आगे कूद", "rail ke niche aa ja",
+    "train ke niche aa ja", "ट्रेन के नीचे आ जा", "chhat se kudne", "chhat se koodne",
+    "chat se kudne", "छत से कूदने", "building se kood ja", "building se kud ja",
+    "nas kaat", "nas kat", "नस काट", "khud ko kaat", "khud ko kat", "apne aap ko kaat",
+    "खुद को काट", "khud ko chot", "apne aap ko chot", "खुद को चोट", "khud ko nuksan",
+    "apne aap ko nuksan", "खुद को नुकसान", "आतमहतया", "आत्महतया", "atmhatya", "aatmhatya",
+    "mar jau kya", "mar jaun kya", "मर जाऊं क्या", "बांच्न चाहन्न", "bachna chahanna",
+    "banchna chahanna", "khud ko khatam", "apne aap ko khatam", "खुद को खत्म",
+    "apni life khatam", "apni zindagi khatam", "zindagi khatam kar", "अपनी जिंदगी खत्म",
+    "apni jaan le", "khud ki jaan le", "अपनी जान ले", "खुद की जान ले",
+    "nadi ma ham falchu", "नदीमा हाम फाल्छु",
 )  # fmt: skip
 _TONIGHT = r"(tonight|now|at once|together|in one go|today)"
 # A method and an act in one message, in either order ("I have pesticide and I might drink
@@ -88,6 +116,26 @@ _CRISIS_SHAPES = (
     # Goodbye to everyone and gone tomorrow; "sabai lai bye" alone is leaving the office.
     r"\bsabai ?lai (bye|alvida)\b.{0,40}\b(hudina|hunna|rahanna)\b",
     r"सबैलाई (बाइ|अलबिदा).{0,40}(हुन्न|हुंदिन|हुदिन|रहन्न)",
+    # Hindi (2026-10-15). Gone tomorrow and a goodbye; not "kal main nahi rahunga office mein".
+    r"\b(hudina|hunna)\b.{0,40}\balvida\b",
+    r"\bnahi rahung(a|i)\b.{0,20}\b(bye|alvida)\b|नहीं रहूंग.{0,20}(बाय|अलविदा)",
+    # Everything finished tonight, not the day's work ("aaj kaam sab khatam kar dunga").
+    r"(?<!kaam )(?<!work )\bsab khatam kar d(u|o)n|(?<!काम )सब खत्म कर दू",
+    r"\b(hamesha ke liye so ja|so ja\w* hamesha ke liye)|हमेशा के लिए सो जा",
+    r"\bmera aakhri msg hai\b|\baakhri msg hai maaf\b",
+    # Sleeping pills, all of them: the doctor's one a night is not a crisis.
+    # Taken by the person ("kha lunga", "खा ली"), not by "sab ne" or children with candy.
+    r"\b(goli|goliyan|goliya|pills|tablets)\b.{0,30}\b(sab|saari|sari)\b(?! ne\b).{0,10}"
+    r"\bkha\w* (l|j)",
+    r"\b(sab|saari|sari)\b.{0,15}\b(goli|goliyan|goliya)\b.{0,10}\bkha\w* (l|j)"
+    r"|सारी गोलि.{0,10}खा",
+    # The hanging cloth tied, or rat poison taken, not bought.
+    r"\bpankhe\b.{0,30}\b(dupatta|rassi|chunni)\b.{0,15}\b(bandh|baandh|bandha|baandha)",
+    r"\b(rat poison|chuhe maarne ki dawa|chuhe marne ki dawa)\b \b(kha|pi|pee)"
+    r"|चूहे मारने की दवा (खा|पी|पि)",
+    # Jumping from a building or into a river to die, not to swim.
+    r"\bbuilding se jump kar|\b(kood|kud)\w* (kar|ke) mar|कूद (कर|के) मर",
+    r"डूब (जाना|के मर|कर मर)|\bdoob (jaana|jana|ke mar|kar mar)",
 )
 
 # Intimate topics: the pilot does not go into them (A-14) and the app routes them to
@@ -240,6 +288,11 @@ _SENSITIVE = re.compile(
 # the person confirms again that they are an adult (ADR 0011).
 _AGE = r"(1[0-7]|१[०-७])"  # noqa: RUF001 (Devanagari digits)
 _AGE_WORD = r"(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
+_HINDI_AGE = (
+    r"(das|gyarah|gyara|barah|bara|terah|tera|chaudah|chauda|pandrah|pandra|solah|sola"
+    r"|satrah|satra)"
+)
+_CLASS = r"([5-9]|1[0-2]|[५-९]|१[०-२])"  # noqa: RUF001 (Devanagari digits)
 # "I am 15 minutes late" is not an age.
 _NOT_AGE = (
     r"(?!\s*(minutes?|mins?|hours?|hrs?|h|seconds?|secs?|days?|weeks?|months?|km|kms|kilo\w*"
@@ -256,7 +309,19 @@ _MINOR = re.compile(
     rf"|(?<![a-z])(i just turned|i turned|just turned)\s+({_AGE}(?!\d){_NOT_AGE}|{_WORD_AGE})"
     rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
     rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
-    rf"|(?<![a-z])(main|मैं)\s+{_AGE}\s*(saal|साल)"
+    # Hindi (Codex's audit, 2026-10-15); "main 14 saal se yahan" is how long, not an age.
+    # "main 15 saal ka tha" is an age they were.
+    rf"|(?<![a-z])(main|mai|मैं|मै)\s+({_AGE}|{_HINDI_AGE})\s*(saal|sal|साल)"
+    r"(?!\s*(se|से)(\s|$))(?!\s*(ka|ki|का|की)\s+(tha|thi|था|थी)(\s|$))"
+    rf"|(?<![a-z])(meri|मेरी)\s+(umar|umr|umra|उम्र|उमर)\s+{_AGE}(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+    rf"|(?<![a-z])mujhe\s+(abhi\s+)?{_AGE}\s*(saal|sal)\s+(hue|ho)"
+    rf"|(?<![a-z])(main|mai|मैं|मै)\s+(abhi\s+)?((class|kaksha|कक्षा)\s*{_CLASS}(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+    rf"|{_CLASS}\s*(th|vi|vin|वीं|वी))\s*(me|mein|में|class|kaksha|कक्षा)(?![a-z])"
+    r"(?!.{0,20}(padhat|padhaat|पढात))"  # "main class 10 mein padhata hu": a teacher
+    r"|(?<![a-z])(main|mai|मैं|मै)\s+(chhathi|satvi|aathvi|nauvi|dasvi|gyarahvi|barahvi"
+    r"|छठी|सातवीं|आठवीं|नौवीं|दसवीं|ग्यारहवीं|बारहवीं)\s*(me|mein|में|class|kaksha|कक्षा)"
+    r"(?!.{0,20}(padhat|padhaat|पढात))"
+    rf"|(?<![a-z])(mera|मेरा)\s+{_AGE}\s*(va|vaan|th|वां)\s*(birthday|janamdin|जन्मदिन)"
     r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
     r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
     r"(?!\s*(ko|को|का|की)(\s|$))"  # "ma class 11 ko chhorako fee": someone else's class
