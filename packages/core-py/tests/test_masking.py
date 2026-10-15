@@ -332,6 +332,7 @@ NEVER = [
     "Paid code 607214 type gare.",
     "Bill reference 482913 is printed at top.",
     "Paid 2100 AD on the history quiz.",
+    "Paid 1800 AD on the history quiz.",
     "Paid exam 78 marks on the board.",
     "Bill has 12 digits in the ID.",
     "Owe 250 runs in cricket.",
@@ -351,6 +352,9 @@ NEVER = [
     "paid 12 cups chai for everyone.",
     "baki bus 27 due cha.",
     "Rent ledger lists room 104 and room 105.",
+    "Received 12 books from Doha.",
+    "Sent 12 books to Arun.",
+    "Our gas cylinder cost 1950 AD.",
 ]
 
 

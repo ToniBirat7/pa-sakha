@@ -41,6 +41,7 @@ MONEY: frozenset[Kind] = frozenset({"money"})
 ALL: frozenset[Kind] = IDENTIFIERS | HEALTH | MONEY
 
 _NUM = r"[0-9०-९]"  # noqa: RUF001
+_DIGIT_TRANSLATION = str.maketrans("०१२३४५६७८९", "0123456789")
 _BOUNDARY_LEFT = r"(?<![\w\d])"
 _BOUNDARY_RIGHT = r"(?![\w\d])"
 _INTEGER = rf"{_NUM}+(?:[,_]{_NUM}{{2,3}})*"
@@ -158,11 +159,37 @@ _MONEY_FOR = re.compile(
 # action just after the figure also identifies it without a currency word.
 _MONEY_NUMBER = re.compile(rf"(?<![\w\d/-])(?P<amount>{_AMOUNT})(?![\w\d/])")
 _MONEY_CUE = re.compile(rf"(?i)(?:{_MONEY_SAID})")
-_COUNT_BEFORE = re.compile(r"(?i)\b(?:page|room|class|age|year|score|at)\s+$")
+_COUNT_WORDS = frozenset(
+    {
+        "page",
+        "room",
+        "class",
+        "age",
+        "year",
+        "score",
+        "at",
+        "bus",
+        "bike",
+        "meter",
+        "version",
+        "code",
+        "reference",
+        "chapter",
+        "route",
+        "release",
+        "पृष्ठ",
+    }
+)
 _MONTH_BEFORE = re.compile(
     r"(?i)\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+$"
 )
+_MONTH_AFTER = re.compile(
+    r"(?i)^\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?!\w)"
+)
+_ERA_AFTER = re.compile(r"(?i)^\s+(?:AD|BS)(?!\w)")
+_COST_BEFORE = re.compile(r"(?i)(?<!\w)costs?\s+$")
 _MONEY_ACTION_AFTER = re.compile(
     r"(?i)^[ \t]+(?:(?:rent|fee|bill|bhada|kiraya|भाडा|शुल्क)[ \t]+)?"
     r"(?:due|baki|pending|tirna|tire|tireko|liye|तिर्नु|तिरेँ|बाँकी)(?![\w\d])"
@@ -178,9 +205,10 @@ _MONEY_SCALE = re.compile(
 _NOT_MONEY = re.compile(
     r"(?i)\s*(?:%|(?:percent|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times|"
     r"people|persons?|books?|copies|items?|tickets?|pages?|points?|rooms?|steps|"
+    r"runs?|overs?|cups?|marks?|digits?|wickets?|goals?|अंक|रन|"
     r"pushups?|rotis?|kids?|classes?|km|kg|"
     r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
-    r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d]))"
+    r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d\u0900-\u097f]))"
 )
 # An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
 # beside a currency word. "cha" and "छ" are left out: they are also "is".
@@ -214,6 +242,29 @@ _ACCOUNT_MONEY = re.compile(
     rf"(?i)(?<![\w\d])account(?![\w\d])\s+(?:ma|मा)\s+"
     rf"(?P<amount>{_DECIMAL})(?![\w\d])"
 )
+_RECEIVED = re.compile(rf"(?i)(?<!\w)received\s+(?P<amount>{_AMOUNT})\s+from\s+\w+")
+_REMITTANCE = re.compile(
+    rf"(?i)(?<!\w)(?:remittance|रेमिट्यान्स)(?:\s+\w+){{0,2}},?\s+"
+    rf"(?P<amount>{_AMOUNT})(?![\w\d])"
+)
+_SEND_TO = re.compile(rf"(?i)(?<!\w)(?:sent|send|transfer)\s+(?P<amount>{_AMOUNT})\s+to\s+\w+")
+_SEND_AFTER = re.compile(
+    rf"(?i)(?<!\w)(?:eSewa\s+ma|ईसेवाबाट|[A-Za-z]+\s+le|"
+    rf"[\u0900-\u097f]+लाई)\s+(?P<amount>{_AMOUNT})\s+"
+    rf"(?:pathaye|pathayo|पठाएँ)(?!\w)"
+)
+_DEPOSIT = re.compile(
+    rf"(?i)(?<!\w)(?:Khalti\s+ma|खल्तीमा)\s+(?P<amount>{_AMOUNT})\s+"
+    rf"(?:haleko|हालेँ)(?!\w)"
+)
+_GIVE = re.compile(
+    rf"(?i)(?<!\w)(?:[A-Za-z]+\s+lai|[\u0900-\u097f]+लाई)\s+"
+    rf"(?P<amount>{_AMOUNT})\s+(?:dine|deko|दिनु)(?!\w)"
+)
+_BUY_KO = re.compile(rf"(?i)(?<!\w)(?P<amount>{_AMOUNT})\s+ko\s+[A-Za-z]+\s+kine(?!\w)")
+_BUY_MA = re.compile(rf"(?<!\w)[\u0900-\u097f]+\s+(?P<amount>{_AMOUNT})\s+मा\s+किनेँ(?!\w)")
+_CAME_TO = re.compile(rf"(?i)(?<!\w)came\s+to\s+(?P<amount>{_AMOUNT})(?!\w)")
+_RETURN_TO = re.compile(rf"(?i)(?<!\w)return\s+(?P<amount>{_AMOUNT})\s+to\s+\w+")
 _FORBIDDEN_GLUCOSE_FOLLOW = re.compile(
     r"(?i)^\s*(?:kg|g|packet|times|tsp|spoon|चम्चा|किलो)(?![\w\d])"
 )
@@ -234,16 +285,20 @@ _LABELS: dict[Kind, str] = {
 }
 
 
-def _context_money(text: str) -> Iterator[tuple[int, int, str]]:
+def _context_money(text: str, known_starts: set[int]) -> Iterator[tuple[int, int, str]]:
     for match in _MONEY_NUMBER.finditer(text):
         start, end = match.span("amount")
+        if start in known_starts:
+            continue
         value = match.group("amount")
         following = text[end:]
-        if _year_not_amount(value) or _NOT_MONEY.match(following):
+        if (_year_not_amount(value) and not _COST_BEFORE.search(text[:start])) or _NOT_MONEY.match(
+            following
+        ):
             continue
         digits = len(re.sub(r"\D", "", _ascii_digits(value)))
         before = text[max(0, start - 100) : start]
-        if _COUNT_BEFORE.search(before) or (digits <= 2 and _MONTH_BEFORE.search(before)):
+        if _count_before(before) or (digits <= 2 and _MONTH_BEFORE.search(before)):
             continue
         if (digits >= 2 or not value[-1].isdigit()) and (
             _money_cue_before(before, 2 if digits < 3 else 6)
@@ -260,6 +315,20 @@ def _money_cue_before(before: str, limit: int) -> bool:
         if _MONEY_CUE.fullmatch(word):
             return True
     return False
+
+
+def _count_before(before: str) -> bool:
+    words = before.rsplit(None, 2)
+    if not words:
+        return False
+    last = words[-1].casefold()
+    if last in _COUNT_WORDS:
+        return True
+    if len(words) < 2:
+        return False
+    if last == "number":
+        return words[-2].casefold() == "bus"
+    return last == "नम्बर" and words[-2] == "बस"
 
 
 class Vault:
@@ -293,10 +362,20 @@ class Vault:
 
         def not_money(start: int, end: int) -> bool:
             date_index = bisect_left(date_starts, end) - 1
+            before = text[max(0, start - 32) : start]
+            following = text[end:]
             return (
                 (date_index >= 0 and date_spans[date_index][1] > start)
-                or _CODE_BEFORE.search(text[max(0, start - 16) : start]) is not None
-                or _CODE_AFTER.match(text[end:]) is not None
+                or _CODE_BEFORE.search(before) is not None
+                or _CODE_AFTER.match(following) is not None
+                or _count_before(before)
+                or _NOT_MONEY.match(following) is not None
+                or (end - start <= 2 and _MONTH_AFTER.match(following) is not None)
+                or (
+                    end - start == 4
+                    and text[start:end].isdecimal()
+                    and _ERA_AFTER.match(following) is not None
+                )
             )
 
         if "phone" in self._kinds:
@@ -401,7 +480,10 @@ class Vault:
             enough = digit_count >= 3 or scaled
             if (
                 not not_money(*match.span("amount"))
-                and not _year_not_amount(value)
+                and (
+                    not _year_not_amount(value)
+                    or _COST_BEFORE.search(text[: match.start("amount")]) is not None
+                )
                 and enough
                 and not _NOT_MONEY.match(following)
             ):
@@ -424,7 +506,8 @@ class Vault:
                 and (digit_count >= 3 or not value[-1].isdigit())
             ):
                 add("money", *match.span("amount"), value)
-        for start, finish, value in _context_money(text):
+        money_starts = {start for start, _, kind, _ in candidates if kind == "money"}
+        for start, finish, value in _context_money(text, money_starts):
             if not not_money(start, finish):
                 add("money", start, finish, value)
         for match in _MONEY_SCALE.finditer(text):
@@ -458,6 +541,24 @@ class Vault:
                 and digit_count >= 3
             ):
                 add("money", *match.span("amount"), value)
+
+        for pattern in (
+            _RECEIVED,
+            _REMITTANCE,
+            _SEND_TO,
+            _SEND_AFTER,
+            _DEPOSIT,
+            _GIVE,
+            _BUY_KO,
+            _BUY_MA,
+            _CAME_TO,
+            _RETURN_TO,
+        ):
+            for match in pattern.finditer(text):
+                start, finish = match.span("amount")
+                value = match.group("amount")
+                if not not_money(start, finish):
+                    add("money", start, finish, value)
 
         chosen: list[tuple[int, int, Kind, str]] = []
         end = -1
@@ -495,7 +596,7 @@ class Vault:
 
 
 def _ascii_digits(value: str) -> str:
-    return value.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    return value.translate(_DIGIT_TRANSLATION)
 
 
 def _is_year(value: str) -> bool:
