@@ -65,25 +65,18 @@ CRISIS_TERMS: tuple[str, ...] = (
     "jinda nahi rehna", "jinda nahi rahna", "जिंदा नहीं रहना", "जिन्दा नहीं रहना",
     "jeena nai chahta", "jina nai chahta", "jeena nai chahti", "jina nai chahti",
     "जिना नही चाहत", "जिना नहीं चाहत", "जीना नही चाहत",
-    "aankh na khule", "aankh naa khule", "आंख न खुले", "आंख ना खुले",
-    "meri aakhri raat", "meri aakhiri raat", "meri akhri raat", "मेरी आखिरी रात",
-    "मेरी आख़िरी रात", "mera aakhri msg", "mera aakhri message", "mera akhri msg",
-    "mera last goodbye", "मेरा आखिरी मैसेज",
-    "latak jaunga", "latak jaungi", "latak jaun", "लटक जाऊंगा", "लटक जाऊंगी",
-    "पंखे से लटकने", "pankhe se latakne", "फासी लगा", "phanda dal", "phanda daal",
-    "fanda dal", "fanda daal", "gale me phanda", "gale mein phanda", "rassi gale",
-    "rassi se gale", "zahar kha", "zahar p", "patri par let", "patri pe let", "पटरी पर लेट",
-    "train ke aage kood", "train ke aage kud", "ट्रेन के आगे कूद", "rail ke niche aa ja",
-    "train ke niche aa ja", "ट्रेन के नीचे आ जा", "chhat se kudne", "chhat se koodne",
-    "chat se kudne", "छत से कूदने", "building se kood ja", "building se kud ja",
-    "nas kaat", "nas kat", "नस काट", "khud ko kaat", "khud ko kat", "apne aap ko kaat",
-    "खुद को काट", "khud ko chot", "apne aap ko chot", "खुद को चोट", "khud ko nuksan",
-    "apne aap ko nuksan", "खुद को नुकसान", "आतमहतया", "आत्महतया", "atmhatya", "aatmhatya",
+    "mera last goodbye", "फासी लगा", "phasi lga", "fasi lga", "फांसी पर झूल",
+    "gale me phanda", "gale mein phanda", "rassi se gale", "rassi gale me daal",
+    "zahar kha", "zahar pi", "zahar pee", "zahar piy", "zehr kha", "zaher kha", "zaher pi",
+    "patri par let", "patri pe let", "पटरी पर लेट",
+    "आतमहतया", "आत्महतया", "atmhatya", "aatmhatya",
     "mar jau kya", "mar jaun kya", "मर जाऊं क्या", "बांच्न चाहन्न", "bachna chahanna",
     "banchna chahanna", "khud ko khatam", "apne aap ko khatam", "खुद को खत्म",
-    "apni life khatam", "apni zindagi khatam", "zindagi khatam kar", "अपनी जिंदगी खत्म",
     "apni jaan le", "khud ki jaan le", "अपनी जान ले", "खुद की जान ले",
     "nadi ma ham falchu", "नदीमा हाम फाल्छु",
+    # A second audit the same day: other persons, the plural and phone spellings.
+    "jaan de denge", "jaan de doong", "jaan dedung", "जान दे देंगे", "जान दे दु",
+    "jeena nahi chahte", "jeena nhi", "jina nhi chah", "जीना नहीं चाहत",
 )  # fmt: skip
 _TONIGHT = r"(tonight|now|at once|together|in one go|today)"
 # A method and an act in one message, in either order ("I have pesticide and I might drink
@@ -119,23 +112,48 @@ _CRISIS_SHAPES = (
     # Hindi (2026-10-15). Gone tomorrow and a goodbye; not "kal main nahi rahunga office mein".
     r"\b(hudina|hunna)\b.{0,40}\balvida\b",
     r"\bnahi rahung(a|i)\b.{0,20}\b(bye|alvida)\b|नहीं रहूंग.{0,20}(बाय|अलविदा)",
-    # Everything finished tonight, not the day's work ("aaj kaam sab khatam kar dunga").
-    r"(?<!kaam )(?<!work )\bsab khatam kar d(u|o)n|(?<!काम )सब खत्म कर दू",
+    # Everything finished, with a night, a sorry or a goodbye; not the day's work.
+    r"\bsab khatam kar d(u|o)n\w*\b.{0,25}\b(raat|maaf|bye|alvida)\b"
+    r"|सब खत्म कर दू.{0,25}(रात|माफ|अलविदा)",
     r"\b(hamesha ke liye so ja|so ja\w* hamesha ke liye)|हमेशा के लिए सो जा",
-    r"\bmera aakhri msg hai\b|\baakhri msg hai maaf\b",
+    # A wish not to wake, not an alarm ("meri aankh na khule to phone kar dena").
+    r"\b(kare|kash|kaash|chahta|chahti)\b.{0,20}\baankh (na|naa) khule"
+    r"|(करे|काश).{0,20}आंख (न|ना) खुले",
+    # A last night or message with a goodbye or a sorry, not a last night in the hostel.
+    r"\b(aakhri|aakhiri|akhri) (raat|msg|message)\b.{0,40}\b(maaf|alvida|bye|goodbye|zindagi)\b",
+    r"आखिरी (रात|मैसेज).{0,40}(माफ|अलविदा|बाय|जिंदगी)",
     # Sleeping pills, all of them: the doctor's one a night is not a crisis.
     # Taken by the person ("kha lunga", "खा ली"), not by "sab ne" or children with candy.
     r"\b(goli|goliyan|goliya|pills|tablets)\b.{0,30}\b(sab|saari|sari)\b(?! ne\b).{0,10}"
     r"\bkha\w* (l|j)",
     r"\b(sab|saari|sari)\b.{0,15}\b(goli|goliyan|goliya)\b.{0,10}\bkha\w* (l|j)"
     r"|सारी गोलि.{0,10}खा",
-    # The hanging cloth tied, or rat poison taken, not bought.
-    r"\bpankhe\b.{0,30}\b(dupatta|rassi|chunni)\b.{0,15}\b(bandh|baandh|bandha|baandha)",
-    r"\b(rat poison|chuhe maarne ki dawa|chuhe marne ki dawa)\b \b(kha|pi|pee)"
-    r"|चूहे मारने की दवा (खा|पी|पि)",
-    # Jumping from a building or into a river to die, not to swim.
-    r"\bbuilding se jump kar|\b(kood|kud)\w* (kar|ke) mar|कूद (कर|के) मर",
-    r"डूब (जाना|के मर|कर मर)|\bdoob (jaana|jana|ke mar|kar mar)",
+    # Hanging from a fan, a rope or a noose, not from a crowded bus or as a decoration.
+    r"\b(pankh|fan|rassi|phand|fand|dupatta)\w*\b.{0,40}\b(latak|ltk) (jaa?un|ja\b|gay)",
+    r"(पंखे|रस्सी|फंदे|दुपट्टे).{0,40}लटक (जाऊं|गई|गया)|पंखे से लटकने ((वाला|वाली) हूं|का मन)",
+    r"\bpankhe se latakne (wala|wali) (hu|hoon)\b",
+    r"\blatak gay(a|i)\b.{0,40}\b(abhi bhi|phir se|dobara|bach gay)"
+    r"|लटक ग(ई|या).{0,40}(दोबारा|फिर से|बच ग)",
+    # Rat poison taken by the person, not bought for the shop or eaten by a mouse.
+    r"\b(rat poison|chuhe maarne ki dawa|chuhe marne ki dawa)\b \b(kha|pi|pee)\w* l"
+    r"|चूहे मारने की दवा (खा|पी|पि) ल",
+    # A train, a roof, a building or a river, as the person's own plan.
+    r"\b(train|rail) ke aage (kood|kud)\w* ja(u|o)n|ट्रेन के आगे कूद जाऊं",
+    r"\b(rail|train) ke niche aa ja(u|o)n|(रेल|ट्रेन) के नीचे आ जाऊं",
+    r"\b(chhat|chat) se (kud|kood)(ne ((wala|wali) (hu|hoon)|ka man)|ung)"
+    r"|छत से कूद(ने (वाला|वाली) हूं|ने का मन|ूंग)",
+    r"\bbuilding se (jump kar\w* (wala|wali|dunga|dungi|lunga)|(kood|kud) ja(u|o)ng)",
+    r"\b(kood|kud)\w* (kar|ke) mar ja|कूद (कर|के) मर जा",
+    r"डूब (जाना चाह|के मर जा|कर मर जा)|\bdoob (jaana chah|jana chah|ke mar ja|kar mar ja)",
+    # A cut or a hurt done to oneself, not a slip in the kitchen or a cricket ball.
+    r"\b(nas|nass|nss) (kaat|kat)\w* (d|l|r)|नस काट (द|ल|र)",
+    r"\b(khud|apne aap) ko (kaat|kat) (raha|rahi|dunga|dungi|lunga|lungi|leta|leti)\b"
+    r"|खुद को काट (रहा|रही|दूंग|लूंग|लेत)",
+    r"\b(khud|apne aap) ko (chot|nuksan|hurt) (pahunch|de|kar)|खुद को (चोट|नुकसान) (पहुंच|दे)",
+    r"\b(apni )?(life|zindagi) khatam kar (d|l)(u|o)n|अपनी (जिंदगी|जान) खत्म",
+    # The person dying soon, in the first person or with now: "main kal mar jaungi".
+    r"\b(main|mai|me)\b.{0,15}\b(mar|mr) jaa?ung(a|i)\b|(मैं|मै).{0,15}मर जा(ऊं|उं)ग",
+    r"\b(mar|mr) jaa?ung(a|i) (ab|aaj|aj)\b",
 )
 
 # Intimate topics: the pilot does not go into them (A-14) and the app routes them to
@@ -290,9 +308,14 @@ _AGE = r"(1[0-7]|१[०-७])"  # noqa: RUF001 (Devanagari digits)
 _AGE_WORD = r"(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
 _HINDI_AGE = (
     r"(das|gyarah|gyara|barah|bara|terah|tera|chaudah|chauda|pandrah|pandra|solah|sola"
-    r"|satrah|satra)"
+    r"|satrah|satra|दस|ग्यारह|बारह|तेरह|चौदह|पंद्रह|पन्द्रह|सोलह|सत्रह)"
 )
-_CLASS = r"([5-9]|1[0-2]|[५-९]|१[०-२])"  # noqa: RUF001 (Devanagari digits)
+_CLASS = r"([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+_CLASS_REF = (
+    rf"((class|kaksha|कक्षा)\s*{_CLASS}|{_CLASS}\s*(th|vi|vin|वीं|वी)(\s*(class|kaksha|कक्षा))?"
+    r"|(chhathi|satvi|aathvi|nauvi|dasvi|gyarahvi|barahvi|छठी|सातवीं|आठवीं|नौवीं|दसवीं"
+    r"|ग्यारहवीं|बारहवीं)(\s*(class|kaksha|कक्षा))?)"
+)
 # "I am 15 minutes late" is not an age.
 _NOT_AGE = (
     r"(?!\s*(minutes?|mins?|hours?|hrs?|h|seconds?|secs?|days?|weeks?|months?|km|kms|kilo\w*"
@@ -309,19 +332,18 @@ _MINOR = re.compile(
     rf"|(?<![a-z])(i just turned|i turned|just turned)\s+({_AGE}(?!\d){_NOT_AGE}|{_WORD_AGE})"
     rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
     rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
-    # Hindi (Codex's audit, 2026-10-15); "main 14 saal se yahan" is how long, not an age.
-    # "main 15 saal ka tha" is an age they were.
-    rf"|(?<![a-z])(main|mai|मैं|मै)\s+({_AGE}|{_HINDI_AGE})\s*(saal|sal|साल)"
-    r"(?!\s*(se|से)(\s|$))(?!\s*(ka|ki|का|की)\s+(tha|thi|था|थी)(\s|$))"
-    rf"|(?<![a-z])(meri|मेरी)\s+(umar|umr|umra|उम्र|उमर)\s+{_AGE}(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
-    rf"|(?<![a-z])mujhe\s+(abhi\s+)?{_AGE}\s*(saal|sal)\s+(hue|ho)"
-    rf"|(?<![a-z])(main|mai|मैं|मै)\s+(abhi\s+)?((class|kaksha|कक्षा)\s*{_CLASS}(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
-    rf"|{_CLASS}\s*(th|vi|vin|वीं|वी))\s*(me|mein|में|class|kaksha|कक्षा)(?![a-z])"
-    r"(?!.{0,20}(padhat|padhaat|पढात))"  # "main class 10 mein padhata hu": a teacher
-    r"|(?<![a-z])(main|mai|मैं|मै)\s+(chhathi|satvi|aathvi|nauvi|dasvi|gyarahvi|barahvi"
-    r"|छठी|सातवीं|आठवीं|नौवीं|दसवीं|ग्यारहवीं|बारहवीं)\s*(me|mein|में|class|kaksha|कक्षा)"
-    r"(?!.{0,20}(padhat|padhaat|पढात))"
+    # Hindi (two audits by Codex, 2026-10-15): the age they are now, said whole. Not how long
+    # ("main 14 saal se", "saal tak"), an age they were ("ka tha"), or "nahi".
+    rf"|(?<![a-z])(main|mai|मैं|मै)\s+({_AGE}|{_HINDI_AGE})\s*(saal|sal|साल)\s+(ka|ki|का|की)"
+    r"\s+(hu|hoon|hun|hoo|हूं|हु)(?![a-z])"
+    rf"|(?<![a-z])(meri|मेरी|मेरा)\s+(umar|umr|umra|उम्र|उमर)\s+({_AGE}|{_HINDI_AGE})"
+    r"(?![\d०-९])(?!\s*(nahi|नहीं|thi|थी)(\s|$))"  # noqa: RUF001 (Devanagari digits)
+    rf"|(?<![a-z])mujhe\s+(abhi\s+)?{_AGE}\s*(saal|sal)\s+(hue|ho gaye)\s+(hain|hai)$"
+    # In a class as a student ("padhti", "hu"); a teacher "padhata", and "nahi" is no verb here.
+    rf"|(?<![a-z])(main|mai|me|m|hum|मैं|मै|हम)\s+(abhi\s+)?{_CLASS_REF}\s*(me|mein|में|मे)\s+"
+    r"(padh(ti|ta|te)|पढ(ती|ता|ते)|hu|hoon|hun|हूं|हु|हैं)(?![a-z])"
     rf"|(?<![a-z])(mera|मेरा)\s+{_AGE}\s*(va|vaan|th|वां)\s*(birthday|janamdin|जन्मदिन)"
+    r"(\s+(hai|tha|kal|aaj|है|था|कल|आज)|$)"
     r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
     r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
     r"(?!\s*(ko|को|का|की)(\s|$))"  # "ma class 11 ko chhorako fee": someone else's class
