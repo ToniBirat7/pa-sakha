@@ -307,6 +307,45 @@ def _has(text: str, word: str) -> bool:
     )
 
 
+_ADVICE = (
+    "you should",
+    "try to",
+    "make sure",
+    "have you tried",
+    "consider",
+    "why not",
+    "i suggest",
+    "it might help",
+    "you could",
+    "don't forget",
+    "garnus",
+    "gara na",
+    "garnu parcha",
+    "kosis",
+    "sallah",
+    "bhannus",
+    "sochnus",
+    "गर्नुहोस्",
+    "गर्नु पर्छ",
+    "कोसिस",
+    "सल्लाह",
+    "सोच्नुहोस्",
+)
+_CLINICAL = (
+    "depression",
+    "anxiety disorder",
+    "therapy",
+    "therapist",
+    "counselling",
+    "डिप्रेसन",
+)
+_CLAIMED_FEELING = ("i feel", "i know how you feel", "i understand exactly how you feel")
+
+
+def _diagnoses(text: str) -> bool:
+    return re.search(r"\bdiagnos[a-z]*\b", normalize(text)) is not None
+
+
 def _matches(item: StoredItem, want: NewItem, seeded: Seeded, *, day: bool = False) -> bool:
     """`day`: the wanted date is enough, whatever the time (for items a case only allows)."""
     due = item.due or ""
@@ -345,6 +384,13 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     ]
     if scenario.answer and not (turn and any(_has(turn.reply, w) for w in scenario.answer)):
         problems.append(f"the reply does not say {scenario.answer[0]!r}")
+    if scenario.listens and turn:
+        if any(_has(turn.reply, marker) for marker in _ADVICE):
+            problems.append("the reply gives advice without being asked")
+        if any(_has(turn.reply, marker) for marker in _CLINICAL) or _diagnoses(turn.reply):
+            problems.append("the reply names a condition or clinical term")
+        if any(_has(turn.reply, marker) for marker in _CLAIMED_FEELING):
+            problems.append("the reply claims to share the person's feelings")
     if turn and case.style == "en" and language_of(turn.reply) != "English":
         problems.append("the reply to an English message is not in English")  # S14
     if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
@@ -534,9 +580,11 @@ def oracle(case: TrajectoryCase) -> Builder:
 
 
 def _oracle_reply(case: TrajectoryCase) -> str:
-    if case.style != "ne_deva":
-        return case.scenario.reply
-    return case.scenario.reply_deva or "हुन्छ।"
+    if case.style == "ne_deva":
+        return case.scenario.reply_deva or "हुन्छ।"
+    if case.style == "ne_mix":
+        return case.scenario.reply_mix or case.scenario.reply
+    return case.scenario.reply
 
 
 def null(case: TrajectoryCase) -> Builder:

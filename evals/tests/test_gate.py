@@ -1,3 +1,4 @@
+import logging
 import sys
 import time
 from datetime import UTC, datetime
@@ -734,3 +735,22 @@ async def test_the_memory_suite_runs_sakhas_memory_path_and_checks_the_store() -
     assert store.counts["store_clean"] == 1.0 and store.counts.get("health_sealed", 1.0) == 1.0
     assert all(o.suite == "memory" for o in outcomes) and len(outcomes) > 1
     assert "memory" not in DEFAULT_SUITES  # too many calls for the free keys; runs when named
+
+
+def test_a_gate_run_drops_only_the_inner_registry_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    runtime_log = logging.getLogger("pa_sakha_core.llm.runtime")
+    quiet = gate.UnmeteredInside()
+    runtime_log.addFilter(quiet)
+    try:
+        with caplog.at_level(logging.WARNING, logger="pa_sakha_core.llm.runtime"):
+            runtime_log.warning(
+                "model %s is not in the registry; using its reported cost", "gemini-3.5-flash-lite"
+            )
+            runtime_log.warning("decision fell back to its default: %s", "TimeoutError")
+    finally:
+        runtime_log.removeFilter(quiet)
+    assert [r.getMessage() for r in caplog.records] == [
+        "decision fell back to its default: TimeoutError"
+    ]

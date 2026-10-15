@@ -59,6 +59,12 @@ _ASKED = _words(
         "will you", "please", "help me", "advise", "advice", "suggest", "any idea", "any tips",
         "tell me", "remind me", "remember to", "add to", "add a", "schedule", "set a", "note that",
         "plan my", "plan for", "draft", "write a", "find out", "look up",
+        # Their items or memory changed or looked up: a rant's turn could not do it.
+        "forget", "correct my", "change my", "update my", "delete", "remove", "cancel my",
+        "cancel the", "on my list", "to my list", "from my list", "finished", "i paid", "when did",
+        "when was", "where did", "rakha", "rakhnu", "birsideu", "birsa", "hatau", "hataideu",
+        "tiresake", "tiresakey", "list ma", "list mein", "daal do", "hata do", "bhool jao",
+        "राख्नु", "सूची", "बिर्सि", "हटाउ", "तिरिसके", "डाल दो", "हटा दो", "भूल जाओ",
         "why does", "why do", "why is", "why did",
         "ke garne", "ke garu", "k garne", "k garu", "kasari", "kina kasaile",
         "sallah", "sujhav", "bhana na",
