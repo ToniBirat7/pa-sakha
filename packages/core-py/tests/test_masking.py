@@ -160,6 +160,12 @@ CASES: list[tuple[str, Kind, tuple[str, ...]]] = [
     ("कतारबाट रेमिट्यान्स ४८००० आयो।", "money", ("४८०००",)),
     ("रमेशलाई ३०० दिनु छ।", "money", ("३००",)),
     ("आज तरकारी २७५ मा किनेँ।", "money", ("२७५",)),
+    # The writer's probes of the same rules with other verbs (2026-10-15).
+    ("Bhai lai 1500 pathaye", "money", ("1500",)),
+    ("Khalti bata 800 pathaye", "money", ("800",)),
+    ("Hari lai 2000 diye", "money", ("2000",)),
+    ("eSewa ma 500 hale", "money", ("500",)),
+    ("मैले आमालाई ३००० दिएँ", "money", ("३०००",)),
     ("आमालाई ५००० पठाएँ।", "money", ("५०००",)),
     ("PAN ABCDE1234F", "tax_id", ("ABCDE1234F",)),
     ("VAT 123456789", "tax_id", ("123456789",)),
@@ -178,6 +184,16 @@ CASES: list[tuple[str, Kind, tuple[str, ...]]] = [
 ]
 
 NEVER = [
+    "Sent 2 photos to Arun on WhatsApp",
+    "Received 3 calls from Doha",
+    "Sita lai 2 ota kitab dine",
+    "Gharbeti lai 5 baje bhetne",
+    "Ram lai 2 photo pathaye",
+    "Ram le 5 baje pathaye",
+    "return 3 books to the library",
+    "came to 4 people at dinner",
+    "Remittance office at 10 baje",
+    "maile 3 ota kitab kine",
     "tin hajar paanch saya",
     "das hajar ko",
     "I walked 10 thousand steps",

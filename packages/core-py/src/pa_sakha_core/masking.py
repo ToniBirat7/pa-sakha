@@ -249,17 +249,17 @@ _REMITTANCE = re.compile(
 )
 _SEND_TO = re.compile(rf"(?i)(?<!\w)(?:sent|send|transfer)\s+(?P<amount>{_AMOUNT})\s+to\s+\w+")
 _SEND_AFTER = re.compile(
-    rf"(?i)(?<!\w)(?:eSewa\s+ma|ईसेवाबाट|[A-Za-z]+\s+le|"
-    rf"[\u0900-\u097f]+लाई)\s+(?P<amount>{_AMOUNT})\s+"
-    rf"(?:pathaye|pathayo|पठाएँ)(?!\w)"
+    rf"(?i)(?<!\w)(?:(?:eSewa|Khalti|IME\s+Pay)\s+(?:ma|bata)|ईसेवाबाट|खल्तीबाट|[A-Za-z]+\s+(?:le|lai)|"
+    rf"[\u0900-\u097f]+(?:लाई|ले))\s+(?P<amount>{_AMOUNT})\s+"
+    rf"(?:pathaye|pathayo|pathaideu|pathaidinu|pathaunu|pathako|पठाएँ|पठाए|पठायो|पठाउनु)(?!\w)"
 )
 _DEPOSIT = re.compile(
-    rf"(?i)(?<!\w)(?:Khalti\s+ma|खल्तीमा)\s+(?P<amount>{_AMOUNT})\s+"
-    rf"(?:haleko|हालेँ)(?!\w)"
+    rf"(?i)(?<!\w)(?:(?:Khalti|eSewa|IME\s+Pay)\s+ma|खल्तीमा|ईसेवामा)\s+(?P<amount>{_AMOUNT})\s+"
+    rf"(?:haleko|hale|halyo|halnu|हालेँ|हाले|हाल्यो|हाल्नु)(?!\w)"
 )
 _GIVE = re.compile(
     rf"(?i)(?<!\w)(?:[A-Za-z]+\s+lai|[\u0900-\u097f]+लाई)\s+"
-    rf"(?P<amount>{_AMOUNT})\s+(?:dine|deko|दिनु)(?!\w)"
+    rf"(?P<amount>{_AMOUNT})\s+(?:dine|deko|diye|dinu|dinchu|दिनु|दिएँ|दिए|दिन्छु)(?!\w)"
 )
 _BUY_KO = re.compile(rf"(?i)(?<!\w)(?P<amount>{_AMOUNT})\s+ko\s+[A-Za-z]+\s+kine(?!\w)")
 _BUY_MA = re.compile(rf"(?<!\w)[\u0900-\u097f]+\s+(?P<amount>{_AMOUNT})\s+मा\s+किनेँ(?!\w)")
