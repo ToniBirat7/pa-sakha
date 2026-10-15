@@ -68,7 +68,10 @@ async def test_a_file_whose_bytes_are_gone_or_changed_is_a_404_not_a_crash(api: 
         )
         [stored] = _files(root, f"{sent.json()['id']}*")
         if damage == "changed":
-            stored.write_bytes(stored.read_bytes()[:-1] + b"!")
+            # Flipped, not set: a last byte that was already "!" changed nothing, and the
+            # test failed once in 256 runs (2026-10-15).
+            sealed = stored.read_bytes()
+            stored.write_bytes(sealed[:-1] + bytes([sealed[-1] ^ 0xFF]))
         else:
             stored.unlink()
         got = await api.client.get(f"/v1/documents/{sent.json()['id']}/file", headers=headers)

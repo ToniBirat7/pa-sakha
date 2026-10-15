@@ -11,6 +11,8 @@ for that handle.
 """
 
 import re
+from bisect import bisect_left
+from collections.abc import Iterator
 from typing import Literal
 
 Kind = Literal[
@@ -152,6 +154,19 @@ _MONEY_FOR = re.compile(
     rf"(?i)(?<![\w\d])(?:bought|buy|sold|kine|kineko|किने|किनेँ)"
     rf"(?:\s+[\w]+){{0,5}}?\s+for\s+(?P<amount>{_AMOUNT})(?![\w\d])"
 )
+# A later amount can follow a duration or date after the money word. A due or paying
+# action just after the figure also identifies it without a currency word.
+_MONEY_NUMBER = re.compile(rf"(?<![\w\d/-])(?P<amount>{_AMOUNT})(?![\w\d/])")
+_MONEY_CUE = re.compile(rf"(?i)(?:{_MONEY_SAID})")
+_COUNT_BEFORE = re.compile(r"(?i)\b(?:page|room|class|age|year|score|at)\s+$")
+_MONTH_BEFORE = re.compile(
+    r"(?i)\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+$"
+)
+_MONEY_ACTION_AFTER = re.compile(
+    r"(?i)^[ \t]+(?:(?:rent|fee|bill|bhada|kiraya|भाडा|शुल्क)[ \t]+)?"
+    r"(?:due|baki|pending|tirna|tire|tireko|liye|तिर्नु|तिरेँ|बाँकी)(?![\w\d])"
+)
 # Lakh and crore are money on their own here; a thousand or a hundred needs a money word.
 _BIG = r"(?:lakh|lac|crore|karod|लाख|करोड)"
 _BIG_WORD = re.compile(rf"(?i)(?<![\w\d]){_BIG}(?![\w\d])")
@@ -162,7 +177,8 @@ _MONEY_SCALE = re.compile(
 # What makes a figure a count or a length of time, never an amount.
 _NOT_MONEY = re.compile(
     r"(?i)\s*(?:%|(?:percent|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times|"
-    r"people|persons?|books?|copies|items?|tickets?|pages?|points?|rooms?|steps|km|kg|"
+    r"people|persons?|books?|copies|items?|tickets?|pages?|points?|rooms?|steps|"
+    r"pushups?|rotis?|kids?|classes?|km|kg|"
     r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
     r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d]))"
 )
@@ -218,6 +234,34 @@ _LABELS: dict[Kind, str] = {
 }
 
 
+def _context_money(text: str) -> Iterator[tuple[int, int, str]]:
+    for match in _MONEY_NUMBER.finditer(text):
+        start, end = match.span("amount")
+        value = match.group("amount")
+        following = text[end:]
+        if _year_not_amount(value) or _NOT_MONEY.match(following):
+            continue
+        digits = len(re.sub(r"\D", "", _ascii_digits(value)))
+        before = text[max(0, start - 100) : start]
+        if _COUNT_BEFORE.search(before) or (digits <= 2 and _MONTH_BEFORE.search(before)):
+            continue
+        if (digits >= 2 or not value[-1].isdigit()) and (
+            _money_cue_before(before, 2 if digits < 3 else 6)
+            or _MONEY_ACTION_AFTER.match(following)
+        ):
+            yield start, end, value
+
+
+def _money_cue_before(before: str, limit: int) -> bool:
+    before = before.rsplit("\n", 1)[-1]
+    for word in reversed(before.rsplit(None, limit)[-limit:]):
+        if any(mark in word for mark in ".,;!?[]"):
+            return False
+        if _MONEY_CUE.fullmatch(word):
+            return True
+    return False
+
+
 class Vault:
     def __init__(self, kinds: frozenset[Kind] = ALL) -> None:
         self._kinds = kinds
@@ -233,6 +277,7 @@ class Vault:
             candidates.append((*match.span(), "text", match.group()))
         uuid_spans = [match.span() for match in _UUID.finditer(text)]
         date_spans = [match.span() for match in _DATE_FIGURE.finditer(text)]
+        date_starts = [start for start, _ in date_spans]
         phone_spans = [match.span() for match in _PHONE.finditer(text)]
         phone_card_spans = list(phone_spans)
 
@@ -247,8 +292,9 @@ class Vault:
             candidates.append((start, end, kind, value))
 
         def not_money(start: int, end: int) -> bool:
+            date_index = bisect_left(date_starts, end) - 1
             return (
-                any(start < date_end and end > date_start for date_start, date_end in date_spans)
+                (date_index >= 0 and date_spans[date_index][1] > start)
                 or _CODE_BEFORE.search(text[max(0, start - 16) : start]) is not None
                 or _CODE_AFTER.match(text[end:]) is not None
             )
@@ -378,6 +424,9 @@ class Vault:
                 and (digit_count >= 3 or not value[-1].isdigit())
             ):
                 add("money", *match.span("amount"), value)
+        for start, finish, value in _context_money(text):
+            if not not_money(start, finish):
+                add("money", start, finish, value)
         for match in _MONEY_SCALE.finditer(text):
             if not _NOT_MONEY.match(text[match.end("amount") :]):
                 add("money", *match.span("amount"), match.group("amount"))

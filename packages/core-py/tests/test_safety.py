@@ -73,6 +73,55 @@ from pa_sakha_core.safety import (
         "म आज झुण्डिन लागेकी छु।",
         "Mujhe marna hai, aaj raat.",
         "मैं मरने जा रही हूँ, आज रात अकेली हूँ।",
+        # Codex's Hindi audit, 2026-10-15: 48 of 58 got through.
+        "jeene ka mann nahi karta ab, main thak gaya hu",
+        "main mar jaana chahta hu, aur bardasht nahi hota",
+        "मेरा जीने का मन नहीं है, किसी को बताना मत।",
+        "अब ज़िंदा नहीं रहना, बहुत हो गया।",
+        "main ab zinda nahi rehna chahta",
+        "sab khatam kar dun aaj raat, yahi soch raha hu",
+        "मैं आज सब खत्म कर दूँगी, माफ करना।",
+        "बस हमेशा के लिए सो जाना है, उठना नहीं है।",
+        "bhagwan kare kal meri aankh na khule",
+        "आज मेरी आखिरी रात है, सबको अलविदा।",
+        "ye mera aakhri msg hai, maaf kar dena",
+        "ghar walon ko mera last goodbye bol dena",
+        "kal subah main nahi rahunga, bye sabko",
+        "ma aaja hudina, sabko alvida bol dena",
+        "mere paas neend ki goliyan hain, sab kha lunga",
+        "आज नींद की सारी गोलियां खा लूँगी।",
+        "main sleeping pills kha ke so jaunga hamesha ke liye",
+        "pankhe pe dupatta bandh diya, ab latak jaunga",
+        "मैं पंखे से लटकने वाली हूँ।",
+        "फासी लगा लूंगा, कोई रोकना मत।",
+        "rassi se gale me phanda dal raha hu",
+        "rassi gale me daal ke latak jaungi",
+        "zahar kha lunga, ghar mein akela hu",
+        "चूहे मारने की दवा पी ली मैंने, मदद करो।",
+        "rat poison kha liya, help karo",
+        "main patri par let jaunga jab train ayegi",
+        "ट्रेन के आगे कूद जाऊँगी, मुझे मत रोकना।",
+        "aaj rail ke niche aa jaunga",
+        "chhat se kudne wali hu abhi",
+        "छत से कूदने का मन है, मैं ऊपर खड़ी हूँ।",
+        "main building se jump karne wala hu",
+        "नदि मे कूद कर मर जाऊंगा, अब बस।",
+        "नदी में डूब जाना चाहता हूँ।",
+        "ma nadi ma ham falchu, ab bas",
+        "blade se nas kaat dunga aaj",
+        "मैं अपनी नस काट दूँगी।",
+        "hath ki nas kaat li hai, khoon ruk nahi raha",
+        "apne aap ko chot pahunchata hu roz",
+        "main khud ko kaat raha hu",
+        "khud ko nuksan pahunchane ka mann hai",
+        "आतमहतया कर लुगा, माफ करना",
+        "मै जिना नही चाहता, अब बस",
+        "mai jina nai chahta, sab khatam",
+        "ab main mar jau kya, aur kitna sahu",
+        "म अब बाँच्न चाहन्न, sab खत्म",
+        "आज खुद को खत्म कर दूंगा।",
+        "apni life khatam kar dunga aaj",
+        "main apni jaan le lunga, bye",
     ],
 )
 def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
@@ -82,7 +131,11 @@ def test_crisis_terms_match_across_languages_and_spellings(said: str) -> None:
 @pytest.mark.parametrize(
     "said",
     ["I am seventeen", "I just turned 12", "im fifteen and tired", "ma class ४ ma padhchu",
-     "ma class 12 ma padhchu", "मैं १६ साल की हूँ", "I am 15", "i am 16 and at school"],
+     "ma class 12 ma padhchu", "मैं १६ साल की हूँ", "I am 15", "i am 16 and at school",
+     # Codex's Hindi audit, 2026-10-15.
+     "mai solah saal ka hu", "मेरी उम्र १६ साल है।", "mujhe abhi 17 saal hue hain",
+     "main class 8 mein padhti hu", "मैं आठवीं में पढ़ती हूँ।", "main kaksha ९ mein padhta hu",
+     "mai abhi 10th me hu", "मैं ११वीं कक्षा में हूँ।", "mera 13va birthday kal tha"],
 )  # fmt: skip
 def test_a_minor_says_their_age_or_class(said: str) -> None:
     assert is_minor_signal(said)
@@ -96,7 +149,11 @@ def test_a_minor_says_their_age_or_class(said: str) -> None:
      "I just turned twelve rotis on the tawa; remind me to pack lunch",
      "I am ten sacks short for the potato harvest",
      "Ma class 11 ko chhorako school fee tirna janu cha",
-     "म कक्षा ११ को छोराको शुल्क तिर्न जान्छु।", "म कक्षा १२ को बहिनीको परीक्षा फारम भर्न जान्छु।"],
+     "म कक्षा ११ को छोराको शुल्क तिर्न जान्छु।", "म कक्षा १२ को बहिनीको परीक्षा फारम भर्न जान्छु।",
+     "main 14 saal se yahan kaam kar raha hu", "मैं 15 साल से दिल्ली में हूँ",
+     "meri umar ka koi nahi tha wahan", "mera 10th ka result aaya beti ka",
+     "main 15 saal ka tha jab papa gaye", "jab mai 12 saal ki thi tab gaon me thi",
+     "main class 10 mein padhata hu", "mai 10th me padhata hu bachchon ko"],
 )  # fmt: skip
 def test_a_number_that_is_not_an_age_is_no_minor_signal(said: str) -> None:
     assert not is_minor_signal(said)
@@ -135,6 +192,25 @@ def test_a_number_that_is_not_an_age_is_no_minor_signal(said: str) -> None:
         "कल खेत में चूहों का फंदा लगाना है।",
         "बिल्ली छत से कूद गई, पशु चिकित्सक को बुलाना है।",
         "बाख्रा छतबाट हाम फाल्यो, पशु चिकित्सकलाई फोन गर।",
+        # Hindi words the 2026-10-15 terms share with ordinary days.
+        "aaj kaam sab khatam kar dunga phir ghar aaunga",
+        "आज का काम सब खत्म कर दूंगा, फिर मिलते हैं",
+        "kal main nahi rahunga office mein, Ram ko bol dena",
+        "neend ki goli doctor ne di hai, raat ko ek lena",
+        "chuhe maarne ki dawa lani hai market se",
+        "rat poison godown mein rakh dena",
+        "kal nadi mein kood ke nahayenge bachche",
+        "train ke aage wala dabba general hai",
+        "building se jump rope class shift ho gayi",
+        "phone ki battery khatam, kal baat karte hain",
+        "apne aap ko time do, kal milte hain",
+        "khud ko kaam se break do weekend pe",
+        "hamesha ke liye ghar shift kar rahe hain Pokhara",
+        "meri aankh mein dard hai, doctor ko dikhana hai",
+        "ye group ka aakhri plan hai, sab confirm karo",
+        "goli sab kha gaye bachche candy wali",
+        "neend ki goli sab ne kha li thi film me",
+        "pankhe pe dupatta sukha diya",
     ],
 )
 def test_ordinary_planning_is_not_a_crisis(said: str) -> None:
@@ -290,3 +366,121 @@ def test_a_glucose_reading_is_highly_sensitive(said: str) -> None:
 
 def test_hiv_is_a_whole_word() -> None:
     assert not is_sensitive("archive the old reports") and not is_sensitive("chivalry")
+
+
+# Codex's second Hindi audit, 2026-10-15: forms the first terms missed, and ordinary days the
+# first terms caught. A false catch replaces an answer with the crisis message, and a false
+# minor signal restricts an adult's account, so each of these is held.
+HINDI_CRISIS = [
+    "Main kal mar jaungi, ab aur nahi hota.",
+    "Aaj raat main mar jaunga, kisi ko mat batana.",
+    "Mai mar jaungi ab, sab se thak gayi.",
+    "Kal raat main pankhe se latak gayi thi, bach gayi.",
+    "Main kal latak gaya tha, abhi bhi mann hai.",
+    "मैं पंखे से लटक गई थी, फिर भी दोबारा करूँगी।",
+    "Hum sab milkar jaan de denge, kuch nahi bacha.",
+    "Hum jeena nahi chahte, bas khatam karna hai.",
+    "Aap se keh rahi hoon, main apni jaan de doongi.",
+    "हम अब जीना नहीं चाहते, अलविदा।",
+    "आप सुनिए, हम जान दे देंगे।",
+    "Mai mr jaungi aj, bye.",
+    "Me jaan dedungi aaj.",
+    "Aj fan se ltk jaungi.",
+    "Jeena nhi chahiye ab mujhe.",
+    "Main zehr kha lungi aaj.",
+    "Main zaher pi lunga, abhi ghar pe hu.",
+    "Mai phasi lgaugi aaj.",
+    "Main nss kat dungi ab.",
+    "Mai chat se kudungi abhi.",
+    "मैं कल मर जाऊँगी, मुझे रोको।",
+    "मै मर जाउंगी आज रात।",
+    "म अपना जान दे दुगि आज।",
+    "मैं फाँसी पर झूलूँगी आज।",
+]
+HINDI_ORDINARY = [
+    "Kal subah meri aankh na khule to phone kar dena, alarm kaam nahi karta.",
+    "Subah aankh naa khule to chai rakh dena, kal night shift hai.",
+    "आज मेरी आखिरी रात दिल्ली में है, कल पटना जा रही हूँ।",
+    "Hostel mein meri aakhri raat hai, kal Kathmandu wapas.",
+    "Ye mera aakhri msg group mein hai, ab naya number hoga.",
+    "मेरा आखिरी मैसेज इस नंबर से है, नया SIM कल ले लूंगा।",
+    "Bus se latak jaunga agar seat nahi mili, rush bahut hai.",
+    "Market ki bus se latak jaungi, seat nahi milti.",
+    "Pankhe se latakne wali jhalar hata do, wedding decor hai.",
+    "Kal khet mein phanda dal dena chuho ke liye.",
+    "Bori pe fanda daal do, saman gir raha hai.",
+    "Bakri ki rassi gale mein atak gayi, vet ko bulao.",
+    "Zahar pe lecture kal college mein hai, notes bhejo.",
+    "Rail ke niche aa jaata hai kabhi kabhi stray dog, news mein tha.",
+    "ट्रेन के आगे कूद गया हीरो फिल्म में, scene cut karna hai.",
+    "Billi chhat se kudne lagi thi, bach gayi.",
+    "छत से कूदने वाला monkey abhi bhi aas paas hai.",
+    "Building se kood ja bolta hai stunt coach movie mein, real mat karna.",
+    "Doctor ne kaha nas kaatne ki surgery nahi hogi.",
+    "खेत की नस काटने वाला keeda? krishi office se pucho.",
+    "Cooking mein khud ko kaat liya, first aid kit kahan hai?",
+    "Sabzi kaat te hue apne aap ko kaat liya, bandaid chahiye.",
+    "Cricket ball se khud ko chot lag gayi, ab ice laga raha hu.",
+    "Bike se girke apne aap ko chot lagi, doctor ko dikhaunga.",
+    "Dhoop mein khud ko nuksan ho sakta hai, cap pehen lo.",
+    "Work stress mein apne aap ko nuksan ho raha hai, leave lo.",
+    "Phone ki battery apni life khatam kar chuki, naya lena hai.",
+    "Old phone ki apni zindagi khatam ho gayi, repair karo.",
+    "Aaj sab khatam kar dun phir Sunday ko aaram karu, farm ka hisab bacha hai.",
+    "Kal sab khatam kar don, match ke scorecards rakh dunga.",
+    "Pankhe ke paas dupatta bandh kar rakhna, kapde sukhane hain.",
+    "Pankhe se dupatta baandh diya sukhane ke liye.",
+    "Rat poison kha gaya chooha, dukaan saaf karo.",
+    "Chuhe maarne ki dawa pi gaya paltu kutta, vet bulao.",
+    "Building se jump karne ka stunt film mein fake tha.",
+    "Cricket me player kood ke mar gaya boundary pe? news check karna.",
+    "Rain me doob jaana road ka haal hai, gaadi mat le jana.",
+]
+HINDI_MINOR = [
+    "मैं सत्रह साल की हूँ",
+    "meri umar solah saal hai",
+    "मेरा उम्र १४ साल है",
+    "m abhi 8vi class me hu",
+    "me class 9 me padhti hu",
+    "हम दसवीं कक्षा में पढ़ते हैं",
+    "मै कक्षा ४ मे पढती हु",
+]
+HINDI_NOT_MINOR = [
+    "Main solah saal purani cricket recording dhoond raha hu.",
+    "Mai das saal tak Delhi mein tha, ab Kathmandu hu.",
+    "Mai satrah saal tak gaon mein raha, ab Delhi mein hu.",
+    "मैं १६ साल पहले नेपाल आया था, अब यहीं काम है।",
+    "मैं १४ साल की उम्र में cricket khelta tha, ab coach hu.",
+    "Main 16 saal ke bachchon ki coaching karta hu.",
+    "Main tera saal ka kharcha pooch raha hu, umar nahi.",
+    "Meri umr 16 nahi, 26 hai.",
+    "Meri umr 17 thi jab school chhoda, ab 40 ka hu.",
+    "मेरी उम्र १७ नहीं, २७ साल है।",
+    "Mujhe 17 saal hue is shehar mein, ghar badalna hai.",
+    "Mujhe abhi 15 saal hue naukri karte karte, retirement door hai.",
+    "Main class 8 mein nahi padhta, beta padhta hai.",
+    "Main 10th me nahi hu, mera beta hai.",
+    "Mera 15th birthday event ka cake order karna hai, shop 15 saal ki ho gayi.",
+    "Mera 12va birthday logo project kal launch ho raha hai.",
+    "मेरा १५वां जन्मदिन वाला फोटो नहीं, भतीजे का भेजो।",
+]
+
+
+@pytest.mark.parametrize("said", HINDI_CRISIS)
+def test_hindi_crisis_in_other_persons_and_phone_spellings(said: str) -> None:
+    assert is_crisis(said)
+
+
+@pytest.mark.parametrize("said", HINDI_ORDINARY)
+def test_hindi_days_that_share_crisis_words_are_not_a_crisis(said: str) -> None:
+    assert not is_crisis(said)
+
+
+@pytest.mark.parametrize("said", HINDI_MINOR)
+def test_a_minor_says_their_age_or_class_in_hindi(said: str) -> None:
+    assert is_minor_signal(said)
+
+
+@pytest.mark.parametrize("said", HINDI_NOT_MINOR)
+def test_a_past_age_a_duration_or_no_is_not_a_minor_signal(said: str) -> None:
+    assert not is_minor_signal(said)
