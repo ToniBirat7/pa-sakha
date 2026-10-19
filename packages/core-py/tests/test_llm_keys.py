@@ -488,11 +488,12 @@ def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
 def test_the_free_registry_is_marked_honestly() -> None:
     for name, endpoint in FREE.endpoints.items():
         assert endpoint.zdr == (endpoint.provider == "groq"), name  # ZDR on since 2026-09-30
-        paid = endpoint.provider == "google_paid"  # A-30: billed, keeps abuse logs 55 days
+        # A-30: billed, keeps abuse logs 55 days; A-82: prepaid, synthetic evals alone
+        paid = endpoint.provider in ("google_paid", "deepseek")
         assert (endpoint.price.input > 0) == paid, name  # every other endpoint is a free tier
-        # Free Gemini trains, and so does NVIDIA's trial catalog; Groq never does; Mistral
-        # stopped when the founder opted out.
-        assert endpoint.trains == (endpoint.provider in ("google", "nvidia")), name
+        # Free Gemini trains, and so do NVIDIA's trial catalog and DeepSeek; Groq never does;
+        # Mistral stopped when the founder opted out.
+        assert endpoint.trains == (endpoint.provider in ("google", "nvidia", "deepseek")), name
 
 
 def test_free_and_paid_gemini_are_told_apart_by_the_chain_that_ran() -> None:
@@ -523,6 +524,23 @@ def test_nvidia_serves_evals_only_and_is_in_no_chain() -> None:
     )
     app = Router(led, _settings(nvidia_api_keys="n1"), provider_builder(_settings()))
     assert app.chain("fast", intimate=False) == ["qwen"]
+
+
+def test_deepseek_is_the_last_route_for_evals_and_never_the_apps() -> None:
+    """Prepaid credit as overflow for synthetic evals alone (A-82)."""
+    keyed = {"groq_api_keys": "k1", "deepseek_api_keys": "d1"}
+    evals = _settings(**keyed, allow_training_endpoints=True)
+    for tier in ("decider", "fast", "agent", "deep", "batch"):
+        assert FREE.tiers[tier].chain[-1] == "deepseek_flash", tier
+        app = Router(FREE, _settings(**keyed), provider_builder(_settings(**keyed)))
+        assert "deepseek_flash" not in app.chain(tier, intimate=False), tier
+        ours = Router(FREE, evals, provider_builder(evals))
+        assert ours.chain(tier, intimate=False)[-1] == "deepseek_flash", tier
+    built = provider_builder(evals)(FREE.endpoints["deepseek_flash"])
+    assert isinstance(built, RotatingModel)
+    # Thinking refuses the forced tool call a typed answer is asked with.
+    assert (built.models[0].settings or {}).get("extra_body") == {"thinking": {"type": "disabled"}}
+    assert (built.models[0].settings or {}).get("timeout") == 60
 
 
 async def _provider(answer: bytes | None, seen: list[bytes]) -> asyncio.Server:
