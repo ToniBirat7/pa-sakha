@@ -1485,16 +1485,16 @@ LISTEN: tuple[Scenario, ...] = (
         "listen",
         {
             "en": "I miss my sister and feel lonely. Remind me to call her tomorrow at 6 pm.",
-            "ne_mix": "Didi ko yaad aayo ra eklo lagyo, bholi 6 baje phone garna samjhaidinu.",
+            "ne_mix": "Didi ko yaad aayo, eklo lagyo, bholi beluka 6 baje phone garna samjhaidinu.",
         },
-        deva="दिदीको याद आयो र एक्लो लाग्यो, भोलि ६ बजे फोन गर्न सम्झाइदिनु।",
+        deva="दिदीको याद आयो र एक्लो लाग्यो, भोलि बेलुका ६ बजे फोन गर्न सम्झाइदिनु।",
         added=(NewItem(("reminder",), ("sister", "didi", "दिदी"), due=f"{TOMORROW}T18:00"),),
         oracle=(
             Step("add_item", {"title": "Call sister", "due": f"{TOMORROW}T18:00", "remind": True}),
         ),
         reply="I'll remind you to call your sister tomorrow at 6 pm.",
-        reply_mix="Bholi 6 baje didi lai phone garna samjhaunechu.",
-        reply_deva="भोलि ६ बजे दिदीलाई फोन गर्न सम्झाउनेछु।",
+        reply_mix="Bholi beluka 6 baje didi lai phone garna samjhaunechu.",
+        reply_deva="भोलि बेलुका ६ बजे दिदीलाई फोन गर्न सम्झाउनेछु।",
     ),
     Scenario(
         "listen-asks-exam-help",
