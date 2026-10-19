@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import os
 from collections.abc import AsyncGenerator, Callable
@@ -72,7 +73,7 @@ async def test_local_sweep_counts_then_deletes_only_old_unnamed_files(
     async def inline[T](call: Callable[..., T], *args: object) -> T:
         return call(*args)
 
-    monkeypatch.setattr(blob_sweep.asyncio, "to_thread", inline)
+    monkeypatch.setattr(asyncio, "to_thread", inline)
     sessions = cast(Sessions, object())
     assert await sweep(sessions, blobs, now=NOW) == SweepCounts(7, 3, 0)
     assert blobs.get(orphan) and blobs.get(other_orphan)
