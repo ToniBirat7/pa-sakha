@@ -258,9 +258,12 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
 def _grouped_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
     # Share the Latin word-start check across alternatives. The Devanagari terms
     # still match anywhere, as in _pattern.
+    # An empty group would match every text, so a script with no terms is left out.
     latin = [re.escape(t) for t in terms if not re.search(r"[ऀ-ॿ]", t)]
     devanagari = [re.escape(t) for t in terms if re.search(r"[ऀ-ॿ]", t)]
-    return re.compile(r"(?<![a-z])(?:" + "|".join(latin) + r")|(?:" + "|".join(devanagari) + r")")
+    groups = [r"(?<![a-z])(?:" + "|".join(latin) + ")"] if latin else []
+    groups += ["(?:" + "|".join(devanagari) + ")"] if devanagari else []
+    return re.compile("|".join(groups) or r"(?!)")
 
 
 # Health and personal money: a fact that names one is highly sensitive whatever the model
