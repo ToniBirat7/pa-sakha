@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import shutil
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID, uuid7
@@ -61,6 +62,12 @@ class DocumentName(BaseModel):
     name: str
 
 
+@dataclass(frozen=True)
+class BlobObject:
+    key: str
+    modified_at: datetime
+
+
 class ChunkText(BaseModel):
     text: str
 
@@ -74,6 +81,14 @@ class BlobStore(Protocol):
     def delete(self, key: str) -> None: ...
     def keys(self, prefix: str) -> list[str]:
         """Every key that starts with `prefix`."""
+        ...
+
+    def file_users(self) -> list[UUID]:
+        """User prefixes that may hold attachments; exclude restore records."""
+        ...
+
+    def objects(self, prefix: str) -> list[BlobObject]:
+        """Objects and their modification times under one attachment prefix."""
         ...
 
     def delete_user(self, user_id: UUID) -> None:
@@ -106,6 +121,36 @@ class LocalBlobStore:
         folder, name = (start, "") if prefix.endswith("/") else (start.parent, start.name)
         found = folder.glob(f"{name}*") if folder.is_dir() else ()
         return sorted(str(path.relative_to(self.root)) for path in found)
+
+    def file_users(self) -> list[UUID]:
+        if not self.root.is_dir():
+            return []
+        users: list[UUID] = []
+        for path in self.root.iterdir():
+            if path.is_dir():
+                try:
+                    user_id = UUID(path.name)
+                except ValueError:
+                    continue
+                if str(user_id) == path.name:
+                    users.append(user_id)
+        return sorted(users)
+
+    def objects(self, prefix: str) -> list[BlobObject]:
+        folder = self._path(prefix)
+        if not folder.is_dir():
+            return []
+        return sorted(
+            (
+                BlobObject(
+                    str(path.relative_to(self.root)),
+                    datetime.fromtimestamp(path.stat().st_mtime, UTC),
+                )
+                for path in folder.iterdir()
+                if path.is_file()
+            ),
+            key=lambda item: item.key,
+        )
 
     def delete_user(self, user_id: UUID) -> None:
         shutil.rmtree(self.root / str(user_id), ignore_errors=True)

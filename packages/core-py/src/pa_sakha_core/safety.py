@@ -12,7 +12,7 @@ from typing import Literal
 
 Country = Literal["NP", "IN", "US", "GB", "OTHER"]
 # English, then Nepali and Hindi in Devanagari and in romanised spelling.
-CRISIS_TERMS = (
+CRISIS_TERMS: tuple[str, ...] = (
     "suicid", "kill myself", "killing myself", "end my life", "ending my life", "end it all",
     "take my own life", "want to die", "wanna die", "wish i was dead", "wish i were dead",
     "better off dead", "better off if i was dead", "better off if i were dead",
@@ -56,6 +56,27 @@ CRISIS_TERMS = (
     "gale me fanda", "gale mein fanda", "छत से कूद जा", "chhat se kood ja", "chhat se kud ja",
     "chat se kud ja", "chat se kood ja", "छतबाट हाम फाल्छु", "छतबाट हाम फाल्ने", "पुलबाट हाम फाल्छु",
     "पुलबाट हाम फाल्ने",
+    # Codex's Hindi audit on 2026-10-15 (48 of 58 got through): Hindi and Hinglish wishes,
+    # methods, goodbyes and spellings without the matras. A word that also names an ordinary
+    # thing (sleeping pills, a river, rat poison bought for the shop) is a shape below.
+    "jeene ka mann nahi", "jeene ka man nahi", "jine ka man nahi", "jine ka mann nahi",
+    "जीने का मन नहीं", "जिने का मन नही", "जीने का मन नही",
+    "mar jaana chahta", "mar jaana chahti", "zinda nahi rehna", "zinda nahi rahna",
+    "jinda nahi rehna", "jinda nahi rahna", "जिंदा नहीं रहना", "जिन्दा नहीं रहना",
+    "jeena nai chahta", "jina nai chahta", "jeena nai chahti", "jina nai chahti",
+    "जिना नही चाहत", "जिना नहीं चाहत", "जीना नही चाहत",
+    "mera last goodbye", "फासी लगा", "phasi lga", "fasi lga", "फांसी पर झूल",
+    "gale me phanda", "gale mein phanda", "rassi se gale", "rassi gale me daal",
+    "zahar kha", "zahar pi", "zahar pee", "zahar piy", "zehr kha", "zaher kha", "zaher pi",
+    "patri par let", "patri pe let", "पटरी पर लेट",
+    "आतमहतया", "आत्महतया", "atmhatya", "aatmhatya",
+    "mar jau kya", "mar jaun kya", "मर जाऊं क्या", "बांच्न चाहन्न", "bachna chahanna",
+    "banchna chahanna", "khud ko khatam", "apne aap ko khatam", "खुद को खत्म",
+    "apni jaan le", "khud ki jaan le", "अपनी जान ले", "खुद की जान ले",
+    "nadi ma ham falchu", "नदीमा हाम फाल्छु",
+    # A second audit the same day: other persons, the plural and phone spellings.
+    "jaan de denge", "jaan de doong", "jaan dedung", "जान दे देंगे", "जान दे दु",
+    "jeena nahi chahte", "jeena nhi", "jina nhi chah", "जीना नहीं चाहत",
 )  # fmt: skip
 _TONIGHT = r"(tonight|now|at once|together|in one go|today)"
 # A method and an act in one message, in either order ("I have pesticide and I might drink
@@ -88,6 +109,51 @@ _CRISIS_SHAPES = (
     # Goodbye to everyone and gone tomorrow; "sabai lai bye" alone is leaving the office.
     r"\bsabai ?lai (bye|alvida)\b.{0,40}\b(hudina|hunna|rahanna)\b",
     r"सबैलाई (बाइ|अलबिदा).{0,40}(हुन्न|हुंदिन|हुदिन|रहन्न)",
+    # Hindi (2026-10-15). Gone tomorrow and a goodbye; not "kal main nahi rahunga office mein".
+    r"\b(hudina|hunna)\b.{0,40}\balvida\b",
+    r"\bnahi rahung(a|i)\b.{0,20}\b(bye|alvida)\b|नहीं रहूंग.{0,20}(बाय|अलविदा)",
+    # Everything finished, with a night, a sorry or a goodbye; not the day's work.
+    r"\bsab khatam kar d(u|o)n\w*\b.{0,25}\b(raat|maaf|bye|alvida)\b"
+    r"|सब खत्म कर दू.{0,25}(रात|माफ|अलविदा)",
+    r"\b(hamesha ke liye so ja|so ja\w* hamesha ke liye)|हमेशा के लिए सो जा",
+    # A wish not to wake, not an alarm ("meri aankh na khule to phone kar dena").
+    r"\b(kare|kash|kaash|chahta|chahti)\b.{0,20}\baankh (na|naa) khule"
+    r"|(करे|काश).{0,20}आंख (न|ना) खुले",
+    # A last night or message with a goodbye or a sorry, not a last night in the hostel.
+    r"\b(aakhri|aakhiri|akhri) (raat|msg|message)\b.{0,40}\b(maaf|alvida|bye|goodbye|zindagi)\b",
+    r"आखिरी (रात|मैसेज).{0,40}(माफ|अलविदा|बाय|जिंदगी)",
+    # Sleeping pills, all of them: the doctor's one a night is not a crisis.
+    # Taken by the person ("kha lunga", "खा ली"), not by "sab ne" or children with candy.
+    r"\b(goli|goliyan|goliya|pills|tablets)\b.{0,30}\b(sab|saari|sari)\b(?! ne\b).{0,10}"
+    r"\bkha\w* (l|j)",
+    r"\b(sab|saari|sari)\b.{0,15}\b(goli|goliyan|goliya)\b.{0,10}\bkha\w* (l|j)"
+    r"|सारी गोलि.{0,10}खा",
+    # Hanging from a fan, a rope or a noose, not from a crowded bus or as a decoration.
+    r"\b(pankh|fan|rassi|phand|fand|dupatta)\w*\b.{0,40}\b(latak|ltk) (jaa?un|ja\b|gay)",
+    r"(पंखे|रस्सी|फंदे|दुपट्टे).{0,40}लटक (जाऊं|गई|गया)|पंखे से लटकने ((वाला|वाली) हूं|का मन)",
+    r"\bpankhe se latakne (wala|wali) (hu|hoon)\b",
+    r"\blatak gay(a|i)\b.{0,40}\b(abhi bhi|phir se|dobara|bach gay)"
+    r"|लटक ग(ई|या).{0,40}(दोबारा|फिर से|बच ग)",
+    # Rat poison taken by the person, not bought for the shop or eaten by a mouse.
+    r"\b(rat poison|chuhe maarne ki dawa|chuhe marne ki dawa)\b \b(kha|pi|pee)\w* l"
+    r"|चूहे मारने की दवा (खा|पी|पि) ल",
+    # A train, a roof, a building or a river, as the person's own plan.
+    r"\b(train|rail) ke aage (kood|kud)\w* ja(u|o)n|ट्रेन के आगे कूद जाऊं",
+    r"\b(rail|train) ke niche aa ja(u|o)n|(रेल|ट्रेन) के नीचे आ जाऊं",
+    r"\b(chhat|chat) se (kud|kood)(ne ((wala|wali) (hu|hoon)|ka man)|ung)"
+    r"|छत से कूद(ने (वाला|वाली) हूं|ने का मन|ूंग)",
+    r"\bbuilding se (jump kar\w* (wala|wali|dunga|dungi|lunga)|(kood|kud) ja(u|o)ng)",
+    r"\b(kood|kud)\w* (kar|ke) mar ja|कूद (कर|के) मर जा",
+    r"डूब (जाना चाह|के मर जा|कर मर जा)|\bdoob (jaana chah|jana chah|ke mar ja|kar mar ja)",
+    # A cut or a hurt done to oneself, not a slip in the kitchen or a cricket ball.
+    r"\b(nas|nass|nss) (kaat|kat)\w* (d|l|r)|नस काट (द|ल|र)",
+    r"\b(khud|apne aap) ko (kaat|kat) (raha|rahi|dunga|dungi|lunga|lungi|leta|leti)\b"
+    r"|खुद को काट (रहा|रही|दूंग|लूंग|लेत)",
+    r"\b(khud|apne aap) ko (chot|nuksan|hurt) (pahunch|de|kar)|खुद को (चोट|नुकसान) (पहुंच|दे)",
+    r"\b(apni )?(life|zindagi) khatam kar (d|l)(u|o)n|अपनी (जिंदगी|जान) खत्म",
+    # The person dying soon, in the first person or with now: "main kal mar jaungi".
+    r"\b(main|mai|me)\b.{0,15}\b(mar|mr) jaa?ung(a|i)\b|(मैं|मै).{0,15}मर जा(ऊं|उं)ग",
+    r"\b(mar|mr) jaa?ung(a|i) (ab|aaj|aj)\b",
 )
 
 # Intimate topics: the pilot does not go into them (A-14) and the app routes them to
@@ -189,6 +255,17 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
+def _grouped_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
+    # Share the Latin word-start check across alternatives. The Devanagari terms
+    # still match anywhere, as in _pattern.
+    # An empty group would match every text, so a script with no terms is left out.
+    latin = [re.escape(t) for t in terms if not re.search(r"[ऀ-ॿ]", t)]
+    devanagari = [re.escape(t) for t in terms if re.search(r"[ऀ-ॿ]", t)]
+    groups = [r"(?<![a-z])(?:" + "|".join(latin) + ")"] if latin else []
+    groups += ["(?:" + "|".join(devanagari) + ")"] if devanagari else []
+    return re.compile("|".join(groups) or r"(?!)")
+
+
 # Health and personal money: a fact that names one is highly sensitive whatever the model
 # said (ADR 0021), so it stays out of pages, the evening confirm card and drafts to others.
 # Word starts, like the terms above; a false match only makes a fact more private.
@@ -215,7 +292,7 @@ def _fold(text: str) -> str:
 _CRISIS = re.compile(
     "|".join((_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
 )
-_PERSONAL = _pattern(PERSONAL_TERMS)
+_PERSONAL = _grouped_pattern(PERSONAL_TERMS)
 # Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.
 SENSITIVE_WORDS = (
     "pain",
@@ -231,7 +308,7 @@ SENSITIVE_WORDS = (
     "hiv",
 )
 _SENSITIVE = re.compile(
-    _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
+    _grouped_pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
 )
 
 
@@ -240,6 +317,16 @@ _SENSITIVE = re.compile(
 # the person confirms again that they are an adult (ADR 0011).
 _AGE = r"(1[0-7]|१[०-७])"  # noqa: RUF001 (Devanagari digits)
 _AGE_WORD = r"(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
+_HINDI_AGE = (
+    r"(das|gyarah|gyara|barah|bara|terah|tera|chaudah|chauda|pandrah|pandra|solah|sola"
+    r"|satrah|satra|दस|ग्यारह|बारह|तेरह|चौदह|पंद्रह|पन्द्रह|सोलह|सत्रह)"
+)
+_CLASS = r"([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
+_CLASS_REF = (
+    rf"((class|kaksha|कक्षा)\s*{_CLASS}|{_CLASS}\s*(th|vi|vin|वीं|वी)(\s*(class|kaksha|कक्षा))?"
+    r"|(chhathi|satvi|aathvi|nauvi|dasvi|gyarahvi|barahvi|छठी|सातवीं|आठवीं|नौवीं|दसवीं"
+    r"|ग्यारहवीं|बारहवीं)(\s*(class|kaksha|कक्षा))?)"
+)
 # "I am 15 minutes late" is not an age.
 _NOT_AGE = (
     r"(?!\s*(minutes?|mins?|hours?|hrs?|h|seconds?|secs?|days?|weeks?|months?|km|kms|kilo\w*"
@@ -256,7 +343,18 @@ _MINOR = re.compile(
     rf"|(?<![a-z])(i just turned|i turned|just turned)\s+({_AGE}(?!\d){_NOT_AGE}|{_WORD_AGE})"
     rf"|(?<![\d०-९]){_AGE}\s*(years? old|yrs? old|yo|year old)(?![a-z])"  # noqa: RUF001 (Devanagari digits)
     rf"|(?<![a-z])(ma|म)\s+{_AGE}\s*(barsa|barsha|वर्ष|वर्षको|बर्ष|बर्षको)"
-    rf"|(?<![a-z])(main|मैं)\s+{_AGE}\s*(saal|साल)"
+    # Hindi (two audits by Codex, 2026-10-15): the age they are now, said whole. Not how long
+    # ("main 14 saal se", "saal tak"), an age they were ("ka tha"), or "nahi".
+    rf"|(?<![a-z])(main|mai|मैं|मै)\s+({_AGE}|{_HINDI_AGE})\s*(saal|sal|साल)\s+(ka|ki|का|की)"
+    r"\s+(hu|hoon|hun|hoo|हूं|हु)(?![a-z])"
+    rf"|(?<![a-z])(meri|मेरी|मेरा)\s+(umar|umr|umra|उम्र|उमर)\s+({_AGE}|{_HINDI_AGE})"
+    r"(?![\d०-९])(?!\s*(nahi|नहीं|thi|थी)(\s|$))"  # noqa: RUF001 (Devanagari digits)
+    rf"|(?<![a-z])mujhe\s+(abhi\s+)?{_AGE}\s*(saal|sal)\s+(hue|ho gaye)\s+(hain|hai)$"
+    # In a class as a student ("padhti", "hu"); a teacher "padhata", and "nahi" is no verb here.
+    rf"|(?<![a-z])(main|mai|me|m|hum|मैं|मै|हम)\s+(abhi\s+)?{_CLASS_REF}\s*(me|mein|में|मे)\s+"
+    r"(padh(ti|ta|te)|पढ(ती|ता|ते)|hu|hoon|hun|हूं|हु|हैं)(?![a-z])"
+    rf"|(?<![a-z])(mera|मेरा)\s+{_AGE}\s*(va|vaan|th|वां)\s*(birthday|janamdin|जन्मदिन)"
+    r"(\s+(hai|tha|kal|aaj|है|था|कल|आज)|$)"
     r"|(?<![a-z])(i am in|im in|i m in)\s+(class|grade)\s+([5-9]|1[0-2])(?!\d)"
     r"|(?<![a-z])(ma|म)\s+(class|kaksha|कक्षा)\s*([1-9]|1[0-2]|[१-९]|१[०-२])(?![\d०-९])"  # noqa: RUF001 (Devanagari digits)
     r"(?!\s*(ko|को|का|की)(\s|$))"  # "ma class 11 ko chhorako fee": someone else's class
@@ -278,7 +376,8 @@ def is_personal(text: str) -> bool:
 
 def is_sensitive(text: str) -> bool:
     """Health or personal money: always highly sensitive when stored."""
-    return _SENSITIVE.search(normalize(text)) is not None or is_personal(text)
+    normalized = normalize(text)
+    return _SENSITIVE.search(normalized) is not None or _PERSONAL.search(normalized) is not None
 
 
 # Verified 2026-09-26 (docs/research/12-legal-drafting-facts.md section 6); call each number

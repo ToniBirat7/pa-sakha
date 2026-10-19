@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -39,9 +40,13 @@ def test_both_stores_keep_and_list_the_same_way(store: BlobStore) -> None:
     store.put(f"{user}/a", b"one")
     store.put(f"{user}/b", b"two")
     store.put("erased/x", b"gone")
+    store.put("undone/y", b"gone")
     assert store.get(f"{user}/a") == b"one"
     assert store.keys("erased/") == ["erased/x"]
     assert store.keys(f"{user}/") == [f"{user}/a", f"{user}/b"]
+    assert store.file_users() == [user]
+    assert [item.key for item in store.objects(f"{user}/")] == [f"{user}/a", f"{user}/b"]
+    assert all(item.modified_at.utcoffset() == timedelta(0) for item in store.objects(f"{user}/"))
 
     store.delete(f"{user}/a")
     store.delete(f"{user}/a")  # deleting what is not there is not an error
@@ -51,6 +56,7 @@ def test_both_stores_keep_and_list_the_same_way(store: BlobStore) -> None:
     store.delete_user(user)
     assert store.keys(f"{user}/") == []
     assert store.keys("erased/") == ["erased/x"]
+    assert store.keys("undone/") == ["undone/y"]
 
 
 def test_delete_user_takes_more_than_one_batch(s3: S3Client) -> None:

@@ -1,19 +1,24 @@
+import json
 from datetime import time
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
+from uuid import uuid7
 
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.dump.extract import Result
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.dogfood.personas import PERSONAS
-from pa_sakha_evals.dogfood.run import Dogfood, answered, duplicate
+from pa_sakha_evals.dogfood.run import Dogfood, RecordingRuntime, answered, duplicate
 from pa_sakha_evals.dogfood.script import DUMPS, Persona, Probe
 from pa_sakha_evals.dogfood.sunita import SUNITA
 
@@ -23,6 +28,8 @@ Sessions = async_sessionmaker[AsyncSession]
 def _builder(endpoint: Endpoint) -> Model:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
+        if (attempts := ATTEMPTS.get()) is not None:
+            attempts.append(Attempt(endpoint.model, 0, 200, 1))
         out = info.output_tools[0].name
         args: dict[str, Any]
         if info.function_tools:  # chat
@@ -61,7 +68,7 @@ def test_a_goal_that_repeats_one_already_held_is_a_duplicate() -> None:
 
 async def test_the_days_run_through_the_app(sessions: Sessions, keyring: Keyring) -> None:
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    sim = Dogfood(LlmRuntime(Router(load_registry(), settings, _builder), sessions),
+    sim = Dogfood(RecordingRuntime(Router(load_registry(), settings, _builder), sessions),
                   sessions, keyring)  # fmt: skip
     report = await sim.run(days=3)
     assert report.failures == {}
@@ -77,6 +84,10 @@ async def test_the_days_run_through_the_app(sessions: Sessions, keyring: Keyring
     assert sum(report.models.values()) > 0
     sorted_steps = [e for e in sim.log if e["step"] == "sorted"]
     assert sorted_steps and all(e["models"] == sorted(report.models) for e in sorted_steps)
+    assert all(e["endpoint"] == "luna" and e["chain_position"] == 1 for e in sorted_steps)
+    assert all(e["fallback"] is False for e in sorted_steps)
+    assert all(e["attempts"] == 1 and e["event_id"] for e in sorted_steps)
+    assert report.sort_endpoints == {"luna": len(sorted_steps)}
 
 
 def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,9 +107,89 @@ def test_evals_use_their_own_groq_keys_when_named(monkeypatch: pytest.MonkeyPatc
 
 async def test_a_second_persona_runs_through_the_app(sessions: Sessions, keyring: Keyring) -> None:
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    sim = Dogfood(LlmRuntime(Router(load_registry(), settings, _builder), sessions),
+    sim = Dogfood(RecordingRuntime(Router(load_registry(), settings, _builder), sessions),
                   sessions, keyring, SUNITA)  # fmt: skip
     report = await sim.run(days=3)
     assert report.failures == {}
     assert report.extractions == {"done": sum(d.day <= 3 for d in SUNITA.dumps)}
     assert len(report.probes) == sum(p.day <= 3 for p in SUNITA.probes)
+
+
+async def test_dump_records_fallback_and_attempts(
+    sessions: Sessions, keyring: Keyring, tmp_path: Path
+) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    registry = load_registry()
+    first = registry.tiers["fast"].chain[0]
+
+    def build(endpoint: Endpoint) -> Model:
+        if endpoint.model != registry.endpoints[first].model:
+            return _builder(endpoint)
+
+        def unavailable(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages, info
+            attempts = ATTEMPTS.get()
+            if attempts is not None:
+                attempts.append(Attempt(endpoint.model, 0, 503, 1))
+            raise ModelHTTPError(503, endpoint.model, "busy")
+
+        return FunctionModel(unavailable, model_name=endpoint.model)
+
+    sim = Dogfood(RecordingRuntime(Router(registry, settings, build), sessions),
+                  sessions, keyring)  # fmt: skip
+    report = await sim.run(days=0)
+    out = tmp_path / "run.json"
+    sim.save(out)
+    record = json.loads(out.read_text())
+    sorted_steps = [entry for entry in record["log"] if entry["step"] == "sorted"]
+    assert sorted_steps
+    assert all(entry["chain_position"] == 2 for entry in sorted_steps)
+    assert all(entry["fallback"] is True for entry in sorted_steps)
+    assert all(entry["attempts"] == 2 for entry in sorted_steps)
+    assert all(entry["endpoint"] == "gemini_flash" for entry in sorted_steps)
+    assert report.sort_endpoints == {"gemini_flash": len(sorted_steps)}
+    assert record["report"]["sort_endpoints"] == report.sort_endpoints
+    assert f"extractions by endpoint gemini_flash: {len(sorted_steps)}" in report.lines()
+
+
+async def test_sort_metadata_is_written_without_content(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    registry = load_registry()
+    runtime = RecordingRuntime(Router(registry, settings, _builder), cast(Sessions, None))
+    sim = Dogfood(runtime, cast(Sessions, None), cast(Keyring, None))
+    sim.user_id = uuid7()
+    attempt_count = 1
+
+    async def attempts() -> int:
+        return attempt_count
+
+    async def extract(*args: object) -> Result:
+        nonlocal attempt_count
+        del args
+        attempt_count += 2
+        runtime._meter(  # pyright: ignore[reportPrivateUsage]
+            "fast",
+            ["luna", "gemini_flash"],
+            ModelResponse(parts=[], model_name=registry.endpoints["gemini_flash"].model),
+        )
+        return Result("done", None, {"tasks": 1})
+
+    async def cards() -> None:
+        pass
+
+    monkeypatch.setattr(sim, "_attempt_count", attempts)
+    monkeypatch.setattr(sim, "_cards", cards)
+    monkeypatch.setattr("pa_sakha_evals.dogfood.run.extract_event", extract)
+    event_id = uuid7()
+    await sim._sort(0, event_id)  # pyright: ignore[reportPrivateUsage]
+    out = tmp_path / "run.json"
+    sim.save(out)
+    record = json.loads(out.read_text())
+    assert record["log"] == [{"step": "sorted", "day": 0, "event_id": str(event_id),
+                              "status": "done", "reason": None, "counts": {"tasks": 1},
+                              "endpoint": "gemini_flash", "chain_position": 2,
+                              "fallback": True, "attempts": 2}]  # fmt: skip
+    assert record["report"]["sort_endpoints"] == {"gemini_flash": 1}
+    assert "extractions by endpoint gemini_flash: 1" in sim.report.lines()

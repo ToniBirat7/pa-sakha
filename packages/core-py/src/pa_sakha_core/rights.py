@@ -1,18 +1,20 @@
 """What Sakha knows, why, and the user's rights over it (#32, privacy policy sections 8 and 9).
 
 `knowledge` lists the user's facts with their sources; `why` explains one fact from the events
-it came from and its version history; `delete_event` removes a captured event and what was
-built only from it; `export` returns everything held for the user in an open format. All take
-a session from `user_session`.
+it came from and its version history; `episodes` lists what was kept from their days, which
+`correct_episode` and `forget_episode` change; `delete_event` removes a captured event and
+what was built only from it; `export` returns everything held for the user in an open format.
+All take a session from `user_session`.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel
-from sqlalchemy import delete, or_, select
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db import undone
@@ -20,6 +22,7 @@ from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
     Entity,
+    Episode,
     Event,
     Extraction,
     Fact,
@@ -28,11 +31,12 @@ from pa_sakha_core.db.models import (
     Item,
     Message,
 )
-from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import LIVE, EntityContent, Sealer, VersionContent, one_writer
 from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.safety import is_sensitive
 
 
 class MessageText(BaseModel):
@@ -111,7 +115,9 @@ async def _change(sealer: Sealer, v: FactVersion) -> Change:
     )
 
 
-def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
+def _view(
+    fact: Fact, content: FactContent, names: dict[UUID, str], replaces: str | None = None
+) -> FactView:
     subject = "you" if content.subject == SELF else content.subject
     if fact.subject_entity_id is not None:
         subject = names.get(fact.subject_entity_id, subject)
@@ -135,6 +141,7 @@ def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
         valid_to=fact.valid_to,
         recorded_at=fact.recorded_at,
         sources=list(fact.evidence_event_ids),
+        replaces=replaces,
     )
 
 
@@ -155,11 +162,12 @@ async def knowledge(
     )
     names = await _names(sealer, session, rows)
     opened = [(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
-    held = await _held(sealer, session, [(f, c) for f, c in opened if f.status == "conflict"])
+    held = await _held(sealer, session, opened, active_loaded="active" in statuses)
+    # Only the conflict names what it would replace: the active fact it disputes shares the key.
     views = [
-        _view(f, c, names).model_copy(
-            update={"replaces": held.get((f.subject_entity_id, normalize(c.predicate)))}
-        )
+        _view(f, c, names, held.get((f.subject_entity_id, normalize(c.predicate))))
+        if f.status == "conflict"
+        else _view(f, c, names)
         for f, c in opened
     ]
     views.sort(key=lambda v: v.recorded_at, reverse=True)
@@ -168,25 +176,39 @@ async def knowledge(
 
 
 async def _held(
-    sealer: Sealer, session: AsyncSession, conflicts: list[tuple[Fact, FactContent]]
+    sealer: Sealer,
+    session: AsyncSession,
+    opened: list[tuple[Fact, FactContent]],
+    *,
+    active_loaded: bool,
 ) -> dict[tuple[UUID | None, str], str]:
-    """The active values that facts in conflict stand against, by subject and predicate;
-    only those subjects' active facts are opened."""
+    """The active values that facts in conflict stand against, by subject and predicate.
+    Reuse active facts already opened for the full list; query them for a conflict-only list."""
+    conflicts = [(f, c) for f, c in opened if f.status == "conflict"]
     if not conflicts:
         return {}
     subjects = {f.subject_entity_id for f, _ in conflicts}
     wanted = {(f.subject_entity_id, normalize(c.predicate)) for f, c in conflicts}
     named = [s for s in subjects if s is not None]
-    query = select(Fact).where(
-        Fact.user_id == sealer.user_id,
-        Fact.status == "active",
-        or_(Fact.subject_entity_id.in_(named), Fact.subject_entity_id.is_(None))
-        if None in subjects
-        else Fact.subject_entity_id.in_(named),
-    )
+    if active_loaded:
+        candidates = sorted(
+            ((f, c) for f, c in opened if f.status == "active" and f.subject_entity_id in subjects),
+            key=lambda pair: (pair[0].recorded_at, pair[0].id),
+        )
+    else:
+        query = select(Fact).where(
+            Fact.user_id == sealer.user_id,
+            Fact.status == "active",
+            or_(Fact.subject_entity_id.in_(named), Fact.subject_entity_id.is_(None))
+            if None in subjects
+            else Fact.subject_entity_id.in_(named),
+        )
+        candidates = [
+            (f, await sealer.open(FactContent, "facts", f.id, f.content))
+            for f in await session.scalars(query.order_by(Fact.recorded_at, Fact.id))
+        ]
     held: dict[tuple[UUID | None, str], str] = {}
-    for fact in await session.scalars(query.order_by(Fact.recorded_at, Fact.id)):
-        content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    for fact, content in candidates:
         key = (fact.subject_entity_id, normalize(content.predicate))
         if key in wanted:
             held[key] = content.value  # the newest active value wins
@@ -279,6 +301,108 @@ async def delete_event(session: AsyncSession, user_id: UUID, event_id: UUID) -> 
     return Deleted(len(items), deleted, kept, people)
 
 
+class EpisodeView(BaseModel):
+    id: UUID
+    day: date
+    quote: str
+    people: list[str]
+    places: list[str]
+    feeling: str | None
+    sensitivity: str
+    source_event_id: UUID
+
+
+Name = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class EpisodeChange(BaseModel):
+    """What the person can correct: the day, the names and the feeling. The quote is what
+    they said in the capture, so it is not here; a field left out is left alone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: date | None = None
+    people: list[Name] | None = Field(default=None, max_length=20)
+    places: list[Name] | None = Field(default=None, max_length=20)
+    feeling: str | None = Field(default=None, max_length=500)
+
+
+class Ahead(ValueError):
+    """An episode is something that happened: its day cannot be one still to come."""
+
+
+async def _episode_view(sealer: Sealer, row: Episode) -> EpisodeView:
+    kept = await sealer.open(EpisodeContent, "episodes", row.id, row.content)
+    return EpisodeView(
+        id=row.id, day=row.day, source_event_id=row.source_event_id, **kept.model_dump()
+    )
+
+
+async def episodes(
+    session: AsyncSession, keyring: Keyring, user_id: UUID,
+    since: date | None = None, until: date | None = None, limit: int | None = None,
+    before: tuple[date, UUID] | None = None,
+) -> list[EpisodeView]:  # fmt: skip
+    """What was kept from the person's days, the newest day first. `before` is the day and
+    id of the last episode of a previous page: a day can hold several episodes, so the page
+    after it starts at the next one in this order, never skipping or repeating one."""
+    query = select(Episode).where(Episode.user_id == user_id)
+    if since is not None:
+        query = query.where(Episode.day >= since)
+    if until is not None:
+        query = query.where(Episode.day <= until)
+    if before is not None:
+        query = query.where(tuple_(Episode.day, Episode.id) < tuple_(*map(literal, before)))
+    rows = await session.scalars(query.order_by(Episode.day.desc(), Episode.id.desc()).limit(limit))
+    sealer = Sealer(session, keyring, user_id)
+    return [await _episode_view(sealer, row) for row in rows]
+
+
+async def correct_episode(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, episode_id: UUID, change: EpisodeChange
+) -> EpisodeView | None:
+    """The person's own correction, so a name need not be in the capture. Health and money
+    stay highly sensitive, and a feeling about either makes the episode so."""
+    row = await session.get(Episode, episode_id, with_for_update=True)
+    if row is None:
+        return None
+    old_day = row.day
+    given = change.model_fields_set
+    if "day" in given and change.day is not None:
+        # The person's zone is not known here: no local day is more than one ahead of UTC's.
+        if change.day > datetime.now(UTC).date() + timedelta(days=1):
+            raise Ahead
+        row.day = change.day
+    sealer = Sealer(session, keyring, user_id)
+    kept = await sealer.open(EpisodeContent, "episodes", row.id, row.content)
+    before = (old_day, kept.people.copy(), kept.places.copy(), kept.feeling)
+    if "people" in given and change.people is not None:
+        kept.people = list(dict.fromkeys(change.people))
+    if "places" in given and change.places is not None:
+        kept.places = list(dict.fromkeys(change.places))
+    if "feeling" in given:
+        kept.feeling = (change.feeling or "").strip() or None
+    if (row.day, kept.people, kept.places, kept.feeling) != before:
+        if is_sensitive(f"{kept.quote} {kept.feeling or ''}"):
+            kept.sensitivity = "high"
+        row.content = await sealer.seal("episodes", row.id, kept)
+        row.registry_version = None
+        row.prompt = None
+        await session.flush()
+    return await _episode_view(sealer, row)
+
+
+async def forget_episode(session: AsyncSession, user_id: UUID, episode_id: UUID) -> bool:
+    """Delete one episode; the capture it came from stays."""
+    row = await session.get(Episode, episode_id)
+    if row is None:
+        return False
+    await session.delete(row)
+    await session.flush()
+    await undone.note(user_id, "episode", episode_id)
+    return True
+
+
 class ExportedEvent(BaseModel):
     id: UUID
     occurred_at: datetime
@@ -330,6 +454,7 @@ class Export(BaseModel):
     entities: list[ExportedEntity]
     messages: list[ExportedMessage] = []
     pages: list[ExportedPage] = []
+    episodes: list[EpisodeView] = []
 
 
 async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Export:
@@ -399,6 +524,7 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         ExportedPage(path=p.path, markdown=p.markdown)
         for p in await read_pages(session, keyring, user_id)
     ]
+    days = await episodes(session, keyring, user_id)
     return Export(
         events=events,
         items=items,
@@ -407,6 +533,7 @@ async def export(session: AsyncSession, keyring: Keyring, user_id: UUID) -> Expo
         entities=entities,
         messages=messages,
         pages=pages,
+        episodes=days[::-1],  # oldest first, as the events are
     )
 
 
@@ -420,6 +547,10 @@ def export_markdown(data: Export) -> str:
         due = f", due {i.due_at:%Y-%m-%d %H:%M} UTC" if i.due_at else ""
         who = f", with {i.person}" if i.person else ""
         lines.append(f"- {i.kind} ({i.status}): {i.title}{who}{due}")
+    lines += ["", "## What happened", ""]
+    for e in data.episodes:
+        felt = f" ({e.feeling})" if e.feeling else ""
+        lines.append(f"- {e.day:%Y-%m-%d}: {e.quote}{felt}")
     lines += ["", "## What Sakha remembers", ""]
     for domain in sorted({f.domain for f in data.facts}):
         lines += [f"### {domain}", ""]

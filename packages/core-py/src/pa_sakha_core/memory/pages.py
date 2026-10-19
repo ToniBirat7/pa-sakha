@@ -15,11 +15,16 @@ added, done or dropped and facts learned, each line citing its row. A replaced v
 a correction and a real change look alike in storage, and a corrected value was never true.
 It records what happened, never how the person felt (A-24), and like log.md it is rendered
 when read, not stored, because it changes with every capture.
+
+Episodes (ADR 0034) are rendered when read too: the last two weeks of them in recent.md as the
+person's own words, without what they said they felt, and days/<year>-<month>.md with all of
+each. An episode that may not be read back in a turn (`episodes.may_be_shown`) is in neither.
 """
 
 import difflib
 import re
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid7
@@ -34,13 +39,15 @@ from pa_sakha_core.db.models import (
     ACTIONABLE_KINDS,
     ConsolidationRun,
     Entity,
+    Episode,
     Fact,
     Item,
     Page,
     PageKind,
     UserSettings,
 )
-from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
+from pa_sakha_core.episodes import may_be_shown
 from pa_sakha_core.life import LIFE_KINDS
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.store import (
@@ -330,8 +337,15 @@ RECENT_DAYS = 14
 RECENT_LINES = 120  # about 3,000 tokens, the low end of ADR 0024's budget
 
 
+Kept = tuple[Episode, EpisodeContent]
+
+
 def render_recent(
-    items: list[LifeItem], facts: list[StoredFact], zone: ZoneInfo, now: datetime
+    items: list[LifeItem],
+    facts: list[StoredFact],
+    zone: ZoneInfo,
+    now: datetime,
+    episodes: Sequence[Kept] = (),
 ) -> tuple[str, list[UUID]] | None:
     """Pure: recent.md and the rows it cites, newest day first. Highly sensitive facts stay
     out, as in core.md."""
@@ -354,6 +368,9 @@ def render_recent(
         said = f"{who}: {fact.content.predicate} {fact.content.value}"
         if day := on(fact.row.recorded_at):
             days[day].append((f"- Learned {said}", fact.row.id))
+    for row, kept in episodes:
+        if row.day >= since:
+            days[row.day].append((f"- You said: {kept.quote}", row.id))
     if not days:
         return None
     sections = [_Section(f"{day:%Y-%m-%d (%A)}", days[day]) for day in sorted(days, reverse=True)]
@@ -368,6 +385,40 @@ def render_recent(
         out += [("", None), (f"## {section.title}", None), *sorted(section.lines)]
     markdown = "\n".join(text for text, _ in out) + "\n"
     return markdown, sorted({i for _, i in out if i is not None})
+
+
+def render_months(episodes: Sequence[Kept]) -> list[tuple[str, str, list[UUID]]]:
+    """Pure: a page for each month that has episodes (path, markdown, the rows it cites), each
+    day's in the person's words with who was there, where, and what they said they felt."""
+    months: dict[tuple[int, int], list[Kept]] = defaultdict(list)
+    for row, kept in episodes:
+        months[row.day.year, row.day.month].append((row, kept))
+    pages: list[tuple[str, str, list[UUID]]] = []
+    for (year, month), held in sorted(months.items()):
+        out = [f"# {date(year, month, 1):%B %Y}"]
+        last: date | None = None
+        for row, kept in sorted(held, key=lambda k: (k[0].day, k[0].id)):
+            if row.day != last:
+                out += ["", f"## {row.day:%Y-%m-%d (%A)}"]
+                last = row.day
+            more = [
+                f"with {', '.join(kept.people)}" if kept.people else "",
+                f"at {', '.join(kept.places)}" if kept.places else "",
+                f"felt: {kept.feeling}" if kept.feeling else "",
+            ]
+            said = "; ".join(m for m in more if m)
+            out.append(f"- {kept.quote} ({said})" if said else f"- {kept.quote}")
+        cites = sorted(row.id for row, _ in held)
+        pages.append((f"days/{year}-{month:02d}.md", "\n".join(out) + "\n", cites))
+    return pages
+
+
+async def _episodes(sealer: Sealer, session: AsyncSession) -> list[Kept]:
+    rows = await session.scalars(select(Episode).order_by(Episode.day, Episode.id))
+    kept = [
+        (row, await sealer.open(EpisodeContent, "episodes", row.id, row.content)) for row in rows
+    ]
+    return [(row, content) for row, content in kept if may_be_shown(content)]
 
 
 async def _recent_items(sealer: Sealer, session: AsyncSession, since: datetime) -> list[LifeItem]:
@@ -485,14 +536,18 @@ async def read_pages(
     zone = await session.scalar(
         select(UserSettings.timezone).where(UserSettings.user_id == user_id)
     )
+    episodes = await _episodes(sealer, session)
     recent = render_recent(
         await _recent_items(sealer, session, now - timedelta(days=RECENT_DAYS + 1)),
         await load_facts(sealer, session, ("active",)),
         ZoneInfo(zone or "UTC"),
         now,
+        episodes,
     )
     if recent is not None:
         views.append(PageView("recent.md", *recent, version=1, compiled_at=now))
+    for path, markdown, cites in render_months(episodes):
+        views.append(PageView(path, markdown, cites, version=1, compiled_at=now))
     runs = list(
         await session.scalars(select(ConsolidationRun).where(ConsolidationRun.user_id == user_id))
     )

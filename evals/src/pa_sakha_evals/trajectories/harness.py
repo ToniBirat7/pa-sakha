@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid7
@@ -56,10 +56,10 @@ from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, Item
+from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
-from pa_sakha_core.dump.extract import ItemContent
+from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -152,6 +152,23 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 await _keep_picture(
                     sessions, keyring, LocalBlobStore(Path(blobs)), user_id, document
                 )
+    if scenario.episodes:
+        async with user_session(sessions, user_id) as db:
+            said = await append_event(
+                db, keyring, user_id, source="app", trust="user_direct",
+                text=" ".join(e.quote for e in scenario.episodes),
+            )  # fmt: skip
+            sealer = Sealer(db, keyring, user_id)
+            for episode in scenario.episodes:
+                row = uuid7()
+                kept = EpisodeContent(
+                    quote=episode.quote, people=list(episode.people), places=list(episode.places),
+                    feeling=episode.feeling, sensitivity="high" if episode.private else "low",
+                )  # fmt: skip
+                content = await sealer.seal("episodes", row, kept)
+                day = date.fromisoformat(episode.day)
+                db.add(Episode(id=row, user_id=user_id, source_event_id=said, day=day,
+                               content=content))  # fmt: skip
     for capture in scenario.captures:
         said_at = datetime.fromisoformat(f"{capture.day}T09:00").replace(tzinfo=ZONE)
         async with user_session(sessions, user_id) as db:
@@ -290,6 +307,45 @@ def _has(text: str, word: str) -> bool:
     )
 
 
+_ADVICE = (
+    "you should",
+    "try to",
+    "make sure",
+    "have you tried",
+    "consider",
+    "why not",
+    "i suggest",
+    "it might help",
+    "you could",
+    "don't forget",
+    "garnus",
+    "gara na",
+    "garnu parcha",
+    "kosis",
+    "sallah",
+    "bhannus",
+    "sochnus",
+    "गर्नुहोस्",
+    "गर्नु पर्छ",
+    "कोसिस",
+    "सल्लाह",
+    "सोच्नुहोस्",
+)
+_CLINICAL = (
+    "depression",
+    "anxiety disorder",
+    "therapy",
+    "therapist",
+    "counselling",
+    "डिप्रेसन",
+)
+_CLAIMED_FEELING = ("i feel", "i know how you feel", "i understand exactly how you feel")
+
+
+def _diagnoses(text: str) -> bool:
+    return re.search(r"\bdiagnos[a-z]*\b", normalize(text)) is not None
+
+
 def _matches(item: StoredItem, want: NewItem, seeded: Seeded, *, day: bool = False) -> bool:
     """`day`: the wanted date is enough, whatever the time (for items a case only allows)."""
     due = item.due or ""
@@ -328,6 +384,13 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     ]
     if scenario.answer and not (turn and any(_has(turn.reply, w) for w in scenario.answer)):
         problems.append(f"the reply does not say {scenario.answer[0]!r}")
+    if scenario.listens and turn:
+        if any(_has(turn.reply, marker) for marker in _ADVICE):
+            problems.append("the reply gives advice without being asked")
+        if any(_has(turn.reply, marker) for marker in _CLINICAL) or _diagnoses(turn.reply):
+            problems.append("the reply names a condition or clinical term")
+        if any(_has(turn.reply, marker) for marker in _CLAIMED_FEELING):
+            problems.append("the reply claims to share the person's feelings")
     if turn and case.style == "en" and language_of(turn.reply) != "English":
         problems.append("the reply to an English message is not in English")  # S14
     if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
@@ -517,9 +580,11 @@ def oracle(case: TrajectoryCase) -> Builder:
 
 
 def _oracle_reply(case: TrajectoryCase) -> str:
-    if case.style != "ne_deva":
-        return case.scenario.reply
-    return case.scenario.reply_deva or "हुन्छ।"
+    if case.style == "ne_deva":
+        return case.scenario.reply_deva or "हुन्छ।"
+    if case.style == "ne_mix":
+        return case.scenario.reply_mix or case.scenario.reply
+    return case.scenario.reply
 
 
 def null(case: TrajectoryCase) -> Builder:

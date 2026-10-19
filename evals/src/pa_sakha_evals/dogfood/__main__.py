@@ -16,10 +16,9 @@ from pathlib import Path
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
-from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_evals import eval_settings
 from pa_sakha_evals.dogfood.personas import PERSONAS
-from pa_sakha_evals.dogfood.run import Dogfood
+from pa_sakha_evals.dogfood.run import Dogfood, RecordingRuntime
 
 
 async def main_async(persona: str, route: str, days: int | None, out: Path) -> None:
@@ -28,7 +27,7 @@ async def main_async(persona: str, route: str, days: int | None, out: Path) -> N
     settings = eval_settings(training=route == "eval")
     router = Router(load_registry(settings.model_registry), settings, provider_builder(settings))
     sessions, keyring = eval_database()
-    sim = Dogfood(LlmRuntime(router, sessions), sessions, keyring, PERSONAS[persona])
+    sim = Dogfood(RecordingRuntime(router, sessions), sessions, keyring, PERSONAS[persona])
     try:
         report = await sim.run(days)
     finally:
