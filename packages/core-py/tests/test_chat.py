@@ -1494,6 +1494,20 @@ async def test_a_replaced_value_is_found_with_a_marker_joined_to_it(
     assert await add.check(add.args(title="शनिबार हरिलाई पोखरामा भेट्ने")) is None
 
 
+async def test_a_replaced_value_is_found_with_a_romanised_marker_joined_to_the_name(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Romanised Nepali joins "lai" too: "Harilai Butwal ma" is Hari in Butwal (a trial
+    added this task on 2026-10-19 with the move to Pokhara stored)."""
+    user = await _hari_moved(sessions, keyring, "Hari", ("Butwal", "Pokhara"))
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, KTM, now=NOW)}
+    add = tools["add_item"]
+    assert add.check is not None
+    stale = await add.check(add.args(title="Shanibar Harilai Butwal ma bhetna jane"))
+    assert stale is not None and stale.startswith(STALE) and "Pokhara" in stale
+    assert await add.check(add.args(title="Shanibar Harilai Pokhara ma bhetna jane")) is None
+
+
 async def test_a_write_the_model_says_goes_against_memory_does_not_run(
     sessions: Sessions, keyring: Keyring
 ) -> None:
