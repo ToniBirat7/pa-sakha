@@ -756,7 +756,8 @@ export interface paths {
         };
         /**
          * What Was Kept From My Days
-         * @description What happened and what the person said they felt, the newest day first.
+         * @description What happened and what the person said they felt, the newest day first. The next
+         *     page starts after the day and id of the last episode of the one before.
          */
         get: operations["what_was_kept_from_my_days_v1_memory_episodes_get"];
         put?: never;
@@ -3551,6 +3552,8 @@ export interface operations {
                 since?: string | null;
                 until?: string | null;
                 limit?: number;
+                before_day?: string | null;
+                before_id?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -3569,14 +3572,12 @@ export interface operations {
                     "application/json": components["schemas"]["EpisodeView"][];
                 };
             };
-            /** @description Validation Error */
+            /** @description `before_day` given without `before_id`, or the reverse */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

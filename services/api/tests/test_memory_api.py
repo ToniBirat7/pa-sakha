@@ -473,3 +473,33 @@ async def test_the_user_sees_corrects_and_deletes_what_was_kept_from_their_days(
     assert [e["id"] for e in left] == [trip["id"]]
     # The capture is still theirs: only what was kept from it is gone.
     assert (await api.client.get(f"/v1/dumps/{event}", headers=headers)).status_code == 200
+
+
+async def test_the_days_come_a_page_at_a_time_with_none_skipped_or_repeated(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_with_many_days")
+    user = await find_identity(sessions, PROVIDER, "user_with_many_days")
+    assert user is not None
+    days = ["2026-10-03"] * 3 + ["2026-10-02"] * 2 + ["2026-10-01"] * 2
+    await _told(sessions, keyring, user, [(day, f"day {n}") for n, day in enumerate(days)])
+    whole = (await api.client.get("/v1/memory/episodes", headers=headers)).json()
+    pages: list[list[dict[str, str]]] = []
+    params: dict[str, str | int] = {"limit": 2}
+    for _ in range(len(days)):  # a cursor that did not move would page for ever
+        page = (await api.client.get("/v1/memory/episodes", headers=headers, params=params)).json()
+        pages.append(page)
+        if len(page) < 2:
+            break
+        params = {"limit": 2, "before_day": page[-1]["day"], "before_id": page[-1]["id"]}
+    assert [len(page) for page in pages] == [2, 2, 2, 1]
+    assert [e["id"] for page in pages for e in page] == [e["id"] for e in whole]
+    assert len(whole) == 7
+
+    half = {"before_day": "2026-10-02"}
+    alone = await api.client.get("/v1/memory/episodes", headers=headers, params=half)
+    assert alone.status_code == 422
+    stranger = await api.adult("user_without_days")
+    after = {"before_day": whole[0]["day"], "before_id": whole[0]["id"]}
+    theirs = await api.client.get("/v1/memory/episodes", headers=stranger, params=after)
+    assert theirs.json() == []
