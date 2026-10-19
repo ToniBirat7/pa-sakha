@@ -549,13 +549,13 @@ async def test_a_write_about_one_person_opens_only_what_is_known_about_them(
         await _remember(sessions, keyring, user, about("Sita", f"likes {n}", "tea"))
     await _remember(sessions, keyring, user, about("Ram", "lives in", "Pokhara"))
     opened: list[str] = []
-    real = Sealer.open
+    real = Sealer._open_raw  # pyright: ignore[reportPrivateUsage]
 
-    async def counting(self: Sealer, model: Any, table: str, *rest: Any) -> Any:
+    async def counting(self: Sealer, table: str, *rest: Any) -> Any:
         opened.append(table)
-        return await real(self, model, table, *rest)
+        return await real(self, table, *rest)
 
-    monkeypatch.setattr(Sealer, "open", counting)
+    monkeypatch.setattr(Sealer, "_open_raw", counting)
     outcome = await _remember(sessions, keyring, user, about("Ram", "lives in", "Butwal"))
     assert outcome.action == "superseded"  # the old value was found, so nothing was missed
     assert opened.count("facts") == 1
