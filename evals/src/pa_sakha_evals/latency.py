@@ -13,6 +13,7 @@ Warm is the steady state: the process holds the user's decrypted memory (`retrie
 Cold is a process that does not hold it: without a sealed index segment it decrypts and
 tokenizes every fact; with one (ADR 0026 step two) it loads the segment, and after a write
 behind the segment it also reads the facts changed since.
+The full `knowledge` list is timed separately for each fact count.
 """
 
 import argparse
@@ -44,6 +45,7 @@ from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, FactContent
 from pa_sakha_core.memory.retrieve import CACHE, retrieve, store_index
 from pa_sakha_core.memory.store import EntityContent, Sealer
+from pa_sakha_core.rights import knowledge
 from pa_sakha_core.settings import Settings
 
 type Sessions = async_sessionmaker[AsyncSession]
@@ -92,6 +94,7 @@ class Timing:
     segment: list[float] | None = None  # from the sealed segment
     behind: list[float] | None = None  # from the segment and `BEHIND` facts changed since
     segment_mb: float = 0.0
+    knowledge: list[float] | None = None  # the full memory list, one request session per read
 
     @property
     def p50(self) -> float:
@@ -178,6 +181,18 @@ async def measure(
     return runs
 
 
+async def measure_knowledge(
+    sessions: Sessions, keyring: Keyring, user_id: UUID, rounds: int
+) -> list[float]:
+    runs: list[float] = []
+    for _ in range(rounds):
+        start = time.perf_counter()
+        async with user_session(sessions, user_id) as db:
+            await knowledge(db, keyring, user_id)
+        runs.append((time.perf_counter() - start) * 1000)
+    return runs
+
+
 def _at_once(endpoint: Endpoint) -> Model:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         del messages
@@ -260,6 +275,7 @@ async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost, li
         user_id, people = await seed(sessions, keyring, size)
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
         warm = await measure(sessions, keyring, user_id, rounds)
+        listed = await measure_knowledge(sessions, keyring, user_id, rounds)
         if turns is None:  # at the first size: a turn's own cost barely depends on it
             turns = await measure_turns(sessions, keyring, user_id, rounds)
         cold = await measure(sessions, keyring, user_id, 1, cold=True)
@@ -271,7 +287,7 @@ async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost, li
         segment = await measure(sessions, keyring, user_id, 1, cold=True)
         await add_facts(sessions, keyring, user_id, people, BEHIND, random.Random(SEED))
         behind = await measure(sessions, keyring, user_id, 1, cold=True)
-        timings.append(Timing(size, warm, cold, segment, behind, megabytes))
+        timings.append(Timing(size, warm, cold, segment, behind, megabytes, listed))
     assert turns is not None
     years: list[Timing] = []
     for captures in CAPTURE_SIZES:
@@ -299,6 +315,11 @@ def main() -> None:
             f"everything, {segment:7.1f} ms from the segment ({t.segment_mb:.1f} MB sealed), "
             f"{behind:7.1f} ms with {BEHIND} facts changed since"
         )
+        if t.knowledge:
+            print(
+                f"{t.facts:>7} facts: knowledge p50 {statistics.median(t.knowledge):7.1f} ms, "
+                f"p95 {statistics.quantiles(t.knowledge, n=20, method='inclusive')[-1]:7.1f} ms"
+            )
     for year in years:
         verdict = "within" if year.p95 < P95_BAR_MS else "over"
         print(

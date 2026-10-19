@@ -156,10 +156,13 @@ async def knowledge(
     names = await _names(sealer, session, rows)
     opened = [(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
     held = await _held(sealer, session, [(f, c) for f, c in opened if f.status == "conflict"])
+    # Only the conflict names what it would replace: the active fact it disputes shares the key.
     views = [
         _view(f, c, names).model_copy(
             update={"replaces": held.get((f.subject_entity_id, normalize(c.predicate)))}
         )
+        if f.status == "conflict"
+        else _view(f, c, names)
         for f, c in opened
     ]
     views.sort(key=lambda v: v.recorded_at, reverse=True)

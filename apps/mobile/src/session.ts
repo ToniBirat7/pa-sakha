@@ -386,9 +386,14 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
-  /** What Sakha knows: active facts by domain, and guesses waiting for the person. */
+  /** What Sakha knows: active facts by domain, and guesses waiting for the person.
+   * The screen has no "Show all" yet, so it asks for the largest page the API gives. */
   async knowledge(): Promise<Schemas['KnowledgeOut']> {
-    return need(await this.authed(() => this.api.GET('/v1/memory')))
+    return need(
+      await this.authed(() =>
+        this.api.GET('/v1/memory', { params: { query: { per_domain: 500 } } }),
+      ),
+    )
   }
 
   /** The onboarding interview: its questions, and whether it is done. */

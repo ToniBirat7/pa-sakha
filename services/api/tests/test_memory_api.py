@@ -54,6 +54,94 @@ async def _seed(
     return headers, user, event
 
 
+async def test_memory_list_caps_each_domain_and_pages_only_its_facts(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_memory_pages")
+    user = await find_identity(sessions, PROVIDER, "user_memory_pages")
+    assert user is not None
+    async with user_session(sessions, user) as session:
+        for n in range(52):
+            candidate = Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate=f"likes {n}", value=f"value {n}", domain="general"
+                ),
+                trust="user_direct",
+                confidence=0.95,
+            )
+            await remember(session, keyring, user, candidate, actor="user")
+        await remember(
+            session,
+            keyring,
+            user,
+            Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate="works at", value="Office", domain="work"
+                ),
+                trust="user_direct",
+                confidence=0.95,
+            ),
+            actor="user",
+        )
+        await remember(
+            session,
+            keyring,
+            user,
+            Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate="may prefer", value="tea", domain="general"
+                ),
+                trust="inferred",
+                confidence=0.5,
+            ),
+            actor="extractor",
+        )
+
+    default = (await api.client.get("/v1/memory", headers=headers)).json()
+    assert [(g["domain"], g["total"]) for g in default["groups"]] == [("general", 52), ("work", 1)]
+    assert len(default["groups"][0]["facts"]) == 50
+    assert len(default["to_confirm"]) == 1
+    capped = (await api.client.get("/v1/memory?per_domain=2", headers=headers)).json()
+    general, work = capped["groups"]
+    assert (general["total"], len(general["facts"])) == (52, 2)
+    assert (work["total"], len(work["facts"])) == (1, 1)
+    assert [f["value"] for f in general["facts"]] == ["value 51", "value 50"]
+    assert capped["to_confirm"] == default["to_confirm"]
+
+    async def page(offset: int, limit: int) -> list[dict[str, object]]:
+        response = await api.client.get(
+            "/v1/memory/facts",
+            headers=headers,
+            params={"domain": "general", "offset": offset, "limit": limit},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert [f["value"] for f in await page(0, 2)] == ["value 51", "value 50"]
+    assert [f["value"] for f in await page(2, 2)] == ["value 49", "value 48"]
+    assert [f["value"] for f in await page(51, 2)] == ["value 0"]
+    assert await page(52, 2) == []
+    assert (
+        await api.client.get("/v1/memory/facts", headers=headers, params={"domain": "unknown"})
+    ).json() == []
+    stranger = await api.adult("user_memory_pages_stranger")
+    assert (
+        await api.client.get("/v1/memory/facts", headers=stranger, params={"domain": "general"})
+    ).json() == []
+    for path in (
+        "/v1/memory?per_domain=0",
+        "/v1/memory?per_domain=501",
+        "/v1/memory/facts?domain=general&offset=-1",
+        "/v1/memory/facts?domain=general&limit=0",
+        "/v1/memory/facts?domain=general&limit=501",
+        "/v1/memory/facts",
+    ):
+        assert (await api.client.get(path, headers=headers)).status_code == 422
+
+
 async def test_a_value_against_what_sakha_holds_waits_beside_it(
     api: Api, sessions: Sessions, keyring: Keyring
 ) -> None:

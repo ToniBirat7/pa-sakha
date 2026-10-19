@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
@@ -35,10 +35,11 @@ router = APIRouter(tags=["memory"])
 class DomainGroup(BaseModel):
     domain: str
     facts: list[FactView]
+    total: int
 
 
 class KnowledgeOut(BaseModel):
-    groups: list[DomainGroup]  # active facts, and conflicts the user should settle
+    groups: list[DomainGroup]  # active facts
     to_confirm: list[FactView]  # inferred facts waiting for the user
 
 
@@ -74,16 +75,42 @@ def _missing(what: str) -> HTTPException:
 
 @router.get("/v1/memory")
 async def what_sakha_knows(
-    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    per_domain: int = Query(50, ge=1, le=500),
 ) -> KnowledgeOut:
     async with user_session(sessions, principal.user_id) as session:
         facts = await knowledge(session, keyring, principal.user_id)
-    shown = [f for f in facts if f.status not in UNSURE]
-    domains = list(dict.fromkeys(f.domain for f in shown))
+    domains: dict[str, list[FactView]] = {}
+    to_confirm: list[FactView] = []
+    for fact in facts:
+        if fact.status in UNSURE:
+            to_confirm.append(fact)
+        else:
+            domains.setdefault(fact.domain, []).append(fact)
     return KnowledgeOut(
-        groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
-        to_confirm=[f for f in facts if f.status in UNSURE],
+        groups=[
+            DomainGroup(domain=domain, facts=group[:per_domain], total=len(group))
+            for domain, group in domains.items()
+        ],
+        to_confirm=to_confirm,
     )
+
+
+@router.get("/v1/memory/facts")
+async def facts_in_domain(
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    domain: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+) -> list[FactView]:
+    async with user_session(sessions, principal.user_id) as session:
+        facts = await knowledge(session, keyring, principal.user_id)
+    shown = [fact for fact in facts if fact.status not in UNSURE and fact.domain == domain]
+    return shown[offset : offset + limit]
 
 
 @router.get("/v1/memory/coverage")
