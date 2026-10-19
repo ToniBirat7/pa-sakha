@@ -6,6 +6,7 @@ read-only. A step Sakha thinks of toward a goal is a `suggest` write: it is adde
 the person approves it (ADR 0024). Schemas are pinned by hash in tests.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid7
@@ -93,6 +94,8 @@ class ListItems(BaseModel):
 
 STALE = "this uses a value you know was replaced:"  # how a denial for an old value starts
 CONFLICT = "this goes against what you know:"  # and one for a conflict the model named
+# Romanised Nepali joins "lai" to a name as Devanagari joins लाई: "Harilai" is Hari.
+_ROMANISED_LAI = re.compile(r"(?<=[a-z]{2})laa?i\b")
 TAKEN_BACK = (STALE, CONFLICT)  # denials that take the model's answer back with the call
 
 # Saying and doing come apart: told "Sunil owes me 5000, add a task to collect it" with 3,500
@@ -381,7 +384,7 @@ def user_tools(
         checked here. A person who says it changed back is heard through remember_fact, after
         which the value is the current one again. Words are compared folded, so a Nepali
         marker joined to a name or a place ("हरिलाई बुटवलमा") does not hide it."""
-        said = f" {fold(title)} "
+        said = f" {_ROMANISED_LAI.sub('', fold(title))} "
         async with user_session(sessions, user_id) as db:
             sealer = Sealer(db, keyring, user_id)
             for old in await load_facts(sealer, db, ("superseded",)):
