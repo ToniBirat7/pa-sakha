@@ -183,6 +183,8 @@ _COUNT_WORDS = frozenset(
         "at",
         "bus",
         "bike",
+        "train",
+        "flight",
         "meter",
         "version",
         "code",
@@ -378,7 +380,12 @@ _NOT_A_CASE_LABEL = frozenset(
 )
 
 
+_CURRENCY_HASH = re.compile(r"(?i)(?:rs|npr|inr|usd|रु|रू)\.?\s*#$")
+
+
 def _count_before(before: str) -> bool:
+    if before.endswith("#"):  # "Order #4521", "#12 in the queue", but not "Rs #500"
+        return _CURRENCY_HASH.search(before) is None
     words = before.rsplit(None, 2)
     if not words:
         return False

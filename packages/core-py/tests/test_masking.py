@@ -514,6 +514,8 @@ def test_large_text_masks_without_error() -> None:
 
 
 REVIEW_MONEY = [
+    ("Rs #500 paid for the form.", "500"),
+    ("Train ko bhada 1450 tiryo.", "1450"),
     ("Just in case 5000 tirna baki cha.", "5000"),
     ("My rent arrears for the upstairs room are 17,750.", "17,750"),
     ("Please remind me to clear the school transport fees of 3200.", "3200"),
@@ -541,6 +543,8 @@ REVIEW_MONEY = [
 ]
 
 REVIEW_ORDINARY = [
+    "Order #4521 shipped this morning.",
+    "Train 12560 departs at 06:40.",
     "task: Collect the permits, due 2026-10-13 18:00",
     "The school fee is due 10:30 on Friday.",
     "Salary day meeting at 18:00.",
