@@ -15,7 +15,8 @@ from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from pydantic_ai.messages import ModelResponse
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import pending_actions, settle
@@ -25,11 +26,13 @@ from pa_sakha_core.consolidate import consolidate
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DailyRitual, Item, ModelCall
+from pa_sakha_core.db.models import DailyRitual, Item, ModelCall, ProviderAttempt
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm import runtime as runtime_module
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.registry import Tier
+from pa_sakha_core.llm.router import Router
+from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
 from pa_sakha_core.memory.store import Sealer, load_facts
 from pa_sakha_core.memory.text import tokens
@@ -79,6 +82,20 @@ def duplicate(title: str, held: list[str]) -> bool:
     )
 
 
+class RecordingRuntime(LlmRuntime):
+    """Keep the endpoint and its actual chain position for each answered request."""
+
+    def __init__(self, router: Router, sessions: Sessions) -> None:
+        super().__init__(router, sessions)
+        self.answers: list[tuple[str, int | None]] = []
+
+    def _meter(self, tier: Tier, chain: list[str], response: ModelResponse) -> MeteredCall:
+        call = super()._meter(tier, chain, response)
+        position = chain.index(call.endpoint) + 1 if call.endpoint in chain else None
+        self.answers.append((call.endpoint, position))
+        return call
+
+
 @dataclass
 class Report:
     extractions: dict[str, int] = field(default_factory=dict[str, int])
@@ -96,6 +113,7 @@ class Report:
     confirm_asked: int = 0  # facts the evening check-ins asked the user to confirm
     confirmed: int = 0  # of those, active at the end
     models: dict[str, int] = field(default_factory=dict[str, int])  # requests each answered
+    sort_endpoints: dict[str, int] = field(default_factory=dict[str, int])
 
     def lines(self) -> list[str]:
         passed = sum(p["pass"] for p in self.probes)
@@ -113,6 +131,8 @@ class Report:
             "answered by: "
             + ", ".join(f"{m} {n}" for m, n in sorted(self.models.items(), key=lambda x: -x[1])),
         ]
+        out += [f"extractions by endpoint {name}: {count}"
+                for name, count in sorted(self.sort_endpoints.items())]  # fmt: skip
         out += [f"  FAILED {p['day']:>2} {p['ask']}: {p['checks']}" for p in self.probes
                 if not p["pass"]]  # fmt: skip
         out += [f"  STEP {step}: {error}" for step, error in self.failures.items()]
@@ -121,7 +141,11 @@ class Report:
 
 class Dogfood:
     def __init__(
-        self, runtime: LlmRuntime, sessions: Sessions, keyring: Keyring, persona: Persona = AARAV
+        self,
+        runtime: RecordingRuntime,
+        sessions: Sessions,
+        keyring: Keyring,
+        persona: Persona = AARAV,
     ) -> None:
         self._runtime, self._sessions, self._keyring = runtime, sessions, keyring
         self.persona = persona
@@ -234,12 +258,27 @@ class Dogfood:
                 db, self._keyring, self.user_id, source="dump", trust="user_direct",
                 text=dump.text, occurred_at=now,
             )  # fmt: skip
-        self.log.append({"step": "dump", "day": day, "text": dump.text})
+        self.log.append({"step": "dump", "day": day, "event_id": str(event_id),
+                         "text": dump.text})  # fmt: skip
         await self._sort(day, event_id)
+
+    async def _attempt_count(self) -> int:
+        async with user_session(self._sessions, self.user_id) as db:
+            return await db.scalar(select(func.count()).select_from(ProviderAttempt)) or 0
+
+    async def _sort_metadata(self, before: int, answered: int, done: bool) -> dict[str, Any]:
+        responses = self._runtime.answers[answered:]
+        endpoint, position = responses[-1] if done and responses else (None, None)
+        if endpoint is not None:
+            self.report.sort_endpoints[endpoint] = self.report.sort_endpoints.get(endpoint, 0) + 1
+        return {"endpoint": endpoint, "chain_position": position,
+                "fallback": position > 1 if position is not None else None,
+                "attempts": await self._attempt_count() - before}  # fmt: skip
 
     async def _sort(self, day: int, event_id: UUID) -> None:
         """Extract one event; a held one is tried again each night, as the app's sweeper
         would every 15 minutes."""
+        before, answered = await self._attempt_count(), len(self._runtime.answers)
         try:
             result = await extract_event(
                 self._runtime, self._sessions, self._keyring, self.user_id, event_id,
@@ -249,7 +288,9 @@ class Dogfood:
             self.report.failures[f"day {day} extraction {len(self.report.failures)}"] = why(exc)
             self._status[event_id] = "failed"
             self._held.add(event_id)
-            self.log.append({"step": "sorted", "day": day, "status": "failed"})
+            metadata = await self._sort_metadata(before, answered, False)
+            self.log.append({"step": "sorted", "day": day, "event_id": str(event_id),
+                             "status": "failed", **metadata})  # fmt: skip
             return
         self._status[event_id] = result.status
         if result.status == "held":
@@ -258,8 +299,10 @@ class Dogfood:
             self._held.discard(event_id)
         for k, v in result.counts.items():
             self.report.counts[k] = self.report.counts.get(k, 0) + v
-        self.log.append({"step": "sorted", "day": day, "status": result.status,
-                         "reason": result.reason, "counts": result.counts})  # fmt: skip
+        metadata = await self._sort_metadata(before, answered, result.status == "done")
+        self.log.append({"step": "sorted", "day": day, "event_id": str(event_id),
+                         "status": result.status, "reason": result.reason,
+                         "counts": result.counts, **metadata})  # fmt: skip
         await self._cards()
 
     async def _cards(self) -> None:

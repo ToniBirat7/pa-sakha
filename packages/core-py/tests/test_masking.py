@@ -541,6 +541,9 @@ REVIEW_MONEY = [
 ]
 
 REVIEW_ORDINARY = [
+    "task: Collect the permits, due 2026-10-13 18:00",
+    "The school fee is due 10:30 on Friday.",
+    "Salary day meeting at 18:00.",
     "Bill says meter reading 73412 as of yesterday.",
     "Rent bike number 441 should be parked outside.",
     "Store bill has 24 line items.",

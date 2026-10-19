@@ -165,6 +165,9 @@ _MONEY_FOR = re.compile(
 # A later amount can follow a duration or date after the money word. A due or paying
 # action just after the figure also identifies it without a currency word.
 _MONEY_NUMBER = re.compile(rf"(?<![\w\d/-])(?P<amount>{_AMOUNT})(?![\w\d/])")
+# Either side of a clock time ("due 18:00", "fee due 10:30") is never an amount.
+_CLOCK_AFTER = re.compile(r":\d{2}(?!\d)")
+_CLOCK_BEFORE = re.compile(r"(?<!\d)\d{1,2}:$")
 _MONEY_CUE = re.compile(rf"(?i)(?:{_MONEY_SAID})(?:बाट|मा|को|ले|लाई)?")
 _COUNT_WORDS = frozenset(
     {
@@ -430,6 +433,8 @@ class Vault:
             following = text[end:]
             return (
                 (date_index >= 0 and date_spans[date_index][1] > start)
+                or _CLOCK_AFTER.match(following) is not None
+                or _CLOCK_BEFORE.search(before) is not None
                 or _CODE_BEFORE.search(before) is not None
                 or _CODE_AFTER.match(following) is not None
                 or _count_before(before)
