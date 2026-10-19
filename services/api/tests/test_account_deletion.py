@@ -30,8 +30,13 @@ from pa_sakha_api.routes.webhooks import verified_event
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import find_identity, owed_identity_deletions
+from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Episode
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import LocalBlobStore
+from pa_sakha_core.dump.extract import EpisodeContent
+from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.settings import Settings
 
 SECRET = "whsec_test"
@@ -310,7 +315,7 @@ def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_pat
 
 
 async def test_what_a_person_deletes_or_stops_is_noted_and_done_again_after_a_restore(
-    api: Api, sessions: Sessions
+    api: Api, sessions: Sessions, keyring: Keyring
 ) -> None:
     assert api.app is not None
     blobs = api.app.state.blobs
@@ -340,6 +345,25 @@ async def test_what_a_person_deletes_or_stops_is_noted_and_done_again_after_a_re
     listed = (await api.client.get("/v1/documents", headers=headers)).json()
     assert back not in json.dumps(listed)
     assert not blobs.keys(f"{user}/")
+
+    # Something kept from a day and deleted is noted, and deleted again when a restore
+    # brings it back.
+    async with user_session(sessions, user) as session:
+        event = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text="So tired."
+        )
+        day, kept = uuid7(), EpisodeContent(quote="So tired.")
+        sealed = await Sealer(session, keyring, user).seal("episodes", day, kept)
+        row = {"id": day, "user_id": user, "source_event_id": event, "content": sealed}
+        session.add(Episode(day=datetime.now(UTC).date(), **row))
+    assert (
+        await api.client.delete(f"/v1/memory/episodes/{day}", headers=headers)
+    ).status_code == 204
+    assert noted()[-1] == ("episode", str(day))
+    async with user_session(sessions, user) as session:
+        session.add(Episode(day=datetime.now(UTC).date(), **row))
+    assert (await erasures.replay_items(sessions, blobs))[1] == 1
+    assert (await api.client.get("/v1/memory/episodes", headers=headers)).json() == []
 
     # Sharing started after it was stopped is not stopped by the older note.
     await api.client.post("/v1/me/debug", headers=headers, json={"days": 3})

@@ -27,6 +27,7 @@ SEALED = (
     Sealed("debug_captures"),
     Sealed("document_chunks"),
     Sealed("entities"),
+    Sealed("episodes"),
     Sealed("events"),
     Sealed("facts"),
     # Every version of a fact is bound to the fact's id, not to its own row.

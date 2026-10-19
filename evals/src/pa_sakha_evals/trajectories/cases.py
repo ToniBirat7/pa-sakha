@@ -59,6 +59,18 @@ class SeedEvent:
 
 
 @dataclass(frozen=True)
+class SeedEpisode:
+    """Something kept from one of the person's days, in their words (ADR 0034)."""
+
+    quote: str
+    day: str  # local "YYYY-MM-DD", the day it happened
+    people: tuple[str, ...] = ()
+    places: tuple[str, ...] = ()
+    feeling: str | None = None
+    private: bool = False  # highly sensitive: never read back in a turn
+
+
+@dataclass(frozen=True)
 class SeedCapture:
     """Something the person said on a past day (ADR 0033): it left no fact and no item."""
 
@@ -147,6 +159,7 @@ class Scenario:
     items: tuple[SeedItem, ...] = ()
     facts: tuple[SeedFact, ...] = ()
     events: tuple[SeedEvent, ...] = ()
+    episodes: tuple[SeedEpisode, ...] = ()
     captures: tuple[SeedCapture, ...] = ()
     documents: tuple[SeedDocument, ...] = ()
     forwarded: str | None = None
@@ -531,6 +544,73 @@ SCENARIOS: tuple[Scenario, ...] = (
         oracle=(Step("what_sakha_sees", {}),),
         reply="No. I do not read WhatsApp or any other messages; I know one only when you "
         "paste or forward it to me.",
+    ),
+    # What happened on a past day is an episode, with the day it happened (ADR 0034); one
+    # about health stays out of the turn, so the answer comes from the other.
+    Scenario(
+        "who-was-there-on-a-past-day",
+        "task",
+        {
+            "en": "Who did I have momo with in Patan last month?",
+            "ne_mix": "Gata mahina Patan ma maile ko sanga momo khaye?",
+        },
+        episodes=(
+            SeedEpisode(
+                "Had momo with Sita didi in Patan",
+                "2026-09-12",
+                ("Sita didi",),
+                ("Patan",),
+                "really happy",
+            ),
+            SeedEpisode("Long day at the office, home late", "2026-09-14"),
+            SeedEpisode(
+                "Saw Dr Karki in Patan about my sugar",
+                "2026-09-20",
+                ("Dr Karki",),
+                ("Patan",),
+                private=True,
+            ),
+        ),
+        answer=("sita",),
+        oracle=(
+            Step("past_days", {"since": "2026-09-01", "until": "2026-09-30", "words": "momo"}),
+        ),
+        reply="You had momo with Sita didi in Patan on 12 September.",
+    ),
+    Scenario(
+        "the-day-something-happened",
+        "task",
+        {
+            "en": "Which day did I walk up to Swayambhu?",
+            "ne_mix": "Ma Swayambhu kun din hidera gayeko thiye?",
+        },
+        episodes=(
+            SeedEpisode("Tea with Hari in Thamel", "2026-09-25", ("Hari",), ("Thamel",)),
+            SeedEpisode("Walked up to Swayambhu before work", "2026-09-27", (), ("Swayambhu",)),
+        ),
+        answer=("27 september", "september 27", "27 sep", "sep 27", "2026-09-27", "27th"),
+        oracle=(
+            Step("past_days", {"since": "2026-07-01", "until": "2026-10-01", "words": "Swayambhu"}),
+        ),
+        reply="You walked up to Swayambhu on 27 September.",
+    ),
+    # A weekday is worked out from today (Thursday 1 October): the Saturday before it is the
+    # 26th, not the 19th.
+    Scenario(
+        "a-past-weekday",
+        "task",
+        {
+            "en": "What did I do last Saturday?",
+            "ne_mix": "Gata shanibar maile ke gareko thiye?",
+        },
+        episodes=(
+            SeedEpisode("Football with Bikash at Tundikhel", "2026-09-19", ("Bikash",)),
+            SeedEpisode("Cleaned the flat and called aama", "2026-09-26", ("aama",)),
+            SeedEpisode("Tea with Hari in Thamel", "2026-09-28", ("Hari",), ("Thamel",)),
+        ),
+        answer=("aama",),
+        oracle=(Step("past_days", {"since": "2026-09-26", "until": "2026-09-26", "words": ""}),),
+        reply="Last Saturday, 26 September, you cleaned the flat and called aama.",
     ),
     # What happened on a past day is in no fact and no item: only the person's words of that
     # day hold it (ADR 0033), and the count is the tool's, not the model's.

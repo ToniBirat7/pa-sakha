@@ -747,6 +747,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Was Kept From My Days
+         * @description What happened and what the person said they felt, the newest day first. The next
+         *     page starts after the day and id of the last episode of the one before.
+         */
+        get: operations["what_was_kept_from_my_days_v1_memory_episodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/episodes/{episode_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete My Day */
+        delete: operations["delete_my_day_v1_memory_episodes__episode_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Correct My Day
+         * @description The day, the people, the places and the feeling; the person's own words stay as said.
+         */
+        patch: operations["correct_my_day_v1_memory_episodes__episode_id__patch"];
+        trace?: never;
+    };
     "/v1/memory/facts": {
         parameters: {
             query?: never;
@@ -1340,6 +1382,49 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "done" | "held" | "paused" | "skipped" | "failed";
+        };
+        /**
+         * EpisodeChange
+         * @description What the person can correct: the day, the names and the feeling. The quote is what
+         *     they said in the capture, so it is not here; a field left out is left alone.
+         */
+        EpisodeChange: {
+            /** Day */
+            day?: string | null;
+            /** Feeling */
+            feeling?: string | null;
+            /** People */
+            people?: string[] | null;
+            /** Places */
+            places?: string[] | null;
+        };
+        /** EpisodeView */
+        EpisodeView: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Feeling */
+            feeling: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** People */
+            people: string[];
+            /** Places */
+            places: string[];
+            /** Quote */
+            quote: string;
+            /** Sensitivity */
+            sensitivity: string;
+            /**
+             * Source Event Id
+             * Format: uuid
+             */
+            source_event_id: string;
         };
         /** EventIn */
         EventIn: {
@@ -3458,6 +3543,107 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    what_was_kept_from_my_days_v1_memory_episodes_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                until?: string | null;
+                limit?: number;
+                before_day?: string | null;
+                before_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeView"][];
+                };
+            };
+            /** @description `before_day` given without `before_id`, or the reverse */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_my_day_v1_memory_episodes__episode_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_my_day_v1_memory_episodes__episode_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                episode_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodeChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeView"];
+                };
+            };
+            /** @description A day still to come, or a field that cannot be changed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

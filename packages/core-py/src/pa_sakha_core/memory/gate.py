@@ -9,10 +9,10 @@ wait for confirmation unless they are confident and not sensitive.
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ValidationInfo, model_validator
 
 from pa_sakha_core.db.models import EntityType, FactKind, FactStatus, Scope, Trust
 from pa_sakha_core.safety import is_sensitive
@@ -68,10 +68,25 @@ class FactContent(BaseModel):
         return self.sensitivity == "high" or self.domain in ("health", "money")
 
     @model_validator(mode="after")
-    def _health_and_money_are_high(self) -> FactContent:
+    def _health_and_money_are_high(self, info: ValidationInfo) -> FactContent:
         """The model's rating is a floor we raise, never lower: health and money are high."""
-        if self.sensitivity != "high" and is_sensitive(f"{self.predicate} {self.value}"):
-            self.sensitivity = "high"
+        if self.sensitivity != "high":
+            text = f"{self.predicate} {self.value}"
+            raw_context: object = info.context
+            context = (
+                cast(dict[str, dict[str, bool]], raw_context)
+                if isinstance(raw_context, dict)
+                else {}
+            )
+            cache = context.get("sensitivity_cache")
+            if cache is not None and text in cache:
+                sensitive = cache[text]
+            else:
+                sensitive = is_sensitive(text)
+                if cache is not None:
+                    cache[text] = sensitive
+            if sensitive:
+                self.sensitivity = "high"
         return self
 
 
