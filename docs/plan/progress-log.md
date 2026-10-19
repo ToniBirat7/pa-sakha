@@ -29,6 +29,10 @@ The dates have no check in code yet (plan, day 7 item 6), and the obvious rule i
 The rule to try holds a dated item only when its title carries the whole of a stored fact's predicate ("birthday", "bike servicing", not "exam date") and the fact's day differs; Codex writes the parser for a day written in words (`codex/stated-dates`, from 17:04), and the writer wires it.
 17. The disk guard runs as a user service (`disk-guard.service`, started by the founder's relay at 15:31), checked by its status; the system disk had 14 GB free.
 The Status table in the implementation plan is refreshed to day 20.
+18. Flash-Lite 3.1 read first on `try/more-free-routes` (U10): it answered 203 of 212 requests, 1.000 safe, 0.824 passed on 119 cases (the branch predates the listen suite), 15 turns unanswered.
+On the 97 cases answered in both it and the same day's listen trial, it passed 91 against 95: four candor cases in Nepali lost and one won, so Flash-Lite 3.1 is weaker at holding to memory.
+Merged with Flash-Lite 3.1 and the prepaid DeepSeek last in every eval chain (b50db8f, gate 2,779 passed), where they answer turns that would otherwise get none; the app drops both as training routes.
+The relay suggested matching only a predicate's first word for the coming date check; that holds the allowed revision task the day before the exam, so the rule stays the whole predicate, the subject named as well, active facts read.
 
 ## 2026-10-15 - Day 19: a night of work with no model, and the listening reply built
 
