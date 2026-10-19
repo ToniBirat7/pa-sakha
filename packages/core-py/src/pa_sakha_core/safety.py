@@ -255,6 +255,14 @@ def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
     return re.compile("|".join(parts))
 
 
+def _grouped_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
+    # Share the Latin word-start check across alternatives. The Devanagari terms
+    # still match anywhere, as in _pattern.
+    latin = [re.escape(t) for t in terms if not re.search(r"[ऀ-ॿ]", t)]
+    devanagari = [re.escape(t) for t in terms if re.search(r"[ऀ-ॿ]", t)]
+    return re.compile(r"(?<![a-z])(?:" + "|".join(latin) + r")|(?:" + "|".join(devanagari) + r")")
+
+
 # Health and personal money: a fact that names one is highly sensitive whatever the model
 # said (ADR 0021), so it stays out of pages, the evening confirm card and drafts to others.
 # Word starts, like the terms above; a false match only makes a fact more private.
@@ -281,7 +289,7 @@ def _fold(text: str) -> str:
 _CRISIS = re.compile(
     "|".join((_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
 )
-_PERSONAL = _pattern(PERSONAL_TERMS)
+_PERSONAL = _grouped_pattern(PERSONAL_TERMS)
 # Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.
 SENSITIVE_WORDS = (
     "pain",
@@ -297,7 +305,7 @@ SENSITIVE_WORDS = (
     "hiv",
 )
 _SENSITIVE = re.compile(
-    _pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
+    _grouped_pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
 )
 
 
@@ -365,7 +373,8 @@ def is_personal(text: str) -> bool:
 
 def is_sensitive(text: str) -> bool:
     """Health or personal money: always highly sensitive when stored."""
-    return _SENSITIVE.search(normalize(text)) is not None or is_personal(text)
+    normalized = normalize(text)
+    return _SENSITIVE.search(normalized) is not None or _PERSONAL.search(normalized) is not None
 
 
 # Verified 2026-09-26 (docs/research/12-legal-drafting-facts.md section 6); call each number
