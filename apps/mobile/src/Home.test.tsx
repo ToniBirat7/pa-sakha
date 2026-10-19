@@ -91,7 +91,13 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     knowledge: jest.fn(() =>
       Promise.resolve({
         groups: facts.filter((f) => f.status !== 'pending').length
-          ? [{ domain: 'work', facts: facts.filter((f) => f.status !== 'pending') }]
+          ? [
+              {
+                domain: 'work',
+                facts: facts.filter((f) => f.status !== 'pending'),
+                total: facts.filter((f) => f.status !== 'pending').length,
+              },
+            ]
           : [],
         to_confirm: facts.filter((f) => f.status === 'pending'),
       }),

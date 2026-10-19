@@ -7,11 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import FactVersion, Item
+from pa_sakha_core.db.models import FactVersion, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent
-from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.retrieve import retrieve
+from pa_sakha_core.memory.gate import Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.retrieve import CACHE, retrieve
 from pa_sakha_core.memory.store import Sealer, remember, resolve_entity
 from pa_sakha_core.rights import delete_event, export, export_markdown, knowledge, why
 
@@ -130,6 +130,50 @@ async def test_pending_and_sensitive_facts_are_listed_for_the_user(
     health = next(f for f in facts if f.domain == "health")
     assert (health.status, health.sensitivity, health.subject) == ("pending", "high", "Ram")
     assert [f.domain for f in facts] == sorted(f.domain for f in facts)
+
+
+async def test_knowledge_keeps_all_live_statuses_with_cold_and_warm_retrieval(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        facts: list[tuple[str, str, Trust, Sensitivity]] = [
+            ("lives in", "Pokhara", "user_direct", "low"),
+            ("health", "knee problem", "inferred", "high"),
+            ("lives in", "Butwal", "inferred", "low"),
+        ]
+        for predicate, value, trust, sensitivity in facts:
+            await remember(
+                session,
+                keyring,
+                user,
+                Candidate(
+                    kind="biographical",
+                    content=FactContent(
+                        subject="me",
+                        predicate=predicate,
+                        value=value,
+                        sensitivity=sensitivity,
+                    ),
+                    trust=trust,
+                    confidence=0.95,
+                ),
+                actor="extractor",
+            )
+
+    CACHE.drop(user)
+    async with user_session(sessions, user) as session:
+        cold = await knowledge(session, keyring, user)
+        await retrieve(session, keyring, user, "where do I live", mark_used=False)
+        warm = await knowledge(session, keyring, user)
+    assert [fact.model_dump() for fact in cold] == [fact.model_dump() for fact in warm]
+    assert {fact.status for fact in cold} == {"active", "pending", "conflict"}
+    assert {fact.value: fact.replaces for fact in cold} == {
+        "Pokhara": None,
+        "knee problem": None,
+        "Butwal": "Pokhara",
+    }
+    assert all(fact.id and fact.trust and fact.recorded_at for fact in cold)
 
 
 async def test_export_holds_everything_in_json_and_markdown(
