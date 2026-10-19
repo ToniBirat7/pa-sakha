@@ -56,6 +56,7 @@ from pa_sakha_core.dump.extract import (
     record_queued,
 )
 from pa_sakha_core.life import outline
+from pa_sakha_core.listening import heard
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.masked import restored_so_far
 from pa_sakha_core.llm.registry import schema_words
@@ -150,6 +151,15 @@ CANDOR = (
     "differs from what you know and does not say it changed, call no tool with its version "
     "and do not store it; say what you have, cite its id, and ask which is right. A request "
     "to forget, finish or change something you know is not such a conflict: carry it out."
+)
+# Said after a message the rules read as the person telling how their day went or how they
+# feel, with nothing asked (`listening.heard`, ADR 0034, A-74). Such a turn gets only the
+# tools that look, so nothing is added or changed while they are venting.
+LISTEN = (
+    "They are telling you how their day went or how they feel, and ask for nothing. Reply in "
+    "a sentence or two that reflects what they said, in their own terms: give no advice, plan, "
+    "task or reminder, and change nothing. You may ask one open question about it. Never name "
+    "a condition, and never say you feel it too. "
 )
 PERSONAL_HELD = (
     "This sounds personal. I can't work with personal topics like health or relationships "
@@ -599,7 +609,8 @@ def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
     arguments, and the shape of the reply. Any of them moves what the model does as surely
     as the instructions do (the candor rule held only once it was said after the message),
     so a change to one is a change of prompt."""
-    after = (not_told({}, True), CANDOR, *(reply_rule(t) for t in ("hello", "केही", "ke cha")))
+    rules = (reply_rule(t) for t in ("hello", "केही", "ke cha"))
+    after = (not_told({}, True), LISTEN, CANDOR, *rules)
     told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE, MORE, MARK)
     offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
     return (*after, *told, *offered, HOW, schema_words(ChatReply))
@@ -616,6 +627,7 @@ def _context(
     goals: str = "",
     gaps: str = "",
     done: str = "",
+    listening: bool = False,
 ) -> str:
     known = (
         "\n".join(
@@ -644,7 +656,8 @@ def _context(
     parts.append(f"The user says:\n{text}")
     if done:
         parts.append(done)
-    parts.append(gaps + CANDOR + " " + reply_rule(text))
+    # A rant is not the moment to ask about a part of life they never mentioned.
+    parts.append((LISTEN if listening else gaps) + CANDOR + " " + reply_rule(text))
     return "\n\n".join(parts)
 
 
@@ -1039,7 +1052,18 @@ async def _turn(
             for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
-        if done:  # the first attempt already acted: this one may look, and change nothing
+        # Someone else's words are never a rant of the person's own; an answer to a question
+        # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day
+        # after a crisis the crisis care says what the reply carries.
+        listening = (
+            forwarded is None
+            and not text.startswith("Q: ")
+            and not in_crisis
+            and heard(text) == "listen"
+        )
+        # The first attempt already acted, or they are venting: this turn may look, and
+        # change nothing.
+        if done or listening:
             tools = [t for t in tools if t.tier == "read"]
         else:
             # A question asked after the turn read someone else's words says so on its card.
@@ -1076,8 +1100,11 @@ async def _turn(
         complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
         gaps = not_told(areas, complete)
         prompt = refs.shorten(
-            _context(local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done)
-        )
+            _context(
+                local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done,
+                listening=listening,
+            )
+        )  # fmt: skip
         # What the model stores through its tools in this turn is marked as written under
         # these instructions and this registry (ADR 0030).
         vault = Vault()  # the turn's masked figures: text shown early reads them back
