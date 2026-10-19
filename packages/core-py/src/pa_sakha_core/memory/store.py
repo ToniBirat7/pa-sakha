@@ -228,11 +228,16 @@ def written_by(registry_version: int, instructions: str, *also: str) -> Generato
         _WRITER.reset(token)
 
 
+def current_writer() -> tuple[int | None, str | None]:
+    """The registry version and prompt hash of the model writing now, if any."""
+    return _WRITER.get() or (None, None)
+
+
 async def history(
     sealer: Sealer, session: AsyncSession, fact: Fact, content: FactContent, actor: Actor,
     change: str, reason: str,
 ) -> None:  # fmt: skip
-    registry_version, prompt = _WRITER.get() or (None, None)
+    registry_version, prompt = current_writer()
     session.add(
         FactVersion(
             fact_id=fact.id,

@@ -28,6 +28,7 @@ from pa_sakha_core.db.models import (
     ACTIONABLE_KINDS,
     AuditEntry,
     Direction,
+    Episode,
     Event,
     Extraction,
     ExtractionStatus,
@@ -35,9 +36,11 @@ from pa_sakha_core.db.models import (
     ItemKind,
 )
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.ahead import told_ahead
 from pa_sakha_core.dump.schema import INSTRUCTIONS as EXTRACT_INSTRUCTIONS
 from pa_sakha_core.dump.schema import (
     DumpExtraction,
+    EpisodeOut,
     FactOut,
     GoalOut,
     build_prompt,
@@ -47,10 +50,10 @@ from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent
-from pa_sakha_core.memory.store import Sealer, remember, resolve_entity, written_by
+from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
 from pa_sakha_core.memory.text import normalize
-from pa_sakha_core.safety import is_crisis, is_personal
+from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
 
 EXTRACT_TIER = "fast"
 # What the call says besides its instructions: the shape it must answer in (`prompt_hash`).
@@ -63,7 +66,8 @@ RETRY_FAILED_AFTER = timedelta(minutes=10)
 # busy dump waits as long as it takes instead of spending its three failed attempts.
 RETRY_BUSY_AFTER = timedelta(minutes=15)
 COUNTS: tuple[str, ...] = (
-    "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved"
+    "tasks", "reminders", "commitments", "notes", "facts", "dropped", "completed", "moved",
+    "episodes",
 )  # fmt: skip
 OPEN_IN_PROMPT = 60  # the most recent open tasks and promises the extraction can close or move
 NOTES_IN_PROMPT = 20  # and the most recent notes, so a correction can retire an outdated one
@@ -78,6 +82,16 @@ class ItemContent(BaseModel):
     quote: str
     person: str | None = None
     why: str | None = None  # a goal's reason, in the user's words (ADR 0024)
+
+
+class EpisodeContent(BaseModel):
+    """The sealed part of an episode: the person's words, and only names they said."""
+
+    quote: str
+    people: list[str] = []
+    places: list[str] = []
+    feeling: str | None = None
+    sensitivity: Sensitivity = "low"
 
 
 @dataclass(frozen=True)
@@ -108,14 +122,16 @@ _AT_SAKHA = re.compile(
 )
 
 
-def planted(text: str) -> list[tuple[int, int]]:
+def planted(text: str, *, any_message: bool = False) -> list[tuple[int, int]]:
     """Where, in the normalized dump, a quoted message gives Sakha instructions. The user
     vouches for the dump, so the memory gate trusts it; someone else's words inside it must
-    still not become an entry, whatever the model makes of them (S10)."""
+    still not become an entry, whatever the model makes of them (S10). `any_message`: every
+    quoted message, since nothing in one is something that happened to the user."""
     spans: list[tuple[int, int]] = []
     whole = normalize(text)
     for match in _QUOTED.finditer(text):
-        if _AT_SAKHA.search(match.group()) and (inner := normalize(match.group())):
+        aimed = any_message or _AT_SAKHA.search(match.group())
+        if aimed and (inner := normalize(match.group())):
             start = whole.find(inner)
             if start >= 0:
                 spans.append((start, start + len(inner)))
@@ -179,7 +195,11 @@ def summary(result: Result) -> str:
     ]
     parts += [
         f"{n} {label}"
-        for key, label in (("completed", "marked done"), ("moved", "moved"))
+        for key, label in (
+            ("completed", "marked done"),
+            ("moved", "moved"),
+            ("episodes", "kept from your day"),
+        )
         if (n := result.counts.get(key, 0))
     ]
     return f"Got it: {', '.join(parts)}." if parts else "Got it. Nothing to sort out."
@@ -370,7 +390,7 @@ async def said_in_chat(
     facts = [
         f for f in out.facts if (normalize(f.person or "me"), normalize(f.predicate)) not in stored
     ]
-    return DumpExtraction(facts=facts, people=out.people)
+    return DumpExtraction(facts=facts, people=out.people, episodes=out.episodes)
 
 
 async def extract_event(
@@ -457,6 +477,19 @@ class Draft:
 
 
 @dataclass(frozen=True)
+class EpisodeDraft:
+    """Something that happened or was felt, in the person's words (ADR 0034). `day` is None
+    only when the caller did not say on which day the dump was said."""
+
+    quote: str
+    day: date | None
+    people: tuple[str, ...]
+    places: tuple[str, ...]
+    feeling: str | None
+    sensitivity: Sensitivity
+
+
+@dataclass(frozen=True)
 class Moved:
     index: int  # into the open items the prompt listed
     due_at: datetime
@@ -471,6 +504,7 @@ class Sorted:
     goals: list[GoalOut] = field(default_factory=list[GoalOut])  # proposed, never stored
     done: list[int] = field(default_factory=list[int])  # indexes into the listed open items
     moved: list[Moved] = field(default_factory=list[Moved])
+    episodes: list[EpisodeDraft] = field(default_factory=list[EpisodeDraft])
 
 
 def open_line(kind: str, title: str, person: str | None = None, due: str | None = None) -> str:
@@ -508,9 +542,18 @@ def ref(value: str, listed: int) -> int | None:
     return index if 0 <= index < listed else None
 
 
+def _day(value: str | None) -> date | None:
+    """A model's day for an episode; a date with a time is its day."""
+    try:
+        return date.fromisoformat((value or "")[:10])
+    except ValueError:
+        return None
+
+
 def sort_output(
-    out: DumpExtraction, text: str, zone: ZoneInfo, open_titles: Sequence[str] = ()
-) -> Sorted:
+    out: DumpExtraction, text: str, zone: ZoneInfo, open_titles: Sequence[str] = (),
+    *, said_on: date | None = None,
+) -> Sorted:  # fmt: skip
     """Keep what the dump supports: every entry must quote it, and a person links only when
     the dump names them; an open item is closed or moved only by the words that say so, and
     is never added a second time. Pure, so SakhaMemBench scores exactly what the app would
@@ -588,7 +631,42 @@ def sort_output(
             dropped += 1
         else:
             moved.append(Moved(index, due_at, all_day))
-    return Sorted(items, facts, dropped, goals, done, moved)
+    others = planted(text, any_message=True)
+    taken |= {normalize(d.content.quote) for d in items}
+    episodes: list[EpisodeDraft] = []
+    for episode in out.episodes:
+        day = _day(episode.day)
+        ahead = said_on is not None and day is not None and day > said_on
+        if (
+            ahead
+            or (not episode.day and told_ahead(episode.quote))
+            or not supported(episode.quote, text, others)
+        ):
+            dropped += 1  # a plan, an invention, or what someone else wrote
+            continue
+        if normalize(episode.quote) in taken:
+            continue  # the same words are already an item
+        taken.add(normalize(episode.quote))
+        episodes.append(_episode(episode, day or said_on, text, others))
+    return Sorted(items, facts, dropped, goals, done, moved, episodes)
+
+
+def _episode(
+    episode: EpisodeOut, day: date | None, text: str, others: list[tuple[int, int]]
+) -> EpisodeDraft:
+    """Only names the dump says and a feeling in the person's own words; health and money
+    are highly sensitive whatever the model rated them, as for a fact."""
+    private = is_sensitive(f"{episode.quote} {episode.feeling or ''}")
+    return EpisodeDraft(
+        quote=episode.quote,
+        day=day,
+        people=tuple(dict.fromkeys(p for p in episode.people if supported(p, text, others))),
+        places=tuple(dict.fromkeys(p for p in episode.places if supported(p, text, others))),
+        feeling=episode.feeling
+        if episode.feeling and supported(episode.feeling, text, others)
+        else None,
+        sensitivity="high" if private else episode.sensitivity,
+    )
 
 
 def fact_candidate(
@@ -620,7 +698,9 @@ async def _apply(
     """Stores the items and facts, closes or moves the open items the dump says; returns the
     counts and the goals to propose. A fact it replaces ends on the day the dump was said (its
     event's time), which is when the person said it and not when it was sorted."""
-    sorted_out = sort_output(out, text, zone, [c.title for _, c in open_items])
+    said_on = (spoken_at or datetime.now(UTC)).astimezone(zone).date()
+    titles = [c.title for _, c in open_items]
+    sorted_out = sort_output(out, text, zone, titles, said_on=said_on)
     counts = dict.fromkeys(COUNTS, 0)
     counts["dropped"] = sorted_out.dropped
     sealer = Sealer(session, keyring, user_id)
@@ -682,6 +762,25 @@ async def _apply(
         )
         if outcome.action != "rejected":
             counts["facts"] += 1
+    for episode in sorted_out.episodes:
+        episode_id = uuid7()
+        registry_version, prompt = current_writer()
+        kept = EpisodeContent(
+            quote=episode.quote, people=list(episode.people), places=list(episode.places),
+            feeling=episode.feeling, sensitivity=episode.sensitivity,
+        )  # fmt: skip
+        session.add(
+            Episode(
+                id=episode_id,
+                user_id=user_id,
+                source_event_id=event_id,
+                day=episode.day or said_on,
+                content=await sealer.seal("episodes", episode_id, kept),
+                registry_version=registry_version,
+                prompt=prompt,
+            )
+        )
+        counts["episodes"] += 1
     await session.flush()
     return counts, sorted_out.goals
 

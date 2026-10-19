@@ -17,6 +17,8 @@ type Why = Schemas['Why']
 type Audit = Schemas['AuditOut']
 type PageOut = Schemas['PageOut']
 type Seen = Schemas['CoverageLine']
+type Episode = Schemas['EpisodeView']
+type EpisodeChange = Schemas['EpisodeChange']
 
 // How loud each state of the coverage map is.
 const TONE: Record<Seen['state'], 'success' | 'accent' | 'neutral'> = {
@@ -26,11 +28,142 @@ const TONE: Record<Seen['state'], 'success' | 'accent' | 'neutral'> = {
   not_seen: 'neutral',
 }
 
+// An episode's date has no time or zone; format that calendar day in the viewer's zone.
+const episodeDay = (day: string) => dayLabel(`${day}T12:00:00`)
+const localToday = () => {
+  const today = new Date()
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+}
+
+function EpisodeRow({
+  episode,
+  onCorrect,
+  onDelete,
+}: {
+  episode: Episode
+  onCorrect: (change: EpisodeChange) => Promise<boolean>
+  onDelete: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [day, setDay] = useState(episode.day)
+  const [people, setPeople] = useState(episode.people.join('\n'))
+  const [places, setPlaces] = useState(episode.places.join('\n'))
+  const [feeling, setFeeling] = useState(episode.feeling ?? '')
+  const quote = episode.quote.trim().replace(/\s+/g, ' ')
+  const quoteStart = quote.match(/^.{1,30}(?= |$)/)?.[0] ?? quote.split(' ')[0]
+  const label = `the day of ${episodeDay(episode.day)}: ${quoteStart}`
+  const names = (value: string) =>
+    value
+      .split('\n')
+      .map((name) => name.trim())
+      .filter(Boolean)
+  const startEditing = () => {
+    setDay(episode.day)
+    setPeople(episode.people.join('\n'))
+    setPlaces(episode.places.join('\n'))
+    setFeeling(episode.feeling ?? '')
+    setEditing(true)
+  }
+
+  return (
+    <li className="ps-fact">
+      <div className="ps-fact-text">
+        <strong>{episodeDay(episode.day)}</strong>
+        {episode.sensitivity === 'high' ? <Badge tone="warning">sensitive</Badge> : null}
+        <blockquote className="app-quote">
+          <p>{episode.quote}</p>
+        </blockquote>
+        {editing ? (
+          <>
+            <label className="app-field">
+              <span className="app-label">Day</span>
+              <input
+                className="ps-input"
+                type="date"
+                max={localToday()}
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+              />
+            </label>
+            <label className="app-field">
+              <span className="app-label">People, one per line</span>
+              <textarea
+                className="ps-input"
+                value={people}
+                onChange={(e) => setPeople(e.target.value)}
+              />
+            </label>
+            <label className="app-field">
+              <span className="app-label">Places, one per line</span>
+              <textarea
+                className="ps-input"
+                value={places}
+                onChange={(e) => setPlaces(e.target.value)}
+              />
+            </label>
+            <label className="app-field">
+              <span className="app-label">Feeling</span>
+              <input
+                className="ps-input"
+                value={feeling}
+                maxLength={500}
+                onChange={(e) => setFeeling(e.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            {episode.people.length ? (
+              <p className="ps-muted ps-small">People: {episode.people.join(', ')}</p>
+            ) : null}
+            {episode.places.length ? (
+              <p className="ps-muted ps-small">Places: {episode.places.join(', ')}</p>
+            ) : null}
+            {episode.feeling ? (
+              <p className="ps-muted ps-small">Feeling: {episode.feeling}</p>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="ps-item-actions">
+        {editing ? (
+          <>
+            <Button
+              onClick={async () => {
+                if (
+                  await onCorrect({ day, people: names(people), places: names(places), feeling })
+                ) {
+                  setEditing(false)
+                }
+              }}
+            >
+              Save
+            </Button>
+            <Button variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" aria-label={`Correct ${label}`} onClick={startEditing}>
+              Correct
+            </Button>
+            <Button variant="danger" aria-label={`Delete ${label}`} onClick={onDelete}>
+              Delete
+            </Button>
+          </>
+        )}
+      </div>
+    </li>
+  )
+}
+
 export function Memory() {
   const [known, setKnown] = useState<Knowledge | null>(null)
   const [audit, setAudit] = useState<Audit[]>([])
   const [pages, setPages] = useState<PageOut[]>([])
   const [seen, setSeen] = useState<Seen[]>([])
+  const [episodes, setEpisodes] = useState<Episode[]>([])
   const [why, setWhy] = useState<Why | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -38,16 +171,18 @@ export function Memory() {
 
   const load = useCallback(async () => {
     try {
-      const [memory, did, compiled, map] = await Promise.all([
+      const [memory, did, compiled, map, days] = await Promise.all([
         must(api.GET('/v1/memory')),
         must(api.GET('/v1/audit')),
         must(api.GET('/v1/memory/pages')),
         must(api.GET('/v1/memory/coverage')),
+        must(api.GET('/v1/memory/episodes', { params: { query: { limit: 500 } } })),
       ])
       setSeen(map)
       setKnown(memory)
       setAudit(did)
       setPages(compiled)
+      setEpisodes([...days].sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id)))
     } catch (e) {
       setError(errorText(e))
     }
@@ -63,8 +198,10 @@ export function Memory() {
       await work()
       setNotice(done)
       await load()
+      return true
     } catch (e) {
       setError(errorText(e))
+      return false
     }
   }
 
@@ -244,11 +381,46 @@ export function Memory() {
           ) : null}
         </Card>
       ))}
-      {known && !known.groups.length && !known.to_confirm.length ? (
+      {known && !known.groups.length && !known.to_confirm.length && !episodes.length ? (
         <p className="ps-muted">Sakha doesn't know anything about you yet.</p>
       ) : null}
       {known === null ? null : (
         <>
+          <Card title="Days you told Sakha about" label="Days you told Sakha about">
+            {episodes.length ? (
+              <ul className="ps-list">
+                {episodes.map((episode) => {
+                  const params = { path: { episode_id: episode.id } }
+                  return (
+                    <EpisodeRow
+                      key={episode.id}
+                      episode={episode}
+                      onCorrect={(change) =>
+                        run(
+                          () =>
+                            must(
+                              api.PATCH('/v1/memory/episodes/{episode_id}', {
+                                params,
+                                body: change,
+                              }),
+                            ),
+                          'Corrected.',
+                        )
+                      }
+                      onDelete={() =>
+                        void run(
+                          () => must(api.DELETE('/v1/memory/episodes/{episode_id}', { params })),
+                          'Deleted. Sakha no longer keeps that day.',
+                        )
+                      }
+                    />
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="ps-muted">No days kept yet.</p>
+            )}
+          </Card>
           <Card title="What Sakha did" label="What Sakha did">
             {audit.length ? (
               <ul className="ps-list">
