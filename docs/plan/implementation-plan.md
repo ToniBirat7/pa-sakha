@@ -481,7 +481,7 @@ Maya, the third persona, a freelance designer with clients abroad (2026-10-01, [
 |---|---|---|---|
 | A promise is shown without who owes whom | "Pay for the logo" led her plan for three days, when the client owed her the money; "who owes me" was answered as her own debt | Chat, the plan prompt and `list_items` say "owed to the user" or "promise the user made"; the plan shows "Owed to you: ..." | Built, not yet run live |
 | Her own words about a pasted email were dropped with it | "Deal with it tomorrow" made no task, so "what should I do about the Brightleaf email?" had nothing to answer from | Extraction prompt: what the user says about a pasted message is theirs and is quoted from outside the quotation marks | Built; the task survives 4 of 5 runs (was 1 of 3), the planted address is still dropped by code every time |
-| A job with a deadline was not stored | "When is Aarohi's brochure due now?" unanswerable | None yet: the same two dumps sort correctly on their own, so it was either a fallback model or the open items in the prompt; the sim does not yet say which model sorted a dump | Open |
+| A job with a deadline was not stored | "When is Aarohi's brochure due now?" unanswerable | None yet: the same two dumps sort correctly on their own, so it was either a fallback model or the open items in the prompt; since 2026-10-19 a run records which endpoint sorted each dump, its place in the chain and its attempts (d57fd80) | Open: read at the next run |
 | A personal dump is held for good when the only route that keeps nothing is out of quota | The panic-attack dump was never sorted | The billed route (A-30) behind it | Founder: the key |
 
 ### What is missing or weak (audit, 2026-09-30)
