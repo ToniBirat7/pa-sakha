@@ -29,6 +29,7 @@ from workos import WorkOSError
 from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.alerting import Alerts
+from pa_sakha_core.blob_sweep import sweep as sweep_blobs
 from pa_sakha_core.chat import answer_held, cut_off, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
@@ -85,6 +86,7 @@ NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
 PURGE_EVERY = "0 15 3 * * *"  # daily, 03:15 UTC
 CALENDAR_EVERY = "20 */30 * * * *"  # every 30 minutes
 LEDGER_EVERY = "0 45 3 * * *"  # daily, 03:45 UTC
+BLOBS_EVERY = "0 15 4 * * *"  # daily, 04:15 UTC
 WATCH_EVERY = "0 5 * * * *"  # hourly, five past
 UNANSWERED_EVERY = "10 */5 * * * *"  # every 5 minutes
 PICTURES_EVERY = "0 25 * * * *"  # hourly, twenty-five past
@@ -557,6 +559,25 @@ async def purge_attempts() -> int:
     return len(gone.all())
 
 
+@DBOS.step()
+async def remove_orphaned_blobs() -> tuple[int, int, int]:
+    deps = _get()
+    if deps.blobs is None:
+        return 0, 0, 0
+    try:
+        counts = await sweep_blobs(deps.sessions, deps.blobs, apply=True)
+    except Exception as exc:
+        raise StepError(type(exc).__name__) from None
+    return counts.scanned, counts.orphaned, counts.deleted
+
+
+@DBOS.workflow()
+async def blob_sweep(scheduled_at: datetime, context: object) -> None:
+    """Daily: remove uploaded files that no attachment row names after the grace period."""
+    del scheduled_at, context
+    await remove_orphaned_blobs()
+
+
 # A finished workflow's record keeps its id and inputs in schema `dbos`: ids only, but ids
 # that name a user, and they stayed for ever, also after the account was deleted (report 19
 # row 15). Thirty days is the horizon backups already set for a deletion to be complete
@@ -885,6 +906,11 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
                 "schedule_name": "ledger-retention",
                 "workflow_fn": ledger_retention,
                 "schedule": LEDGER_EVERY,
+            },
+            {
+                "schedule_name": "blob-sweep",
+                "workflow_fn": blob_sweep,
+                "schedule": BLOBS_EVERY,
             },
             {
                 "schedule_name": "unanswered-turns",
