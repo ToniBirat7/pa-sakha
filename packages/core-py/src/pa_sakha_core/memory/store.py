@@ -5,13 +5,14 @@ reinforces a matching fact, supersedes an older value, or is flagged as a confli
 own `forget` deletes the fact and its versions. All calls take a session from `user_session`.
 """
 
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
@@ -76,6 +77,8 @@ class Sealer:
         self._session, self._keyring, self.user_id = session, keyring, user_id
         self._keys: dict[int, bytes] = {}
         self._current: int | None = None
+        # Private text is kept only for this Sealer, never in a process-wide cache.
+        self._sensitivity_cache: dict[str, bool] = {}
 
     async def seal(self, table: str, row_id: UUID, model: BaseModel) -> bytes:
         if self._current is None:
@@ -87,11 +90,31 @@ class Sealer:
         )
 
     async def open[M: BaseModel](self, model: type[M], table: str, row_id: UUID, blob: bytes) -> M:
+        return model.model_validate_json(
+            await self._open_raw(table, row_id, blob),
+            context={"sensitivity_cache": self._sensitivity_cache},
+        )
+
+    async def open_matching_fact(
+        self, row_id: UUID, blob: bytes, predicate: str
+    ) -> FactContent | None:
+        """Validate only facts in the requested slot after opening their sealed content."""
+        raw = await self._open_raw("facts", row_id, blob)
+        data: object = json.loads(raw)
+        if isinstance(data, dict):
+            field = cast(dict[str, object], data).get("predicate")
+            if isinstance(field, str) and normalize(field) != predicate:
+                return None
+        return FactContent.model_validate_json(
+            raw, context={"sensitivity_cache": self._sensitivity_cache}
+        )
+
+    async def _open_raw(self, table: str, row_id: UUID, blob: bytes) -> bytes:
         version = key_version_of(blob)
         if version not in self._keys:
             self._keys[version] = await self._keyring.get(self._session, self.user_id, version)
         aad = field_aad(self.user_id, table, "content", row_id)
-        return model.model_validate_json(open_sealed(self._keys[version], blob, aad=aad))
+        return open_sealed(self._keys[version], blob, aad=aad)
 
 
 async def load_entities(
@@ -110,18 +133,30 @@ async def load_facts(
     statuses: tuple[FactStatus, ...] = LIVE,
     *,
     about: object = ANYONE,
+    predicate: str | None = None,
 ) -> list[StoredFact]:
     """The person's facts in these statuses, opened. `about` narrows them in the database to
     one subject: an entity's id, or None for the person themselves. The subject is a plain
     column, so a write about one person does not have to open what is known about everyone
-    else (report 29, G5)."""
+    else (report 29, G5). `predicate` skips full validation of facts outside that slot,
+    after each sealed blob has been authenticated and opened."""
     query = select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
     if about is not ANYONE:
         query = query.where(
             Fact.subject_entity_id.is_(None) if about is None else Fact.subject_entity_id == about
         )
     rows = await session.scalars(query)
-    return [StoredFact(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
+    if predicate is None:
+        return [
+            StoredFact(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows
+        ]
+    wanted = normalize(predicate)
+    matched: list[StoredFact] = []
+    for fact in rows:
+        content = await sealer.open_matching_fact(fact.id, fact.content, wanted)
+        if content is not None:
+            matched.append(StoredFact(fact, content))
+    return matched
 
 
 def _names(content: EntityContent) -> set[str]:
@@ -258,11 +293,7 @@ async def remember(
     object_id = (
         await resolve_entity(sealer, session, c.object, candidate.object_type) if c.object else None
     )
-    same_slot = [
-        f
-        for f in await load_facts(sealer, session, about=subject_id)
-        if normalize(f.content.predicate) == normalize(c.predicate)
-    ]
+    same_slot = await load_facts(sealer, session, about=subject_id, predicate=c.predicate)
     for existing in same_slot:
         if normalize(existing.content.value) == normalize(c.value):
             return await _reinforce(sealer, session, existing, candidate, actor, now)

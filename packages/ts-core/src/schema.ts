@@ -788,6 +788,23 @@ export interface paths {
         patch: operations["correct_my_day_v1_memory_episodes__episode_id__patch"];
         trace?: never;
     };
+    "/v1/memory/facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Facts In Domain */
+        get: operations["facts_in_domain_v1_memory_facts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memory/facts/{fact_id}": {
         parameters: {
             query?: never;
@@ -1322,6 +1339,8 @@ export interface components {
             domain: string;
             /** Facts */
             facts: components["schemas"]["FactView"][];
+            /** Total */
+            total: number;
         };
         /** DumpIn */
         DumpIn: {
@@ -3464,7 +3483,9 @@ export interface operations {
     };
     what_sakha_knows_v1_memory_get: {
         parameters: {
-            query?: never;
+            query?: {
+                per_domain?: number;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -3622,6 +3643,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    facts_in_domain_v1_memory_facts_get: {
+        parameters: {
+            query: {
+                domain: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

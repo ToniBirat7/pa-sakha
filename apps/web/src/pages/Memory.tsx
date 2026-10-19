@@ -167,6 +167,7 @@ export function Memory() {
   const [why, setWhy] = useState<Why | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -201,6 +202,37 @@ export function Memory() {
     } catch (e) {
       setError(errorText(e))
       return false
+    }
+  }
+
+  const showAll = async (domain: string, offset: number, total: number) => {
+    setError('')
+    setLoadingDomain(domain)
+    try {
+      const rest: Fact[] = []
+      while (offset + rest.length < total) {
+        const batch = await must(
+          api.GET('/v1/memory/facts', {
+            params: { query: { domain, offset: offset + rest.length, limit: 500 } },
+          }),
+        )
+        if (!batch.length) break
+        rest.push(...batch)
+      }
+      setKnown((current) =>
+        current && current === known
+          ? {
+              ...current,
+              groups: current.groups.map((group) =>
+                group.domain === domain ? { ...group, facts: [...group.facts, ...rest] } : group,
+              ),
+            }
+          : current,
+      )
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLoadingDomain(null)
     }
   }
 
@@ -338,6 +370,15 @@ export function Memory() {
           label={domainTitle(group.domain)}
         >
           <ul className="ps-list">{group.facts.map(row)}</ul>
+          {group.total > group.facts.length ? (
+            <Button
+              variant="secondary"
+              disabled={loadingDomain !== null}
+              onClick={() => void showAll(group.domain, group.facts.length, group.total)}
+            >
+              {loadingDomain === group.domain ? 'Loading' : `Show all ${group.total}`}
+            </Button>
+          ) : null}
         </Card>
       ))}
       {known && !known.groups.length && !known.to_confirm.length && !episodes.length ? (

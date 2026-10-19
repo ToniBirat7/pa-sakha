@@ -115,7 +115,9 @@ async def _change(sealer: Sealer, v: FactVersion) -> Change:
     )
 
 
-def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
+def _view(
+    fact: Fact, content: FactContent, names: dict[UUID, str], replaces: str | None = None
+) -> FactView:
     subject = "you" if content.subject == SELF else content.subject
     if fact.subject_entity_id is not None:
         subject = names.get(fact.subject_entity_id, subject)
@@ -139,6 +141,7 @@ def _view(fact: Fact, content: FactContent, names: dict[UUID, str]) -> FactView:
         valid_to=fact.valid_to,
         recorded_at=fact.recorded_at,
         sources=list(fact.evidence_event_ids),
+        replaces=replaces,
     )
 
 
@@ -159,11 +162,12 @@ async def knowledge(
     )
     names = await _names(sealer, session, rows)
     opened = [(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
-    held = await _held(sealer, session, [(f, c) for f, c in opened if f.status == "conflict"])
+    held = await _held(sealer, session, opened, active_loaded="active" in statuses)
+    # Only the conflict names what it would replace: the active fact it disputes shares the key.
     views = [
-        _view(f, c, names).model_copy(
-            update={"replaces": held.get((f.subject_entity_id, normalize(c.predicate)))}
-        )
+        _view(f, c, names, held.get((f.subject_entity_id, normalize(c.predicate))))
+        if f.status == "conflict"
+        else _view(f, c, names)
         for f, c in opened
     ]
     views.sort(key=lambda v: v.recorded_at, reverse=True)
@@ -172,25 +176,39 @@ async def knowledge(
 
 
 async def _held(
-    sealer: Sealer, session: AsyncSession, conflicts: list[tuple[Fact, FactContent]]
+    sealer: Sealer,
+    session: AsyncSession,
+    opened: list[tuple[Fact, FactContent]],
+    *,
+    active_loaded: bool,
 ) -> dict[tuple[UUID | None, str], str]:
-    """The active values that facts in conflict stand against, by subject and predicate;
-    only those subjects' active facts are opened."""
+    """The active values that facts in conflict stand against, by subject and predicate.
+    Reuse active facts already opened for the full list; query them for a conflict-only list."""
+    conflicts = [(f, c) for f, c in opened if f.status == "conflict"]
     if not conflicts:
         return {}
     subjects = {f.subject_entity_id for f, _ in conflicts}
     wanted = {(f.subject_entity_id, normalize(c.predicate)) for f, c in conflicts}
     named = [s for s in subjects if s is not None]
-    query = select(Fact).where(
-        Fact.user_id == sealer.user_id,
-        Fact.status == "active",
-        or_(Fact.subject_entity_id.in_(named), Fact.subject_entity_id.is_(None))
-        if None in subjects
-        else Fact.subject_entity_id.in_(named),
-    )
+    if active_loaded:
+        candidates = sorted(
+            ((f, c) for f, c in opened if f.status == "active" and f.subject_entity_id in subjects),
+            key=lambda pair: (pair[0].recorded_at, pair[0].id),
+        )
+    else:
+        query = select(Fact).where(
+            Fact.user_id == sealer.user_id,
+            Fact.status == "active",
+            or_(Fact.subject_entity_id.in_(named), Fact.subject_entity_id.is_(None))
+            if None in subjects
+            else Fact.subject_entity_id.in_(named),
+        )
+        candidates = [
+            (f, await sealer.open(FactContent, "facts", f.id, f.content))
+            for f in await session.scalars(query.order_by(Fact.recorded_at, Fact.id))
+        ]
     held: dict[tuple[UUID | None, str], str] = {}
-    for fact in await session.scalars(query.order_by(Fact.recorded_at, Fact.id)):
-        content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    for fact, content in candidates:
         key = (fact.subject_entity_id, normalize(content.predicate))
         if key in wanted:
             held[key] = content.value  # the newest active value wins
