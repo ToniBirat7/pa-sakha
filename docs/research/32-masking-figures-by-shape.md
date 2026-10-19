@@ -259,3 +259,20 @@ B still misses the existing hostel bill case because the inherited `at` guard re
 Those failures and the added 4.886 ms on the 4,000-character sample need attention before making B the production default.
 With B as default, the unscaled three-or-more-digit cue path in `_context_money` is redundant, as are the unscaled three-or-more-digit matches of `_MONEY_CONTEXT`, `_MONEY_FOR` and `_MONEY_PAID`.
 The whole patterns still have work for one- and two-digit or scaled amounts, and `_MONEY_SAID` still serves word amounts and year context.
+
+## Final default, 2026-10-19
+
+The writer's independent check found 18/18 amounts masked and 15/16 ordinary messages left alone with B, versus 13/18 amounts with A.
+After the exceptions were fixed, `Vault.mask` held all 118 CASES money rows, 24 REVIEW_MONEY rows, 30 HELDOUT_MONEY rows and 60 new money rows.
+It left all 187 NEVER rows, 23 REVIEW_ORDINARY rows, 30 HELDOUT_ORDINARY rows and 59 of 60 new ordinary rows without a money handle.
+The remaining ordinary over-mask is the login PIN, which is held as money because the vault has no PIN or general secret kind.
+The four year references, the Japan trip number and the score denominator are no longer held as money, while the hostel mess bill amount is held.
+The prior clinic invoice expected failure became a passing mask, with no other corpus expectation weakened.
+The final timing used the same samples as above, with A at merge commit `d07aaed` and B in one process on this machine, each measured as the median of 100 fresh vaults.
+
+| Design | 4,000 characters | 22,000 characters |
+|---|---:|---:|
+| A | 11.156 ms | 89.623 ms |
+| B default | 11.963 ms | 73.214 ms |
+
+B is 7.2 percent slower at 4,000 characters and 18.3 percent faster on the dense 22,000-character sample.

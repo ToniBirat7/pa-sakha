@@ -231,7 +231,7 @@ _INVERSE_LABEL_BEFORE = re.compile(
     r"नम्बर|नंबर|कोठा|बस|उडान|पृष्ठ|कमरा|संख्या)\s*[:#-]?\s*$"
 )
 _INVERSE_UNIT_AFTER = re.compile(
-    r"(?i)^\s*(?:g|grams?|ml|millilit(?:er|re)s?|lit(?:er|re)s?|"
+    r"(?i)\s*(?:g|grams?|ml|millilit(?:er|re)s?|lit(?:er|re)s?|"
     r"tsp|tbsp|cm|mm|miles?|met(?:er|re)s?|kilomet(?:er|re)s?|"
     r"°?c(?:elsius)?|°?f(?:ahrenheit)?|पाइला|कदम|किलोमिटर|ग्राम|मिलिलिटर|"
     r"लीटर|लिटर|चम्चा|मीटर)(?![\w\d\u0900-\u097f])"
@@ -240,6 +240,8 @@ _VERSION_FIGURE = re.compile(
     rf"(?i)(?<![\w\d])(?:v{_NUM}+(?:\.{_NUM}+)+|{_NUM}+(?:\.{_NUM}+){{2,}})"
     rf"(?![\w\d])"
 )
+_MARKS_BEFORE = re.compile(r"(?i)\bout\s+of\s+$")
+_TRIP_AFTER = re.compile(r"(?i)\s+trip\b")
 # An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
 # beside a currency word. "cha" and "छ" are left out: they are also "is".
 _NUMBER_WORD = (
@@ -344,18 +346,19 @@ def _context_money(text: str, known_starts: set[int]) -> Iterator[tuple[int, int
         if start in known_starts:
             continue
         value = match.group("amount")
+        digits = len(re.sub(r"\D", "", _ascii_digits(value)))
+        if digits >= 3 and value[-1].isdigit():
+            continue
         following = text[end:]
         if (_year_not_amount(value) and not _COST_BEFORE.search(text[:start])) or _NOT_MONEY.match(
             following
         ):
             continue
-        digits = len(re.sub(r"\D", "", _ascii_digits(value)))
         before = text[max(0, start - 100) : start]
         if _count_before(before) or (digits <= 2 and _MONTH_BEFORE.search(before)):
             continue
         if (digits >= 2 or not value[-1].isdigit()) and (
-            _money_cue_before(before, 2 if digits < 3 else 8)
-            or _MONEY_ACTION_AFTER.match(following)
+            _money_cue_before(before, 2) or _MONEY_ACTION_AFTER.match(following)
         ):
             yield start, end, value
 
@@ -395,13 +398,6 @@ class Vault:
         self._entries: dict[str, tuple[Kind, str]] = {}
 
     def mask(self, text: str) -> str:
-        return self._mask(text, inverse_bare=False)
-
-    def mask_inverse(self, text: str) -> str:
-        """Study variant: treat bare figures of at least three digits as money."""
-        return self._mask(text, inverse_bare=True)
-
-    def _mask(self, text: str, *, inverse_bare: bool) -> str:
         candidates: list[tuple[int, int, Kind, str]] = []
         own = {self._written(handle) for handle in self._entries}
         literals = [m for m in _HANDLE.finditer(text) if m.group() not in own]
@@ -411,9 +407,7 @@ class Vault:
         uuid_spans = [match.span() for match in _UUID.finditer(text)]
         date_spans = [match.span() for match in _DATE_FIGURE.finditer(text)]
         date_starts = [start for start, _ in date_spans]
-        version_spans = (
-            [match.span() for match in _VERSION_FIGURE.finditer(text)] if inverse_bare else []
-        )
+        version_spans = [match.span() for match in _VERSION_FIGURE.finditer(text)]
         phone_spans = [match.span() for match in _PHONE.finditer(text)]
         phone_card_spans = list(phone_spans)
 
@@ -437,7 +431,10 @@ class Vault:
                 or _CLOCK_BEFORE.search(before) is not None
                 or _CODE_BEFORE.search(before) is not None
                 or _CODE_AFTER.match(following) is not None
-                or _count_before(before)
+                or (
+                    _count_before(before)
+                    and not (before.casefold().endswith(" at ") and _money_cue_before(before, 8))
+                )
                 or _NOT_MONEY.match(following) is not None
                 or (end - start <= 2 and _MONTH_AFTER.match(following) is not None)
                 or (
@@ -544,9 +541,8 @@ class Vault:
         for match in _MONEY_CONTEXT.finditer(text):
             value = match.group("amount")
             following = text[match.end("amount") :]
-            digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
             scaled = not value[-1].isdigit()  # "5 lakh", "85k"
-            enough = digit_count >= 3 or scaled
+            enough = scaled
             if (
                 not not_money(*match.span("amount"))
                 and (
@@ -563,16 +559,15 @@ class Vault:
                 not not_money(*match.span("amount"))
                 and not _year_not_amount(value)
                 and not _NOT_MONEY.match(text[match.end("amount") :])
-                and (len(re.sub(r"\D", "", _ascii_digits(value))) >= 3 or not value[-1].isdigit())
+                and not value[-1].isdigit()
             ):
                 add("money", *match.span("amount"), value)
         for match in _MONEY_PAID.finditer(text):
             value = match.group("amount")
-            digit_count = len(re.sub(r"\D", "", _ascii_digits(value)))
             if (
                 not not_money(*match.span("amount"))
                 and not _year_not_amount(value)
-                and (digit_count >= 3 or not value[-1].isdigit())
+                and not value[-1].isdigit()
             ):
                 add("money", *match.span("amount"), value)
         money_starts = {start for start, _, kind, _ in candidates if kind == "money"}
@@ -644,25 +639,28 @@ class Vault:
                 if not not_money(start, finish):
                     add("money", start, finish, value)
 
-        if inverse_bare and "money" in self._kinds:
+        if "money" in self._kinds:
+            known_money_starts = {start for start, _, kind, _ in candidates if kind == "money"}
             for match in _MONEY_NUMBER.finditer(text):
                 start, finish = match.span("amount")
                 value = match.group("amount")
-                digits = re.sub(r"\D", "", _ascii_digits(value))
+                if start in known_money_starts:
+                    continue
+                digits = value if value.isdecimal() else re.sub(r"\D", "", _ascii_digits(value))
                 if len(digits) < 3 or not_money(start, finish):
                     continue
                 before = text[max(0, start - 100) : start]
-                following = text[finish:]
+                if _year_not_amount(value) and not _COST_BEFORE.search(before):
+                    continue
+                near = before[-32:]
                 if (
-                    _INVERSE_LABEL_BEFORE.search(before)
-                    or _INVERSE_UNIT_AFTER.match(following)
+                    _INVERSE_LABEL_BEFORE.search(near)
+                    or _INVERSE_UNIT_AFTER.match(text, finish)
+                    or _MARKS_BEFORE.search(near)
+                    or (len(digits) >= 9 and _TRIP_AFTER.match(text, finish))
                     or any(start < end and finish > begin for begin, end in version_spans)
                     or any(start < end and finish > begin for begin, end in phone_card_spans)
                     or any(start < end and finish > begin for begin, end in uuid_spans)
-                ):
-                    continue
-                if _is_year(value) and not (
-                    _money_cue_before(before, 8) or _MONEY_CUE.match(following.lstrip())
                 ):
                     continue
                 add("money", start, finish, value)
@@ -707,6 +705,8 @@ def _ascii_digits(value: str) -> str:
 
 
 def _is_year(value: str) -> bool:
+    if len(value) != 4 or not value.isdecimal():
+        return False
     digits = re.sub(r"\D", "", _ascii_digits(value))
     return len(digits) == 4 and 1900 <= int(digits) <= 2100
 

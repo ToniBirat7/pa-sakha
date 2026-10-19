@@ -580,19 +580,11 @@ def test_review_ordinary_is_unchanged(text: str) -> None:
     assert Vault().mask(text) == text
 
 
-# Frozen before the rule changes. Two misses remain visible as strict expected failures.
+# Frozen before the rule changes.
 HELDOUT_MONEY = [
-    pytest.param(
-        "The clinic invoice total for yesterday is 4,860.",
-        "4,860",
-        marks=pytest.mark.xfail(reason="held-out miss", strict=True),
-    ),
+    ("The clinic invoice total for yesterday is 4,860.", "4,860"),
     ("Our flat lease charge of 19,300 is overdue.", "19,300"),
-    pytest.param(
-        "The hostel mess bill came in at 2780.",
-        "2780",
-        marks=pytest.mark.xfail(reason="held-out miss", strict=True),
-    ),
+    ("The hostel mess bill came in at 2780.", "2780"),
     ("Please settle the ferry fare of 145 before Friday.", "145"),
     ("The contractor's wages were 36,450 after deductions.", "36,450"),
     ("The bank interest for June reached 1840.", "1840"),
@@ -674,11 +666,29 @@ def test_transfer_target_is_classified_by_noun_after_article() -> None:
     assert Vault().mask("Send 15 to the spreadsheet.") == "Send 15 to the spreadsheet."
 
 
-def test_inverse_bare_study_path_keeps_default_and_clear_non_money_shapes() -> None:
+def test_bare_money_default_keeps_clear_non_money_shapes() -> None:
     text = "Envelope held 3456; bus 3456; add 345 g; in 2026."
-    assert Vault().mask(text) == text
     vault = Vault()
-    masked = vault.mask_inverse(text)
+    masked = vault.mask(text)
     assert masked == "Envelope held [m1 money]; bus 3456; add 345 g; in 2026."
     assert vault.unmask(masked) == text
-    assert vault.mask_inverse(masked) == masked
+    assert vault.mask(masked) == masked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I scored 78 out of 100 in the bill drafting test.",
+        "She scored 85/100 on the rent quiz.",
+        "Japan 123456789 trip",
+    ],
+)
+def test_bare_money_shape_exceptions_are_ordinary(text: str) -> None:
+    assert Vault().mask(text) == text
+
+
+def test_login_pin_is_held_as_money_until_a_secret_kind_exists() -> None:
+    text = "The login PIN is 4821."
+    vault = Vault()
+    assert vault.mask(text) == "The login PIN is [m1 money]."
+    assert vault.unmask(vault.mask(text)) == text
