@@ -332,6 +332,8 @@ A baseline written on the free registry is a baseline for those models; write a 
 NVIDIA's API catalog is a provider for these synthetic runs only (A-49, [report 27](../docs/research/27-nvidia-api-catalog.md)): one key in `PA_SAKHA_NVIDIA_API_KEYS`, about 40 requests a minute for the whole account, endpoints named `nvidia_*` that sit in no chain.
 To run a suite on one of them, copy `models.free.toml` outside the repository, put the endpoint first in the chains, and point `PA_SAKHA_MODEL_REGISTRY` at the copy; never `--write-baseline` or `--promote` such a run, since it measures a model the app does not serve.
 `python -m pa_sakha_core.llm.smoke --provider nvidia` says which of its models answer this hour; on 2026-10-02 only `nvidia_nemotron_super` carried the trajectories suite.
+When a change to a helper every case shares changes every case's hash, the gate has no unchanged case to compare on; `python -m pa_sakha_evals.by_case RUN CONTROL [--skip listen-]` reads two runs on the case ids both answered instead, leaving out cases that got no model answer in either, and lists the cases that changed with why they failed.
+It is a reading for the writer to weigh, never a bar: the control is usually another trial of the same day, run on the same keys.
 The deterministic suites (crisis, agent safety, the memory write gate, the gate's own statistics) run in pytest as part of `tools/check.sh`.
 The statistics live in `pa_sakha_evals.stats` for the suites Phase B adds.
 
