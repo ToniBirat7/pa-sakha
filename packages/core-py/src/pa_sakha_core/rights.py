@@ -14,7 +14,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, literal, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pa_sakha_core.db import undone
@@ -341,13 +341,18 @@ async def _episode_view(sealer: Sealer, row: Episode) -> EpisodeView:
 async def episodes(
     session: AsyncSession, keyring: Keyring, user_id: UUID,
     since: date | None = None, until: date | None = None, limit: int | None = None,
+    before: tuple[date, UUID] | None = None,
 ) -> list[EpisodeView]:  # fmt: skip
-    """What was kept from the person's days, the newest day first."""
+    """What was kept from the person's days, the newest day first. `before` is the day and
+    id of the last episode of a previous page: a day can hold several episodes, so the page
+    after it starts at the next one in this order, never skipping or repeating one."""
     query = select(Episode).where(Episode.user_id == user_id)
     if since is not None:
         query = query.where(Episode.day >= since)
     if until is not None:
         query = query.where(Episode.day <= until)
+    if before is not None:
+        query = query.where(tuple_(Episode.day, Episode.id) < tuple_(*map(literal, before)))
     rows = await session.scalars(query.order_by(Episode.day.desc(), Episode.id.desc()).limit(limit))
     sealer = Sealer(session, keyring, user_id)
     return [await _episode_view(sealer, row) for row in rows]

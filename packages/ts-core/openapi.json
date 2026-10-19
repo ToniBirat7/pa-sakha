@@ -4784,7 +4784,7 @@
     },
     "/v1/memory/episodes": {
       "get": {
-        "description": "What happened and what the person said they felt, the newest day first.",
+        "description": "What happened and what the person said they felt, the newest day first. The next\npage starts after the day and id of the last episode of the one before.",
         "operationId": "what_was_kept_from_my_days_v1_memory_episodes_get",
         "parameters": [
           {
@@ -4834,6 +4834,40 @@
             }
           },
           {
+            "in": "query",
+            "name": "before_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -4866,14 +4900,7 @@
             "description": "Successful Response"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "`before_day` given without `before_id`, or the reverse"
           }
         },
         "summary": "What Was Kept From My Days",

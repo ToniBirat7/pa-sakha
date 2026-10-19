@@ -8,7 +8,7 @@ import {
   sourceLine,
 } from '@pa-sakha/ts-core'
 import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 
 type Fact = Schemas['FactView']
@@ -26,6 +26,26 @@ const TONE: Record<Seen['state'], 'success' | 'accent' | 'neutral'> = {
   snapshot: 'accent',
   told: 'accent',
   not_seen: 'neutral',
+}
+
+// Days are read a page at a time, newest first; a reload reads as many as were shown.
+const DAYS_PAGE = 100
+const DAYS_MOST = 500 // the most the API gives in one page
+
+async function daysAfter(last: Episode | undefined, limit: number): Promise<Episode[]> {
+  const before = last ? { before_day: last.day, before_id: last.id } : {}
+  return must(api.GET('/v1/memory/episodes', { params: { query: { limit, ...before } } }))
+}
+
+async function daysUpTo(count: number): Promise<{ days: Episode[]; more: boolean }> {
+  const days: Episode[] = []
+  while (days.length < count) {
+    const limit = Math.min(DAYS_MOST, count - days.length)
+    const page = await daysAfter(days.at(-1), limit)
+    days.push(...page)
+    if (page.length < limit) return { days, more: false }
+  }
+  return { days, more: true }
 }
 
 // An episode's date has no time or zone; format that calendar day in the viewer's zone.
@@ -168,6 +188,9 @@ export function Memory() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
+  const [moreDays, setMoreDays] = useState(false)
+  const [loadingDays, setLoadingDays] = useState(false)
+  const daysShown = useRef(DAYS_PAGE)
 
   const load = useCallback(async () => {
     try {
@@ -176,17 +199,36 @@ export function Memory() {
         must(api.GET('/v1/audit')),
         must(api.GET('/v1/memory/pages')),
         must(api.GET('/v1/memory/coverage')),
-        must(api.GET('/v1/memory/episodes', { params: { query: { limit: 500 } } })),
+        daysUpTo(daysShown.current),
       ])
       setSeen(map)
       setKnown(memory)
       setAudit(did)
       setPages(compiled)
-      setEpisodes([...days].sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id)))
+      setEpisodes(days.days)
+      setMoreDays(days.more)
     } catch (e) {
       setError(errorText(e))
     }
   }, [])
+
+  const showEarlierDays = async () => {
+    setError('')
+    setLoadingDays(true)
+    try {
+      const page = await daysAfter(episodes.at(-1), DAYS_PAGE)
+      daysShown.current = episodes.length + DAYS_PAGE
+      setEpisodes((current) => [
+        ...current,
+        ...page.filter((e) => !current.some((c) => c.id === e.id)),
+      ])
+      setMoreDays(page.length === DAYS_PAGE)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLoadingDays(false)
+    }
+  }
 
   useEffect(() => {
     void load()
@@ -420,6 +462,15 @@ export function Memory() {
             ) : (
               <p className="ps-muted">No days kept yet.</p>
             )}
+            {moreDays ? (
+              <Button
+                variant="secondary"
+                disabled={loadingDays}
+                onClick={() => void showEarlierDays()}
+              >
+                {loadingDays ? 'Loading' : 'Show earlier days'}
+              </Button>
+            ) : null}
           </Card>
           <Card title="What Sakha did" label="What Sakha did">
             {audit.length ? (

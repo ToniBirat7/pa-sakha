@@ -24,6 +24,17 @@ const episode = (id: string, day: string, quote: string): Episode => ({
   source_event_id: `source-${id}`,
 })
 
+type Page = { limit?: number; before_day?: string; before_id?: string }
+
+// What the API does: the newest day first, then the id, after the cursor, up to the limit.
+const page = (all: Episode[], query: Page) => {
+  const sorted = [...all].sort((a, b) => b.day.localeCompare(a.day) || b.id.localeCompare(a.id))
+  const { before_day: day, before_id: id } = query
+  const after =
+    day && id ? sorted.filter((e) => e.day < day || (e.day === day && e.id < id)) : sorted
+  return after.slice(0, query.limit ?? 100)
+}
+
 describe('Memory episodes', () => {
   let container: HTMLDivElement
   let root: Root
@@ -38,14 +49,16 @@ describe('Memory episodes', () => {
     apiMocks.GET.mockReset()
     apiMocks.PATCH.mockReset()
     apiMocks.DELETE.mockReset()
-    apiMocks.GET.mockImplementation(async (path: string) => ({
-      data:
-        path === '/v1/memory'
-          ? { groups: [], to_confirm: [] }
-          : path === '/v1/memory/episodes'
-            ? days
-            : [],
-    }))
+    apiMocks.GET.mockImplementation(
+      async (path: string, options?: { params: { query: Page } }) => ({
+        data:
+          path === '/v1/memory'
+            ? { groups: [], to_confirm: [] }
+            : path === '/v1/memory/episodes'
+              ? page(days, options?.params.query ?? {})
+              : [],
+      }),
+    )
     apiMocks.DELETE.mockImplementation(
       async (_path: string, options: { params: { path: { episode_id: string } } }) => {
         days = days.filter((day) => day.id !== options.params.path.episode_id)
@@ -95,7 +108,7 @@ describe('Memory episodes', () => {
     const section = await render()
 
     expect(apiMocks.GET).toHaveBeenCalledWith('/v1/memory/episodes', {
-      params: { query: { limit: 500 } },
+      params: { query: { limit: 100 } },
     })
     expect([...section.querySelectorAll('blockquote p')].map((line) => line.textContent)).toEqual([
       'I met Sita.',
@@ -106,6 +119,34 @@ describe('Memory episodes', () => {
     expect(section.textContent).toContain('Places: Patan')
     expect(section.textContent).toContain('Feeling: Happy')
     expect(section.textContent).toContain('sensitive')
+  })
+
+  it('shows a hundred days and loads the earlier ones on request', async () => {
+    const day = (n: number) =>
+      `2026-0${1 + Math.floor(n / 28)}-${String(1 + (n % 28)).padStart(2, '0')}`
+    days = Array.from({ length: 150 }, (_, n) =>
+      episode(`e${String(n).padStart(3, '0')}`, day(n), `quote ${n}`),
+    )
+    const section = await render()
+    const shown = () => section.querySelectorAll('blockquote p').length
+    const more = () =>
+      [...section.querySelectorAll('button')].find((b) => b.textContent === 'Show earlier days')
+    expect(shown()).toBe(100)
+
+    await act(async () => more()?.click())
+    expect(shown()).toBe(150)
+    expect(more()).toBeUndefined()
+    const quotes = [...section.querySelectorAll('blockquote p')].map((line) => line.textContent)
+    expect(new Set(quotes).size).toBe(150)
+    expect(apiMocks.GET).toHaveBeenLastCalledWith('/v1/memory/episodes', {
+      params: {
+        query: {
+          limit: 100,
+          before_day: page(days, {})[99]?.day,
+          before_id: page(days, {})[99]?.id,
+        },
+      },
+    })
   })
 
   it('deletes one day and removes its row', async () => {

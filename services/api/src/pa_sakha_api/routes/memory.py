@@ -216,7 +216,10 @@ async def delete_fact(fact_id: UUID, principal: AdultPrincipalDep, sessions: Ses
             raise _missing("fact")
 
 
-@router.get("/v1/memory/episodes")
+@router.get(
+    "/v1/memory/episodes",
+    responses={422: {"description": "`before_day` given without `before_id`, or the reverse"}},
+)
 async def what_was_kept_from_my_days(
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
@@ -224,10 +227,18 @@ async def what_was_kept_from_my_days(
     since: date | None = None,
     until: date | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    before_day: date | None = None,
+    before_id: UUID | None = None,
 ) -> list[EpisodeView]:
-    """What happened and what the person said they felt, the newest day first."""
+    """What happened and what the person said they felt, the newest day first. The next
+    page starts after the day and id of the last episode of the one before."""
+    if (before_day is None) != (before_id is None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "give before_day and before_id together"
+        )
+    before = (before_day, before_id) if before_day and before_id else None
     async with user_session(sessions, principal.user_id) as session:
-        return await episodes(session, keyring, principal.user_id, since, until, limit)
+        return await episodes(session, keyring, principal.user_id, since, until, limit, before)
 
 
 @router.patch(
