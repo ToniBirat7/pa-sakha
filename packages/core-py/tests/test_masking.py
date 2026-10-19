@@ -514,6 +514,7 @@ def test_large_text_masks_without_error() -> None:
 
 
 REVIEW_MONEY = [
+    ("Just in case 5000 tirna baki cha.", "5000"),
     ("My rent arrears for the upstairs room are 17,750.", "17,750"),
     ("Please remind me to clear the school transport fees of 3200.", "3200"),
     ("The shopkeeper wrote 560 as my baki for groceries.", "560"),

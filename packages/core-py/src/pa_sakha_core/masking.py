@@ -352,16 +352,22 @@ def _money_cue_before(before: str, limit: int) -> bool:
     return False
 
 
+_NOT_A_CASE_LABEL = frozenset(
+    {"in", "any", "that", "this", "which", "either", "each", "such", "worst", "best", "no"}
+)
+
+
 def _count_before(before: str) -> bool:
     words = before.rsplit(None, 2)
     if not words:
         return False
     last = words[-1].casefold()
-    if last in {"number", "no", "no.", "serial", "token", "case", "reading", "नम्बर", "नंबर"}:
+    if last in {"number", "no", "no.", "serial", "token", "reading", "नम्बर", "नंबर"}:
         return True
-    if last in _COUNT_WORDS:
-        return True
-    return False
+    # "Remittance case 2082" is a label; "in case 5000 tirna baki" is not.
+    if last == "case":
+        return len(words) > 1 and words[-2].casefold() not in _NOT_A_CASE_LABEL
+    return last in _COUNT_WORDS
 
 
 class Vault:
