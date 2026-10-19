@@ -1,12 +1,13 @@
-"""Sending a bad prompt's or model's facts back to the person (ADR 0030).
+"""Sending a bad writer's facts back and dropping its episodes (ADR 0030).
 
 Every fact version records the registry version and the hash of the instructions a model
 wrote it under. When those turn out to be bad, the facts that writer added are sent back:
 a live fact it added becomes one to confirm again ("pending"), and when it had replaced an
 older value, that value is active again and the new one waits beside it as a conflict, so
-the person sees both and keeps one (A-62). Nothing is deleted, every change goes into the
+the person sees both and keeps one (A-62). No fact is deleted; every change goes into the
 fact's history, and a fact the person confirmed or corrected after it was written is theirs
 and is left alone. A fact the writer only reinforced is left too: another writer added it.
+An episode the writer added is removed unless the person corrected it. Its capture stays.
 
 `python -m pa_sakha_core.memory.revert --prompt <hash>` (or `--registry-version <n>`, or
 both) reports what it would do; `--apply` does it, for one person with `--user` or for
@@ -22,7 +23,7 @@ from sqlalchemy import exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Fact, FactVersion
+from pa_sakha_core.db.models import Episode, Fact, FactVersion
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, history, one_writer
@@ -45,10 +46,11 @@ class Reverted:
     sent_back: int  # live facts the writer added, now waiting for the person again
     restored: int  # older values they had replaced, active again
     kept: int  # facts the person confirmed or corrected since
+    episodes: int  # derived episodes removed or counted for removal
 
 
 async def roster(sessions: Sessions, writer: Writer) -> list[UUID]:
-    """Everyone with a fact version by this writer: ids only (migration 0043)."""
+    """Everyone with a fact version or episode by this writer: ids only."""
     async with sessions() as db:
         rows = await db.scalars(
             text("SELECT user_id FROM revert_roster(:registry_version, :prompt)"),
@@ -62,7 +64,7 @@ async def revert(
 ) -> Reverted:
     """What the writer added for one person, sent back; with no keyring, only counted (a
     count opens no content, so it needs no keys)."""
-    sent_back = restored = kept = 0
+    sent_back = restored = kept = episodes = 0
     async with user_session(sessions, user_id) as db:
         await one_writer(db, user_id)
         sealer = Sealer(db, keyring, user_id) if keyring else None
@@ -112,7 +114,18 @@ async def revert(
                     sealer, db, fact, content, "system", "revert",
                     "written by a model that was reverted; waiting for you to confirm",
                 )  # fmt: skip
-    return Reverted(sent_back, restored, kept)
+        added_episodes = select(Episode).where(Episode.user_id == user_id)
+        if writer.registry_version is not None:
+            added_episodes = added_episodes.where(
+                Episode.registry_version == writer.registry_version
+            )
+        if writer.prompt is not None:
+            added_episodes = added_episodes.where(Episode.prompt == writer.prompt)
+        for episode in await db.scalars(added_episodes):
+            episodes += 1
+            if keyring:
+                await db.delete(episode)
+    return Reverted(sent_back, restored, kept, episodes)
 
 
 async def _cli(writer: Writer, user_id: UUID | None, apply: bool) -> None:
@@ -126,17 +139,19 @@ async def _cli(writer: Writer, user_id: UUID | None, apply: bool) -> None:
         sessions = create_sessionmaker(engine)
         keyring = Keyring(create_key_wrapper(settings)) if apply else None
         people = [user_id] if user_id else await roster(sessions, writer)
-        totals = [0, 0, 0]
+        totals = [0, 0, 0, 0]
         for person in people:
             done = await revert(sessions, keyring, person, writer)
-            counts = (done.sent_back, done.restored, done.kept)
+            counts = (done.sent_back, done.restored, done.kept, done.episodes)
             totals = [a + b for a, b in zip(totals, counts, strict=True)]
     finally:
         await engine.dispose()
     how = "sent back" if apply else "would send back"
+    episode_action = "deleted" if apply else "would be deleted"
     print(
         f"{len(people)} people; {how} {totals[0]} facts, restoring {totals[1]} older values; "
-        f"{totals[2]} kept, confirmed or corrected by the person since"
+        f"{totals[2]} kept, confirmed or corrected by the person since; "
+        f"and {totals[3]} episodes {episode_action}"
     )
 
 

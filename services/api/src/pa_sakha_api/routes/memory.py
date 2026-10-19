@@ -1,15 +1,16 @@
-"""What Sakha knows (#32): see, confirm, correct, delete and explain facts; export everything.
+"""What Sakha knows (#32): see, confirm, correct, delete and explain facts; see, correct and
+delete what was kept from a day (ADR 0034); export everything.
 
 Deletes are the user's own and take effect at once (ADR 0021): a fact goes with its versions,
-and a captured event goes with the items and the facts built only from it.
+and a captured event goes with the items, the episodes and the facts built only from it.
 """
 
 from dataclasses import asdict
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
@@ -18,13 +19,19 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.pages import read_pages
 from pa_sakha_core.memory.store import confirm, correct, forget
 from pa_sakha_core.rights import (
+    Ahead,
+    EpisodeChange,
+    EpisodeView,
     Export,
     FactView,
     Why,
+    correct_episode,
     delete_event,
+    episodes,
     export,
     export_markdown,
     fact_view,
+    forget_episode,
     knowledge,
     why,
 )
@@ -35,10 +42,11 @@ router = APIRouter(tags=["memory"])
 class DomainGroup(BaseModel):
     domain: str
     facts: list[FactView]
+    total: int
 
 
 class KnowledgeOut(BaseModel):
-    groups: list[DomainGroup]  # active facts, and conflicts the user should settle
+    groups: list[DomainGroup]  # active facts
     to_confirm: list[FactView]  # inferred facts waiting for the user
 
 
@@ -74,16 +82,42 @@ def _missing(what: str) -> HTTPException:
 
 @router.get("/v1/memory")
 async def what_sakha_knows(
-    principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    per_domain: int = Query(50, ge=1, le=500),
 ) -> KnowledgeOut:
     async with user_session(sessions, principal.user_id) as session:
         facts = await knowledge(session, keyring, principal.user_id)
-    shown = [f for f in facts if f.status not in UNSURE]
-    domains = list(dict.fromkeys(f.domain for f in shown))
+    domains: dict[str, list[FactView]] = {}
+    to_confirm: list[FactView] = []
+    for fact in facts:
+        if fact.status in UNSURE:
+            to_confirm.append(fact)
+        else:
+            domains.setdefault(fact.domain, []).append(fact)
     return KnowledgeOut(
-        groups=[DomainGroup(domain=d, facts=[f for f in shown if f.domain == d]) for d in domains],
-        to_confirm=[f for f in facts if f.status in UNSURE],
+        groups=[
+            DomainGroup(domain=domain, facts=group[:per_domain], total=len(group))
+            for domain, group in domains.items()
+        ],
+        to_confirm=to_confirm,
     )
+
+
+@router.get("/v1/memory/facts")
+async def facts_in_domain(
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    domain: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+) -> list[FactView]:
+    async with user_session(sessions, principal.user_id) as session:
+        facts = await knowledge(session, keyring, principal.user_id)
+    shown = [fact for fact in facts if fact.status not in UNSURE and fact.domain == domain]
+    return shown[offset : offset + limit]
 
 
 @router.get("/v1/memory/coverage")
@@ -180,6 +214,64 @@ async def delete_fact(fact_id: UUID, principal: AdultPrincipalDep, sessions: Ses
     async with user_session(sessions, principal.user_id) as session:
         if not await forget(session, principal.user_id, fact_id):
             raise _missing("fact")
+
+
+@router.get(
+    "/v1/memory/episodes",
+    responses={422: {"description": "`before_day` given without `before_id`, or the reverse"}},
+)
+async def what_was_kept_from_my_days(
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    since: date | None = None,
+    until: date | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    before_day: date | None = None,
+    before_id: UUID | None = None,
+) -> list[EpisodeView]:
+    """What happened and what the person said they felt, the newest day first. The next
+    page starts after the day and id of the last episode of the one before."""
+    if (before_day is None) != (before_id is None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "give before_day and before_id together"
+        )
+    before = (before_day, before_id) if before_day and before_id else None
+    async with user_session(sessions, principal.user_id) as session:
+        return await episodes(session, keyring, principal.user_id, since, until, limit, before)
+
+
+@router.patch(
+    "/v1/memory/episodes/{episode_id}",
+    responses={422: {"description": "A day still to come, or a field that cannot be changed"}},
+)
+async def correct_my_day(
+    episode_id: UUID,
+    body: EpisodeChange,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> EpisodeView:
+    """The day, the people, the places and the feeling; the person's own words stay as said."""
+    async with user_session(sessions, principal.user_id) as session:
+        try:
+            view = await correct_episode(session, keyring, principal.user_id, episode_id, body)
+        except Ahead:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "that day has not happened yet"
+            ) from None
+    if view is None:
+        raise _missing("episode")
+    return view
+
+
+@router.delete("/v1/memory/episodes/{episode_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_day(
+    episode_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep
+) -> None:
+    async with user_session(sessions, principal.user_id) as session:
+        if not await forget_episode(session, principal.user_id, episode_id):
+            raise _missing("episode")
 
 
 @router.delete("/v1/dumps/{event_id}")

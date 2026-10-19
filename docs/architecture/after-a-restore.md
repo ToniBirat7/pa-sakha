@@ -15,7 +15,7 @@ Between that moment and now, people did things the restored database has not hea
 | What happened since the backup | In the restored database | Put right by |
 |---|---|---|
 | An account was deleted | The account, its rows and its wrapped keys are back, readable | Section 2: `erasures replay` deletes it again |
-| A fact was forgotten, a capture or a document deleted | The row is back, and used | Section 2: the replay forgets or deletes it again |
+| A fact or an episode was forgotten, a capture or a document deleted | The row is back, and used | Section 2: the replay forgets or deletes it again |
 | Sharing with the operator was stopped | The consent is running again and the kept turns are back | Section 2: the replay stops it again and deletes the kept turns |
 | A fact was corrected by the person | The old value is back | Nothing: it is lost with everything else written since the backup, and the person is told (section 4) |
 | A person's data key was rotated | The old key version and the content under it, consistent with each other | Nothing to do; a rotation started for a compromise is started again ([after a key compromise](after-a-key-compromise.md)) |
@@ -38,7 +38,7 @@ What is left: a process that ends between the record and the deletion leaves a r
 A record cut short when its process ended, or dropped by another deletion at the same moment, does not stop the next deletion.
 
 Every deletion goes through it: the app, the sign-in provider's webhook, and the pilot bot's `/delete`, declined consent and end-of-pilot purge (a test holds that nothing else deletes an account).
-What a person deletes or stops short of their account is noted the same way, under `undone/`: a fact forgotten (in the app or by asking Sakha in chat), a capture deleted, a document deleted, sharing stopped (`pa_sakha_core.db.undone`).
+What a person deletes or stops short of their account is noted the same way, under `undone/`: a fact forgotten (in the app or by asking Sakha in chat), something kept from a day deleted, a capture deleted, a document deleted, sharing stopped (`pa_sakha_core.db.undone`).
 A note is a name with no content: the time, the kind, the person's id and the row's id, kept for the same 35 days.
 The function that deletes writes the note, inside its transaction and before the commit, so no caller can leave it out; one whose commit then failed leaves a note of something its owner asked to have deleted.
 Sharing a person started again after stopping it is not stopped by the older note.

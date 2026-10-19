@@ -483,12 +483,32 @@ class Extraction(Base):
     dropped: Mapped[int] = mapped_column(Integer, server_default="0")  # failed the quote check
     completed: Mapped[int] = mapped_column(Integer, server_default="0")  # open items it closed
     moved: Mapped[int] = mapped_column(Integer, server_default="0")  # open items it re-dated
+    episodes: Mapped[int] = mapped_column(Integer, server_default="0")  # what happened, kept
     # Where the user spoke, so a replay resolves dates the same way; ids and zone are all it needs.
     timezone: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, server_default="1")
     finished_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Episode(Base):
+    """What happened on a day or what the person said they felt, in their own words from
+    one capture (ADR 0034). Deleted with its capture; never scored, never inferred."""
+
+    __tablename__ = "episodes"
+    __table_args__ = (Index("ix_episodes_user_id_day", "user_id", "day"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    source_event_id: Mapped[UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), index=True
+    )
+    day: Mapped[date] = mapped_column(Date)  # the local day it happened
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    registry_version: Mapped[int | None] = mapped_column(Integer)
+    prompt: Mapped[str | None] = mapped_column(Text)
 
 
 # Agent safety (ADR 0010, #35). Arguments are sealed: the exact recipient and content are the

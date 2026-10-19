@@ -7,13 +7,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import FactVersion, Item
+from pa_sakha_core.db.models import Fact, FactVersion, Item, Trust
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent
-from pa_sakha_core.memory.gate import Candidate, FactContent
-from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_core.memory.store import Sealer, remember, resolve_entity
-from pa_sakha_core.rights import delete_event, export, export_markdown, knowledge, why
+from pa_sakha_core.memory.gate import Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.retrieve import CACHE, retrieve
+from pa_sakha_core.memory.store import LIVE, Sealer, remember, resolve_entity
+from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.rights import (
+    _names,  # pyright: ignore[reportPrivateUsage]
+    _view,  # pyright: ignore[reportPrivateUsage]
+    delete_event,
+    export,
+    export_markdown,
+    knowledge,
+    why,
+)
 
 Sessions = async_sessionmaker[AsyncSession]
 FIRST = "Sita didi's birthday is 12 October. Ram lives in Pokhara. Call Ram tomorrow."
@@ -130,6 +139,87 @@ async def test_pending_and_sensitive_facts_are_listed_for_the_user(
     health = next(f for f in facts if f.domain == "health")
     assert (health.status, health.sensitivity, health.subject) == ("pending", "high", "Ram")
     assert [f.domain for f in facts] == sorted(f.domain for f in facts)
+
+
+async def test_knowledge_keeps_all_live_statuses_with_cold_and_warm_retrieval(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        facts: list[tuple[str, str, Trust, Sensitivity, str]] = [
+            ("lives in", "Pokhara", "user_direct", "low", "home"),
+            ("health", "knee problem", "inferred", "high", "health"),
+            ("lives in", "Butwal", "inferred", "low", "home"),
+        ]
+        for predicate, value, trust, sensitivity, domain in facts:
+            await remember(
+                session,
+                keyring,
+                user,
+                Candidate(
+                    kind="biographical",
+                    content=FactContent(
+                        subject="me",
+                        predicate=predicate,
+                        value=value,
+                        sensitivity=sensitivity,
+                        domain=domain,
+                    ),
+                    trust=trust,
+                    confidence=0.95,
+                ),
+                actor="extractor",
+            )
+
+    CACHE.drop(user)
+    async with user_session(sessions, user) as session:
+        sealer = Sealer(session, keyring, user)
+        rows = list(
+            await session.scalars(
+                select(Fact)
+                .where(Fact.user_id == user, Fact.status.in_(LIVE))
+                .order_by(Fact.id.desc())
+            )
+        )
+        names = await _names(sealer, session, rows)
+        opened = [(f, await sealer.open(FactContent, "facts", f.id, f.content)) for f in rows]
+        held: dict[tuple[UUID | None, str], str] = {}
+        for active in await session.scalars(
+            select(Fact)
+            .where(Fact.user_id == user, Fact.status == "active")
+            .order_by(Fact.recorded_at, Fact.id)
+        ):
+            content = await sealer.open(FactContent, "facts", active.id, active.content)
+            held[(active.subject_entity_id, normalize(content.predicate))] = content.value
+        previous = [
+            _view(f, c, names).model_copy(
+                update={"replaces": held.get((f.subject_entity_id, normalize(c.predicate)))}
+            )
+            if f.status == "conflict"
+            else _view(f, c, names)
+            for f, c in opened
+        ]
+        previous.sort(key=lambda v: v.recorded_at, reverse=True)
+        previous.sort(key=lambda v: v.domain)
+        cold = await knowledge(session, keyring, user)
+        await retrieve(session, keyring, user, "where do I live", mark_used=False)
+        warm = await knowledge(session, keyring, user)
+        conflicts_only = await knowledge(session, keyring, user, ("conflict",))
+    assert [fact.model_dump() for fact in cold] == [fact.model_dump() for fact in previous]
+    assert [fact.model_dump_json() for fact in cold] == [
+        fact.model_dump_json() for fact in previous
+    ]
+    assert [fact.model_dump() for fact in cold] == [fact.model_dump() for fact in warm]
+    assert [fact.value for fact in conflicts_only] == ["Butwal"]
+    assert conflicts_only[0].replaces == "Pokhara"
+    assert {fact.status for fact in cold} == {"active", "pending", "conflict"}
+    assert [fact.domain for fact in cold] == ["health", "home", "home"]
+    assert {fact.value: fact.replaces for fact in cold} == {
+        "Pokhara": None,
+        "knee problem": None,
+        "Butwal": "Pokhara",
+    }
+    assert all(fact.id and fact.trust and fact.recorded_at for fact in cold)
 
 
 async def test_export_holds_everything_in_json_and_markdown(

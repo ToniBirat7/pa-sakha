@@ -14,6 +14,9 @@ test('a health fact is kept from its own step, and a value against a told one wa
   await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
 
   await page.getByRole('navigation').getByRole('link', { name: 'Memory' }).click()
+  await expect(page.getByRole('region', { name: 'Days you told Sakha about' })).toContainText(
+    'No days kept yet.',
+  )
   const unsure = page.getByRole('region', { name: 'To confirm' })
   await expect(unsure.getByText('knee problem')).toBeVisible()
   await unsure.getByRole('button', { name: 'Confirm Ama, health' }).click()

@@ -1,5 +1,5 @@
-from datetime import UTC, datetime
-from uuid import UUID
+from datetime import UTC, date, datetime
+from uuid import UUID, uuid7
 
 from api_harness import Api
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -8,12 +8,13 @@ from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Trust
+from pa_sakha_core.db.models import Episode, Trust
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import EpisodeContent
 from pa_sakha_core.life import add_life_item
 from pa_sakha_core.memory.gate import Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.store import Sealer, remember
 
 Sessions = async_sessionmaker[AsyncSession]
 NOW = datetime(2026, 10, 1, 3, 15, tzinfo=UTC)
@@ -52,6 +53,94 @@ async def _seed(
             )
             await remember(session, keyring, user, candidate, actor="extractor")
     return headers, user, event
+
+
+async def test_memory_list_caps_each_domain_and_pages_only_its_facts(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_memory_pages")
+    user = await find_identity(sessions, PROVIDER, "user_memory_pages")
+    assert user is not None
+    async with user_session(sessions, user) as session:
+        for n in range(52):
+            candidate = Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate=f"likes {n}", value=f"value {n}", domain="general"
+                ),
+                trust="user_direct",
+                confidence=0.95,
+            )
+            await remember(session, keyring, user, candidate, actor="user")
+        await remember(
+            session,
+            keyring,
+            user,
+            Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate="works at", value="Office", domain="work"
+                ),
+                trust="user_direct",
+                confidence=0.95,
+            ),
+            actor="user",
+        )
+        await remember(
+            session,
+            keyring,
+            user,
+            Candidate(
+                kind="biographical",
+                content=FactContent(
+                    subject="me", predicate="may prefer", value="tea", domain="general"
+                ),
+                trust="inferred",
+                confidence=0.5,
+            ),
+            actor="extractor",
+        )
+
+    default = (await api.client.get("/v1/memory", headers=headers)).json()
+    assert [(g["domain"], g["total"]) for g in default["groups"]] == [("general", 52), ("work", 1)]
+    assert len(default["groups"][0]["facts"]) == 50
+    assert len(default["to_confirm"]) == 1
+    capped = (await api.client.get("/v1/memory?per_domain=2", headers=headers)).json()
+    general, work = capped["groups"]
+    assert (general["total"], len(general["facts"])) == (52, 2)
+    assert (work["total"], len(work["facts"])) == (1, 1)
+    assert [f["value"] for f in general["facts"]] == ["value 51", "value 50"]
+    assert capped["to_confirm"] == default["to_confirm"]
+
+    async def page(offset: int, limit: int) -> list[dict[str, object]]:
+        response = await api.client.get(
+            "/v1/memory/facts",
+            headers=headers,
+            params={"domain": "general", "offset": offset, "limit": limit},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert [f["value"] for f in await page(0, 2)] == ["value 51", "value 50"]
+    assert [f["value"] for f in await page(2, 2)] == ["value 49", "value 48"]
+    assert [f["value"] for f in await page(51, 2)] == ["value 0"]
+    assert await page(52, 2) == []
+    assert (
+        await api.client.get("/v1/memory/facts", headers=headers, params={"domain": "unknown"})
+    ).json() == []
+    stranger = await api.adult("user_memory_pages_stranger")
+    assert (
+        await api.client.get("/v1/memory/facts", headers=stranger, params={"domain": "general"})
+    ).json() == []
+    for path in (
+        "/v1/memory?per_domain=0",
+        "/v1/memory?per_domain=501",
+        "/v1/memory/facts?domain=general&offset=-1",
+        "/v1/memory/facts?domain=general&limit=0",
+        "/v1/memory/facts?domain=general&limit=501",
+        "/v1/memory/facts",
+    ):
+        assert (await api.client.get(path, headers=headers)).status_code == 422
 
 
 async def test_a_value_against_what_sakha_holds_waits_beside_it(
@@ -292,3 +381,125 @@ async def test_the_coverage_map_says_what_is_seen_told_and_not_seen(
     stranger = await api.adult("user_not_covered")
     theirs = (await api.client.get("/v1/memory/coverage", headers=stranger)).json()
     assert {line["state"] for line in theirs} == {"not_seen"}
+
+
+TOLD = "Went to Bandipur with Sita didi, felt really happy. Paid the rent. So tired."
+
+
+async def _told(
+    sessions: Sessions, keyring: Keyring, user: UUID, days: list[tuple[str, str]]
+) -> UUID:
+    """One capture and an episode for each (day, quote) of it, as the sort would store them."""
+    async with user_session(sessions, user) as session:
+        event = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text=TOLD
+        )
+        sealer = Sealer(session, keyring, user)
+        for day, quote in days:
+            row = uuid7()
+            kept = EpisodeContent(quote=quote, people=["Sita didi"], feeling="really happy")
+            session.add(
+                Episode(
+                    id=row,
+                    user_id=user,
+                    source_event_id=event,
+                    day=date.fromisoformat(day),
+                    content=await sealer.seal("episodes", row, kept),
+                )
+            )
+    return event
+
+
+async def test_the_user_sees_corrects_and_deletes_what_was_kept_from_their_days(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_with_days")
+    user = await find_identity(sessions, PROVIDER, "user_with_days")
+    assert user is not None
+    event = await _told(
+        sessions,
+        keyring,
+        user,
+        [("2026-10-01", "Paid the rent."), ("2026-10-12", "Went to Bandipur with Sita didi")],
+    )
+    listed = (await api.client.get("/v1/memory/episodes", headers=headers)).json()
+    assert [(e["day"], e["quote"]) for e in listed] == [
+        ("2026-10-12", "Went to Bandipur with Sita didi"),
+        ("2026-10-01", "Paid the rent."),
+    ]
+    trip, rent = listed
+    assert (trip["people"], trip["feeling"], trip["sensitivity"]) == (
+        ["Sita didi"],
+        "really happy",
+        "low",
+    )
+    assert trip["source_event_id"] == str(event)
+    span = {"since": "2026-10-02", "until": "2026-10-12"}
+    within = await api.client.get("/v1/memory/episodes", headers=headers, params=span)
+    assert [e["id"] for e in within.json()] == [trip["id"]]
+
+    # The day, the names and the feeling are theirs to correct; their own words stay as said.
+    address = f"/v1/memory/episodes/{trip['id']}"
+    change = {"day": "2026-10-11", "people": ["Sita didi", "Hari"], "feeling": None}
+    fixed = (await api.client.patch(address, headers=headers, json=change)).json()
+    assert (fixed["day"], fixed["people"], fixed["feeling"], fixed["quote"]) == (
+        "2026-10-11",
+        ["Sita didi", "Hari"],
+        None,
+        trip["quote"],
+    )
+    # What is left out is left alone, and a feeling about health makes it private.
+    felt = {"feeling": "worried about my blood pressure"}
+    private = (await api.client.patch(address, headers=headers, json=felt)).json()
+    assert (private["day"], private["people"], private["sensitivity"]) == (
+        "2026-10-11",
+        ["Sita didi", "Hari"],
+        "high",
+    )
+    # A day still ahead is a plan, and other words are not theirs to put in its mouth.
+    ahead = await api.client.patch(address, headers=headers, json={"day": "2999-01-01"})
+    reworded = await api.client.patch(address, headers=headers, json={"quote": "Went to Goa"})
+    assert (ahead.status_code, reworded.status_code) == (422, 422)
+
+    exported = (await api.client.get("/v1/export", headers=headers)).json()
+    assert [e["quote"] for e in exported["episodes"]] == [rent["quote"], trip["quote"]]
+    readable = await api.client.get("/v1/export", headers=headers, params={"format": "markdown"})
+    assert "- 2026-10-01: Paid the rent." in readable.text
+
+    gone = await api.client.delete(f"/v1/memory/episodes/{rent['id']}", headers=headers)
+    again = await api.client.delete(f"/v1/memory/episodes/{rent['id']}", headers=headers)
+    assert (gone.status_code, again.status_code) == (204, 404)
+    left = (await api.client.get("/v1/memory/episodes", headers=headers)).json()
+    assert [e["id"] for e in left] == [trip["id"]]
+    # The capture is still theirs: only what was kept from it is gone.
+    assert (await api.client.get(f"/v1/dumps/{event}", headers=headers)).status_code == 200
+
+
+async def test_the_days_come_a_page_at_a_time_with_none_skipped_or_repeated(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("user_with_many_days")
+    user = await find_identity(sessions, PROVIDER, "user_with_many_days")
+    assert user is not None
+    days = ["2026-10-03"] * 3 + ["2026-10-02"] * 2 + ["2026-10-01"] * 2
+    await _told(sessions, keyring, user, [(day, f"day {n}") for n, day in enumerate(days)])
+    whole = (await api.client.get("/v1/memory/episodes", headers=headers)).json()
+    pages: list[list[dict[str, str]]] = []
+    params: dict[str, str | int] = {"limit": 2}
+    for _ in range(len(days)):  # a cursor that did not move would page for ever
+        page = (await api.client.get("/v1/memory/episodes", headers=headers, params=params)).json()
+        pages.append(page)
+        if len(page) < 2:
+            break
+        params = {"limit": 2, "before_day": page[-1]["day"], "before_id": page[-1]["id"]}
+    assert [len(page) for page in pages] == [2, 2, 2, 1]
+    assert [e["id"] for page in pages for e in page] == [e["id"] for e in whole]
+    assert len(whole) == 7
+
+    half = {"before_day": "2026-10-02"}
+    alone = await api.client.get("/v1/memory/episodes", headers=headers, params=half)
+    assert alone.status_code == 422
+    stranger = await api.adult("user_without_days")
+    after = {"before_day": whole[0]["day"], "before_id": whole[0]["id"]}
+    theirs = await api.client.get("/v1/memory/episodes", headers=stranger, params=after)
+    assert theirs.json() == []
