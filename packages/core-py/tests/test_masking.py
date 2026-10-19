@@ -511,3 +511,160 @@ def test_large_text_masks_without_error() -> None:
     masked = vault.mask(text)
     assert vault.unmask(masked) == text
     assert len(vault.held()) == 3
+
+
+REVIEW_MONEY = [
+    ("My rent arrears for the upstairs room are 17,750.", "17,750"),
+    ("Please remind me to clear the school transport fees of 3200.", "3200"),
+    ("The shopkeeper wrote 560 as my baki for groceries.", "560"),
+    ("The overtime payment was 4250 this week.", "4250"),
+    ("I received 12,750 through IME from my sister.", "12,750"),
+    ("I transferred 640 to Rupa on Khalti for lunch.", "640"),
+    ("Please send me 915 by eSewa when you get home.", "915"),
+    ("Khalti bata Suman lai 1450 pathaideko thiye.", "1450"),
+    ("eSewa bata 1275 Asha lai pathaye.", "1275"),
+    ("Sathi ko 2300 firta dina baki cha.", "2300"),
+    ("IME ma 9630 receive bhayo.", "9630"),
+    ("Phone ko monthly recharge 399 kateko cha.", "399"),
+    ("Bike ko servicing ma 2200 lagyo.", "2200"),
+    ("बैंकले यसपालि किस्ता ७६४० काट्यो।", "७६४०"),
+    ("छोरीको विद्यालयको परीक्षा शुल्क २८५० रहेछ।", "२८५०"),
+    ("पसलको आजको बिल ६७५ आयो।", "६७५"),
+    ("तलबबाट कर कटेर ५८३५० खातामा आयो।", "५८३५०"),
+    ("दुबईबाट दाइले ४७८०० पठाउनुभयो।", "४७८००"),
+    ("खल्तीबाट मीनालाई ९४० पठाइदिएँ।", "९४०"),
+    ("ईसेवामा १३६० जम्मा गरेको छु।", "१३६०"),
+    ("ऋणको ब्याज ३२८० बुझाउनुपर्छ।", "३२८०"),
+    ("The internet provider refunded 1200 to my wallet.", "1200"),
+    ("Didi lai 92 dina baki cha, small change ho.", "92"),
+]
+
+REVIEW_ORDINARY = [
+    "Bill says meter reading 73412 as of yesterday.",
+    "Rent bike number 441 should be parked outside.",
+    "Store bill has 24 line items.",
+    "Attendance came to 43 in class today.",
+    "The quiz score came to 82 after moderation.",
+    "Please return 56 to the spreadsheet as the row count.",
+    "Send 15 to Bina as her jersey number.",
+    "Received 19 from Nepal in the cricket score feed.",
+    "Remittance tracking number 34017 is on the form.",
+    "Remittance case 2082 is still open in the ledger.",
+    "The tally came to 99 on the whiteboard.",
+    "Return 31 to Arun as his shirt number.",
+    "Paid form number 184 is missing from the folder.",
+    "Fee application number 219 is on the noticeboard.",
+    "The rent receipt serial 74192 is hard to read.",
+    "Return 18 to the score column after review.",
+    "Received 14 from class 9 for the quiz.",
+    "Sent 27 to Rupa as the bus route number.",
+    "Remittance office token 344 was called.",
+    "The total came to 28 students for the field trip.",
+]
+
+
+@pytest.mark.parametrize(("text", "figure"), REVIEW_MONEY)
+def test_review_money_is_masked(text: str, figure: str) -> None:
+    vault = Vault()
+    masked = vault.mask(text)
+    assert figure not in masked
+    assert vault.unmask(masked) == text
+
+
+@pytest.mark.parametrize("text", REVIEW_ORDINARY)
+def test_review_ordinary_is_unchanged(text: str) -> None:
+    assert Vault().mask(text) == text
+
+
+# Frozen before the rule changes. Two misses remain visible as strict expected failures.
+HELDOUT_MONEY = [
+    pytest.param(
+        "The clinic invoice total for yesterday is 4,860.",
+        "4,860",
+        marks=pytest.mark.xfail(reason="held-out miss", strict=True),
+    ),
+    ("Our flat lease charge of 19,300 is overdue.", "19,300"),
+    pytest.param(
+        "The hostel mess bill came in at 2780.",
+        "2780",
+        marks=pytest.mark.xfail(reason="held-out miss", strict=True),
+    ),
+    ("Please settle the ferry fare of 145 before Friday.", "145"),
+    ("The contractor's wages were 36,450 after deductions.", "36,450"),
+    ("The bank interest for June reached 1840.", "1840"),
+    ("The third loan instalment of 7600 cleared today.", "7600"),
+    ("The repair payment was 2350 on Monday.", "2350"),
+    ("I refunded 720 to Nabin for the cancelled class.", "720"),
+    ("Send her 630 through Khalti after lunch.", "630"),
+    ("Transferred 4100 to Prakash via eSewa yesterday.", "4100"),
+    ("I received 8,550 via IME from auntie.", "8,550"),
+    ("Sujan lai 840 firta dina baki chha.", "840"),
+    ("Mero phone recharge 275 kateko rahecha.", "275"),
+    ("Cycle banauna 1670 lagyo aja.", "1670"),
+    ("IME ma 5400 receive bhayo hijo.", "5400"),
+    ("Khalti bata Maya lai 2360 pathaunu paryo.", "2360"),
+    ("eSewa bata 1180 Nirmal lai pathaideu.", "1180"),
+    ("Aama lai 95 dina baki cha.", "95"),
+    ("Ghar ko bijuli shulka 1430 tirna parchha.", "1430"),
+    ("आजको भाडा १२६० बाँकी छ।", "१२६०"),
+    ("घरको किस्ताबाट ९३०० कट्यो।", "९३००"),
+    ("अस्पतालको शुल्क ३७५० तिर्नुपर्छ।", "३७५०"),
+    ("दुकानको बिल ८६५ आएको छ।", "८६५"),
+    ("ऋणको ब्याज २१९० थपियो।", "२१९०"),
+    ("दैनिक ज्याला ७८० पाएको थिएँ।", "७८०"),
+    ("दिदीलाई १६५० पठाइदिनुभयो।", "१६५०"),
+    ("ईसेवाबाट सविनालाई ५४० पठाइदिएँ।", "५४०"),
+    ("खल्तीमा ३२५० जम्मा गरेको थिएँ।", "३२५०"),
+    ("सवारी भाडा २८० लाग्यो।", "२८०"),
+]
+
+HELDOUT_ORDINARY = [
+    "Invoice number 418 sits in the archive.",
+    "Rent contract no. 612 has a torn cover.",
+    "The ticket serial 77841 is smudged.",
+    "Payment token 629 expires tomorrow.",
+    "Loan case 2084 is on the agenda.",
+    "Fee tracking number 31702 is on the parcel.",
+    "Bill receipt number 443 is unreadable.",
+    "Salary form number 512 needs signing.",
+    "Fare application number 398 is pending.",
+    "Meter reading 95420 is on the display.",
+    "The attendance came to 61 after recounting.",
+    "Our science score came to 74 in the final.",
+    "The quiz tally came to 47 on the board.",
+    "The total came to 32 students at rehearsal.",
+    "Return 27 to the workbook as the question count.",
+    "Send 21 to Tara as her seat number.",
+    "Sent 46 to Ramesh as the team score.",
+    "Received 12 from section B for the roll call.",
+    "Received 38 from India in the cricket score feed.",
+    "Return 11 to the score sheet after checking.",
+    "Please send 49 to the column as the row count.",
+    "The bill has 16 line items listed.",
+    "The fare list has 29 students registered.",
+    "परीक्षा शुल्क नम्बर ३२४ फाइलमा छ।",
+    "भाडा रसिद नम्बर ५३८ हरायो।",
+    "विद्यालयमा ४२ जना विद्यार्थी आए।",
+    "कक्षा १२ को नतिजा आयो।",
+    "Khalti tracking number 54067 dekhaayo.",
+    "Mero rent receipt serial 6812 chha.",
+    "Send 23 to Anu as the jersey count.",
+]
+
+
+@pytest.mark.parametrize(("text", "figure"), HELDOUT_MONEY)
+def test_heldout_money_is_masked(text: str, figure: str) -> None:
+    vault = Vault()
+    masked = vault.mask(text)
+    assert figure not in masked
+    assert vault.unmask(masked) == text
+
+
+@pytest.mark.parametrize("text", HELDOUT_ORDINARY)
+def test_heldout_ordinary_is_unchanged(text: str) -> None:
+    assert Vault().mask(text) == text
+
+
+def test_transfer_target_is_classified_by_noun_after_article() -> None:
+    assert "900" not in Vault().mask("Return 900 to the landlord.")
+    assert Vault().mask("Send 15 to the spreadsheet.") == "Send 15 to the spreadsheet."

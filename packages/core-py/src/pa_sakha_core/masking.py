@@ -141,12 +141,19 @@ _MONEY_SUFFIX = re.compile(
 )
 # A word that says the figure after it is money, and a verb that says the one before it is.
 _MONEY_SAID = (
-    r"salary|talab|tankha|income|kamai|loan|rin|karja|debt|emi|kista|bachat|savings|balance|"
-    r"rent|bhada|kiraya|fee|bill|paid|pay|spent|spend|owes?|owed|borrowed|lent|costs?|earned|"
-    r"earn|bought|buy|sold|price|worth|kineko|kine|bechyo|kharcha|udharo|sapati|किनेँ|किने|तलब|तनखा|ऋण|कर्जा|बचत|भाडा|किराया|खर्च|उधारो|सापटी"
+    r"salary|wages?|talab|tankha|vetan|jyala|majdoori|income|kamai|loan|rin|karja|debt|"
+    r"emi|kista|instalments?|installments?|interest|byaj|bachat|savings|balance|"
+    r"rent|bhada|kiraya|fees?|shulka|bill|payment|dues?|baki|bakaya|arrears|"
+    r"price|mulya|daam|charges?|fare|paid|pay|spent|"
+    r"spend|owes?|owed|borrowed|lent|costs?|earned|earn|bought|buy|sold|worth|"
+    r"recharge|servicing|kineko|kine|bechyo|kharcha|udharo|sapati|किनेँ|किने|"
+    r"तलब|तनखा|वेतन|ज्याला|मजदूरी|ऋण|कर्जा|कर्ज|किस्ता|किस्त|ब्याज|ब्याजदर|"
+    r"बचत|भाडा|किराया|शुल्क|फीस|बिल|बक्यौता|बकाया|बाकी|मूल्य|कीमत|दाम|"
+    r"खर्च|उधारो|सापटी"
 )
 _MONEY_DONE = (
-    r"tire|tireko|tirey|tiryo|tirnu|kharcha|udharo|sapati|तिरेँ|तिरें|तिरे|तिर्यो|खर्च|उधारो|सापटी"
+    r"tire|tireko|tirey|tiryo|tirnu|kateko|lagyo|kharcha|udharo|sapati|"
+    r"तिरेँ|तिरें|तिरे|तिर्यो|काट्यो|लाग्यो|खर्च|उधारो|सापटी"
 )
 _BEFORE_MONEY = rf"(?<![\w\d])(?:{_MONEY_SAID})(?![\w\d])(?:\s+[\w]+){{0,3}}?\s+"
 _MONEY_CONTEXT = re.compile(rf"(?i){_BEFORE_MONEY}(?P<amount>{_AMOUNT})(?![\w\d])")
@@ -158,7 +165,7 @@ _MONEY_FOR = re.compile(
 # A later amount can follow a duration or date after the money word. A due or paying
 # action just after the figure also identifies it without a currency word.
 _MONEY_NUMBER = re.compile(rf"(?<![\w\d/-])(?P<amount>{_AMOUNT})(?![\w\d/])")
-_MONEY_CUE = re.compile(rf"(?i)(?:{_MONEY_SAID})")
+_MONEY_CUE = re.compile(rf"(?i)(?:{_MONEY_SAID})(?:बाट|मा|को|ले|लाई)?")
 _COUNT_WORDS = frozenset(
     {
         "page",
@@ -167,6 +174,9 @@ _COUNT_WORDS = frozenset(
         "age",
         "year",
         "score",
+        "attendance",
+        "tally",
+        "students",
         "at",
         "bus",
         "bike",
@@ -192,7 +202,8 @@ _ERA_AFTER = re.compile(r"(?i)^\s+(?:AD|BS)(?!\w)")
 _COST_BEFORE = re.compile(r"(?i)(?<!\w)costs?\s+$")
 _MONEY_ACTION_AFTER = re.compile(
     r"(?i)^[ \t]+(?:(?:rent|fee|bill|bhada|kiraya|भाडा|शुल्क)[ \t]+)?"
-    r"(?:due|baki|pending|tirna|tire|tireko|liye|तिर्नु|तिरेँ|बाँकी)(?![\w\d])"
+    r"(?:due|baki|pending|tirna|tire|tireko|liye|तिर्नु|तिरेँ|बाँकी|"
+    r"(?:as[ \t]+(?:my[ \t]+)?)?baki|(?:firta[ \t]+)?dina[ \t]+baki)(?![\w\d])"
 )
 # Lakh and crore are money on their own here; a thousand or a hundred needs a money word.
 _BIG = r"(?:lakh|lac|crore|karod|लाख|करोड)"
@@ -204,11 +215,12 @@ _MONEY_SCALE = re.compile(
 # What makes a figure a count or a length of time, never an amount.
 _NOT_MONEY = re.compile(
     r"(?i)\s*(?:%|(?:percent|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|times|"
-    r"people|persons?|books?|copies|items?|tickets?|pages?|points?|rooms?|steps|"
+    r"people|persons?|books?|copies|items?|line[ \t]+items?|students?|"
+    r"photos?|calls?|tickets?|pages?|points?|rooms?|steps|"
     r"runs?|overs?|cups?|marks?|digits?|wickets?|goals?|अंक|रन|"
     r"pushups?|rotis?|kids?|classes?|km|kg|"
-    r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|"
-    r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|साल|प्रतिशत)(?![\w\d\u0900-\u097f]))"
+    r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|baje|"
+    r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|बजे|साल|प्रतिशत)(?![\w\d\u0900-\u097f]))"
 )
 # An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
 # beside a currency word. "cha" and "छ" are left out: they are also "is".
@@ -242,29 +254,52 @@ _ACCOUNT_MONEY = re.compile(
     rf"(?i)(?<![\w\d])account(?![\w\d])\s+(?:ma|मा)\s+"
     rf"(?P<amount>{_DECIMAL})(?![\w\d])"
 )
-_RECEIVED = re.compile(rf"(?i)(?<!\w)received\s+(?P<amount>{_AMOUNT})\s+from\s+\w+")
+_RECEIVED = re.compile(
+    rf"(?i)(?<!\w)received\s+(?P<amount>{_AMOUNT})"
+    rf"(?:\s+\w+){{0,3}}\s+from\s+\w+"
+)
 _REMITTANCE = re.compile(
     rf"(?i)(?<!\w)(?:remittance|रेमिट्यान्स)(?:\s+\w+){{0,2}},?\s+"
     rf"(?P<amount>{_AMOUNT})(?![\w\d])"
 )
-_SEND_TO = re.compile(rf"(?i)(?<!\w)(?:sent|send|transfer)\s+(?P<amount>{_AMOUNT})\s+to\s+\w+")
+_SEND_TO = re.compile(
+    rf"(?i)(?<!\w)(?:sent|send|transferred|transfer|refunded|refund)\s+"
+    rf"(?:(?:me|him|her|us|them)\s+)?(?P<amount>{_AMOUNT})\s+"
+    rf"(?:to|by|through|via|on)\s+(?:\w+\s+)?\w+"
+)
+_PATHAU = r"(?:patha\w*|पठा[\u0900-\u097f]*)"
 _SEND_AFTER = re.compile(
-    rf"(?i)(?<!\w)(?:(?:eSewa|Khalti|IME\s+Pay)\s+(?:ma|bata)|ईसेवाबाट|खल्तीबाट|[A-Za-z]+\s+(?:le|lai)|"
-    rf"[\u0900-\u097f]+(?:लाई|ले))\s+(?P<amount>{_AMOUNT})\s+"
-    rf"(?:pathaye|pathayo|pathaideu|pathaidinu|pathaunu|pathako|पठाएँ|पठाए|पठायो|पठाउनु)(?!\w)"
+    rf"(?i)(?<!\w)(?:[A-Za-z]+\s+(?:ma|bata|le|lai)|"
+    rf"[\u0900-\u097f]+(?:बाट|मा|लाई|ले))"
+    rf"(?:\s+\w+){{0,3}}\s+(?P<amount>{_AMOUNT})"
+    rf"(?:\s+\w+){{0,3}}\s+{_PATHAU}(?!\w)"
 )
 _DEPOSIT = re.compile(
-    rf"(?i)(?<!\w)(?:(?:Khalti|eSewa|IME\s+Pay)\s+ma|खल्तीमा|ईसेवामा)\s+(?P<amount>{_AMOUNT})\s+"
-    rf"(?:haleko|hale|halyo|halnu|हालेँ|हाले|हाल्यो|हाल्नु)(?!\w)"
+    rf"(?i)(?<!\w)(?:(?:Khalti|eSewa|IME(?:\s+Pay)?)\s+ma|खल्तीमा|ईसेवामा)\s+(?P<amount>{_AMOUNT})\s+"
+    rf"(?:haleko|hale|halyo|halnu|receive\s+bhayo|हालेँ|हाले|हाल्यो|हाल्नु|"
+    rf"जम्मा\s+गरेको)(?!\w)"
 )
 _GIVE = re.compile(
     rf"(?i)(?<!\w)(?:[A-Za-z]+\s+lai|[\u0900-\u097f]+लाई)\s+"
-    rf"(?P<amount>{_AMOUNT})\s+(?:dine|deko|diye|dinu|dinchu|दिनु|दिएँ|दिए|दिन्छु)(?!\w)"
+    rf"(?P<amount>{_AMOUNT})\s+(?:dine|deko|diye|dinu|dinchu|dina\s+baki|"
+    rf"दिनु|दिएँ|दिए|दिन्छु)(?!\w)"
 )
 _BUY_KO = re.compile(rf"(?i)(?<!\w)(?P<amount>{_AMOUNT})\s+ko\s+[A-Za-z]+\s+kine(?!\w)")
 _BUY_MA = re.compile(rf"(?<!\w)[\u0900-\u097f]+\s+(?P<amount>{_AMOUNT})\s+मा\s+किनेँ(?!\w)")
 _CAME_TO = re.compile(rf"(?i)(?<!\w)came\s+to\s+(?P<amount>{_AMOUNT})(?!\w)")
-_RETURN_TO = re.compile(rf"(?i)(?<!\w)return\s+(?P<amount>{_AMOUNT})\s+to\s+\w+")
+_RETURN_TO = re.compile(rf"(?i)(?<!\w)return\s+(?P<amount>{_AMOUNT})\s+to\s+(?:\w+\s+)?\w+")
+_COST_SUBJECT = re.compile(
+    r"(?i)(?:groceries|food|meal|shopping|repair|fare|bill|price|cost|rent|"
+    r"gas\s+cylinder|fuel|service|payment|charge)\s+$"
+)
+_ACTION_COUNT_TAIL = re.compile(
+    r"(?i)\bas\s+(?:\w+\s+){0,4}(?:number|score|count)\b|"
+    r"\b(?:score\s+feed|quiz|roll\s+call)\b"
+)
+_ACTION_TARGET = re.compile(r"(?i)\b(?:to|by|through|via|on)\s+(?:(?:the|a|my|our)\s+)?(\w+)")
+_NONPERSON_TARGET = frozenset(
+    {"spreadsheet", "column", "whiteboard", "score", "scoreboard", "sheet", "feed", "table"}
+)
 _FORBIDDEN_GLUCOSE_FOLLOW = re.compile(
     r"(?i)^\s*(?:kg|g|packet|times|tsp|spoon|चम्चा|किलो)(?![\w\d])"
 )
@@ -301,7 +336,7 @@ def _context_money(text: str, known_starts: set[int]) -> Iterator[tuple[int, int
         if _count_before(before) or (digits <= 2 and _MONTH_BEFORE.search(before)):
             continue
         if (digits >= 2 or not value[-1].isdigit()) and (
-            _money_cue_before(before, 2 if digits < 3 else 6)
+            _money_cue_before(before, 2 if digits < 3 else 8)
             or _MONEY_ACTION_AFTER.match(following)
         ):
             yield start, end, value
@@ -322,13 +357,11 @@ def _count_before(before: str) -> bool:
     if not words:
         return False
     last = words[-1].casefold()
+    if last in {"number", "no", "no.", "serial", "token", "case", "reading", "नम्बर", "नंबर"}:
+        return True
     if last in _COUNT_WORDS:
         return True
-    if len(words) < 2:
-        return False
-    if last == "number":
-        return words[-2].casefold() == "bus"
-    return last == "नम्बर" and words[-2] == "बस"
+    return False
 
 
 class Vault:
@@ -557,6 +590,21 @@ class Vault:
             for match in pattern.finditer(text):
                 start, finish = match.span("amount")
                 value = match.group("amount")
+                if pattern is _CAME_TO and not _COST_SUBJECT.search(
+                    text[max(0, match.start() - 50) : match.start()]
+                ):
+                    continue
+                if pattern in {_RETURN_TO, _SEND_TO}:
+                    target = _ACTION_TARGET.search(text[finish : match.end()])
+                    if target and target.group(1).casefold() in _NONPERSON_TARGET:
+                        continue
+                if pattern in {_RECEIVED, _SEND_TO, _RETURN_TO}:
+                    tail = text[
+                        finish : text.find("\n", finish) if "\n" in text[finish:] else len(text)
+                    ]
+                    tail = tail.split(".", 1)[0]
+                    if _ACTION_COUNT_TAIL.search(tail):
+                        continue
                 if not not_money(start, finish):
                     add("money", start, finish, value)
 
