@@ -669,3 +669,13 @@ def test_heldout_ordinary_is_unchanged(text: str) -> None:
 def test_transfer_target_is_classified_by_noun_after_article() -> None:
     assert "900" not in Vault().mask("Return 900 to the landlord.")
     assert Vault().mask("Send 15 to the spreadsheet.") == "Send 15 to the spreadsheet."
+
+
+def test_inverse_bare_study_path_keeps_default_and_clear_non_money_shapes() -> None:
+    text = "Envelope held 3456; bus 3456; add 345 g; in 2026."
+    assert Vault().mask(text) == text
+    vault = Vault()
+    masked = vault.mask_inverse(text)
+    assert masked == "Envelope held [m1 money]; bus 3456; add 345 g; in 2026."
+    assert vault.unmask(masked) == text
+    assert vault.mask_inverse(masked) == masked

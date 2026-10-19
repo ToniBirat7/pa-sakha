@@ -222,6 +222,21 @@ _NOT_MONEY = re.compile(
     r"din|hapta|mahina|barsa|ghanta|choti|patak|jana|wota|baje|"
     r"दिन|हप्ता|महिना|वर्ष|घण्टा|पटक|जना|वटा|बार|बजे|साल|प्रतिशत)(?![\w\d\u0900-\u097f]))"
 )
+_INVERSE_LABEL_BEFORE = re.compile(
+    r"(?i)(?:number|no\.?|room|bus|flight|page|chapter|roll|serial|token|"
+    r"meter(?:\s+reading)?|code|reference|version|route|ward|"
+    r"नम्बर|नंबर|कोठा|बस|उडान|पृष्ठ|कमरा|संख्या)\s*[:#-]?\s*$"
+)
+_INVERSE_UNIT_AFTER = re.compile(
+    r"(?i)^\s*(?:g|grams?|ml|millilit(?:er|re)s?|lit(?:er|re)s?|"
+    r"tsp|tbsp|cm|mm|miles?|met(?:er|re)s?|kilomet(?:er|re)s?|"
+    r"°?c(?:elsius)?|°?f(?:ahrenheit)?|पाइला|कदम|किलोमिटर|ग्राम|मिलिलिटर|"
+    r"लीटर|लिटर|चम्चा|मीटर)(?![\w\d\u0900-\u097f])"
+)
+_VERSION_FIGURE = re.compile(
+    rf"(?i)(?<![\w\d])(?:v{_NUM}+(?:\.{_NUM}+)+|{_NUM}+(?:\.{_NUM}+){{2,}})"
+    rf"(?![\w\d])"
+)
 # An amount in words: number words holding a scale ("fifty thousand", "dui lakh"), or any
 # beside a currency word. "cha" and "छ" are left out: they are also "is".
 _NUMBER_WORD = (
@@ -377,6 +392,13 @@ class Vault:
         self._entries: dict[str, tuple[Kind, str]] = {}
 
     def mask(self, text: str) -> str:
+        return self._mask(text, inverse_bare=False)
+
+    def mask_inverse(self, text: str) -> str:
+        """Study variant: treat bare figures of at least three digits as money."""
+        return self._mask(text, inverse_bare=True)
+
+    def _mask(self, text: str, *, inverse_bare: bool) -> str:
         candidates: list[tuple[int, int, Kind, str]] = []
         own = {self._written(handle) for handle in self._entries}
         literals = [m for m in _HANDLE.finditer(text) if m.group() not in own]
@@ -386,6 +408,9 @@ class Vault:
         uuid_spans = [match.span() for match in _UUID.finditer(text)]
         date_spans = [match.span() for match in _DATE_FIGURE.finditer(text)]
         date_starts = [start for start, _ in date_spans]
+        version_spans = (
+            [match.span() for match in _VERSION_FIGURE.finditer(text)] if inverse_bare else []
+        )
         phone_spans = [match.span() for match in _PHONE.finditer(text)]
         phone_card_spans = list(phone_spans)
 
@@ -613,6 +638,29 @@ class Vault:
                         continue
                 if not not_money(start, finish):
                     add("money", start, finish, value)
+
+        if inverse_bare and "money" in self._kinds:
+            for match in _MONEY_NUMBER.finditer(text):
+                start, finish = match.span("amount")
+                value = match.group("amount")
+                digits = re.sub(r"\D", "", _ascii_digits(value))
+                if len(digits) < 3 or not_money(start, finish):
+                    continue
+                before = text[max(0, start - 100) : start]
+                following = text[finish:]
+                if (
+                    _INVERSE_LABEL_BEFORE.search(before)
+                    or _INVERSE_UNIT_AFTER.match(following)
+                    or any(start < end and finish > begin for begin, end in version_spans)
+                    or any(start < end and finish > begin for begin, end in phone_card_spans)
+                    or any(start < end and finish > begin for begin, end in uuid_spans)
+                ):
+                    continue
+                if _is_year(value) and not (
+                    _money_cue_before(before, 8) or _MONEY_CUE.match(following.lstrip())
+                ):
+                    continue
+                add("money", start, finish, value)
 
         chosen: list[tuple[int, int, Kind, str]] = []
         end = -1

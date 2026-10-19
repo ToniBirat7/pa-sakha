@@ -134,3 +134,128 @@ The rows are fixed for this comparison and were not used to tune either design.
 | O58 | किताब का पृष्ठ ४५० पढ़ो। |
 | O59 | मैच में ३२० रन बने। |
 | O60 | रेसिपी में ५०० ग्राम आटा डालो। |
+
+## Method and results
+
+For each money row, recall means its exact figure is absent from the output and held as money.
+For each ordinary row, left alone means no money handle was added.
+Phone and other identifiers may still be held by their existing handlers.
+Each row used a fresh vault, and each output round-tripped exactly.
+
+| Corpus part | Money or ordinary | A | B |
+|---|---|---:|---:|
+| CASES money | Money recall | 118/118 | 118/118 |
+| CASES other sensitive | Other sensitive kind retained, no money handle | 51/51 | 51/51 |
+| NEVER ordinary | Ordinary left alone | 187/187 | 182/187 |
+| REVIEW_MONEY | Money recall | 24/24 | 24/24 |
+| REVIEW_ORDINARY | Ordinary left alone | 20/20 | 20/20 |
+| HELDOUT_MONEY | Money recall | 28/30 | 29/30 |
+| HELDOUT_ORDINARY | Ordinary left alone | 30/30 | 30/30 |
+| NEW_MONEY | Money recall | 17/60 | 60/60 |
+| NEW_ORDINARY | Ordinary left alone | 60/60 | 59/60 |
+
+On the new ordinary set, A changes 1/60 byte-for-byte and B changes 2/60.
+The shared change is the phone in O06, held by the existing phone handler.
+B also holds the PIN in O08 as money.
+
+## Every classification failure
+
+The output column is the complete masked message, including unchanged leaks.
+
+### A, HELDOUT_MONEY
+
+| Message | Output |
+|---|---|
+| The clinic invoice total for yesterday is 4,860. | The clinic invoice total for yesterday is 4,860. |
+| The hostel mess bill came in at 2780. | The hostel mess bill came in at 2780. |
+
+### A, NEW_MONEY
+
+| Message | Output |
+|---|---|
+| घरभाडा १५००० तिर्न बाँकी छ। | घरभाडा १५००० तिर्न बाँकी छ। |
+| आमालाई ३००० दिनुपर्छ। | आमालाई ३००० दिनुपर्छ। |
+| The plumber charged 1800 for the leak. | The plumber charged 1800 for the leak. |
+| Khalti ma 480 load gare. | Khalti ma 480 load gare. |
+| Taxi le 650 liyo airport samma. | Taxi le 650 liyo airport samma. |
+| My landlord wants 18500 before Dashain. | My landlord wants 18500 before Dashain. |
+| I handed the electrician 2300 this morning. | I handed the electrician 2300 this morning. |
+| The water tanker guy took 1600 yesterday. | The water tanker guy took 1600 yesterday. |
+| School van ko lagi 3200 dinu parcha. | School van ko lagi 3200 dinu parcha. |
+| Bike repair garna 1450 gayo. | Bike repair garna 1450 gayo. |
+| Nisha lai 1100 firta garnu cha. | Nisha lai 1100 firta garnu cha. |
+| IME bata 44800 aayo Qatar dekhi. | IME bata 44800 aayo Qatar dekhi. |
+| eSewa ma 999 topup gare. | eSewa ma 999 topup gare. |
+| Khaja ko lagi 375 tiriyo. | Khaja ko lagi 375 tiriyo. |
+| Ghar ko wifi 1200 lagcha mahina ko. | Ghar ko wifi 1200 lagcha mahina ko. |
+| Kirana pasal le 2680 magyo. | Kirana pasal le 2680 magyo. |
+| Chhori ko tuition 4500 bujhaunu parcha. | Chhori ko tuition 4500 bujhaunu parcha. |
+| Pathao ko ride 385 paryo. | Pathao ko ride 385 paryo. |
+| Aaja tarkari ma 560 sakiyo. | Aaja tarkari ma 560 sakiyo. |
+| मेरो घरधनीले २०००० माग्नुभयो। | मेरो घरधनीले २०००० माग्नुभयो। |
+| छोराको कलेजमा ७५०० बुझाएँ। | छोराको कलेजमा ७५०० बुझाएँ। |
+| पसलेलाई ६८० तिर्न बाँकी छ। | पसलेलाई ६८० तिर्न बाँकी छ। |
+| आज ट्याक्सीले ८५० लियो। | आज ट्याक्सीले ८५० लियो। |
+| ईसेवामा ९९९ लोड गरेँ। | ईसेवामा ९९९ लोड गरेँ। |
+| मोबाइल रिचार्जमा ३९९ गयो। | मोबाइल रिचार्जमा ३९९ गयो। |
+| किराना सामानको १८९० भयो। | किराना सामानको १८९० भयो। |
+| मिस्त्रीले २७०० लिएर गयो। | मिस्त्रीले २७०० लिएर गयो। |
+| दुबईबाट ४६००० आएको छ। | दुबईबाट ४६००० आएको छ। |
+| मकान मालिक को १८००० देना है। | मकान मालिक को १८००० देना है। |
+| माँ को २५०० भेजे थे। | माँ को २५०० भेजे थे। |
+| ऑटो वाले ने ३५० लिए। | ऑटो वाले ने ३५० लिए। |
+| दुकान पर ७२० उधार बाकी है। | दुकान पर ७२० उधार बाकी है। |
+| बिजली वाला १३५० मांग रहा है। | बिजली वाला १३५० मांग रहा है। |
+| मैंने दोस्त को १५०० लौटाए। | मैंने दोस्त को १५०० लौटाए। |
+| पगार में ३८००० मिले। | पगार में ३८००० मिले। |
+| पेट्रोल भराने में २३०० गए। | पेट्रोल भराने में २३०० गए। |
+| ऑनलाइन वॉलेट में ८८० डाले। | ऑनलाइन वॉलेट में ८८० डाले। |
+| The hospital cashier asked for 4900. | The hospital cashier asked for 4900. |
+| I got 18000 for the freelance job. | I got 18000 for the freelance job. |
+| The shop total came to 745. | The shop total came to 745. |
+| Credit card minimum is 3200 this month. | Credit card minimum is 3200 this month. |
+| Gharbeti le 22000 uthayo aja. | Gharbeti le 22000 uthayo aja. |
+| बहिनीलाई ३००० फिर्ता दिनुपर्छ। | बहिनीलाई ३००० फिर्ता दिनुपर्छ। |
+
+### B, NEVER ordinary
+
+| Message | Output |
+|---|---|
+| spent 2026 in Pokhara | spent [m1 money] in Pokhara |
+| salary 2026 ko | salary [m1 money] ko |
+| paid in 2025 | paid in [m1 money] |
+| rent since 2082 | rent since [m1 money] |
+| Japan 123456789 trip | Japan [m1 money] trip |
+
+### B, HELDOUT_MONEY
+
+| Message | Output |
+|---|---|
+| The hostel mess bill came in at 2780. | The hostel mess bill came in at 2780. |
+
+### B, NEW_ORDINARY
+
+| Message | Output |
+|---|---|
+| The login PIN is 4821. | The login PIN is [m1 money]. |
+
+## Timing
+
+The 4,000-character and 22,000-character samples repeat and truncate the same dense unit: `BP 145/95. NPR 2,000. Call +977 9812345678. Room 304; I gave 1800 to Hari. Walked 12000 steps. Glucose 120 mg/dL. Year 2026; school bill 7500. Bus 102. `.
+Each value is the median of 100 masking calls, each with a fresh vault created just before timing.
+Both variants ran in the same process on this worktree.
+
+| Design | 4,000 characters | 22,000 characters |
+|---|---:|---:|
+| A | 10.923 ms | 88.220 ms |
+| B | 15.809 ms | 120.026 ms |
+
+## Recommendation
+
+Keep B as the design direction.
+On the independent 60 money messages it prevents 43 leaks that A leaves visible, including all five supplied examples.
+Across all ordinary rows B adds six money over-masks while A adds none; the cost is a handle where the model needed the original number, while a miss sends a personal figure to the provider.
+B still misses the existing hostel bill case because the inherited `at` guard rejects its number, and it incorrectly masks an explicit PIN.
+Those failures and the added 4.886 ms on the 4,000-character sample need attention before making B the production default.
+With B as default, the unscaled three-or-more-digit cue path in `_context_money` is redundant, as are the unscaled three-or-more-digit matches of `_MONEY_CONTEXT`, `_MONEY_FOR` and `_MONEY_PAID`.
+The whole patterns still have work for one- and two-digit or scaled amounts, and `_MONEY_SAID` still serves word amounts and year context.
