@@ -23,6 +23,19 @@ function fakeApi() {
     refreshes: 0,
     sortedAfter: 2,
     refusesFiles: false, // the API answers 415 to a type it does not read
+    refusesDocumentDelete: false,
+    documents: [
+      {
+        id: 'a1',
+        name: 'plan.pdf',
+        mime: 'application/pdf',
+        pages: 2,
+        mine: false,
+        status: 'extracted',
+        hidden_chars: 0,
+        created_at: '2026-09-29T00:00:00Z',
+      },
+    ] as Schemas['DocumentOut'][],
     offline: false, // no answer at all
     refusesDumps: false, // the API answers 422
     streamCut: false, // a streamed turn's connection drops before the turn ends
@@ -68,10 +81,17 @@ function fakeApi() {
       return bearer ? new Response(null, { status: 204 }) : json(401, {})
     if (path === '/v1/documents') {
       if (!bearer) return json(401, {})
+      if (request.method === 'GET') return json(200, state.documents)
       if (state.refusesFiles) return json(415, { detail: 'unsupported' })
       const mine = /name="mine"\r\n\r\ntrue/.test(text)
       const stored = { id: 'a1', pages: 1, status: 'extracted', hidden_chars: 0 }
       return json(200, { ...stored, queued: mine, event_id: mine ? 'd1' : null })
+    }
+    if (path.startsWith('/v1/documents/') && request.method === 'DELETE') {
+      if (!bearer) return json(401, {})
+      if (state.refusesDocumentDelete) return json(422, { detail: 'refused' })
+      state.documents = state.documents.filter((doc) => doc.id !== path.split('/').at(-1))
+      return new Response(null, { status: 204 })
     }
     if (path === '/v1/links') {
       if (!bearer) return json(401, {})
@@ -523,6 +543,30 @@ describe('today', () => {
       auth: 'Bearer access-1',
     })
     await expect(session.keepLink('http://10.0.0.1/')).rejects.toThrow('Only public pages.')
+  })
+
+  it('lists kept files and deletes one with the bearer token', async () => {
+    const { api, session } = await signedIn()
+    expect((await session.documents()).map((doc) => doc.name)).toEqual(['plan.pdf'])
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'GET',
+      path: '/v1/documents',
+      auth: 'Bearer access-1',
+    })
+    await session.deleteDocument('a1')
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: '/v1/documents/a1',
+      auth: 'Bearer access-1',
+    })
+    expect(await session.documents()).toEqual([])
+  })
+
+  it('reports a refused file deletion and keeps the file', async () => {
+    const { api, session } = await signedIn()
+    api.state.refusesDocumentDelete = true
+    await expect(session.deleteDocument('a1')).rejects.toThrow('Sakha refused that (422).')
+    expect((await session.documents()).map((doc) => doc.name)).toEqual(['plan.pdf'])
   })
 
   it('waits while a capture is being sorted', async () => {

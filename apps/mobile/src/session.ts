@@ -263,6 +263,19 @@ export class Session {
     return need(result)
   }
 
+  /** Files and saved pages the person kept, newest first. */
+  async documents(): Promise<Schemas['DocumentOut'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/documents')))
+  }
+
+  async deleteDocument(id: string): Promise<void> {
+    const params = { path: { document_id: id } }
+    const result = await this.authed(() =>
+      this.api.DELETE('/v1/documents/{document_id}', { params }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   /** Keeps a snapshot of the page at `url` as a visitor reads it; someone else's words, so
    * never sorted (ADR 0025). The API's reason comes back when it cannot be kept. */
   async keepLink(url: string): Promise<Schemas['StoredOut']> {

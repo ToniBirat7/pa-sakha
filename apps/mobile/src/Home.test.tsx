@@ -47,6 +47,17 @@ const episode = (id: string, quote: string): Schemas['EpisodeView'] => ({
   source_event_id: 'd1',
 })
 
+const document: Schemas['DocumentOut'] = {
+  id: 'a1',
+  name: 'plan.pdf',
+  mime: 'application/pdf',
+  pages: 2,
+  mine: false,
+  status: 'extracted',
+  hidden_chars: 0,
+  created_at: '2026-09-29T00:00:00Z',
+}
+
 function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let status = start
   const set = (next: Partial<Status>) => {
@@ -56,6 +67,8 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let items = [item('i1', 'Pay rent'), item('i2', 'Idea for the talk', 'note')]
   let ritual = morning
   let events: Schemas['CalendarEventOut'][] = []
+  let documents: Schemas['DocumentOut'][] = []
+  let refusesDocumentDelete = false
   let onboarded = true
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
   let days: Schemas['EpisodeView'][] = []
@@ -197,6 +210,18 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       }),
     ),
     saveSettings: jest.fn((settings: Schemas['SettingsIn']) => Promise.resolve(settings)),
+    showDocuments: (next: Schemas['DocumentOut'][]) => {
+      documents = next
+    },
+    refuseDocumentDelete: () => {
+      refusesDocumentDelete = true
+    },
+    documents: jest.fn(() => Promise.resolve(documents)),
+    deleteDocument: jest.fn((id: string) => {
+      if (refusesDocumentDelete) return Promise.reject(new Error('Sakha refused that (422).'))
+      documents = documents.filter((doc) => doc.id !== id)
+      return Promise.resolve()
+    }),
     pick: jest.fn(() =>
       Promise.resolve<DeviceFile | null>({
         uri: 'file:///cache/plan.pdf',
@@ -204,26 +229,31 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         type: 'application/pdf',
       }),
     ),
-    keepLink: jest.fn((_url: string) =>
-      Promise.resolve({
+    keepLink: jest.fn((_url: string) => {
+      documents = [
+        { ...document, id: 'a2', name: 'example.com', mime: 'text/html', pages: 1 },
+        ...documents,
+      ]
+      return Promise.resolve({
         id: 'a2',
         pages: 1,
         status: 'extracted',
         hidden_chars: 0,
         queued: false,
         event_id: null,
-      }),
-    ),
-    keep: jest.fn((_file: DeviceFile, mine: boolean) =>
-      Promise.resolve({
+      })
+    }),
+    keep: jest.fn((_file: DeviceFile, mine: boolean) => {
+      documents = [{ ...document, mine }, ...documents]
+      return Promise.resolve({
         id: 'a1',
         pages: 2,
         status: 'extracted',
         hidden_chars: 0,
         queued: mine,
         event_id: mine ? 'd1' : null,
-      }),
-    ),
+      })
+    }),
     audit: jest.fn(() =>
       Promise.resolve([
         {
@@ -496,6 +526,8 @@ describe('Today', () => {
     expect(session.keep).toHaveBeenCalledWith(expect.objectContaining({ name: 'plan.pdf' }), false)
     expect(session.settle).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Add a file' })).toBeOnTheScreen()
+    expect(await screen.findByText('2 pages, from someone else')).toBeOnTheScreen()
+    await waitFor(() => expect(session.documents).toHaveBeenCalledTimes(2))
   })
 
   it('keeps a page from a pasted link, never sorted', async () => {
@@ -510,6 +542,48 @@ describe('Today', () => {
     ).toBeOnTheScreen()
     expect(session.keepLink).toHaveBeenCalledWith('https://www.example.com/a')
     expect(screen.getByLabelText('A link to keep').props.value).toBe('')
+    expect(await screen.findByText('example.com')).toBeOnTheScreen()
+    await waitFor(() => expect(session.documents).toHaveBeenCalledTimes(2))
+  })
+
+  it('lists kept files with their metadata and reloads them on refresh', async () => {
+    const session = fakeSession(signedIn)
+    session.showDocuments([document])
+    render(<Home session={session} />)
+    expect(await screen.findByText('plan.pdf')).toBeOnTheScreen()
+    expect(screen.getByText('2 pages, from someone else')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Delete plan.pdf' })).toBeOnTheScreen()
+    fireEvent(screen.UNSAFE_getByType(RefreshControl), 'refresh')
+    await waitFor(() => expect(session.documents).toHaveBeenCalledTimes(2))
+  })
+
+  it('still shows Today when the file list cannot be read', async () => {
+    const session = fakeSession(signedIn, {
+      documents: jest.fn(() => Promise.reject(new Error('Files could not be loaded.'))),
+    })
+    render(<Home session={session} />)
+    expect(await screen.findByText('Pay rent')).toBeOnTheScreen()
+    expect(await screen.findByText('Files could not be loaded.')).toBeOnTheScreen()
+  })
+
+  it('deletes a kept file and says which one left', async () => {
+    const session = fakeSession(signedIn)
+    session.showDocuments([document])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Delete plan.pdf' }))
+    expect(await screen.findByText('Deleted plan.pdf.')).toBeOnTheScreen()
+    expect(session.deleteDocument).toHaveBeenCalledWith('a1')
+    expect(screen.queryByText('plan.pdf')).toBeNull()
+  })
+
+  it('keeps a file visible and shows the error when deletion is refused', async () => {
+    const session = fakeSession(signedIn)
+    session.showDocuments([document])
+    session.refuseDocumentDelete()
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Delete plan.pdf' }))
+    expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
+    expect(screen.getByText('plan.pdf')).toBeOnTheScreen()
   })
 
   it('says why a link could not be kept and leaves it in the box', async () => {
