@@ -2,6 +2,7 @@ import {
   backLine,
   type DeviceFile,
   deletedSummary,
+  documentMeta,
   eventSpan,
   type InboxEntry,
   inboxEntries,
@@ -35,6 +36,8 @@ export type TodaySession = Pick<
   | 'pick'
   | 'keep'
   | 'keepLink'
+  | 'documents'
+  | 'deleteDocument'
   | 'inbox'
   | 'later'
 >
@@ -63,11 +66,13 @@ export function Today({
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
   const [items, setItems] = useState<Schemas['ItemOut'][]>([])
   const [events, setEvents] = useState<Schemas['CalendarEventOut'][]>([])
+  const [docs, setDocs] = useState<Schemas['DocumentOut'][]>([])
   const [dump, setDump] = useState<Schemas['DumpOut'] | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [kept, setKept] = useState(0) // captures on the phone, not yet sent
   const [error, setError] = useState('')
@@ -123,6 +128,11 @@ export function Today({
           .then((settings) => notifier.sync(settings, today.items))
           .catch(() => {})
       }
+    } catch (e) {
+      setError(message(e))
+    }
+    try {
+      setDocs(await session.documents())
     } catch (e) {
       setError(message(e))
     }
@@ -204,6 +214,7 @@ export function Today({
       const stored = await session.keepLink(url)
       setLink('')
       setNote(keptNote(`the page from ${linkName(url)}`, stored))
+      await load()
     } catch (e) {
       setError(message(e)) // the link stays in the box so it can be tried again
     } finally {
@@ -220,6 +231,7 @@ export function Today({
       const stored = await session.keep(file, mine)
       setNote(keptNote(file.name, stored))
       setFile(null)
+      await load()
       if (stored.event_id) {
         const sorting = { id: stored.event_id, status: 'queued' as const, message: 'Got it.' }
         setDump(sorting)
@@ -256,6 +268,23 @@ export function Today({
       await load()
     } catch (e) {
       setError(message(e))
+    }
+  }
+
+  const deleteDocument = async (doc: Schemas['DocumentOut']) => {
+    if (deleting) return
+    setDeleting(doc.id)
+    setError('')
+    setNote('')
+    try {
+      await session.deleteDocument(doc.id)
+      setDocs((now) => now.filter((one) => one.id !== doc.id))
+      await load()
+      setNote(`Deleted ${doc.name}.`)
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setDeleting(null)
     }
   }
 
@@ -474,6 +503,30 @@ export function Today({
       {rituals.map((r) => (
         <RitualCard key={r.id} ritual={r} onAccept={() => void accept(r.id)} />
       ))}
+      {docs.length ? (
+        <Card title="Files">
+          {docs.map((doc) => (
+            <View
+              key={doc.id}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: color.text, fontSize: font.size.md }}>{doc.name}</Text>
+                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                  {documentMeta(doc)}
+                </Text>
+              </View>
+              <Button
+                variant="quiet"
+                label="Delete"
+                accessibilityLabel={`Delete ${doc.name}`}
+                disabled={deleting !== null}
+                onPress={() => void deleteDocument(doc)}
+              />
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <Card title="Open">
         {items.length ? (
           items.map((item) => (
