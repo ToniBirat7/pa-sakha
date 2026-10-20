@@ -398,6 +398,32 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/memory/facts', { params: { query } })))
   }
 
+  /** Days Sakha kept, newest first. Both cursor fields name the last day on the prior page. */
+  async episodes(
+    limit = 100,
+    before?: Pick<Schemas['EpisodeView'], 'day' | 'id'>,
+  ): Promise<Schemas['EpisodeView'][]> {
+    const query = { limit, ...(before ? { before_day: before.day, before_id: before.id } : {}) }
+    return need(await this.authed(() => this.api.GET('/v1/memory/episodes', { params: { query } })))
+  }
+
+  async correctEpisode(id: string, change: Schemas['EpisodeChange']): Promise<void> {
+    const params = { path: { episode_id: id } }
+    need(
+      await this.authed(() =>
+        this.api.PATCH('/v1/memory/episodes/{episode_id}', { params, body: change }),
+      ),
+    )
+  }
+
+  async deleteEpisode(id: string): Promise<void> {
+    const params = { path: { episode_id: id } }
+    const result = await this.authed(() =>
+      this.api.DELETE('/v1/memory/episodes/{episode_id}', { params }),
+    )
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   /** The onboarding interview: its questions, and whether it is done. */
   async interview(): Promise<Schemas['InterviewOut']> {
     return need(await this.authed(() => this.api.GET('/v1/onboarding')))

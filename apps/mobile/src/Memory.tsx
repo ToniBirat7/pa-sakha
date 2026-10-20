@@ -8,7 +8,8 @@ import {
   seenLabel,
   sourceLine,
 } from '@pa-sakha/ts-core'
-import { useCallback, useEffect, useState } from 'react'
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
 import type { Session } from './session'
@@ -18,6 +19,9 @@ export type MemorySession = Pick<
   Session,
   | 'knowledge'
   | 'factsIn'
+  | 'episodes'
+  | 'correctEpisode'
+  | 'deleteEpisode'
   | 'why'
   | 'correct'
   | 'confirm'
@@ -28,6 +32,171 @@ export type MemorySession = Pick<
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const DAYS_PAGE = 100
+const DAYS_MOST = 500
+type Episode = Schemas['EpisodeView']
+
+// A day has no time zone. Noon keeps its calendar date when formatted locally.
+const episodeDay = (day: string) => dayLabel(`${day}T12:00:00`)
+const before = (last: Episode | undefined) => (last ? { day: last.day, id: last.id } : undefined)
+const localDay = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const names = (value: string) =>
+  value
+    .split('\n')
+    .map((name) => name.trim())
+    .filter(Boolean)
+
+function EpisodeRow({
+  episode,
+  onCorrect,
+  onDelete,
+}: {
+  episode: Episode
+  onCorrect: (change: Schemas['EpisodeChange']) => Promise<boolean>
+  onDelete: () => void
+}) {
+  const { color, font, radius, space } = useTheme()
+  const [editing, setEditing] = useState(false)
+  const [day, setDay] = useState(episode.day)
+  const [people, setPeople] = useState(episode.people.join('\n'))
+  const [places, setPlaces] = useState(episode.places.join('\n'))
+  const [feeling, setFeeling] = useState(episode.feeling ?? '')
+  const quote = episode.quote.trim().replace(/\s+/g, ' ')
+  const quoteStart = quote.match(/^.{1,30}(?= |$)/)?.[0] ?? quote.split(' ')[0]
+  const label = `the day of ${episodeDay(episode.day)}: ${quoteStart}`
+  const body = { color: color.text, fontSize: font.size.md }
+  const muted = { color: color.textMuted, fontSize: font.size.sm }
+  const input = {
+    ...body,
+    borderColor: color.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: space.md,
+    minHeight: 44,
+  }
+  const startEditing = () => {
+    setDay(episode.day)
+    setPeople(episode.people.join('\n'))
+    setPlaces(episode.places.join('\n'))
+    setFeeling(episode.feeling ?? '')
+    setEditing(true)
+  }
+  const pickDay = () => {
+    const [year = 2000, month = 1, date = 1] = day.split('-').map(Number)
+    DateTimePickerAndroid.open({
+      mode: 'date',
+      value: new Date(year, month - 1, date, 12),
+      maximumDate: new Date(),
+      onValueChange: (_event, value) => setDay(localDay(value)),
+    })
+  }
+
+  return (
+    <View
+      style={{
+        borderTopColor: color.border,
+        borderTopWidth: 1,
+        paddingVertical: space.md,
+        gap: space.sm,
+      }}
+    >
+      <Text style={{ ...body, fontWeight: '600' }}>
+        {episodeDay(episode.day)}
+        {episode.sensitivity === 'high' ? (
+          <Text style={{ color: color.warning, fontWeight: '400' }}> sensitive</Text>
+        ) : null}
+      </Text>
+      <Text style={body}>{episode.quote}</Text>
+      {editing ? (
+        <>
+          <Button
+            variant="secondary"
+            label={`Day: ${episodeDay(day)}`}
+            accessibilityLabel={`Day for ${label}`}
+            onPress={pickDay}
+          />
+          <TextInput
+            accessibilityLabel={`People for ${label}, one per line`}
+            multiline
+            value={people}
+            onChangeText={setPeople}
+            placeholder="People, one per line"
+            placeholderTextColor={color.textMuted}
+            style={input}
+          />
+          <TextInput
+            accessibilityLabel={`Places for ${label}, one per line`}
+            multiline
+            value={places}
+            onChangeText={setPlaces}
+            placeholder="Places, one per line"
+            placeholderTextColor={color.textMuted}
+            style={input}
+          />
+          <TextInput
+            accessibilityLabel={`Feeling for ${label}`}
+            value={feeling}
+            onChangeText={setFeeling}
+            maxLength={500}
+            placeholder="Feeling"
+            placeholderTextColor={color.textMuted}
+            style={input}
+          />
+        </>
+      ) : (
+        <>
+          {episode.people.length ? (
+            <Text style={muted}>People: {episode.people.join(', ')}</Text>
+          ) : null}
+          {episode.places.length ? (
+            <Text style={muted}>Places: {episode.places.join(', ')}</Text>
+          ) : null}
+          {episode.feeling ? <Text style={muted}>Feeling: {episode.feeling}</Text> : null}
+        </>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        {editing ? (
+          <>
+            <Button
+              label="Save"
+              accessibilityLabel={`Save ${label}`}
+              disabled={day > localDay(new Date())}
+              onPress={() => {
+                void onCorrect({ day, people: names(people), places: names(places), feeling }).then(
+                  (saved) => {
+                    if (saved) setEditing(false)
+                  },
+                )
+              }}
+            />
+            <Button
+              variant="quiet"
+              label="Cancel"
+              accessibilityLabel={`Cancel ${label}`}
+              onPress={() => setEditing(false)}
+            />
+          </>
+        ) : (
+          <>
+            <Button
+              variant="secondary"
+              label="Correct"
+              accessibilityLabel={`Correct ${label}`}
+              onPress={startEditing}
+            />
+            <Button
+              variant="quiet"
+              label="Delete"
+              accessibilityLabel={`Delete ${label}`}
+              onPress={onDelete}
+            />
+          </>
+        )}
+      </View>
+    </View>
+  )
+}
 
 /** What Sakha knows: every fact, where it came from, and one tap to confirm, correct or
  * delete it. */
@@ -45,43 +214,81 @@ export function Memory({
   const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
   const [pages, setPages] = useState<Schemas['PageOut'][]>([])
   const [seen, setSeen] = useState<Schemas['CoverageLine'][]>([])
+  const [episodes, setEpisodes] = useState<Episode[]>([])
+  const [moreDays, setMoreDays] = useState(false)
+  const [loadingDays, setLoadingDays] = useState(false)
+  const daysShown = useRef(DAYS_PAGE)
   const [open, setOpen] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
 
+  const daysUpTo = useCallback(async () => {
+    const days: Episode[] = []
+    while (days.length < daysShown.current) {
+      const limit = Math.min(DAYS_MOST, daysShown.current - days.length)
+      const page = await session.episodes(limit, before(days.at(-1)))
+      days.push(...page)
+      if (page.length < limit) return { days, more: false }
+    }
+    return { days, more: true }
+  }, [session])
+
   const load = useCallback(async () => {
     try {
-      const [memory, did, compiled, map] = await Promise.all([
+      const [memory, did, compiled, map, days] = await Promise.all([
         session.knowledge(),
         session.audit(),
         session.pages(),
         session.coverage(),
+        daysUpTo(),
       ])
       setSeen(map)
       setKnown(memory)
       setAudit(did)
       setPages(compiled)
+      setEpisodes(days.days)
+      setMoreDays(days.more)
       setError('')
     } catch (e) {
       setError(message(e))
     }
-  }, [session])
+  }, [session, daysUpTo])
+
+  const showEarlierDays = async () => {
+    setError('')
+    setLoadingDays(true)
+    try {
+      const page = await session.episodes(DAYS_PAGE, before(episodes.at(-1)))
+      daysShown.current = episodes.length + DAYS_PAGE
+      setEpisodes((current) => [
+        ...current,
+        ...page.filter((day) => !current.some((shown) => shown.id === day.id)),
+      ])
+      setMoreDays(page.length === DAYS_PAGE)
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setLoadingDays(false)
+    }
+  }
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const run = async (work: () => Promise<void>, done: string) => {
+  const run = async (work: () => Promise<void>, done: string): Promise<boolean> => {
     setError('')
     setNotice('')
     try {
       await work()
       setNotice(done)
       await load()
+      return true
     } catch (e) {
       setError(message(e))
+      return false
     }
   }
 
@@ -147,7 +354,8 @@ export function Memory({
 
   const muted = { color: color.textMuted, fontSize: font.size.sm }
   const body = { color: color.text, fontSize: font.size.md }
-  const empty = known !== null && !known.to_confirm.length && !known.groups.length
+  const empty =
+    known !== null && !known.to_confirm.length && !known.groups.length && !episodes.length
 
   return (
     <ScrollView
@@ -245,6 +453,35 @@ export function Memory({
       ))}
       {known === null ? null : (
         <>
+          <Card title="Days Sakha kept">
+            {episodes.length ? (
+              episodes.map((episode) => (
+                <EpisodeRow
+                  key={episode.id}
+                  episode={episode}
+                  onCorrect={(change) =>
+                    run(() => session.correctEpisode(episode.id, change), 'Corrected.')
+                  }
+                  onDelete={() =>
+                    void run(
+                      () => session.deleteEpisode(episode.id),
+                      'Deleted. Sakha no longer keeps that day.',
+                    )
+                  }
+                />
+              ))
+            ) : (
+              <Text style={muted}>No days kept yet.</Text>
+            )}
+            {moreDays ? (
+              <Button
+                variant="secondary"
+                label={loadingDays ? 'Loading' : 'Show earlier days'}
+                disabled={loadingDays}
+                onPress={() => void showEarlierDays()}
+              />
+            ) : null}
+          </Card>
           <Card title="What Sakha did">
             {audit.length ? (
               audit.map((a) => (

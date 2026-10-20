@@ -4,6 +4,7 @@ import { base64url, codeFrom, type Platform, REDIRECT_URI, Session, SignInError 
 type Call = {
   method: string
   path: string
+  query: string
   body: Record<string, unknown> | null
   auth: string | null
 }
@@ -35,7 +36,13 @@ function fakeApi() {
     const json_ = request.headers.get('content-type')?.includes('json')
     const body = text && json_ ? (JSON.parse(text) as Record<string, unknown>) : null
     const auth = request.headers.get('Authorization')
-    calls.push({ method: request.method, path, body, auth })
+    calls.push({
+      method: request.method,
+      path,
+      query: new URL(request.url).searchParams.toString(),
+      body,
+      auth,
+    })
     const bearer = auth === `Bearer ${state.access}` && !state.expired
     const item = path.match(/^\/v1\/items\/([^/]+)\/(done|snooze|drop)$/)
     if (item) {
@@ -70,6 +77,34 @@ function fakeApi() {
       if (path === '/v1/memory') return json(200, { groups: [], to_confirm: [] })
       if (path === '/v1/memory/pages') return json(200, [])
       if (path === '/v1/memory/facts') return json(200, [])
+      if (path === '/v1/memory/episodes')
+        return json(200, [
+          {
+            id: 'e1',
+            day: '2026-10-12',
+            quote: 'Visited Ama.',
+            people: ['Ama'],
+            places: [],
+            feeling: null,
+            sensitivity: 'normal',
+            source_event_id: 'd1',
+          },
+        ])
+      if (path.startsWith('/v1/memory/episodes/')) {
+        if (path.endsWith('/refused')) return json(422, { detail: 'that day has not happened yet' })
+        return request.method === 'DELETE'
+          ? new Response(null, { status: 204 })
+          : json(200, {
+              id: 'e1',
+              day: body?.day,
+              quote: 'Visited Ama.',
+              people: body?.people,
+              places: body?.places,
+              feeling: body?.feeling,
+              sensitivity: 'normal',
+              source_event_id: 'd1',
+            })
+      }
       if (path.endsWith('/why')) return json(200, { fact: {}, sources: [], history: [] })
       return request.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, {})
     }
@@ -523,6 +558,36 @@ describe('chat', () => {
 })
 
 describe('memory', () => {
+  it('lists, corrects and deletes days with a paired cursor', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    expect(await session.episodes(100, { day: '2026-10-12', id: 'e1' })).toEqual([
+      expect.objectContaining({ id: 'e1', quote: 'Visited Ama.' }),
+    ])
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'GET',
+      path: '/v1/memory/episodes',
+      query: 'limit=100&before_day=2026-10-12&before_id=e1',
+      auth: 'Bearer access-1',
+    })
+    const change = { day: '2026-10-11', people: ['Ama'], places: ['Pokhara'], feeling: 'happy' }
+    await session.correctEpisode('e1', change)
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'PATCH',
+      path: '/v1/memory/episodes/e1',
+      body: change,
+    })
+    await session.deleteEpisode('e1')
+    expect(api.calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/v1/memory/episodes/e1' })
+    await expect(session.correctEpisode('refused', change)).rejects.toThrow(
+      'Sakha refused that (422).',
+    )
+  })
+
   it('reads, pages, explains, corrects, confirms and deletes facts', async () => {
     const api = fakeApi()
     const { platform } = fakePlatform(
