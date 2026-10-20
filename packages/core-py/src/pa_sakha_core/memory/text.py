@@ -120,6 +120,23 @@ def with_relations(words: set[str]) -> set[str]:
     return words.union(*(_RELATED.get(w, ()) for w in words))
 
 
+_TOPICS = (
+    ("work", "employer", "kaam"),
+    ("drink", "piunchu"),
+)
+_TOPIC_WORDS = {
+    word: group
+    for names in _TOPICS
+    for group in [frozenset(stem(name) for name in names)]
+    for word in group
+}
+
+
+def with_topics(words: set[str]) -> set[str]:
+    """Match common question words to facts written with another name for the same topic."""
+    return words.union(*(_TOPIC_WORDS.get(word, ()) for word in words))
+
+
 def is_relation(words: set[str]) -> bool:
     """Whether `words` are a relation and nothing else ("father", "दाइ")."""
     return bool(words) and all(w in _RELATED for w in words)

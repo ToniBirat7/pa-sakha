@@ -429,6 +429,15 @@ async def test_retrieval_returns_only_current_active_facts(
     assert await _ask(sessions, keyring, user, "where am I staying") == ["Bandipur"]
 
 
+async def test_a_question_about_the_city_before_a_move_can_find_the_prior_city(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _seeded(sessions, keyring)
+    assert "Kathmandu" in await _ask(
+        sessions, keyring, user, "Which city did I live in before I moved?"
+    )
+
+
 async def test_sensitive_facts_stay_out_of_unrelated_questions(
     sessions: Sessions, keyring: Keyring
 ) -> None:
