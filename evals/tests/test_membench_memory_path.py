@@ -1,5 +1,8 @@
+import re
+import sys
 from importlib.resources import files
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from pydantic_ai.exceptions import ModelHTTPError
@@ -10,14 +13,38 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.chat import TurnResult
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.dump.extract import Result, extract_event
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, Spent, budget_state
 from pa_sakha_core.settings import Settings
+from pa_sakha_evals.membench import __main__ as membench_cli
+from pa_sakha_evals.membench.__main__ import run
 from pa_sakha_evals.membench.generate import generate
 from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
+from pa_sakha_evals.membench.model import Persona, Question
+from pa_sakha_evals.membench.score import is_correct, summarize
+from pa_sakha_evals.membench.systems import NullSystem
 
 Sessions = async_sessionmaker[AsyncSession]
+
+
+class MovingClock:
+    def __init__(self) -> None:
+        self.seconds = 0.0
+
+    def __call__(self) -> float:
+        return self.seconds
+
+    def advance(self, seconds: float) -> None:
+        self.seconds += seconds
+
+
+def _use_persona(monkeypatch: pytest.MonkeyPatch, persona: Persona) -> None:
+    def one_persona(**_: object) -> list[Persona]:
+        return [persona]
+
+    monkeypatch.setattr("pa_sakha_evals.membench.__main__.generate", one_persona)
 
 
 def _builder(endpoint: Endpoint) -> Model:
@@ -28,6 +55,148 @@ def _builder(endpoint: Endpoint) -> Model:
         return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
 
     return FunctionModel(respond, model_name=endpoint.model)
+
+
+def test_cli_exits_three_when_the_run_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def cut(*args: object, **kwargs: object) -> bool:
+        return True
+
+    def build_null(name: str, tier: str, weekly: bool) -> NullSystem:
+        return NullSystem()
+
+    monkeypatch.setattr(membench_cli, "build", build_null)
+    monkeypatch.setattr(membench_cli, "run", cut)
+    monkeypatch.setattr(sys, "argv", ["membench", "run", "--deadline-minutes", "1"])
+    with pytest.raises(SystemExit) as caught:
+        membench_cli.main()
+    assert caught.value.code == 3
+
+
+@pytest.mark.parametrize("minutes", ["0", "-1", "nan", "inf"])
+def test_cli_rejects_invalid_deadline(monkeypatch: pytest.MonkeyPatch, minutes: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["membench", "run", "--deadline-minutes", minutes])
+    with pytest.raises(SystemExit) as caught:
+        membench_cli.main()
+    assert caught.value.code == 2
+
+
+async def test_deadline_counts_only_answered_questions_without_a_database(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = generate(v1=True)[0]
+    persona = original.model_copy(update={"questions": original.questions[:3]})
+    _use_persona(monkeypatch, persona)
+    clock = MovingClock()
+
+    class TimedNull(NullSystem):
+        async def answer(self, persona_id: str, question: Question) -> str:
+            answer = await super().answer(persona_id, question)
+            clock.advance(61)
+            return answer
+
+    assert await run(TimedNull(), 1, v1=True, days=1, deadline_minutes=1, clock=clock)
+    output = capsys.readouterr().out
+    expected = summarize(
+        [(persona.questions[0], is_correct(persona.questions[0], "I don't know."))]
+    )
+    assert "\n".join(expected.lines()) in output
+    assert "questions not reached: 2" in output
+    assert f"question {persona.questions[1].id}:" not in output
+
+
+async def test_progress_reports_dump_and_question_ids_without_diary_text(
+    sessions: Sessions,
+    keyring: Keyring,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    original = generate(v1=True)[0]
+    persona = original.model_copy(update={"sessions": original.sessions[:11],
+                                  "questions": original.questions[:2]})  # fmt: skip
+    _use_persona(monkeypatch, persona)
+
+    assert not await run(system, 1, v1=True, days=1)
+    output = capsys.readouterr().out
+    assert f"{persona.id} ingest started: " in output
+    assert f"{persona.id} ingest: 10/" in output
+    assert f"{persona.id} ingest done: " in output
+    assert "statuses {" in output
+    for question in persona.questions:
+        assert f"{persona.id} question {question.id}: " in output
+    progress_lines = [
+        line for line in output.splitlines() if " ingest " in line or " question " in line
+    ]
+    assert progress_lines
+    assert all(re.match(r"^\d{2}:\d{2}:\d{2} ", line) for line in progress_lines)
+    for session in persona.sessions:
+        for turn in session.turns:
+            assert turn.text not in output
+
+
+async def test_deadline_stops_before_next_dump_and_excludes_unreached_questions(
+    sessions: Sessions,
+    keyring: Keyring,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from pa_sakha_evals.membench import memory_path
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    original = generate(v1=True)[0]
+    persona = original.model_copy(update={"sessions": original.sessions[:2],
+                                  "questions": original.questions[:3]})  # fmt: skip
+    _use_persona(monkeypatch, persona)
+    clock = MovingClock()
+
+    async def extract_then_advance(
+        runtime: LlmRuntime, sessions: Sessions, keyring: Keyring,
+        user_id: UUID, event_id: UUID, timezone: str,
+    ) -> Result:  # fmt: skip
+        result = await extract_event(runtime, sessions, keyring, user_id, event_id, timezone)
+        clock.advance(61)
+        return result
+
+    monkeypatch.setattr(memory_path, "extract_event", extract_then_advance)
+    assert await run(system, 1, v1=True, days=1, deadline_minutes=1, clock=clock)
+    output = capsys.readouterr().out
+    assert "ingest cut: 1/" in output
+    assert "run cut at deadline (1 minutes)" in output
+    assert "questions not reached: 3" in output
+    assert "overall" in output
+    assert sum(system.extractions.values()) == 1
+
+
+async def test_deadline_stops_before_next_question_and_marks_held_reply(
+    sessions: Sessions,
+    keyring: Keyring,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    original = generate(v1=True)[0]
+    persona = original.model_copy(update={"sessions": original.sessions[:1],
+                                  "questions": original.questions[:3]})  # fmt: skip
+    _use_persona(monkeypatch, persona)
+    clock = MovingClock()
+
+    async def held(*args: object, **kwargs: object) -> TurnResult:
+        clock.advance(61)
+        return TurnResult("You've reached today's limit for Sakha.", None, held=True)
+
+    monkeypatch.setattr("pa_sakha_evals.membench.memory_path.take_turn", held)
+    assert await run(system, 1, v1=True, days=1, deadline_minutes=1, clock=clock)
+    output = capsys.readouterr().out
+    assert f"question {persona.questions[0].id}: 61.0s, held" in output
+    assert f"question {persona.questions[1].id}:" not in output
+    assert "questions not reached: 2" in output
+    assert system.unanswered == 1
 
 
 def test_a_year_of_one_persona_does_not_meet_the_apps_daily_cap() -> None:

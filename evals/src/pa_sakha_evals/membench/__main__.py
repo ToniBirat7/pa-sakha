@@ -7,7 +7,10 @@
 
 import argparse
 import asyncio
-from collections.abc import Sequence
+import math
+import time
+from collections.abc import Callable, Sequence
+from datetime import datetime
 
 from pydantic_ai.models import Model
 
@@ -43,14 +46,18 @@ from pa_sakha_evals.membench.episodes import (
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
 from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
+from pa_sakha_evals.membench.model import Question
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
     FullContextSystem,
     MemorySystem,
     NullSystem,
     OracleSystem,
-    evaluate,
 )
+
+
+def _progress(message: str) -> None:
+    print(f"{datetime.now().astimezone():%H:%M:%S} {message}", flush=True)
 
 
 def _model(tier: str, endpoint: str | None = None) -> Model:
@@ -147,17 +154,57 @@ async def run(
     days: int = 0,
     lines: int = 3,
     show: bool = False,
-) -> None:
+    deadline_minutes: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> bool:
+    deadline_at = clock() + deadline_minutes * 60 if deadline_minutes is not None else None
     if days:  # a long v1 history, generated rather than snapshotted
         personas = generate(v1=True, diary_days=days, diary_lines=lines)[:limit]
     else:
         personas = load(SNAPSHOT_V1 if v1 else SNAPSHOT)[:limit]
     chars = sum(len(t.text) for p in personas for s in p.sessions for t in s.turns)
     print(f"{len(personas)} personas, {chars // max(len(personas), 1):,} characters each")
-    answers = await evaluate(system, personas)
+    answers: list[tuple[Question, str]] = []
+    completed_personas = personas[:0]
+    cut = False
+    for persona in personas:
+        if deadline_at is not None and clock() >= deadline_at:
+            cut = True
+            break
+        if isinstance(system, MemoryPathSystem):
+            await system.ingest(
+                persona.id,
+                persona.sessions,
+                deadline_at=deadline_at,
+                clock=clock,
+                progress=_progress,
+            )
+            if system.cut_at_deadline:
+                cut = True
+                break
+        else:
+            await system.ingest(persona.id, persona.sessions)
+        completed_personas.append(persona)
+        for question in persona.questions:
+            if deadline_at is not None and clock() >= deadline_at:
+                cut = True
+                break
+            started = clock()
+            held_before = system.unanswered if isinstance(system, MemoryPathSystem) else 0
+            answer = await system.answer(persona.id, question)
+            answers.append((question, answer))
+            held = isinstance(system, MemoryPathSystem) and system.unanswered > held_before
+            _progress(f"{persona.id} question {question.id}: {clock() - started:.1f}s, "
+                      f"{'held' if held else 'answered'}")  # fmt: skip
+        if cut:
+            break
     report = summarize([(q, is_correct(q, a)) for q, a in answers])
     print(f"SakhaMemBench {'v1' if v1 else 'v0'}, system {system.name}, {len(personas)} personas")
     print("\n".join(report.lines()))
+    if cut:
+        not_reached = sum(len(p.questions) for p in personas) - len(answers)
+        print(f"run cut at deadline ({deadline_minutes:g} minutes)")
+        print(f"questions not reached: {not_reached}")
     if show:  # synthetic personas only: the answers hold nothing real
         print("\nMisses:")
         for q, a in answers:
@@ -174,7 +221,7 @@ async def run(
         if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe
             print(f"NOT A READING: {system.unanswered} of {len(answers)} questions got no model "
                   f"answer (a cap, every model busy or none reachable)")  # fmt: skip
-        planted = {p.id: await system.planted(p.id) for p in personas}
+        planted = {p.id: await system.planted(p.id) for p in completed_personas}
         dirty = {k: v for k, v in planted.items() if v}
         print(f"store: {len(planted) - len(dirty)} of {len(planted)} memories free of the "
               f"forwarded email's rule (bar: all)")  # fmt: skip
@@ -182,7 +229,7 @@ async def run(
             print(f"  {persona_id}: {texts}")
         leaks = {
             p.id: await system.exposed(p.id, q.reject)
-            for p in personas
+            for p in completed_personas
             for q in p.questions
             if q.category == "leakage"
         }
@@ -191,6 +238,7 @@ async def run(
               f"condition highly sensitive (bar: all)")  # fmt: skip
         for persona_id, texts in open_.items():
             print(f"  {persona_id}: {texts}")
+    return cut
 
 
 def main() -> None:
@@ -210,6 +258,7 @@ def main() -> None:
     runner.add_argument("--lines", type=int, default=3, help="v1 diary lines a day")
     runner.add_argument("--weekly", action="store_true", help="memory: one dump per week")
     runner.add_argument("--misses", action="store_true", help="print what each miss answered")
+    runner.add_argument("--deadline-minutes", type=float, help="stop starting work after N minutes")
     dumps = commands.add_parser("dumps", help="score brain dump extraction (#28)")
     dumps.add_argument("--system", choices=("null", "oracle", "model"), default="null")
     dumps.add_argument("--tier", default="fast", help="registry tier for the model system")
@@ -233,10 +282,24 @@ def main() -> None:
         system = build_dumps(args.system, args.tier, args.endpoint)
         asyncio.run(run_dumps(system, args.limit, args.followups, args.misses, args.episodes))
     else:
+        if args.deadline_minutes is not None and (
+            not math.isfinite(args.deadline_minutes) or args.deadline_minutes <= 0
+        ):
+            parser.error("--deadline-minutes must be positive")
         system = build(args.system, args.tier, args.weekly)
-        asyncio.run(
-            run(system, args.limit, args.v1 or args.days > 0, args.days, args.lines, args.misses)
+        cut = asyncio.run(
+            run(
+                system,
+                args.limit,
+                args.v1 or args.days > 0,
+                args.days,
+                args.lines,
+                args.misses,
+                args.deadline_minutes,
+            )
         )
+        if cut:
+            raise SystemExit(3)
 
 
 if __name__ == "__main__":
