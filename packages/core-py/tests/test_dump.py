@@ -792,6 +792,35 @@ def test_an_episode_is_never_a_plan_an_invention_or_a_second_kind() -> None:
     assert [d.content.title for d in kept.items] == ["Buy eggs"]
 
 
+def test_repeated_episode_words_are_kept_once_per_day_unless_they_are_an_item() -> None:
+    gym = "Went to the gym this morning."
+    eggs = "Need to buy eggs."
+    kept = _episodes(
+        [
+            {"quote": gym, "day": "2026-02-03"},
+            {"quote": gym, "day": "2026-02-04"},
+            {"quote": gym, "day": "2026-02-04"},
+            {"quote": eggs, "day": "2026-02-03"},
+            {"quote": eggs, "day": "2026-02-04"},
+        ],
+        f"2026-02-03: {gym}\n2026-02-04: {gym}\n{eggs}",
+        tasks=[{"title": "Buy eggs", "quote": eggs}],
+    )
+    assert [(episode.quote, episode.day.isoformat()) for episode in kept.episodes] == [
+        (gym, "2026-02-03"),
+        (gym, "2026-02-04"),
+    ]
+    assert [item.content.quote for item in kept.items] == [eggs]
+
+
+def test_an_undated_episode_and_one_dated_on_the_capture_day_collapse() -> None:
+    quote = "Went to the gym this morning."
+    kept = _episodes([{"quote": quote}, {"quote": quote, "day": "2026-10-13"}], quote)
+    assert [(episode.quote, episode.day.isoformat()) for episode in kept.episodes] == [
+        (quote, "2026-10-13")
+    ]
+
+
 def test_an_episode_never_comes_from_someone_elses_message() -> None:
     text = 'Need to buy eggs. My cousin wrote: "We reached Goa yesterday, it is wonderful."'
     kept = _episodes([{"quote": "We reached Goa yesterday", "places": ["Goa"]}], text)

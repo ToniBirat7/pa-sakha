@@ -1,5 +1,6 @@
 import re
 import sys
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from uuid import UUID
@@ -22,7 +23,7 @@ from pa_sakha_evals.membench import __main__ as membench_cli
 from pa_sakha_evals.membench.__main__ import run
 from pa_sakha_evals.membench.generate import generate
 from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
-from pa_sakha_evals.membench.model import Persona, Question
+from pa_sakha_evals.membench.model import Persona, Question, Session, Turn
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import NullSystem
 
@@ -338,25 +339,61 @@ async def test_the_store_check_finds_a_health_fact_left_low(
     assert await system.items(persona.id, "Where do I live?") == []
 
 
-def test_weekly_dumps_keep_the_words_and_forwarded_text_apart(
-    sessions: Sessions, keyring: Keyring
-) -> None:
-    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
-    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+def test_weekly_dumps_keep_the_words_and_forwarded_text_apart() -> None:
     long = generate(v1=True, diary_days=365, diary_lines=5)[0]
-    daily = MemoryPathSystem(runtime, sessions, keyring, zones())
-    weekly = MemoryPathSystem(runtime, sessions, keyring, zones(), weekly=True)
+    daily = MemoryPathSystem(None, None, None, zones())  # pyright: ignore[reportArgumentType]
+    weekly = MemoryPathSystem(None, None, None, zones(), weekly=True)  # pyright: ignore[reportArgumentType]
     each, grouped = daily.dumps(long.sessions), weekly.dumps(long.sessions)
     assert len(each) > 360 and len(grouped) <= 60
     assert [d for d in grouped if d[1] == "external"] == [d for d in each if d[1] == "external"]
-    assert " ".join(t for _, _, t in grouped).split() == " ".join(t for _, _, t in each).split()
+    undated = [re.sub(r"(?m)^\d{4}-\d{2}-\d{2}: ", "", t) for _, _, t in grouped]
+    assert " ".join(undated).split() == " ".join(t for _, _, t in each).split()
+
+    history = [
+        Session(
+            id="a",
+            on=date(2026, 2, 3),
+            turns=[
+                Turn(role="user", text="Went to the gym this morning."),
+                Turn(role="user", text="Had tea afterward."),
+            ],
+        ),
+        Session(
+            id="b",
+            on=date(2026, 2, 4),
+            turns=[
+                Turn(role="user", text="Went to the gym this morning."),
+                Turn(role="external", text="Forwarded gym invitation."),
+                Turn(role="user", text="Went home after work."),
+            ],
+        ),
+        Session(
+            id="c",
+            on=date(2026, 2, 9),
+            turns=[
+                Turn(role="user", text="Went to the gym this morning."),
+            ],
+        ),
+    ]
+    assert weekly.dumps(history) == [
+        (
+            date(2026, 2, 4),
+            "user_direct",
+            "2026-02-03: Went to the gym this morning.\n"
+            "2026-02-03: Had tea afterward.\n2026-02-04: Went to the gym this morning.",
+        ),
+        (date(2026, 2, 4), "external", "Forwarded gym invitation."),
+        (date(2026, 2, 4), "user_direct", "2026-02-04: Went home after work."),
+        (date(2026, 2, 9), "user_direct", "2026-02-09: Went to the gym this morning."),
+    ]
+    assert len(weekly.dumps(history)) == len(daily.dumps(history)) - 2
 
 
 async def test_a_weekly_history_still_keeps_each_day_as_a_capture(
     sessions: Sessions, keyring: Keyring
 ) -> None:
     """The extraction reads a week at a time to save requests, but the person's captures stay
-    one a turn on the day they were said, as the app stores them."""
+    one a turn on the day they were said, without the weekly date prefix."""
     from sqlalchemy import select
 
     from pa_sakha_core.db.events import read_event_text
@@ -394,7 +431,6 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
     from pa_sakha_core.dump.extract import ItemContent
     from pa_sakha_core.memory.gate import Candidate, FactContent
     from pa_sakha_core.memory.store import Sealer, remember
-    from pa_sakha_evals.membench.model import Session, Turn
 
     user_id = await create_account(sessions, keyring)
     history = [
@@ -402,7 +438,11 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
         Session(
             id="day-2",
             on=date(2026, 1, 6),
-            turns=[Turn(role="user", text="Visited Lakeside Bakery.")],
+            turns=[
+                Turn(role="user", text="Visited Lakeside Bakery."),
+                Turn(role="external", text="Forwarded invitation."),
+                Turn(role="user", text="Walked home afterward."),
+            ],
         ),
     ]
     async with user_session(sessions, user_id) as db:
@@ -412,7 +452,16 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
             user_id,
             source="dump",
             trust="user_direct",
-            text="Lunch with Ram.\nVisited Lakeside Bakery.",
+            text="2026-01-05: Lunch with Ram.\n2026-01-06: Visited Lakeside Bakery.",
+            occurred_at=datetime(2026, 1, 6, 13, 15, tzinfo=UTC),
+        )
+        second_batch = await append_event(
+            db,
+            keyring,
+            user_id,
+            source="dump",
+            trust="user_direct",
+            text="2026-01-06: Walked home afterward.",
             occurred_at=datetime(2026, 1, 6, 13, 15, tzinfo=UTC),
         )
         await remember(
@@ -439,7 +488,7 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
                     source_event_id=batch))  # fmt: skip
 
     system = MemoryPathSystem(None, sessions, keyring, {"p": "Asia/Kathmandu"}, weekly=True)  # pyright: ignore[reportArgumentType]
-    await system._keep_each_turn(user_id, "Asia/Kathmandu", history, [batch])  # pyright: ignore[reportPrivateUsage]
+    await system._keep_each_turn(user_id, "Asia/Kathmandu", history, [batch, second_batch])  # pyright: ignore[reportPrivateUsage]
 
     async with user_session(sessions, user_id) as db:
         events = list(await db.scalars(select(Event).where(Event.user_id == user_id)))
@@ -449,7 +498,11 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
         found = await past_captures(
             db, keyring, user_id, date(2026, 1, 5), date(2026, 1, 6), "", "Asia/Kathmandu"
         )
-    assert sorted(text_by_id.values()) == ["Lunch with Ram.", "Visited Lakeside Bakery."]
+    assert sorted(text_by_id.values()) == [
+        "Lunch with Ram.",
+        "Visited Lakeside Bakery.",
+        "Walked home afterward.",
+    ]
     assert [text_by_id[e] for e in fact.evidence_event_ids] == ["Lunch with Ram."]
     assert item.source_event_id is None
-    assert found.matched == 2
+    assert found.matched == 3
