@@ -72,6 +72,8 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     status: 'not_connected',
     synced_at: null,
   }
+  let security: Schemas['SecurityOut'] = { rotations: [] }
+  let sharing: Schemas['SharingOut'] = { sharing_until: null, captures: 0, reads: [] }
   let documents: Schemas['DocumentOut'][] = []
   let refusesDocumentDelete = false
   let onboarded = true
@@ -126,6 +128,22 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     disconnectCalendar: jest.fn(() => {
       calendar = { ...calendar, status: 'not_connected', synced_at: null }
       return Promise.resolve()
+    }),
+    securityLog: jest.fn(() => Promise.resolve(security)),
+    showSecurity: (next: Schemas['SecurityOut']) => {
+      security = next
+    },
+    debugSharing: jest.fn(() => Promise.resolve(sharing)),
+    showSharing: (next: Schemas['SharingOut']) => {
+      sharing = next
+    },
+    shareForDebugging: jest.fn(() => {
+      sharing = { ...sharing, sharing_until: '2026-10-27T09:00:00Z' }
+      return Promise.resolve(sharing)
+    }),
+    stopDebugSharing: jest.fn(() => {
+      sharing = { ...sharing, sharing_until: null, captures: 0 }
+      return Promise.resolve(sharing)
     }),
     knowledge: jest.fn(() =>
       Promise.resolve({
@@ -1286,6 +1304,86 @@ describe('Memory, what Sakha did and its pages', () => {
 })
 
 describe('Settings', () => {
+  it('lists security events and break-glass reads in the web order', async () => {
+    const session = fakeSession(signedIn)
+    session.showSecurity({
+      rotations: [
+        { at: '2026-10-19T09:00:00Z', finished: true },
+        { at: '2026-10-18T09:00:00Z', finished: false },
+      ],
+    })
+    session.showSharing({
+      sharing_until: null,
+      captures: 0,
+      reads: [{ at: '2026-10-17T09:00:00Z', operator: 'Asha', reason: 'Bad answer' }],
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(
+      await screen.findByText('Your content was sealed again under a new key.'),
+    ).toBeOnTheScreen()
+    expect(
+      screen.getByText('Your content is being sealed again under a new key.'),
+    ).toBeOnTheScreen()
+    expect(await screen.findByText('Read by Asha: Bad answer')).toBeOnTheScreen()
+    expect(session.securityLog).toHaveBeenCalledTimes(1)
+    expect(session.debugSharing).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the web security empty words', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(
+      await screen.findByText(
+        'What you tell Sakha is sealed with a key of your own. If that key is ever changed, it is listed here. It has not been.',
+      ),
+    ).toBeOnTheScreen()
+  })
+
+  it('reveals older access records on request', async () => {
+    const session = fakeSession(signedIn)
+    session.showSharing({
+      sharing_until: null,
+      captures: 0,
+      reads: Array.from({ length: 21 }, (_, index) => ({
+        at: new Date(Date.UTC(2026, 9, 20, 0, index)).toISOString(),
+        operator: 'Asha',
+        reason: `Review ${index + 1}`,
+      })),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(await screen.findByText('Read by Asha: Review 1')).toBeOnTheScreen()
+    expect(screen.queryByText('Read by Asha: Review 21')).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Show more access records' }))
+    expect(screen.getByText('Read by Asha: Review 21')).toBeOnTheScreen()
+  })
+
+  it('starts and stops debug sharing with explicit buttons', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Share for 7 days' }))
+    await waitFor(() => expect(session.shareForDebugging).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/Sharing until .*0 conversation turns kept\./)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Stop sharing and delete' }))
+    await waitFor(() => expect(session.stopDebugSharing).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('button', { name: 'Share for 7 days' })).toBeOnTheScreen()
+  })
+
+  it('keeps the previous sharing state when the API refuses a change', async () => {
+    const session = fakeSession(signedIn, {
+      shareForDebugging: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Share for 7 days' }))
+    expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Share for 7 days' })).toBeOnTheScreen()
+    expect(screen.queryByRole('button', { name: 'Stop sharing and delete' })).toBeNull()
+  })
+
   it('shows calendar status and last sync, then refreshes after returning to the foreground', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = []
     jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
