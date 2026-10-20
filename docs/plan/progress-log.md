@@ -4,6 +4,28 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
+
+1. The 365-day memory reading on `main` (5d1ff4a) ran from 16:23 on 2026-10-19 to 18:13 the next day and ended with a traceback, no score.
+The one before it took 37 minutes.
+One dump's extraction failed on every route: the free Flash-Lite answered 429, Qwen and gpt-oss fumbled the tool call, and the billed Gemini key that Google blocks (A-71) answered 403.
+`out_of_capacity` holds work when every route was busy or fumbled, but a refused key was neither, so the capture raised instead of being held, and the reading had no catch for it.
+The same would have failed a chat turn rather than holding it.
+Fixed with red tests (a98bb70): a key refused for good (401, 402, 403) counts with the busy ones when at least one route was busy, and the reading counts a dump no route can sort and goes on.
+Most of the 26 hours were waits on resting keys; the reading prints no progress, so where they went is not known.
+2. Codex's `stated-dates` task hung for 25 hours on a web search at no CPU and wrote nothing; stopped by its process id.
+`run-codex.sh` now stops a run after 45 minutes, and the task says not to search; it runs again from 18:30.
+3. The masker-shapes trial (`try/masker-shapes`, dc74162) started at 18:14 when the reading ended; the candor trial on `try/romanised-lai` waits behind it for the date parser and its gate.
+4. Removing the worktrees of merged branches (about 34) was refused by the session's permission check as irreversible; they stay, and the founder can remove them or allow it.
+The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/results/` first.
+
+### Where to resume
+
+- Read the masker-shapes trial by case id against the listen trial (`python -m pa_sakha_evals.by_case`), and merge it if nothing falls.
+- Check Codex's date parser, put it on `try/romanised-lai` in place of the stand-in, gate, and write its commit to `~/.cache/pa-sakha/queue/candor-ready` to start the candor trial.
+- Run the memory reading again on today's `main`, with episodes in, once a trial is not using the keys.
+- Then T4, the offline read of the memory misses.
+
 ## 2026-10-19 - Day 20: the queue run at last, the memory list paged, and the masker's third round
 
 The machine was off from the night of 2026-10-15, so the 12:50 queue of that day never reached its runs and no branch was trialed. No free key had been used since, so the runs started at once.
