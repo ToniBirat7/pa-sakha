@@ -16,6 +16,7 @@ from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -89,10 +90,17 @@ class MemoryPathSystem:
                     db, self._keyring, user_id, source="dump", trust=trust, text=text,
                     occurred_at=spoken,
                 )  # fmt: skip
-            result = await extract_event(
-                self._runtime, self._sessions, self._keyring, user_id, event_id, zone
-            )
-            self.extractions[result.status] = self.extractions.get(result.status, 0) + 1
+            try:
+                result = await extract_event(
+                    self._runtime, self._sessions, self._keyring, user_id, event_id, zone
+                )
+                status = result.status
+            except ModelHTTPError, ExceptionGroup:
+                # Every route failed in a way the app does not hold for: the dump stays
+                # unsorted and the year goes on, counted in the report. One such dump ended a
+                # 26-hour reading on 2026-10-20 with nothing to show.
+                status = "error"
+            self.extractions[status] = self.extractions.get(status, 0) + 1
             if self._weekly and trust == "user_direct":
                 batches.append(event_id)
         if batches:

@@ -598,6 +598,13 @@ def test_only_rate_limits_overload_and_timeouts_count_as_busy() -> None:
     assert out_of_capacity(ExceptionGroup("all tried", [limited, fumbled]))
     assert not out_of_capacity(ExceptionGroup("all tried", [fumbled, fumbled]))
     assert not out_of_capacity(ValueError("bad output"))
+    # A key its provider refuses (the billed Gemini key Google blocks, A-71) answers nothing
+    # today, like a busy one: a year's memory reading was lost on 2026-10-20 to one dump whose
+    # free routes were busy or fumbled while that key answered 403. Refused alone, it is a
+    # fault in the keys and still raises.
+    refused = ModelHTTPError(403, "gemini", {"error": {"status": "PERMISSION_DENIED"}})
+    assert out_of_capacity(ExceptionGroup("all tried", [limited, fumbled, refused]))
+    assert not out_of_capacity(ExceptionGroup("all tried", [refused, refused]))
 
 
 async def test_a_paused_dump_stays_paused_even_if_the_screen_changes(
