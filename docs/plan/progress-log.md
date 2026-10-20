@@ -16,13 +16,20 @@ Most of the 26 hours were waits on resting keys; the reading prints no progress,
 2. Codex's `stated-dates` task hung for 25 hours on a web search at no CPU and wrote nothing; stopped by its process id.
 `run-codex.sh` now stops a run after 45 minutes, and the task says not to search; it runs again from 18:30.
 3. The masker-shapes trial (`try/masker-shapes`, dc74162) started at 18:14 when the reading ended; the candor trial on `try/romanised-lai` waits behind it for the date parser and its gate.
-4. Removing the worktrees of merged branches (about 34) was refused by the session's permission check as irreversible; they stay, and the founder can remove them or allow it.
+4. Codex's date parser came back in four minutes once told not to search (a099b27, 147 rows): one Gregorian day and month in English, romanised and Devanagari, `None` for Bikram Sambat months, two days, numeric forms like 12/10 and impossible days.
+Checked on the facts the trial seeds; one false reading found and fixed on the merge, "I may 5 times" read as 5 May ("may" is a month only where it is written "May").
+It is wired into `try/romanised-lai` (57e0e16): `add_item` and `add_goal` hold a dated item when its title carries a stored active fact's whole predicate and, for anyone but the user, the person's name, and the fact states another day.
+The full suite with the branch's sources passed (2,933), and the candor trial is queued for that commit behind the masker trial.
+Amounts were left out on purpose: the predicate ("owes me") is not in a title like "collect 5000 from Sunil", and matching on the name alone would hold "lend Sunil 1000".
+5. Codex's next task gives the memory reading progress lines (ids and counts only) and a deadline, so a run that waits for a day says so (`codex/membench-progress`).
+6. Removing the worktrees of merged branches (about 34) was refused by the session's permission check as irreversible; they stay, and the founder can remove them or allow it.
 The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/results/` first.
 
 ### Where to resume
 
 - Read the masker-shapes trial by case id against the listen trial (`python -m pa_sakha_evals.by_case`), and merge it if nothing falls.
-- Check Codex's date parser, put it on `try/romanised-lai` in place of the stand-in, gate, and write its commit to `~/.cache/pa-sakha/queue/candor-ready` to start the candor trial.
+- Read the candor trial (57e0e16) by case id against the masker trial; merge if candor rises and nothing else falls.
+- Check Codex's progress lines for the memory reading and merge them before the reading runs again.
 - Run the memory reading again on today's `main`, with episodes in, once a trial is not using the keys.
 - Then T4, the offline read of the memory misses.
 
