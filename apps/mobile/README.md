@@ -15,9 +15,11 @@ Delete that folder to remove all of it; adb alone keeps its key in `~/.android` 
 ## Run the app on a device
 
 1. `docker compose -f infra/docker-compose.yml up -d` (Postgres), then from the repo root `.venv/bin/python services/api/tests/e2e_server.py --port 8011` (a fresh `pasakha_e2e` database, a fake sign-in page and a fake model).
-2. From `apps/mobile`: `CI=1 EXPO_PUBLIC_PA_SAKHA_API=http://127.0.0.1:8011 pnpm exec expo start --port 8081` (Metro serves the JavaScript to the debug build).
+2. Start the web app with `PA_SAKHA_API=http://127.0.0.1:8011 pnpm --filter @pa-sakha/web dev`; Calendar connection uses its browser session and callback.
+   From `apps/mobile`: `CI=1 EXPO_PUBLIC_PA_SAKHA_API=http://127.0.0.1:8011 pnpm exec expo start --port 8081` (Metro serves the JavaScript to the debug build).
+   Set `EXPO_PUBLIC_PA_SAKHA_WEB` if the web origin is not `http://localhost:5173`; it must match the API's `web_origin` and Google callback host.
 3. A device: `emulator -avd sakha-36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 &`, or a phone over USB with USB debugging on; `adb devices` lists it (an offline `emulator-5554` is another service's port 5555, ignore it).
-4. `adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8011 tcp:8011`: the app then reaches Metro and the API at 127.0.0.1 on both phones and emulators.
+4. `adb reverse tcp:8081 tcp:8081 && adb reverse tcp:8011 tcp:8011 && adb reverse tcp:5173 tcp:5173`: the app and browser then reach Metro, the API and web app on both phones and emulators.
 5. Build and install: `CI=1 pnpm exec expo prebuild --platform android --no-install` (only after native dependencies or `app.json` change; `android/` is generated and not committed), then `cd android && ./gradlew assembleDebug` (about 20 minutes the first time, 3 to 5 after) and `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 6. `scripts/droid.sh` drives the device from the shell: `tap "<text>"`, `type "<text>"`, `key 66`, `dump`, `shot <name>`.
 
