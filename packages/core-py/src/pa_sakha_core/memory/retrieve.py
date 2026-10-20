@@ -49,7 +49,7 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import fold, is_relation, tokens, with_relations
+from pa_sakha_core.memory.text import fold, is_relation, tokens, with_relations, with_topics
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -424,7 +424,7 @@ async def retrieve(
         return []
     facts = memory.columns
     query_tokens = set(tokens(query))
-    asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
+    asked = with_topics(with_relations(query_tokens))
     padded_query = f" {fold(query)} "
     mentioned = {
         entity_id
