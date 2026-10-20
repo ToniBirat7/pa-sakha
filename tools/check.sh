@@ -9,6 +9,9 @@
 # clock also needs libfaketime.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The venv is shared and installs the main checkout's sources (editable), so a worktree's gate
+# would test main's code: its own sources go first (pyproject's pyright extraPaths do the same).
+export PYTHONPATH="$PWD/packages/core-py/src:$PWD/evals/src:$PWD/services/api/src:$PWD/services/pilot-bot/src${PYTHONPATH:+:$PYTHONPATH}"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HOME/.cache/pa-sakha/cargo-target}
 
 py=(packages services evals tools/license-check tools/openapi tools/docs-check conftest.py)

@@ -51,7 +51,12 @@ known-first-party = ["pa_sakha_core", "pa_sakha_api", "pa_sakha_pilot", "pa_sakh
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 include = ["packages", "services", "evals", "tools/license-check", "tools/openapi", "tools/docs-check"]
-extraPaths = ["tools/license-check", "services/api/tests", "services/pilot-bot/tests"]
+# The tree's own sources before the venv's editable installs, which point at the main checkout:
+# a gate run in a worktree would otherwise check main's code.
+extraPaths = [
+    "packages/core-py/src", "evals/src", "services/api/src", "services/pilot-bot/src",
+    "tools/license-check", "services/api/tests", "services/pilot-bot/tests",
+]
 venvPath = "."
 venv = ".venv"
 
