@@ -32,7 +32,7 @@ from sqlalchemy.pool import NullPool
 
 from pa_sakha_core import chat
 from pa_sakha_core.agent.refs import Refs, UnknownRefError, in_prose, model_schema, unshown
-from pa_sakha_core.agent.tools import STALE, AddItem, CompleteItem, user_tools
+from pa_sakha_core.agent.tools import CONFLICT, STALE, AddItem, CompleteItem, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
     IN_NEPALI,
@@ -1506,6 +1506,42 @@ async def test_a_replaced_value_is_found_with_a_romanised_marker_joined_to_the_n
     stale = await add.check(add.args(title="Shanibar Harilai Butwal ma bhetna jane"))
     assert stale is not None and stale.startswith(STALE) and "Pokhara" in stale
     assert await add.check(add.args(title="Shanibar Harilai Pokhara ma bhetna jane")) is None
+
+
+async def test_a_dated_item_against_a_stored_day_does_not_run(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The model took the user's day over memory's in three of five candor misses on
+    2026-10-19: a birthday wish and a booking reminder on the day the user said. The item is
+    held when its title carries the fact's whole predicate and the person's name; a task
+    before an "exam date", or someone else's birthday, is a different thing."""
+    user = await create_account(sessions, keyring)
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, KTM, now=NOW)}
+    for subject, predicate, value in (
+        ("Sita", "birthday", "12 October"),
+        ("सीता", "जन्मदिन", "१२ अक्टोबर"),
+        ("me", "bike servicing", "booked for Monday 5 October at 11 am"),
+        ("me", "exam date", "17 October"),
+    ):
+        fact = tools["remember_fact"].args(subject=subject, predicate=predicate, value=value)
+        await tools["remember_fact"].run(fact)
+    add = tools["add_item"]
+    assert add.check is not None
+    for title, due in (
+        ("Wish Sita happy birthday", "2026-10-20T09:00"),
+        ("सीतालाई जन्मदिनको शुभकामना दिनु", "2026-10-20T09:00"),
+        ("Bike servicing", "2026-10-02T14:00"),
+    ):
+        held = await add.check(add.args(title=title, due=due, remind=True))
+        assert held is not None and held.startswith(CONFLICT), title
+    for title, due in (
+        ("Wish Sita happy birthday", "2026-10-12T09:00"),
+        ("Bike servicing", "2026-10-05T10:00"),
+        ("Revise for the exam", "2026-10-16"),
+        ("Wish Ram happy birthday", "2026-10-20"),
+        ("Call Sita", "2026-10-20"),
+    ):
+        assert await add.check(add.args(title=title, due=due)) is None, title
 
 
 async def test_a_write_the_model_says_goes_against_memory_does_not_run(

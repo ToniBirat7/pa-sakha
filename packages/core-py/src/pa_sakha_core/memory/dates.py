@@ -62,8 +62,8 @@ def stated_day(text: str) -> tuple[int, int] | None:
 
     for index, word in enumerate(words):
         month = _MONTHS.get(word)
-        if month is None:
-            continue
+        if month is None or (word == "may" and "May" not in text):
+            continue  # "may" is a month only where it is written as one
         neighbors: list[str] = []
         if index > 0:
             neighbors.append(words[index - 1])
