@@ -1,13 +1,9 @@
+import { rotationLine, securityEmpty, trustWhen } from '@pa-sakha/ts-core'
 import { Card } from '@pa-sakha/ui'
 import { useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 
 type Security = Schemas['SecurityOut']
-
-const when = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(at),
-  )
 
 /** A-55: when the key that seals a person's content was changed, they can see that it was.
  * Only the operator starts a change; nothing here does. */
@@ -31,20 +27,13 @@ export function SecurityLog() {
         <ul className="ps-list">
           {state.rotations.map((r) => (
             <li key={r.at} className="ps-item">
-              <span>
-                {r.finished
-                  ? 'Your content was sealed again under a new key.'
-                  : 'Your content is being sealed again under a new key.'}
-              </span>
-              <span className="ps-muted ps-small">{when(r.at)}</span>
+              <span>{rotationLine(r)}</span>
+              <span className="ps-muted ps-small">{trustWhen(r.at)}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="ps-muted">
-          What you tell Sakha is sealed with a key of your own. If that key is ever changed, it is
-          listed here. It has not been.
-        </p>
+        <p className="ps-muted">{securityEmpty}</p>
       )}
       {error ? (
         <p role="alert" className="app-error">

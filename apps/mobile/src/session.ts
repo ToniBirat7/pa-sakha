@@ -492,6 +492,22 @@ export class Session {
     return need(await this.authed(() => this.api.PUT('/v1/me/settings', { body: settings })))
   }
 
+  async securityLog(): Promise<Schemas['SecurityOut']> {
+    return need(await this.authed(() => this.api.GET('/v1/me/security')))
+  }
+
+  async debugSharing(): Promise<Schemas['SharingOut']> {
+    return need(await this.authed(() => this.api.GET('/v1/me/debug')))
+  }
+
+  async shareForDebugging(): Promise<Schemas['SharingOut']> {
+    return need(await this.authed(() => this.api.POST('/v1/me/debug', { body: { days: 7 } })))
+  }
+
+  async stopDebugSharing(): Promise<Schemas['SharingOut']> {
+    return need(await this.authed(() => this.api.DELETE('/v1/me/debug')))
+  }
+
   /** What Sakha did on the person's behalf: every tool call, with its outcome (ADR 0010). */
   async audit(): Promise<Schemas['AuditOut'][]> {
     return need(await this.authed(() => this.api.GET('/v1/audit')))

@@ -47,6 +47,11 @@ function fakeApi() {
       synced_at: null,
     } as Schemas['ConnectorOut'],
     refusesCalendar: false,
+    security: {
+      rotations: [{ at: '2026-10-19T09:00:00Z', finished: true }],
+    } as Schemas['SecurityOut'],
+    sharing: { sharing_until: null, captures: 0, reads: [] } as Schemas['SharingOut'],
+    refusesDebug: false,
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -115,6 +120,19 @@ function fakeApi() {
       return state.settings
         ? json(200, state.settings)
         : json(404, { detail: 'settings not found' })
+    }
+    if (path === '/v1/me/security') {
+      return bearer ? json(200, state.security) : json(401, {})
+    }
+    if (path === '/v1/me/debug') {
+      if (!bearer) return json(401, {})
+      if (request.method === 'GET') return json(200, state.sharing)
+      if (state.refusesDebug) return json(422, { detail: 'refused' })
+      state.sharing =
+        request.method === 'POST'
+          ? { ...state.sharing, sharing_until: '2026-10-27T09:00:00Z' }
+          : { ...state.sharing, sharing_until: null, captures: 0 }
+      return json(200, state.sharing)
     }
     if (path === '/v1/connectors') {
       return bearer ? json(200, [state.calendar]) : json(401, {})
@@ -374,6 +392,25 @@ describe('a signed-in session', () => {
     expect((await session.calendarStatus())?.status).toBe('not_connected')
     api.state.refusesCalendar = true
     await expect(session.disconnectCalendar()).rejects.toThrow('Sakha refused that (422).')
+  })
+
+  it('reads the security log and debug sharing, then starts and stops sharing', async () => {
+    const { api, session } = await signedIn()
+    expect(await session.securityLog()).toEqual(api.state.security)
+    expect(await session.debugSharing()).toEqual(api.state.sharing)
+    expect(await session.shareForDebugging()).toMatchObject({
+      sharing_until: '2026-10-27T09:00:00Z',
+    })
+    expect(await session.stopDebugSharing()).toMatchObject({ sharing_until: null })
+    expect(api.calls.slice(-4)).toMatchObject([
+      { method: 'GET', path: '/v1/me/security', auth: 'Bearer access-1' },
+      { method: 'GET', path: '/v1/me/debug', auth: 'Bearer access-1' },
+      { method: 'POST', path: '/v1/me/debug', body: { days: 7 }, auth: 'Bearer access-1' },
+      { method: 'DELETE', path: '/v1/me/debug', auth: 'Bearer access-1' },
+    ])
+    api.state.refusesDebug = true
+    await expect(session.shareForDebugging()).rejects.toThrow('Sakha refused that (422).')
+    await expect(session.stopDebugSharing()).rejects.toThrow('Sakha refused that (422).')
   })
 
   it('confirms 18+ and captures with the device time zone', async () => {

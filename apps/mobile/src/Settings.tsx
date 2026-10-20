@@ -1,4 +1,12 @@
-import type { Schemas } from '@pa-sakha/ts-core'
+import {
+  keptTurns,
+  readLine,
+  rotationLine,
+  type Schemas,
+  securityEmpty,
+  sharingIntro,
+  trustWhen,
+} from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Pressable, ScrollView, Switch, Text, View } from 'react-native'
@@ -16,6 +24,10 @@ export type SettingsSession = Pick<
   | 'calendarStatus'
   | 'connectCalendar'
   | 'disconnectCalendar'
+  | 'securityLog'
+  | 'debugSharing'
+  | 'shareForDebugging'
+  | 'stopDebugSharing'
 >
 
 type Prefs = Schemas['SettingsIn']
@@ -31,6 +43,7 @@ const DEFAULTS = {
   quiet_end: '07:00:00',
   nudge_budget: 3,
 }
+const LIST_PAGE = 20
 const pad = (n: number) => String(n).padStart(2, '0')
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const when = (at: string) =>
@@ -144,6 +157,144 @@ function CalendarCard({ session }: { session: SettingsSession }) {
       <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
         When Google is done, come back to Sakha.
       </Text>
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+          {error}
+        </Text>
+      ) : null}
+    </Card>
+  )
+}
+
+function SecurityLogCard({ session }: { session: SettingsSession }) {
+  const { color, font, space } = useTheme()
+  const [log, setLog] = useState<Schemas['SecurityOut'] | null>(null)
+  const [error, setError] = useState('')
+  const [visible, setVisible] = useState(LIST_PAGE)
+
+  useEffect(() => {
+    let current = true
+    session.securityLog().then(
+      (found) => {
+        if (current) setLog(found)
+      },
+      (e: unknown) => {
+        if (current) setError(message(e))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [session])
+
+  return (
+    <Card title="Security log">
+      {log?.rotations.length ? (
+        <View style={{ gap: space.sm }}>
+          {log.rotations.slice(0, visible).map((rotation) => (
+            <View key={rotation.at} style={{ gap: space.xs }}>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>
+                {rotationLine(rotation)}
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                {trustWhen(rotation.at)}
+              </Text>
+            </View>
+          ))}
+          {log.rotations.length > visible ? (
+            <Button
+              variant="secondary"
+              label="Show more security events"
+              onPress={() => setVisible((count) => count + LIST_PAGE)}
+            />
+          ) : null}
+        </View>
+      ) : (
+        <Text style={{ color: color.textMuted, fontSize: font.size.md }}>{securityEmpty}</Text>
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+          {error}
+        </Text>
+      ) : null}
+    </Card>
+  )
+}
+
+function DebugSharingCard({ session }: { session: SettingsSession }) {
+  const { color, font, space } = useTheme()
+  const [sharing, setSharing] = useState<Schemas['SharingOut'] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(LIST_PAGE)
+
+  useEffect(() => {
+    let current = true
+    session.debugSharing().then(
+      (found) => {
+        if (current) setSharing(found)
+      },
+      (e: unknown) => {
+        if (current) setError(message(e))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [session])
+
+  const change = async (enable: boolean) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      setSharing(await (enable ? session.shareForDebugging() : session.stopDebugSharing()))
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Debug sharing">
+      <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '600' }}>
+        Help fix a problem
+      </Text>
+      {sharing ? (
+        <Button
+          variant="secondary"
+          label={sharing.sharing_until ? 'Stop sharing and delete' : 'Share for 7 days'}
+          disabled={busy}
+          onPress={() => void change(!sharing.sharing_until)}
+        />
+      ) : null}
+      {sharing?.sharing_until ? (
+        <Text accessibilityRole="text" style={{ color: color.text, fontSize: font.size.md }}>
+          Sharing until {trustWhen(sharing.sharing_until)}. {keptTurns(sharing.captures)}
+        </Text>
+      ) : (
+        <Text style={{ color: color.textMuted, fontSize: font.size.md }}>{sharingIntro}</Text>
+      )}
+      {sharing?.reads.length ? (
+        <View style={{ gap: space.sm }}>
+          {sharing.reads.slice(0, visible).map((read) => (
+            <View key={read.at} style={{ gap: space.xs }}>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>{readLine(read)}</Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                {trustWhen(read.at)}
+              </Text>
+            </View>
+          ))}
+          {sharing.reads.length > visible ? (
+            <Button
+              variant="secondary"
+              label="Show more access records"
+              onPress={() => setVisible((count) => count + LIST_PAGE)}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
           {error}
@@ -372,6 +523,8 @@ export function Settings({
         />
         <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
       </Card>
+      <SecurityLogCard session={session} />
+      <DebugSharingCard session={session} />
     </ScrollView>
   )
 }
