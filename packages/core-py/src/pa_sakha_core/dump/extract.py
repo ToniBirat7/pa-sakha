@@ -634,6 +634,7 @@ def sort_output(
     others = planted(text, any_message=True)
     taken |= {normalize(d.content.quote) for d in items}
     episodes: list[EpisodeDraft] = []
+    episode_seen: set[tuple[date | None, str]] = set()
     for episode in out.episodes:
         day = _day(episode.day)
         ahead = said_on is not None and day is not None and day > said_on
@@ -644,10 +645,14 @@ def sort_output(
         ):
             dropped += 1  # a plan, an invention, or what someone else wrote
             continue
-        if normalize(episode.quote) in taken:
+        quote = normalize(episode.quote)
+        if quote in taken:
             continue  # the same words are already an item
-        taken.add(normalize(episode.quote))
-        episodes.append(_episode(episode, day or said_on, text, others))
+        resolved_day = day or said_on
+        if (resolved_day, quote) in episode_seen:
+            continue
+        episode_seen.add((resolved_day, quote))
+        episodes.append(_episode(episode, resolved_day, text, others))
     return Sorted(items, facts, dropped, goals, done, moved, episodes)
 
 

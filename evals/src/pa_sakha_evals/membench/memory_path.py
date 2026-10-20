@@ -191,6 +191,11 @@ class MemoryPathSystem:
                 if turn.role == "assistant":
                     continue
                 trust: Trust = "external" if turn.role == "external" else "user_direct"
+                dated_text = (
+                    f"{session.on.isoformat()}: {turn.text}"
+                    if self._weekly and trust == "user_direct"
+                    else turn.text
+                )
                 last = out[-1] if out else None
                 same_week = (
                     last is not None and last[0].isocalendar()[:2] == session.on.isocalendar()[:2]
@@ -202,9 +207,9 @@ class MemoryPathSystem:
                     and last[1] == trust
                     and same_week
                 ):
-                    out[-1] = (session.on, trust, f"{last[2]}\n{turn.text}")
+                    out[-1] = (session.on, trust, f"{last[2]}\n{dated_text}")
                 else:
-                    out.append((session.on, trust, turn.text))
+                    out.append((session.on, trust, dated_text))
         return out
 
     def user_of(self, persona_id: str) -> UUID:
