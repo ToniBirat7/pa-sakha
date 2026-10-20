@@ -120,7 +120,7 @@ class MemoryPathSystem:
             except ModelHTTPError, ExceptionGroup:
                 # Every route failed in a way the app does not hold for: the dump stays
                 # unsorted and the year goes on, counted in the report. One such dump ended a
-                # 26-hour reading on 2026-10-20 with nothing to show.
+                # year's reading on 2026-10-20 with nothing to show.
                 status = "error"
             self.extractions[status] = self.extractions.get(status, 0) + 1
             statuses[status] = statuses.get(status, 0) + 1

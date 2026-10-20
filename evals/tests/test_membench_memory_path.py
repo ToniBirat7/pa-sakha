@@ -231,7 +231,7 @@ async def test_a_held_question_is_counted_as_no_reading(
 async def test_a_dump_no_route_can_sort_is_counted_and_the_year_goes_on(
     sessions: Sessions, keyring: Keyring
 ) -> None:
-    """A failure the app does not hold for ended a 26-hour reading on 2026-10-20."""
+    """A failure the app does not hold for ended a year's reading on 2026-10-20."""
 
     def refusing(endpoint: Endpoint) -> Model:
         def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:

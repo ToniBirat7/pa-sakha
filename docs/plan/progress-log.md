@@ -6,15 +6,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 ## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
 
-1. The 365-day memory reading on `main` (5d1ff4a) ran from 16:23 on 2026-10-19 to 18:13 the next day and ended with a traceback, no score.
-The one before it took 37 minutes.
+1. The 365-day memory reading on `main` (5d1ff4a) started at 16:23 on 2026-10-19 and ended with a traceback, no score, at 18:13 the next day.
+The machine was suspended from 17:05 to 18:11 (the system journal), so it had run 41 minutes; the one before took 37.
 One dump's extraction failed on every route: the free Flash-Lite answered 429, Qwen and gpt-oss fumbled the tool call, and the billed Gemini key that Google blocks (A-71) answered 403.
 `out_of_capacity` holds work when every route was busy or fumbled, but a refused key was neither, so the capture raised instead of being held, and the reading had no catch for it.
 The same would have failed a chat turn rather than holding it.
 Fixed with red tests (a98bb70): a key refused for good (401, 402, 403) counts with the busy ones when at least one route was busy, and the reading counts a dump no route can sort and goes on.
-Most of the 26 hours were waits on resting keys; the reading prints no progress, so where they went is not known.
-2. Codex's `stated-dates` task hung for 25 hours on a web search at no CPU and wrote nothing; stopped by its process id.
-`run-codex.sh` now stops a run after 45 minutes, and the task says not to search; it runs again from 18:30.
+The first extraction after the resume is the one that failed on every route.
+2. Codex's `stated-dates` task was suspended with the machine a minute after it started, mid web search, and never came back to life; stopped by its process id.
+`run-codex.sh` now stops a run after 45 minutes, and the task says not to search; it ran again from 18:30.
 3. The masker-shapes trial (`try/masker-shapes`, dc74162) started at 18:14 when the reading ended; the candor trial on `try/romanised-lai` waits behind it for the date parser and its gate.
 4. Codex's date parser came back in four minutes once told not to search (a099b27, 147 rows): one Gregorian day and month in English, romanised and Devanagari, `None` for Bikram Sambat months, two days, numeric forms like 12/10 and impossible days.
 Checked on the facts the trial seeds; one false reading found and fixed on the merge, "I may 5 times" read as 5 May ("may" is a month only where it is written "May").
@@ -25,6 +25,8 @@ Amounts were left out on purpose: the predicate ("owes me") is not in a title li
 The reading runs again on that commit after the candor trial, cut at three hours.
 6. Removing the worktrees of merged branches (about 34) was refused by the session's permission check as irreversible; they stay, and the founder can remove them or allow it.
 The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/results/` first.
+
+7. The suspend at 17:05 on 2026-10-19 was asked for from the user session (`systemctl suspend`) two minutes after the laptop went on battery; queued trials need the machine awake and on power.
 
 ### Where to resume
 
