@@ -386,14 +386,16 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
-  /** What Sakha knows: active facts by domain, and guesses waiting for the person.
-   * The screen has no "Show all" yet, so it asks for the largest page the API gives. */
+  /** What Sakha knows: the first facts of each domain with its total, and guesses waiting
+   * for the person. */
   async knowledge(): Promise<Schemas['KnowledgeOut']> {
-    return need(
-      await this.authed(() =>
-        this.api.GET('/v1/memory', { params: { query: { per_domain: 500 } } }),
-      ),
-    )
+    return need(await this.authed(() => this.api.GET('/v1/memory')))
+  }
+
+  /** A domain's facts from `offset` on, in the largest page the API gives. */
+  async factsIn(domain: string, offset: number): Promise<Schemas['FactView'][]> {
+    const query = { domain, offset, limit: 500 }
+    return need(await this.authed(() => this.api.GET('/v1/memory/facts', { params: { query } })))
   }
 
   /** The onboarding interview: its questions, and whether it is done. */

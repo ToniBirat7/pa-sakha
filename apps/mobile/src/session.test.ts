@@ -69,6 +69,7 @@ function fakeApi() {
       if (!bearer) return json(401, {})
       if (path === '/v1/memory') return json(200, { groups: [], to_confirm: [] })
       if (path === '/v1/memory/pages') return json(200, [])
+      if (path === '/v1/memory/facts') return json(200, [])
       if (path.endsWith('/why')) return json(200, { fact: {}, sources: [], history: [] })
       return request.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, {})
     }
@@ -522,7 +523,7 @@ describe('chat', () => {
 })
 
 describe('memory', () => {
-  it('reads, explains, corrects, confirms and deletes facts', async () => {
+  it('reads, pages, explains, corrects, confirms and deletes facts', async () => {
     const api = fakeApi()
     const { platform } = fakePlatform(
       async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
@@ -530,6 +531,7 @@ describe('memory', () => {
     const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
     await session.signIn()
     expect(await session.knowledge()).toEqual({ groups: [], to_confirm: [] })
+    expect(await session.factsIn('work', 50)).toEqual([])
     await session.why('f1')
     await session.correct('f1', 'Nepa Retail')
     await session.confirm('f2')
@@ -537,8 +539,9 @@ describe('memory', () => {
     expect(await session.audit()).toEqual([])
     expect(await session.pages()).toEqual([])
     expect(await session.settings()).toBeNull()
-    expect(api.calls.slice(-8, -3).map((c) => `${c.method} ${c.path}`)).toEqual([
+    expect(api.calls.slice(-9, -3).map((c) => `${c.method} ${c.path}`)).toEqual([
       'GET /v1/memory',
+      'GET /v1/memory/facts',
       'GET /v1/memory/facts/f1/why',
       'PATCH /v1/memory/facts/f1',
       'POST /v1/memory/facts/f2/confirm',

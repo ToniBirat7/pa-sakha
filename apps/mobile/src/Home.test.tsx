@@ -118,6 +118,9 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         ],
       }),
     ),
+    factsIn: jest.fn((_domain: string, _offset: number) =>
+      Promise.resolve<Schemas['FactView'][]>([]),
+    ),
     correct: jest.fn((id: string, value: string) => {
       facts = facts.map((f) => (f.id === id ? { ...f, value } : f))
       return Promise.resolve()
@@ -945,6 +948,26 @@ describe('Memory', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Keep this' }))
     expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
     expect(session.confirm).toHaveBeenCalledWith('f3', true)
+  })
+
+  it('shows the rest of a domain past its first page', async () => {
+    const more = [fact('f5', 'Pokhara Traders'), fact('f6', 'Lalitpur Co-op')]
+    const session = fakeSession(signedIn, {
+      knowledge: jest.fn(() =>
+        Promise.resolve({
+          groups: [{ domain: 'work', facts: [fact('f1', 'Nepa Wholesale')], total: 3 }],
+          to_confirm: [],
+        }),
+      ),
+      factsIn: jest.fn((_domain: string, _offset: number) => Promise.resolve(more)),
+    })
+    await openMemory(session)
+    expect(screen.queryByText('Pokhara Traders')).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Show all 3' }))
+    expect(await screen.findByText('Pokhara Traders')).toBeOnTheScreen()
+    expect(screen.getByText('Lalitpur Co-op')).toBeOnTheScreen()
+    expect(session.factsIn).toHaveBeenCalledWith('work', 1)
+    expect(screen.queryByRole('button', { name: 'Show all 3' })).toBeNull()
   })
 
   it('puts a value against what Sakha holds beside it', async () => {

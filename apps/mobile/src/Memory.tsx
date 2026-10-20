@@ -16,7 +16,15 @@ import { useTheme } from './theme'
 
 export type MemorySession = Pick<
   Session,
-  'knowledge' | 'why' | 'correct' | 'confirm' | 'deleteFact' | 'audit' | 'pages' | 'coverage'
+  | 'knowledge'
+  | 'factsIn'
+  | 'why'
+  | 'correct'
+  | 'confirm'
+  | 'deleteFact'
+  | 'audit'
+  | 'pages'
+  | 'coverage'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -41,6 +49,7 @@ export function Memory({
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +82,34 @@ export function Memory({
       await load()
     } catch (e) {
       setError(message(e))
+    }
+  }
+
+  const showAll = async (domain: string, offset: number, total: number) => {
+    setError('')
+    setLoadingDomain(domain)
+    try {
+      const rest: Schemas['FactView'][] = []
+      while (offset + rest.length < total) {
+        const batch = await session.factsIn(domain, offset + rest.length)
+        if (!batch.length) break
+        rest.push(...batch)
+      }
+      // A reload while the pages came in shows its own first page, not these.
+      setKnown((current) =>
+        current && current === known
+          ? {
+              ...current,
+              groups: current.groups.map((group) =>
+                group.domain === domain ? { ...group, facts: [...group.facts, ...rest] } : group,
+              ),
+            }
+          : current,
+      )
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setLoadingDomain(null)
     }
   }
 
@@ -196,6 +233,14 @@ export function Memory({
       {known?.groups.map((group) => (
         <Card key={group.domain} title={domainTitle(group.domain)}>
           {group.facts.map(row)}
+          {group.total > group.facts.length ? (
+            <Button
+              variant="secondary"
+              label={loadingDomain === group.domain ? 'Loading' : `Show all ${group.total}`}
+              disabled={loadingDomain !== null}
+              onPress={() => void showAll(group.domain, group.facts.length, group.total)}
+            />
+          ) : null}
         </Card>
       ))}
       {known === null ? null : (
