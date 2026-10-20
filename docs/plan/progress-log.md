@@ -27,13 +27,19 @@ The reading runs again on that commit after the candor trial, cut at three hours
 The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/results/` first.
 
 7. The suspend at 17:05 on 2026-10-19 was asked for from the user session (`systemctl suspend`) two minutes after the laptop went on battery; queued trials need the machine awake and on power.
+8. For tonight's queue a second assistant started `eval-keepalive.service`, a user service holding a blocking systemd inhibitor on sleep, idle and the lid switch; checked with `systemd-inhibit --list` (mode block) and the laptop on mains at 20:25.
+It is to be stopped once the memory reading has ended.
+9. The same assistant proposed giving T4 to Codex while the queue holds the quota; its counts match the reading of 2026-10-14 (`memory-main.log`, 15 of 32 missed).
+Codex studies it on `codex/memory-misses-t4` from 20:30, model-free: where the generator states each missed answer, where it is lost (extraction, episodes, retrieval's filters, the chat prompt), which causes are code and testable without a model, and whether any wanted answer is a fault of the benchmark.
+It may commit red tests and small code fixes; prompt wording comes back only as a proposal, since a prompt change goes to a `try/` branch and a trial (ADR 0027).
+Episodes were merged after that reading, so tonight's reading (`memory-main-3.log`) is read against Codex's table before anything is changed.
 
 ### Where to resume
 
 - Read the masker-shapes trial by case id against the listen trial (`python -m pa_sakha_evals.by_case`), and merge it if nothing falls.
 - Read the candor trial (57e0e16) by case id against the masker trial; merge if candor rises and nothing else falls.
-- Read the memory reading (`memory-main-3.log`, queued after the candor trial).
-- Then T4, the offline read of the memory misses.
+- Read the memory reading (`memory-main-3.log`, queued after the candor trial), then stop `eval-keepalive.service`.
+- Read Codex's T4 study against that reading: code causes reproduced and merged by the writer, prompt causes to a `try/` branch with a trial.
 
 ## 2026-10-19 - Day 20: the queue run at last, the memory list paged, and the masker's third round
 
