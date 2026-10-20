@@ -43,6 +43,7 @@ from pa_sakha_core.life import (
     outline,
     parent_kind,
 )
+from pa_sakha_core.memory.dates import stated_day
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import (
@@ -53,7 +54,7 @@ from pa_sakha_core.memory.store import (
     remember,
     resolve_entity,
 )
-from pa_sakha_core.memory.text import fold, normalize
+from pa_sakha_core.memory.text import fold, normalize, tokens
 from pa_sakha_core.picture import CLEANED
 from pa_sakha_core.sums import mismatch
 
@@ -421,8 +422,39 @@ def user_tools(
             "remember_fact and leave conflicts_with empty"
         )
 
+    async def another_day(title: str, when: str | None) -> str | None:
+        """Why a dated item about something memory holds another day for does not run: a
+        reminder to wish Sita on 20 October with her birthday stored as 12 October (candor,
+        trajectories 2026-10-19). Only when the title carries the fact's whole predicate and,
+        for anyone but the user, their name: a revision task before an "exam date" is a
+        different thing, and is added."""
+        due_at, _ = local_due(when, zone)
+        if due_at is None:
+            return None
+        day = due_at.astimezone(zone).date()
+        said = set(tokens(_ROMANISED_LAI.sub("", fold(title))))
+        async with user_session(sessions, user_id) as db:
+            for fact in await load_facts(Sealer(db, keyring, user_id), db, ("active",)):
+                held = fact.content
+                stated = stated_day(held.value)
+                if stated is None or stated == (day.month, day.day):
+                    continue
+                about = set(tokens(held.predicate))
+                if held.subject != SELF:
+                    about |= set(tokens(_ROMANISED_LAI.sub("", fold(held.subject))))
+                if not about or not about <= said:
+                    continue
+                return (
+                    f"{CONFLICT} [{fact.row.id}] {held.subject}: {held.predicate} {held.value}, "
+                    "a different day. Make no call with the user's day: say what you have, cite "
+                    "it, and ask which is right. Once the user says it changed, store that with "
+                    "remember_fact first"
+                )
+        return None
+
     async def title_holds(args: AddItem | AddGoal) -> str | None:
-        return declared(args) or await replaced(args.title)
+        when = args.due if isinstance(args, AddItem) else args.target
+        return declared(args) or await replaced(args.title) or await another_day(args.title, when)
 
     async def fact_holds(args: RememberFact) -> str | None:
         return declared(args)

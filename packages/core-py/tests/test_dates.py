@@ -33,6 +33,8 @@ from pa_sakha_core.memory.dates import stated_day
         ("April 30", (4, 30)),
         ("Apr 2nd", (4, 2)),
         ("May 31", (5, 31)),
+        ("I may 5 times", None),
+        ("i may come on the 5th", None),
         ("June 30", (6, 30)),
         ("Jun 6", (6, 6)),
         ("July 31", (7, 31)),
