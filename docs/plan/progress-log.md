@@ -55,6 +55,11 @@ The new Search and Fetch APIs ($0.75 per 1,000 requests) are not used: a person'
 18. The Settings tab on Android shows Google Calendar's connection and last sync, disconnects on a second tap and connects through the system browser, reloading when the app comes back (Codex, 11ff637; mobile gate passed; not run on a device).
 The API's Google callback returns only to the web app, so Connect first signs the browser in on the web and then opens the web connect route; the person closes the browser tab to come back.
 A person who signs the browser in to a different account would connect that account's calendar, so the safe form is a short-lived hand-off code from the phone's session (an API change, not made).
+19. The Settings tab on Android has the security log and debug sharing, with web's words, now shared from ts-core (`trust.ts`) by both apps (Codex, 1e89418; mobile and web gates passed; not run on a device).
+20. The web end-to-end test of a message held while every model is busy failed on the phone project whenever the whole suite ran: the fake model refused for three seconds of wall clock, and on a loaded machine one turn walked the whole chat chain past that window and was answered at once.
+The fake now refuses every request outside a DBOS workflow, so only the late-answer workflow is answered (44cca20; the core-loop spec passed 32 of 32 twice over, and the full gate passed).
+The mobile screen tests get 15 seconds each, since the first one renders the whole app cold (908a142).
+21. expo-file-system and expo-sharing (the SDK 57 versions) are added for export and file downloads on Android (f4a937c); Codex builds both on them, the theme choice, and a hand-off code that lets the phone's session decide whose calendar is connected (an API change on its branch, reviewed before merge).
 
 ### Where to resume
 
