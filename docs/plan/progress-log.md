@@ -21,7 +21,8 @@ Checked on the facts the trial seeds; one false reading found and fixed on the m
 It is wired into `try/romanised-lai` (57e0e16): `add_item` and `add_goal` hold a dated item when its title carries a stored active fact's whole predicate and, for anyone but the user, the person's name, and the fact states another day.
 The full suite with the branch's sources passed (2,933), and the candor trial is queued for that commit behind the masker trial.
 Amounts were left out on purpose: the predicate ("owes me") is not in a title like "collect 5000 from Sunil", and matching on the name alone would hold "lend Sunil 1000".
-5. Codex's next task gives the memory reading progress lines (ids and counts only) and a deadline, so a run that waits for a day says so (`codex/membench-progress`).
+5. The memory reading prints progress lines (ids, counts and seconds only) and takes `--deadline-minutes`, past which it starts nothing new, reports what it did and how many questions it did not reach, and exits 3 (Codex, 97eb183; its database tests rerun here, 36 passed; merged ec61495, gate 2,791 passed).
+The reading runs again on that commit after the candor trial, cut at three hours.
 6. Removing the worktrees of merged branches (about 34) was refused by the session's permission check as irreversible; they stay, and the founder can remove them or allow it.
 The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/results/` first.
 
@@ -29,8 +30,7 @@ The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/res
 
 - Read the masker-shapes trial by case id against the listen trial (`python -m pa_sakha_evals.by_case`), and merge it if nothing falls.
 - Read the candor trial (57e0e16) by case id against the masker trial; merge if candor rises and nothing else falls.
-- Check Codex's progress lines for the memory reading and merge them before the reading runs again.
-- Run the memory reading again on today's `main`, with episodes in, once a trial is not using the keys.
+- Read the memory reading (`memory-main-3.log`, queued after the candor trial).
 - Then T4, the offline read of the memory misses.
 
 ## 2026-10-19 - Day 20: the queue run at last, the memory list paged, and the masker's third round
