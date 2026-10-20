@@ -120,6 +120,26 @@ def with_relations(words: set[str]) -> set[str]:
     return words.union(*(_RELATED.get(w, ()) for w in words))
 
 
+# A topic asked about in other words than the stored predicate's: "kaam garchu" meets
+# "employer", "piunchu" meets "drink preferences". A question names its topic; what the
+# fact is about stays in the predicate.
+_TOPICS = (
+    ("work", "job", "employer", "office", "kaam", "jagir", "काम", "जागिर"),
+    ("drink", "piunchu", "piuncha", "piune", "पिउँछु", "पिउँछ", "पिउने"),
+)
+_TOPIC_WORDS = {
+    word: group
+    for names in _TOPICS
+    for group in [frozenset(t for name in names for t in tokens(name))]
+    for word in group
+}
+
+
+def with_topics(words: set[str]) -> set[str]:
+    """The words of a question and the other names for the topics among them."""
+    return words.union(*(_TOPIC_WORDS.get(word, ()) for word in words))
+
+
 def is_relation(words: set[str]) -> bool:
     """Whether `words` are a relation and nothing else ("father", "दाइ")."""
     return bool(words) and all(w in _RELATED for w in words)
