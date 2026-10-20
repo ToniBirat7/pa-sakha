@@ -33,6 +33,7 @@ It is to be stopped once the memory reading has ended.
 Codex studies it on `codex/memory-misses-t4` from 20:30, model-free: where the generator states each missed answer, where it is lost (extraction, episodes, retrieval's filters, the chat prompt), which causes are code and testable without a model, and whether any wanted answer is a fault of the benchmark.
 It may commit red tests and small code fixes; prompt wording comes back only as a proposal, since a prompt change goes to a `try/` branch and a trial (ADR 0027).
 Episodes were merged after that reading, so tonight's reading (`memory-main-3.log`) is read against Codex's table before anything is changed.
+10. The Android "What Sakha knows" asks for the API's default 50 facts a domain and has a "Show all N" button that pages in the rest, as on web, instead of asking for 500 a domain (d78b57c, a red test first; mobile gate passed, not run on a device).
 
 ### Where to resume
 
