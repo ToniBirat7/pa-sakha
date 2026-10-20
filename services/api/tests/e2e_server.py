@@ -17,7 +17,6 @@ import re
 import signal
 import sys
 import tempfile
-import time
 from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -31,6 +30,7 @@ from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from dbos import DBOS
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic_ai import models
@@ -69,11 +69,12 @@ DATABASE = "pasakha_e2e"
 ALEMBIC_INI = Path(__file__).parents[3] / "packages" / "core-py" / "alembic.ini"
 UUID = re.compile(r"\[(r\d+)\] \w+: (.+?)(?:, due .*)?$", re.MULTILINE)
 REPLY = "Start with the first thing on your list; I will keep the rest in mind."
-# A chat message containing BUSY finds every model rate limited for BUSY_FOR seconds, then
-# gets LATE_REPLY: the path of a turn held while models are busy and answered later.
-BUSY, BUSY_FOR = "(all models busy)", 3.0
+# A chat message containing BUSY finds every model rate limited while the person waits, and
+# gets LATE_REPLY when the workflow that answers held messages asks: the path of a turn held
+# while models are busy and answered later. A window of seconds instead let a turn on a busy
+# machine walk the whole chain past its end and be answered at once.
+BUSY = "(all models busy)"
 LATE_REPLY = "Sorry for the wait: start with the first thing on your list."
-_busy_since: dict[str, float] = {}
 # A chat message containing SLOWLY gets its reply written up to the "; " in it, then the rest
 # after SLOW_FOR seconds: long enough for a browser test to see the half written reply.
 SLOWLY, SLOW_FOR = "(slowly)", 2.0
@@ -151,8 +152,7 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
         if said.startswith("Q: "):
             return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if BUSY in said:
-            first = _busy_since.setdefault(said, time.monotonic())
-            if time.monotonic() - first < BUSY_FOR:
+            if DBOS.workflow_id is None:
                 raise ModelHTTPError(429, "fake", "every key is resting")
             return {"reply": LATE_REPLY}
         return {"reply": REPLY}
