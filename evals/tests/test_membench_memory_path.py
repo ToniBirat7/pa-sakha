@@ -2,6 +2,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -56,6 +57,26 @@ async def test_a_held_question_is_counted_as_no_reading(
     await system.answer(persona.id, persona.questions[0])
     await system.answer(persona.id, persona.questions[1])
     assert system.unanswered == 2
+
+
+async def test_a_dump_no_route_can_sort_is_counted_and_the_year_goes_on(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A failure the app does not hold for ended a 26-hour reading on 2026-10-20."""
+
+    def refusing(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            raise ModelHTTPError(400, endpoint.model, {"error": {"code": "invalid_argument"}})
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, refusing), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    persona = generate(v1=True)[0]
+    await system.ingest(persona.id, persona.sessions[:3])
+    turns = [t for s in persona.sessions[:3] for t in s.turns if t.role == "user"]
+    assert system.extractions.get("error") == len(turns) > 0
 
 
 def test_every_persona_has_a_time_zone() -> None:

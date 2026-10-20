@@ -104,13 +104,23 @@ def _fumbled(exc: BaseException) -> bool:
     )
 
 
+def _shut(exc: BaseException) -> bool:
+    """The provider refuses the key itself (401, 402, 403): it rests a day and answers nothing
+    until then, whatever was asked."""
+    return isinstance(exc, ModelHTTPError) and exc.status_code in (401, 402, 403)
+
+
 def out_of_capacity(exc: BaseException) -> bool:
     """Every model the request tried was rate limited, overloaded or timed out on its side
-    (429, 503, 504, 529), or at least one was and the rest fumbled a tool call: the same
-    request works later, so work that can wait is held rather than failed. (In the Sunita run
-    a dump was lost for good when gpt-oss fumbled while every other model was out of quota.)"""
+    (429, 503, 504, 529), or at least one was and the rest fumbled a tool call or had their key
+    refused: the same request works later, so work that can wait is held rather than failed.
+    (In the Sunita run a dump was lost for good when gpt-oss fumbled while every other model
+    was out of quota; on 2026-10-20 a year's memory reading ended on a dump whose last route,
+    the billed Gemini key Google blocks, answered 403.)"""
     leaves = _leaves(exc)
-    return any(_busy(e) for e in leaves) and all(_busy(e) or _fumbled(e) for e in leaves)
+    return any(_busy(e) for e in leaves) and all(
+        _busy(e) or _fumbled(e) or _shut(e) for e in leaves
+    )
 
 
 def _leaves(exc: BaseException) -> list[BaseException]:
