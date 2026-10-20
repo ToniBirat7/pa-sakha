@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Schemas } from '@pa-sakha/ts-core'
 import { base64url, codeFrom, type Platform, REDIRECT_URI, Session, SignInError } from './session'
 
 type Call = {
@@ -25,6 +26,8 @@ function fakeApi() {
     offline: false, // no answer at all
     refusesDumps: false, // the API answers 422
     streamCut: false, // a streamed turn's connection drops before the turn ends
+    settings: null as Schemas['SettingsIn'] | null,
+    refusesSettings: false,
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -70,8 +73,17 @@ function fakeApi() {
       const stored = { id: 'a1', pages: 1, status: 'extracted', hidden_chars: 0 }
       return json(200, { ...stored, queued: mine, event_id: mine ? 'd1' : null })
     }
-    if (path === '/v1/me/settings')
-      return bearer ? json(404, { detail: 'settings not found' }) : json(401, {})
+    if (path === '/v1/me/settings') {
+      if (!bearer) return json(401, {})
+      if (request.method === 'PUT') {
+        if (state.refusesSettings) return json(422, { detail: 'settings refused' })
+        state.settings = body as Schemas['SettingsIn']
+        return json(200, state.settings)
+      }
+      return state.settings
+        ? json(200, state.settings)
+        : json(404, { detail: 'settings not found' })
+    }
     if (path.startsWith('/v1/memory')) {
       if (!bearer) return json(401, {})
       if (path === '/v1/memory') return json(200, { groups: [], to_confirm: [] })
@@ -613,5 +625,30 @@ describe('memory', () => {
       'DELETE /v1/memory/facts/f1',
     ])
     expect(api.calls.at(-6)?.body).toEqual({ value: 'Nepa Retail' })
+  })
+
+  it('saves settings through the signed-in API and reports a refused save', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    const settings: Schemas['SettingsIn'] = {
+      timezone: 'Asia/Kathmandu',
+      morning_at: '06:45',
+      weekly_day: 2,
+      nudge_budget: 4,
+    }
+    expect(await session.saveSettings(settings)).toEqual(settings)
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'PUT',
+      path: '/v1/me/settings',
+      body: settings,
+      auth: 'Bearer access-1',
+    })
+    expect(await session.settings()).toEqual(settings)
+    api.state.refusesSettings = true
+    await expect(session.saveSettings(settings)).rejects.toThrow('Sakha refused that (422).')
   })
 })
