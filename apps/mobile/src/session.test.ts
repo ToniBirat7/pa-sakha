@@ -41,6 +41,12 @@ function fakeApi() {
     streamCut: false, // a streamed turn's connection drops before the turn ends
     settings: null as Schemas['SettingsIn'] | null,
     refusesSettings: false,
+    calendar: {
+      provider: 'google_calendar',
+      status: 'not_connected',
+      synced_at: null,
+    } as Schemas['ConnectorOut'],
+    refusesCalendar: false,
     items: [{ id: 'i1', title: 'Pay rent' }],
   }
   let authorizeState = ''
@@ -109,6 +115,15 @@ function fakeApi() {
       return state.settings
         ? json(200, state.settings)
         : json(404, { detail: 'settings not found' })
+    }
+    if (path === '/v1/connectors') {
+      return bearer ? json(200, [state.calendar]) : json(401, {})
+    }
+    if (path === '/v1/connectors/google' && request.method === 'DELETE') {
+      if (!bearer) return json(401, {})
+      if (state.refusesCalendar) return json(422, { detail: 'refused' })
+      state.calendar = { ...state.calendar, status: 'not_connected', synced_at: null }
+      return new Response(null, { status: 204 })
     }
     if (path.startsWith('/v1/memory')) {
       if (!bearer) return json(401, {})
@@ -263,6 +278,8 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
       },
     },
     browse: browse ?? (async () => null),
+    openBrowser: async () => {},
+    browserOrigin: 'http://web.test',
     randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
     sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
     timezone: () => 'Asia/Kathmandu',
@@ -329,6 +346,35 @@ describe('a signed-in session', () => {
     await session.signIn()
     return { api, platform, vault, session }
   }
+
+  it('reads calendar status and opens web login before Google consent', async () => {
+    const { api, platform, session } = await signedIn()
+    api.state.calendar = {
+      provider: 'google_calendar',
+      status: 'connected',
+      synced_at: '2026-10-20T09:00:00Z',
+    }
+    expect(await session.calendarStatus()).toEqual(api.state.calendar)
+    expect(api.calls.at(-1)).toMatchObject({ path: '/v1/connectors', auth: 'Bearer access-1' })
+    platform.openBrowser = jest.fn(async () => {})
+    await session.connectCalendar()
+    expect(platform.openBrowser).toHaveBeenCalledWith(
+      'http://web.test/v1/auth/web/login?next=%2Fv1%2Fconnectors%2Fgoogle%2Fconnect%3Fnext%3D%2Fsettings',
+    )
+  })
+
+  it('disconnects the calendar and reports a refusal', async () => {
+    const { api, session } = await signedIn()
+    await session.disconnectCalendar()
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: '/v1/connectors/google',
+      auth: 'Bearer access-1',
+    })
+    expect((await session.calendarStatus())?.status).toBe('not_connected')
+    api.state.refusesCalendar = true
+    await expect(session.disconnectCalendar()).rejects.toThrow('Sakha refused that (422).')
+  })
 
   it('confirms 18+ and captures with the device time zone', async () => {
     const { api, session } = await signedIn()

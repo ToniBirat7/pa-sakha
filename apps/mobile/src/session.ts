@@ -26,6 +26,10 @@ export type Platform = {
   }
   /** Opens the sign-in page and resolves with the URL it came back on, or null if cancelled. */
   browse: (url: string, redirect: string) => Promise<string | null>
+  /** Opens a web page in the system browser without waiting for an app redirect. */
+  openBrowser: (url: string) => Promise<void>
+  /** The first-party web origin that receives Google's callback and holds its session cookie. */
+  browserOrigin: string
   randomBytes: (count: number) => Uint8Array
   sha256: (text: string) => Promise<Uint8Array>
   timezone: () => string
@@ -464,6 +468,24 @@ export class Session {
     const result = await this.authed(() => this.api.GET('/v1/me/settings'))
     if (result.response.status === 404) return null
     return need(result)
+  }
+
+  /** The browser needs its own web session before Google's consent page can be opened. */
+  async connectCalendar(): Promise<void> {
+    const next = '/v1/connectors/google/connect?next=/settings'
+    await this.platform.openBrowser(
+      `${this.platform.browserOrigin.replace(/\/$/, '')}/v1/auth/web/login?next=${encodeURIComponent(next)}`,
+    )
+  }
+
+  async calendarStatus(): Promise<Schemas['ConnectorOut'] | null> {
+    const list = need(await this.authed(() => this.api.GET('/v1/connectors')))
+    return list.find((connector) => connector.provider === 'google_calendar') ?? null
+  }
+
+  async disconnectCalendar(): Promise<void> {
+    const result = await this.authed(() => this.api.DELETE('/v1/connectors/google'))
+    if (!result.response.ok) throw new Error(failure(result.response))
   }
 
   async saveSettings(settings: Schemas['SettingsIn']): Promise<Schemas['SettingsIn']> {

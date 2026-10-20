@@ -67,6 +67,11 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let items = [item('i1', 'Pay rent'), item('i2', 'Idea for the talk', 'note')]
   let ritual = morning
   let events: Schemas['CalendarEventOut'][] = []
+  let calendar: Schemas['ConnectorOut'] = {
+    provider: 'google_calendar',
+    status: 'not_connected',
+    synced_at: null,
+  }
   let documents: Schemas['DocumentOut'][] = []
   let refusesDocumentDelete = false
   let onboarded = true
@@ -113,6 +118,15 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       return Promise.resolve({ items: 1, facts: 2, facts_kept: 0, people: 1 })
     }),
     today: jest.fn(() => Promise.resolve({ rituals: [ritual], items, events })),
+    calendarStatus: jest.fn(() => Promise.resolve(calendar)),
+    showCalendar: (next: Schemas['ConnectorOut']) => {
+      calendar = next
+    },
+    connectCalendar: jest.fn(() => Promise.resolve()),
+    disconnectCalendar: jest.fn(() => {
+      calendar = { ...calendar, status: 'not_connected', synced_at: null }
+      return Promise.resolve()
+    }),
     knowledge: jest.fn(() =>
       Promise.resolve({
         groups: facts.filter((f) => f.status !== 'pending').length
@@ -1272,6 +1286,61 @@ describe('Memory, what Sakha did and its pages', () => {
 })
 
 describe('Settings', () => {
+  it('shows calendar status and last sync, then refreshes after returning to the foreground', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void)
+      return { remove: jest.fn() }
+    })
+    const session = fakeSession(signedIn)
+    session.showCalendar({
+      provider: 'google_calendar',
+      status: 'connected',
+      synced_at: '2026-10-20T09:00:00Z',
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(await screen.findByText('Google Calendar connected')).toBeOnTheScreen()
+    expect(screen.getByText(/^Last updated /)).toBeOnTheScreen()
+    session.showCalendar({ provider: 'google_calendar', status: 'broken', synced_at: null })
+    await act(async () => {
+      for (const listener of listeners) listener('active')
+    })
+    expect(await screen.findByText('Google Calendar needs reconnecting')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Reconnect Google Calendar' })).toBeOnTheScreen()
+    expect(session.calendarStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the browser to connect, and asks twice before disconnecting', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Connect Google Calendar' }))
+    await waitFor(() => expect(session.connectCalendar).toHaveBeenCalledTimes(1))
+    expect(screen.getByText('When Google is done, come back to Sakha.')).toBeOnTheScreen()
+    session.showCalendar({ provider: 'google_calendar', status: 'connected', synced_at: null })
+    fireEvent.press(screen.getByRole('button', { name: 'Connect Google Calendar' }))
+    const disconnect = await screen.findByRole('button', { name: 'Disconnect Google Calendar' })
+    fireEvent.press(disconnect)
+    expect(session.disconnectCalendar).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: 'Tap again to disconnect' }))
+    await waitFor(() => expect(session.disconnectCalendar).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('Google Calendar not connected')).toBeOnTheScreen()
+  })
+
+  it('shows a refused calendar call', async () => {
+    const session = fakeSession(signedIn, {
+      disconnectCalendar: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),
+    })
+    session.showCalendar({ provider: 'google_calendar', status: 'connected', synced_at: null })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Disconnect Google Calendar' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Tap again to disconnect' }))
+    expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
+    expect(screen.getByText('Google Calendar connected')).toBeOnTheScreen()
+  })
+
   it('opens the fourth tab with saved values, then sends a changed time and day', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)

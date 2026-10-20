@@ -17,6 +17,10 @@ export const devicePlatform: Platform = {
     const result = await WebBrowser.openAuthSessionAsync(url, redirect)
     return result.type === 'success' ? result.url : null
   },
+  openBrowser: async (url) => {
+    await WebBrowser.openBrowserAsync(url)
+  },
+  browserOrigin: process.env.EXPO_PUBLIC_PA_SAKHA_WEB ?? 'http://localhost:5173',
   randomBytes: (count) => Crypto.getRandomBytes(count),
   sha256: async (text) =>
     new Uint8Array(
