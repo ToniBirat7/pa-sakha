@@ -10,7 +10,7 @@ import {
 } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
-import { AppState, type AppStateStatus } from 'react-native'
+import { AppState, type AppStateStatus, RefreshControl } from 'react-native'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import type { Status } from './session'
@@ -36,6 +36,17 @@ const morning: Schemas['RitualOut'] = {
   text: 'Good morning.',
 }
 
+const episode = (id: string, quote: string): Schemas['EpisodeView'] => ({
+  id,
+  day: '2026-10-12',
+  quote,
+  people: ['Ama'],
+  places: ['Pokhara'],
+  feeling: 'happy',
+  sensitivity: 'normal',
+  source_event_id: 'd1',
+})
+
 function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let status = start
   const set = (next: Partial<Status>) => {
@@ -47,6 +58,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
   let events: Schemas['CalendarEventOut'][] = []
   let onboarded = true
   let facts = [fact('f1', 'Nepa Wholesale'), fact('f2', 'Saturdays', 'pending')]
+  let days: Schemas['EpisodeView'][] = []
   let log: Schemas['MessageOut'][] = []
   let older: Schemas['MessageOut'][] = []
   let cards: Schemas['ActionCard'][] = []
@@ -121,6 +133,31 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     factsIn: jest.fn((_domain: string, _offset: number) =>
       Promise.resolve<Schemas['FactView'][]>([]),
     ),
+    keepDays: (shown: Schemas['EpisodeView'][]) => {
+      days = shown
+    },
+    episodes: jest.fn((limit: number, before?: Pick<Schemas['EpisodeView'], 'day' | 'id'>) => {
+      const start = before ? days.findIndex((day) => day.id === before.id) + 1 : 0
+      return Promise.resolve(days.slice(start, start + limit))
+    }),
+    correctEpisode: jest.fn((id: string, change: Schemas['EpisodeChange']) => {
+      days = days.map((day) =>
+        day.id === id
+          ? {
+              ...day,
+              day: change.day ?? day.day,
+              people: change.people ?? day.people,
+              places: change.places ?? day.places,
+              feeling: change.feeling === undefined ? day.feeling : change.feeling,
+            }
+          : day,
+      )
+      return Promise.resolve()
+    }),
+    deleteEpisode: jest.fn((id: string) => {
+      days = days.filter((day) => day.id !== id)
+      return Promise.resolve()
+    }),
     correct: jest.fn((id: string, value: string) => {
       facts = facts.map((f) => (f.id === id ? { ...f, value } : f))
       return Promise.resolve()
@@ -357,6 +394,8 @@ const signedIn = { signedIn: true, adult: true }
 jest.mock('@react-native-community/datetimepicker', () => ({
   DateTimePickerAndroid: { open: jest.fn() },
 }))
+
+beforeEach(() => jest.mocked(DateTimePickerAndroid.open).mockClear())
 
 const QUESTIONS: Schemas['QuestionOut'][] = [
   { id: 'name', prompt: 'What should I call you?', kind: 'text', choices: [] },
@@ -918,6 +957,84 @@ describe('Memory', () => {
     expect(screen.getByText('Work')).toBeOnTheScreen()
     expect(screen.getByText('Nepa Wholesale')).toBeOnTheScreen()
     expect(screen.getByRole('tab', { name: 'Memory' })).toBeSelected()
+  })
+
+  it('lists days with their quotes and sensitive marker', async () => {
+    const session = fakeSession(signedIn)
+    session.keepDays([{ ...episode('e1', 'Visited Ama.'), sensitivity: 'high' }])
+    await openMemory(session)
+    expect(screen.getByText('Days Sakha kept')).toBeOnTheScreen()
+    expect(screen.getByText('Visited Ama.')).toBeOnTheScreen()
+    expect(screen.getByText('People: Ama')).toBeOnTheScreen()
+    expect(screen.getByText('Places: Pokhara')).toBeOnTheScreen()
+    expect(screen.getByText('Feeling: happy')).toBeOnTheScreen()
+    expect(screen.getByText(/sensitive/)).toBeOnTheScreen()
+  })
+
+  it('asks for earlier days with the last day and id, then keeps them on refresh', async () => {
+    const session = fakeSession(signedIn)
+    session.keepDays(
+      Array.from({ length: 101 }, (_, index) => episode(`e${index}`, `Quote ${index}`)),
+    )
+    await openMemory(session)
+    expect(screen.getByText('Quote 0')).toBeOnTheScreen()
+    expect(screen.queryByText('Quote 100')).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Show earlier days' }))
+    expect(await screen.findByText('Quote 100')).toBeOnTheScreen()
+    expect(session.episodes).toHaveBeenCalledWith(100, { day: '2026-10-12', id: 'e99' })
+    fireEvent(screen.UNSAFE_getByType(RefreshControl), 'refresh')
+    await waitFor(() => expect(session.episodes).toHaveBeenCalledWith(200, undefined))
+    expect(screen.getByText('Quote 100')).toBeOnTheScreen()
+  })
+
+  it('corrects a day with the Android date picker and reloads it', async () => {
+    const session = fakeSession(signedIn)
+    session.keepDays([episode('e1', 'Visited Ama.')])
+    await openMemory(session)
+    fireEvent.press(screen.getByRole('button', { name: /Correct the day of .*Visited Ama/ }))
+    fireEvent.press(screen.getByRole('button', { name: /Day for the day of .*Visited Ama/ }))
+    const opened = jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)?.[0]
+    expect(opened).toMatchObject({ mode: 'date' })
+    expect(opened?.maximumDate).toBeInstanceOf(Date)
+    act(() => opened?.onValueChange?.({ type: 'set' } as never, new Date(2026, 9, 11, 12)))
+    fireEvent.changeText(
+      screen.getByLabelText(/People for the day of .*Visited Ama/),
+      'Ama\n Sita \n',
+    )
+    fireEvent.changeText(
+      screen.getByLabelText(/Places for the day of .*Visited Ama/),
+      'Kathmandu\n',
+    )
+    fireEvent.changeText(screen.getByLabelText(/Feeling for the day of .*Visited Ama/), 'calm')
+    fireEvent.press(screen.getByRole('button', { name: /Save the day of .*Visited Ama/ }))
+    expect(await screen.findByText('Corrected.')).toBeOnTheScreen()
+    expect(session.correctEpisode).toHaveBeenCalledWith('e1', {
+      day: '2026-10-11',
+      people: ['Ama', 'Sita'],
+      places: ['Kathmandu'],
+      feeling: 'calm',
+    })
+    expect(screen.getByText('Feeling: calm')).toBeOnTheScreen()
+    expect(session.episodes).toHaveBeenCalledTimes(2)
+  })
+
+  it('deletes a day and shows a refused correction', async () => {
+    const session = fakeSession(signedIn)
+    session.keepDays([episode('e1', 'Visited Ama.'), episode('e2', 'Met Sita.')])
+    await openMemory(session)
+    fireEvent.press(screen.getByRole('button', { name: /Correct the day of .*Visited Ama/ }))
+    jest
+      .mocked(session.correctEpisode)
+      .mockRejectedValueOnce(new Error('That day cannot be changed.'))
+    fireEvent.press(screen.getByRole('button', { name: /Save the day of .*Visited Ama/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That day cannot be changed.')
+    expect(screen.getByLabelText(/Feeling for the day of .*Visited Ama/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: /Cancel the day of .*Visited Ama/ }))
+    fireEvent.press(screen.getByRole('button', { name: /Delete the day of .*Visited Ama/ }))
+    expect(await screen.findByText('Deleted. Sakha no longer keeps that day.')).toBeOnTheScreen()
+    expect(session.deleteEpisode).toHaveBeenCalledWith('e1')
+    expect(screen.queryByText('Visited Ama.')).toBeNull()
+    expect(screen.getByText('Met Sita.')).toBeOnTheScreen()
   })
 
   it('says what Sakha can see and what it does not look at', async () => {
