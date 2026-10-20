@@ -453,6 +453,10 @@ export class Session {
     return need(result)
   }
 
+  async saveSettings(settings: Schemas['SettingsIn']): Promise<Schemas['SettingsIn']> {
+    return need(await this.authed(() => this.api.PUT('/v1/me/settings', { body: settings })))
+  }
+
   /** What Sakha did on the person's behalf: every tool call, with its outcome (ADR 0010). */
   async audit(): Promise<Schemas['AuditOut'][]> {
     return need(await this.authed(() => this.api.GET('/v1/audit')))

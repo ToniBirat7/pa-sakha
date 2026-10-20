@@ -183,7 +183,20 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     notOnboarded: () => {
       onboarded = false
     },
-    settings: jest.fn(() => Promise.resolve({ timezone: 'Asia/Kathmandu', rituals_on: true })),
+    settings: jest.fn(() =>
+      Promise.resolve({
+        timezone: 'Asia/Kathmandu',
+        morning_at: '06:30:00',
+        evening_at: '21:00:00',
+        weekly_day: 6,
+        rituals_on: true,
+        quiet_start: '22:00:00',
+        quiet_end: '07:00:00',
+        nudge_budget: 3,
+        muted: [],
+      }),
+    ),
+    saveSettings: jest.fn((settings: Schemas['SettingsIn']) => Promise.resolve(settings)),
     pick: jest.fn(() =>
       Promise.resolve<DeviceFile | null>({
         uri: 'file:///cache/plan.pdf',
@@ -1181,6 +1194,103 @@ describe('Memory, what Sakha did and its pages', () => {
     expect(screen.getByText(/works at Nepa Wholesale$/)).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
+  })
+})
+
+describe('Settings', () => {
+  it('opens the fourth tab with saved values, then sends a changed time and day', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    const morning = await screen.findByRole('button', { name: 'Morning plan 06:30' })
+    expect(screen.getByRole('radio', { name: 'Sunday' }).props.accessibilityState).toEqual({
+      checked: true,
+      disabled: false,
+    })
+    expect(screen.getByText('Asia/Kathmandu')).toBeOnTheScreen()
+    fireEvent.press(morning)
+    const opened = jest.mocked(DateTimePickerAndroid.open).mock.calls.at(-1)?.[0]
+    expect(opened).toMatchObject({ mode: 'time', is24Hour: true })
+    act(() => opened?.onValueChange?.({ type: 'set' } as never, new Date(2026, 0, 1, 8, 15)))
+    fireEvent.press(screen.getByRole('radio', { name: 'Wednesday' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(session.saveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ morning_at: '08:15', weekly_day: 2, muted: [] }),
+      ),
+    )
+    expect(await screen.findByText('Saved.')).toBeOnTheScreen()
+  })
+
+  it('reschedules local notifications from saved settings and current items', async () => {
+    const notifier = {
+      sync: jest.fn(() => Promise.resolve()),
+      clear: jest.fn(() => Promise.resolve()),
+    }
+    const session = fakeSession(signedIn)
+    render(<Home session={session} notifier={notifier} />)
+    await waitFor(() => expect(notifier.sync).toHaveBeenCalledTimes(1))
+    fireEvent.press(screen.getByRole('tab', { name: 'Settings' }))
+    await screen.findByRole('button', { name: 'Morning plan 06:30' })
+    fireEvent.press(screen.getByRole('button', { name: 'More nudges' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved.')).toBeOnTheScreen()
+    expect(notifier.sync).toHaveBeenCalledTimes(2)
+    expect(notifier.sync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nudge_budget: 4 }),
+      expect.arrayContaining([expect.objectContaining({ id: 'i1' })]),
+    )
+  })
+
+  it('shows a refused save and keeps the edits', async () => {
+    const session = fakeSession(signedIn, {
+      saveSettings: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    await screen.findByRole('button', { name: 'Morning plan 06:30' })
+    fireEvent.press(screen.getByRole('radio', { name: 'Tuesday' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
+    expect(screen.getByRole('radio', { name: 'Tuesday' }).props.accessibilityState).toEqual({
+      checked: true,
+      disabled: false,
+    })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('keeps edits made before settings finish loading', async () => {
+    let finish: ((settings: Schemas['SettingsIn']) => void) | undefined
+    const session = fakeSession(signedIn, {
+      settings: jest.fn(
+        () =>
+          new Promise<Schemas['SettingsIn']>((resolve) => {
+            finish = resolve
+          }),
+      ),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(screen.getByRole('radio', { name: 'Tuesday' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await act(async () =>
+      finish?.({ timezone: 'Asia/Kathmandu', morning_at: '06:30:00', weekly_day: 6 }),
+    )
+    expect(screen.getByRole('radio', { name: 'Tuesday' }).props.accessibilityState).toEqual({
+      checked: true,
+      disabled: false,
+    })
+    expect(screen.getByRole('button', { name: 'Morning plan 06:30' })).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(session.saveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timezone: 'Asia/Kathmandu',
+          morning_at: '06:30:00',
+          weekly_day: 1,
+        }),
+      ),
+    )
   })
 })
 

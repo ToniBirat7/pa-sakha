@@ -6,6 +6,7 @@ import type { Incoming } from './incoming'
 import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
 import { Onboarding, type OnboardingSession } from './Onboarding'
+import { Settings, type SettingsSession } from './Settings'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
@@ -14,6 +15,7 @@ export type SessionLike = TodaySession &
   ChatSession &
   MemorySession &
   OnboardingSession &
+  SettingsSession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut'>
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
@@ -47,7 +49,7 @@ export function Home({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
-  const [tab, setTab] = useState<'today' | 'chat' | 'memory'>('today')
+  const [tab, setTab] = useState<'today' | 'chat' | 'memory' | 'settings'>('today')
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
@@ -118,6 +120,7 @@ export function Home({
       { key: 'today', label: 'Today' },
       { key: 'chat', label: 'Chat' },
       { key: 'memory', label: 'Memory' },
+      { key: 'settings', label: 'Settings' },
     ] as const
     return (
       <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -137,7 +140,7 @@ export function Home({
           />
         ) : tab === 'chat' ? (
           <Chat session={session} />
-        ) : (
+        ) : tab === 'memory' ? (
           <Memory
             session={session}
             onDeleteAccount={async () => {
@@ -148,6 +151,8 @@ export function Home({
               setNote(DELETED)
             }}
           />
+        ) : (
+          <Settings session={session} notifier={notifier} />
         )}
         <View
           accessibilityRole="tablist"
