@@ -29,11 +29,19 @@ The trial results in the queue trees were copied to `~/.cache/pa-sakha/queue/res
 7. The suspend at 17:05 on 2026-10-19 was asked for from the user session (`systemctl suspend`) two minutes after the laptop went on battery; queued trials need the machine awake and on power.
 8. For tonight's queue a second assistant started `eval-keepalive.service`, a user service holding a blocking systemd inhibitor on sleep, idle and the lid switch; checked with `systemd-inhibit --list` (mode block) and the laptop on mains at 20:25.
 It is to be stopped once the memory reading has ended.
-9. The same assistant proposed giving T4 to Codex while the queue holds the quota; its counts match the reading of 2026-10-14 (`memory-main.log`, 15 of 32 missed).
+9. The same assistant proposed giving T4 to Codex while the queue holds the quota; its counts come from the reading of 2026-10-14 (`memory-main.log`), which missed 17 of 32 (46.9% right), not the 13 the plan's row says.
 Codex studies it on `codex/memory-misses-t4` from 20:30, model-free: where the generator states each missed answer, where it is lost (extraction, episodes, retrieval's filters, the chat prompt), which causes are code and testable without a model, and whether any wanted answer is a fault of the benchmark.
 It may commit red tests and small code fixes; prompt wording comes back only as a proposal, since a prompt change goes to a `try/` branch and a trial (ADR 0027).
 Episodes were merged after that reading, so tonight's reading (`memory-main-3.log`) is read against Codex's table before anything is changed.
+Codex's study (b2f6a81) traced all 17 to a template line and found no wrong gold answer: the trip returns, gym counts and BS dates are all derivable from the dated captures (6 April 2026 is Chaitra 23, 1 July is Asar 17).
+Four were retrieval missing a question's word for the topic ("kaam" against `employer`, "piunchu" against `drink preferences`); six ask about a past home or job, whose old value is superseded and not shown, and Codex rightly left that alone, since a correction is superseded the same way, so the dated captures stay the road to it; the rest are lunches, returns and counts that episodes or `past_captures` can now answer if the chat calls them.
+The topic words, widened by the writer to Devanagari and a few more forms, are on `try/topic-words` with four tests red on `main` and green there; since they change what every chat turn retrieves, they wait for a trial.
+Codex's three prompt lines (a later correction in open notes before agreeing with a date, the past reads before saying an outing is unknown, comparing dated captures for a past home or job) wait for tonight's reading.
 10. The Android "What Sakha knows" asks for the API's default 50 facts a domain and has a "Show all N" button that pages in the rest, as on web, instead of asking for 500 a domain (d78b57c, a red test first; mobile gate passed, not run on a device).
+11. DeepSeek's update of 2026-10-17 was checked against its own pages (report 10, section 3): `deepseek-flash` now serves DeepSeek-V4.1-Flash-1017 at the same price and with shorter outputs, so the eval overflow route gets it with no change; the registry's check dates moved to 2026-10-20.
+Thinking is its default and the router already turns it off, so no reasoning tokens are paid for.
+V4 Pro costs 3.3 to 4.4 times as much and is not added.
+The new Search and Fetch APIs ($0.75 per 1,000 requests) are not used: a person's query or link would reach a provider that stores in the PRC and may train on it, and links are fetched by our own fetcher.
 
 ### Where to resume
 

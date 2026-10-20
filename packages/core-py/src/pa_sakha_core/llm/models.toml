@@ -100,7 +100,7 @@ context_window = 1_000_000
 timeout_s = 60
 zdr = false
 retention_days = 3650  # no published limit; treat as indefinite
-checked = 2026-09-26
+checked = 2026-10-20  # the id serves DeepSeek-V4.1-Flash-1017 since 2026-10-17, same price
 source = "https://api-docs.deepseek.com/quick_start/pricing"
 
 [endpoints.jev]  # TypeSafe Jev: typed answers with calibrated probabilities, never prose; early access

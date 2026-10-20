@@ -364,7 +364,7 @@ timeout_s = 60
 zdr = false
 trains = true
 retention_days = 3650  # no published limit; treat as indefinite
-checked = 2026-10-14
+checked = 2026-10-20  # the id serves DeepSeek-V4.1-Flash-1017 since 2026-10-17, same price
 source = "https://api-docs.deepseek.com/quick_start/pricing"
 
 [tiers]

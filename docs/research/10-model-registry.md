@@ -118,6 +118,14 @@ Changes since 2026-09-25:
 - Correction, not a change: DeepSeek renamed the model to `deepseek-flash` on 2026-09-10, and `deepseek-v4-flash` now only aliases to it ([change log](https://api-docs.deepseek.com/updates)).
 - Correction: DeepSeek's $0.15 / $0.60 used in report 04 and `cost_model.py` is the off-peak price; peak (01:00-04:00 and 06:00-10:00 UTC, weekdays) is double ([pricing](https://api-docs.deepseek.com/quick_start/pricing)), and those windows are 06:45-09:45 and 11:45-15:45 Nepal time, so the registry prices DeepSeek at peak.
 
+Changes since 2026-10-14 (checked 2026-10-20):
+- `deepseek-flash` is served by DeepSeek-V4.1-Flash-1017 since 2026-10-17; "the API calling method and pricing remain unchanged" and the new model has shorter outputs ([change log](https://api-docs.deepseek.com/updates/)).
+  The prices in the table and the registry hold: $0.30 in, $0.006 cache hit, $1.20 out at peak, half off-peak, 1M context, 384K maximum output, JSON output, tool calls and vision ([pricing](https://api-docs.deepseek.com/quick_start/pricing/)).
+- Thinking is the default mode; the router already turns it off for DeepSeek, since a thinking request refuses a forced tool call, so the new model costs no hidden reasoning tokens here.
+- `deepseek-v4-pro` (DeepSeek-V4-Pro-0813) costs $1.32 in, $0.044 cache hit, $3.96 out at peak, 4.4 times Flash on input and 3.3 times on output, with no vision ([pricing](https://api-docs.deepseek.com/quick_start/pricing/)); not added, since DeepSeek is an eval overflow route only (A-82) and Flash answers those calls.
+- DeepSeek now sells web Search and Fetch APIs at $0.75 per 1,000 successful requests each, billed per request, not per token ([Search and Fetch guide](https://api-docs.deepseek.com/guides/search/)).
+  Not used: a person's search words or link would reach a provider that stores data in the PRC and may train on it ([privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html)), and a link a person gives is fetched only by `pa_sakha_core.links.fetch`, which tells no third party the address.
+
 ### 3.1 Zero data retention by provider
 
 | Provider | ZDR offer and how to get it | Limits |
