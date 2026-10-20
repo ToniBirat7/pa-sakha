@@ -61,12 +61,18 @@ The fake now refuses every request outside a DBOS workflow, so only the late-ans
 The mobile screen tests get 15 seconds each, since the first one renders the whole app cold (908a142).
 21. expo-file-system and expo-sharing (the SDK 57 versions) are added for export and file downloads on Android (f4a937c); Codex builds both on them, the theme choice, and a hand-off code that lets the phone's session decide whose calendar is connected (an API change on its branch, reviewed before merge).
 
+22. Reporting a reply was put to the founder as Q-66 and answered (A-87): a report is consent for the team to read that one reply and its note, through the recorded break-glass path, and never a crisis turn; its server side is briefed for Codex (`report-reply`), the two clients after it.
+23. Codex's three parallel tasks (export and downloads, the theme choice, the calendar hand-off code) stopped part way at its usage limit; their worktrees hold the partial, uncommitted work and the briefs say to read it first.
+24. At session end the founder asked for the machine to sleep: the candor trial (about a third through), the two memory readings queued behind it and the Codex relaunches were stopped, and `eval-keepalive.service` was stopped.
+Seven `pasakha_evals_<pid>` databases from stopped runs are still in Postgres.
+
 ### Where to resume
 
-- Read the masker-shapes trial by case id against the listen trial (`python -m pa_sakha_evals.by_case`), and merge it if nothing falls.
-- Read the candor trial (57e0e16) by case id against the masker trial; merge if candor rises and nothing else falls.
-- Read the memory reading (`memory-main-3.log`, queued after the candor trial), then stop `eval-keepalive.service`.
-- Read Codex's T4 study against that reading: code causes reproduced and merged by the writer, prompt causes to a `try/` branch with a trial.
+- Run the candor trial of `try/romanised-lai` (57e0e16) again from the start, then read it by case id against the shapes and listen trials; merge if candor rises and nothing else falls.
+- Run the memory reading on main (`memory-main-3`) and the one on `try/topic-words` (90ddd53), and read them question by question; merge the topic words if they are better.
+- Read Codex's T4 study against that reading: its three prompt lines go to a `try/` branch with a trial only for misses the reading still shows.
+- Rerun the Codex tasks `mobile-export`, `mobile-theme`, `calendar-handoff` and `report-reply` (`~/.cache/pa-sakha/codex-tasks/run-codex.sh <name> <worktree>`), review each, gate and merge; then the report button on web and Android.
+- Start `eval-keepalive.service` again before a long run, and stop it after.
 
 ## 2026-10-19 - Day 20: the queue run at last, the memory list paged, and the masker's third round
 
