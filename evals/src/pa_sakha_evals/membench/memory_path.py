@@ -10,9 +10,10 @@ transcript directly, so the score is what a user of the app would get. Synthetic
 (A-15); free endpoints are allowed by `eval_settings()`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from time import monotonic
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -78,12 +79,33 @@ class MemoryPathSystem:
         self._users: dict[str, tuple[UUID, str, datetime]] = {}  # persona: user, zone, ask at
         self.extractions: dict[str, int] = {}  # extraction status: count, for the report
         self.unanswered = 0  # questions whose turn was held (cap, busy, no model): not a reading
+        self.cut_at_deadline = False
 
-    async def ingest(self, persona_id: str, sessions: list[Session]) -> None:
+    async def ingest(
+        self,
+        persona_id: str,
+        sessions: list[Session],
+        *,
+        deadline_at: float | None = None,
+        clock: Callable[[], float] = monotonic,
+        progress: Callable[[str], None] | None = None,
+    ) -> None:
+        self.cut_at_deadline = False
+        started = clock()
+        dumps = self.dumps(sessions)
+        statuses: dict[str, int] = {}
+        if progress:
+            progress(f"{persona_id} ingest started: {len(dumps)} dumps")
         zone = self._zones[persona_id]
         user_id = await create_account(self._sessions, self._keyring)
         batches: list[UUID] = []  # a week's turns read as one dump, replaced afterwards
-        for on, trust, text in self.dumps(sessions):
+        for done, (on, trust, text) in enumerate(dumps, start=1):
+            if deadline_at is not None and clock() >= deadline_at:
+                self.cut_at_deadline = True
+                if progress:
+                    progress(f"{persona_id} ingest cut: {done - 1}/{len(dumps)} dumps, "
+                             f"statuses {statuses}, {clock() - started:.1f}s")  # fmt: skip
+                return
             spoken = datetime.combine(on, SPOKEN_AT, ZoneInfo(zone)).astimezone(UTC)
             async with user_session(self._sessions, user_id) as db:
                 event_id = await append_event(
@@ -101,13 +123,20 @@ class MemoryPathSystem:
                 # 26-hour reading on 2026-10-20 with nothing to show.
                 status = "error"
             self.extractions[status] = self.extractions.get(status, 0) + 1
+            statuses[status] = statuses.get(status, 0) + 1
             if self._weekly and trust == "user_direct":
                 batches.append(event_id)
+            if progress and done % 10 == 0:
+                progress(f"{persona_id} ingest: {done}/{len(dumps)} dumps, "
+                         f"statuses {statuses}, {clock() - started:.1f}s")  # fmt: skip
         if batches:
             await self._keep_each_turn(user_id, zone, sessions, batches)
         last = max(s.on for s in sessions)
         ask_at = datetime.combine(last + timedelta(days=1), time(9, 0), ZoneInfo(zone))
         self._users[persona_id] = (user_id, zone, ask_at.astimezone(UTC))
+        if progress:
+            progress(f"{persona_id} ingest done: {len(dumps)}/{len(dumps)} dumps, "
+                     f"statuses {statuses}, {clock() - started:.1f}s")  # fmt: skip
 
     async def _keep_each_turn(
         self, user_id: UUID, zone: str, sessions: list[Session], batches: list[UUID]
