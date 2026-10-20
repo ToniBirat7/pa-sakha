@@ -70,6 +70,12 @@ function fakeApi() {
       const stored = { id: 'a1', pages: 1, status: 'extracted', hidden_chars: 0 }
       return json(200, { ...stored, queued: mine, event_id: mine ? 'd1' : null })
     }
+    if (path === '/v1/links') {
+      if (!bearer) return json(401, {})
+      if (body?.url === 'http://10.0.0.1/') return json(422, { detail: 'Only public pages.' })
+      const stored = { id: 'a2', pages: 1, status: 'extracted', hidden_chars: 0 }
+      return json(200, { ...stored, queued: false, event_id: null })
+    }
     if (path === '/v1/me/settings')
       return bearer ? json(404, { detail: 'settings not found' }) : json(401, {})
     if (path.startsWith('/v1/memory')) {
@@ -494,6 +500,17 @@ describe('today', () => {
     await expect(session.keep(photo, true)).rejects.toThrow(
       'PDF, Word, text or Markdown files for now.',
     )
+  })
+
+  it("keeps a linked page, and says the API's reason when it cannot", async () => {
+    const { api, session } = await signedIn()
+    expect(await session.keepLink('https://example.com/a')).toMatchObject({ queued: false })
+    expect(api.calls.at(-1)).toMatchObject({
+      path: '/v1/links',
+      body: { url: 'https://example.com/a' },
+      auth: 'Bearer access-1',
+    })
+    await expect(session.keepLink('http://10.0.0.1/')).rejects.toThrow('Only public pages.')
   })
 
   it('waits while a capture is being sorted', async () => {

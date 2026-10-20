@@ -3,6 +3,7 @@ import {
   clientId,
   createApi,
   type DeviceFile,
+  keepLink,
   type Schemas,
   tomorrowMorning,
   uploadDocument,
@@ -259,6 +260,15 @@ export class Session {
     if (result.response.status === 415)
       throw new Error('PDF, Word, text or Markdown files for now.')
     if (result.response.status === 413) throw new Error('Files up to 10 MB for now.')
+    return need(result)
+  }
+
+  /** Keeps a snapshot of the page at `url` as a visitor reads it; someone else's words, so
+   * never sorted (ADR 0025). The API's reason comes back when it cannot be kept. */
+  async keepLink(url: string): Promise<Schemas['StoredOut']> {
+    const result = await this.authed(() => keepLink(this.api, url))
+    const detail = (result.error as { detail?: unknown } | undefined)?.detail
+    if (!result.response.ok && typeof detail === 'string') throw new Error(detail)
     return need(result)
   }
 

@@ -191,6 +191,16 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         type: 'application/pdf',
       }),
     ),
+    keepLink: jest.fn((_url: string) =>
+      Promise.resolve({
+        id: 'a2',
+        pages: 1,
+        status: 'extracted',
+        hidden_chars: 0,
+        queued: false,
+        event_id: null,
+      }),
+    ),
     keep: jest.fn((_file: DeviceFile, mine: boolean) =>
       Promise.resolve({
         id: 'a1',
@@ -473,6 +483,31 @@ describe('Today', () => {
     expect(session.keep).toHaveBeenCalledWith(expect.objectContaining({ name: 'plan.pdf' }), false)
     expect(session.settle).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Add a file' })).toBeOnTheScreen()
+  })
+
+  it('keeps a page from a pasted link, never sorted', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    const keep = await screen.findByRole('button', { name: 'Keep the page' })
+    expect(keep).toBeDisabled()
+    fireEvent.changeText(screen.getByLabelText('A link to keep'), ' https://www.example.com/a ')
+    fireEvent.press(keep)
+    expect(
+      await screen.findByText('Kept the page from example.com. Ask about it in Chat.'),
+    ).toBeOnTheScreen()
+    expect(session.keepLink).toHaveBeenCalledWith('https://www.example.com/a')
+    expect(screen.getByLabelText('A link to keep').props.value).toBe('')
+  })
+
+  it('says why a link could not be kept and leaves it in the box', async () => {
+    const session = fakeSession(signedIn, {
+      keepLink: jest.fn(() => Promise.reject(new Error('That page could not be reached.'))),
+    })
+    render(<Home session={session} />)
+    fireEvent.changeText(await screen.findByLabelText('A link to keep'), 'https://x.test')
+    fireEvent.press(screen.getByRole('button', { name: 'Keep the page' }))
+    expect(await screen.findByText('That page could not be reached.')).toBeOnTheScreen()
+    expect(screen.getByLabelText('A link to keep').props.value).toBe('https://x.test')
   })
 
   it('sorts a file the person wrote like a capture', async () => {

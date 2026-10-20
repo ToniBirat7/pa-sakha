@@ -8,6 +8,7 @@ import {
   keepLooking,
   keptNote,
   kindLabel,
+  linkName,
   type Schemas,
   UNSORTED,
   UNSORTED_NOTE,
@@ -33,6 +34,7 @@ export type TodaySession = Pick<
   | 'settings'
   | 'pick'
   | 'keep'
+  | 'keepLink'
   | 'inbox'
   | 'later'
 >
@@ -71,6 +73,7 @@ export function Today({
   const [error, setError] = useState('')
   const [file, setFile] = useState<DeviceFile | null>(null) // chosen, not yet kept
   const [mine, setMine] = useState(false)
+  const [link, setLink] = useState('')
   const [waits, setWaits] = useState({ chat: '', memory: '' })
   const [entries, setEntries] = useState<InboxEntry[]>([])
   const box = useRef<TextInput>(null)
@@ -188,6 +191,23 @@ export function Today({
       setMine(false)
     } catch (e) {
       setError(message(e))
+    }
+  }
+
+  const keepPage = async () => {
+    const url = link.trim()
+    if (!url || busy) return
+    setBusy(true)
+    setError('')
+    setNote('')
+    try {
+      const stored = await session.keepLink(url)
+      setLink('')
+      setNote(keptNote(`the page from ${linkName(url)}`, stored))
+    } catch (e) {
+      setError(message(e)) // the link stays in the box so it can be tried again
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -354,6 +374,32 @@ export function Today({
       ) : (
         <Button variant="secondary" label="Add a file" onPress={() => void choose()} />
       )}
+      <TextInput
+        accessibilityLabel="A link to keep"
+        placeholder="Or paste a link to a page"
+        placeholderTextColor={color.textMuted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        value={link}
+        onChangeText={setLink}
+        style={{
+          color: color.text,
+          fontSize: font.size.md,
+          borderColor: color.border,
+          borderWidth: 1,
+          borderRadius: radius.md,
+          padding: space.md,
+          minHeight: 48,
+        }}
+      />
+      <Button
+        variant="secondary"
+        label={busy && link.trim() ? 'Keeping' : 'Keep the page'}
+        accessibilityLabel="Keep the page"
+        disabled={busy || !link.trim()}
+        onPress={() => void keepPage()}
+      />
       {kept ? (
         <Text
           accessibilityLiveRegion="polite"
