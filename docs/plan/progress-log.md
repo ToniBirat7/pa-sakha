@@ -47,11 +47,14 @@ Nothing fell, so it is merged (ADR 0034 U2 and report 32): a number of three or 
 15. A parity check of web against Android (Codex, read-only) found the phone without settings, saving a link, the calendar connection, the file list, export, debug sharing, a theme choice and the security log; report a reply is on neither.
 The phone now keeps a pasted link's page from Today, never sorted, with the API's reason when it is refused (two red tests first); The Settings tab followed: ritual times, the weekly day, quiet hours, the nudge budget, the time zone set to the phone's and whether rituals run, saved through `PUT /v1/me/settings`, with the local notifications rescheduled after a save (Codex, e8708be; merged with one conflict in the fake API, 107 mobile tests; not run on a device).
 Then the files and pages kept, listed on Today with Delete, as on web (Codex, 7ba7675); downloading one is left out, since the phone has no file-system or share-sheet package and none was added.
-10. The Android "What Sakha knows" asks for the API's default 50 facts a domain and has a "Show all N" button that pages in the rest, as on web, instead of asking for 500 a domain (d78b57c, a red test first; mobile gate passed, not run on a device).
-11. DeepSeek's update of 2026-10-17 was checked against its own pages (report 10, section 3): `deepseek-flash` now serves DeepSeek-V4.1-Flash-1017 at the same price and with shorter outputs, so the eval overflow route gets it with no change; the registry's check dates moved to 2026-10-20.
+16. The Android "What Sakha knows" asks for the API's default 50 facts a domain and has a "Show all N" button that pages in the rest, as on web, instead of asking for 500 a domain (d78b57c, a red test first; mobile gate passed, not run on a device).
+17. DeepSeek's update of 2026-10-17 was checked against its own pages (report 10, section 3): `deepseek-flash` now serves DeepSeek-V4.1-Flash-1017 at the same price and with shorter outputs, so the eval overflow route gets it with no change; the registry's check dates moved to 2026-10-20.
 Thinking is its default and the router already turns it off, so no reasoning tokens are paid for.
 V4 Pro costs 3.3 to 4.4 times as much and is not added.
 The new Search and Fetch APIs ($0.75 per 1,000 requests) are not used: a person's query or link would reach a provider that stores in the PRC and may train on it, and links are fetched by our own fetcher.
+18. The Settings tab on Android shows Google Calendar's connection and last sync, disconnects on a second tap and connects through the system browser, reloading when the app comes back (Codex, 11ff637; mobile gate passed; not run on a device).
+The API's Google callback returns only to the web app, so Connect first signs the browser in on the web and then opens the web connect route; the person closes the browser tab to come back.
+A person who signs the browser in to a different account would connect that account's calendar, so the safe form is a short-lived hand-off code from the phone's session (an API change, not made).
 
 ### Where to resume
 
