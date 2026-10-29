@@ -137,6 +137,9 @@ function fakeApi() {
     if (path === '/v1/connectors') {
       return bearer ? json(200, [state.calendar]) : json(401, {})
     }
+    if (path === '/v1/connectors/google/handoff' && request.method === 'POST') {
+      return bearer ? json(200, { url: 'http://web.test/calendar-handoff' }) : json(401, {})
+    }
     if (path === '/v1/connectors/google' && request.method === 'DELETE') {
       if (!bearer) return json(401, {})
       if (state.refusesCalendar) return json(422, { detail: 'refused' })
@@ -297,7 +300,6 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
     },
     browse: browse ?? (async () => null),
     openBrowser: async () => {},
-    browserOrigin: 'http://web.test',
     randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
     sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
     timezone: () => 'Asia/Kathmandu',
@@ -365,7 +367,7 @@ describe('a signed-in session', () => {
     return { api, platform, vault, session }
   }
 
-  it('reads calendar status and opens web login before Google consent', async () => {
+  it('reads calendar status and opens the phone session handoff', async () => {
     const { api, platform, session } = await signedIn()
     api.state.calendar = {
       provider: 'google_calendar',
@@ -376,9 +378,12 @@ describe('a signed-in session', () => {
     expect(api.calls.at(-1)).toMatchObject({ path: '/v1/connectors', auth: 'Bearer access-1' })
     platform.openBrowser = jest.fn(async () => {})
     await session.connectCalendar()
-    expect(platform.openBrowser).toHaveBeenCalledWith(
-      'http://web.test/v1/auth/web/login?next=%2Fv1%2Fconnectors%2Fgoogle%2Fconnect%3Fnext%3D%2Fsettings',
-    )
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/v1/connectors/google/handoff',
+      auth: 'Bearer access-1',
+    })
+    expect(platform.openBrowser).toHaveBeenCalledWith('http://web.test/calendar-handoff')
   })
 
   it('disconnects the calendar and reports a refusal', async () => {
