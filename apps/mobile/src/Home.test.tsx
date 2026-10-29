@@ -14,6 +14,7 @@ import { AppState, type AppStateStatus, RefreshControl } from 'react-native'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import type { Status } from './session'
+import { ThemeProvider } from './theme'
 
 const item = (id: string, title: string, kind = 'task'): Schemas['ItemOut'] => ({
   id,
@@ -1304,6 +1305,47 @@ describe('Memory, what Sakha did and its pages', () => {
 })
 
 describe('Settings', () => {
+  it('changes the device theme immediately and restores it after a remount', async () => {
+    const saved = new Map<string, string>()
+    const store = {
+      get: jest.fn((key: string) => Promise.resolve(saved.get(key) ?? null)),
+      set: jest.fn((key: string, value: string) => {
+        saved.set(key, value)
+        return Promise.resolve()
+      }),
+      remove: jest.fn((key: string) => {
+        saved.delete(key)
+        return Promise.resolve()
+      }),
+    }
+    const session = fakeSession(signedIn)
+    const app = () => (
+      <ThemeProvider store={store}>
+        <Home session={session} />
+      </ThemeProvider>
+    )
+    const first = render(app())
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    const dark = screen.getByRole('radio', { name: 'Dark' })
+    expect(dark.props.style).toEqual(expect.objectContaining({ minHeight: 44 }))
+    fireEvent.press(dark)
+    expect(dark.props.accessibilityState).toEqual({ checked: true })
+    await waitFor(() => expect(store.set).toHaveBeenCalledWith('pa-sakha-theme', 'dark'))
+    expect(screen.getByRole('radio', { name: 'Light' }).props.accessibilityState).toEqual({
+      checked: false,
+    })
+    first.unmount()
+
+    render(app())
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(screen.getByRole('radio', { name: 'Dark' }).props.accessibilityState).toEqual({
+      checked: true,
+    })
+    fireEvent.press(screen.getByRole('radio', { name: 'Match my device' }))
+    await waitFor(() => expect(store.remove).toHaveBeenCalledWith('pa-sakha-theme'))
+    expect(session.saveSettings).not.toHaveBeenCalled()
+  })
+
   it('lists security events and break-glass reads in the web order', async () => {
     const session = fakeSession(signedIn)
     session.showSecurity({

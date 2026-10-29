@@ -349,7 +349,7 @@ export function Settings({
   session: SettingsSession
   notifier?: Notifier | undefined
 }) {
-  const { color, font, radius, space } = useTheme()
+  const { choice: themeChoice, chooseTheme, color, font, radius, space } = useTheme()
   const [phoneZone] = useState(() => devicePlatform.timezone())
   const [loaded, setLoaded] = useState<Prefs | null>(null)
   const [changes, setChanges] = useState<Partial<Prefs>>({})
@@ -522,6 +522,39 @@ export function Settings({
           onPress={() => set({ timezone: devicePlatform.timezone() })}
         />
         <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
+      </Card>
+      <Card title="Appearance">
+        <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ gap: space.xs }}>
+          {(['system', 'light', 'dark'] as const).map((choice) => {
+            const label =
+              choice === 'system' ? 'Match my device' : choice === 'light' ? 'Light' : 'Dark'
+            const selected = themeChoice === choice
+            return (
+              <Pressable
+                key={choice}
+                accessibilityRole="radio"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: selected }}
+                onPress={() => chooseTheme(choice)}
+                style={{
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  paddingHorizontal: space.md,
+                  borderRadius: radius.pill,
+                  borderWidth: 1,
+                  borderColor: selected ? color.accent : color.border,
+                  backgroundColor: selected ? color.accentSoft : 'transparent',
+                }}
+              >
+                <Text
+                  style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </View>
       </Card>
       <SecurityLogCard session={session} />
       <DebugSharingCard session={session} />
