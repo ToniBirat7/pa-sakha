@@ -374,7 +374,7 @@ What shapes the order:
 | Q4 | The three prompt lines of the T4 study, on a `try/` branch | The dumps suite, then the memory reading, then a trajectories trial (ADR 0027) | Q2 and Q3 read; the lines checked against the misses that remain | Waits |
 | Q5 | Pooling for the baseline: a trajectories trial of `main` on each day the queue has room, the same commit where possible | Written to the baseline once three trials of one commit exist (B0, #112) | Nothing; fills empty nights | Each night from 2026-10-30 |
 | Q6 | The streamed latency reading, alone on the machine | p95 of a turn with the stream | No Codex run and no other eval that night | Owed since Day 14 |
-| Q7 | The itemised bills on Flash-Lite (X9) | Every misread bill caught, no false alarm | Q9's fixtures help but are not needed | Owed |
+| Q7 | The twelve itemised bills on Flash-Lite (`pa_sakha_evals.documents --itemised`, X9) | Every misread bill caught, no false alarm | Nothing | Owed |
 | Q8 | Maya's simulated six weeks (`pa_sakha_evals.dogfood --persona maya`) | B8's third persona, read like Aarav's and Sunita's | Q1 to Q3 merged, so it runs the code the founder will use | Waits |
 | Q9 | The cache share of a long conversation (B4, #116) | The share each suite reports, first reading | Nothing | Owed |
 | Q10 | The listening reply's unsure verdict (U6's last piece) | The listening suite and the crisis cases unchanged | K8's table; a `try/` branch | Waits |
@@ -403,13 +403,12 @@ Batch 2, written as batch 1 merges; tasks in one row may run at the same time:
 | # | Task | Touches | Starts after |
 |---|---|---|---|
 | K5 | The report button on web and Android (A-87): the sheet with the four reasons, the note, the words of consent, withdraw; e2e on web and a screen test on Android | `apps/web` chat, `apps/mobile` chat, `packages/ts-core` | `report-reply` merged |
-| K6 | X8's third way of writing in the dumps, plans and decider suites (Devanagari cases beside English and romanised), with oracle and null floors | `evals/` data and graders | Now |
-| K7 | S12 drafts to others: email, a group message, Devanagari, with the sensitive facts in memory | The trajectories scenarios of S12 only | Now, beside K6 (different files) |
 | K8 | U6's unsure verdict: the borderline messages where the rules say neither rant nor request, as a test table, and where a model decision would sit | The listening rules' tests | Now |
-| K9 | Itemised pages for the documents suite and a false-alarm count for the sum check (X9) | `evals/` documents fixtures | Now |
-| K10 | #101's design read: where duplicates and divergences show in the store today, model-free, with a proposed suite | Read-only report, then fixtures | After K6 |
+| K10 | #101's design read: where duplicates and divergences show in the store today, model-free, with a proposed suite | Read-only report, then fixtures | Now |
 | K11 | C6 (#126) audit against report 29: what of backups, the restore drill, the isolation test and runbooks is still missing, with runbook drafts in `docs/architecture/` | `docs/architecture/` | Now |
 | K12 | A review of each `try/` branch before its trial (Q4, Q10, Q11), as Codex reviewed `try/more-free-routes` | Read-only | When the branch exists |
+
+Checked against the code on 2026-10-29, and so not briefed: X8's third way of writing is in the dumps, plans and decider suites already, S12 has drafts by email, to a family group and in Devanagari, and the twelve itemised bills of X9 exist (`documents/itemised.py`); older lines of the progress log that call these owed are settled.
 
 Still after the brain gate (A-79), not briefed: the rest of C5 (push, the installable web app, the Android share target for files, the Store package), M4's pill work, the design system (#38), device sources (U9).
 
@@ -425,7 +424,7 @@ In order of what each unblocks:
 
 ### How the lanes meet
 
-- Tonight (2026-10-29): Q1 to Q3 run back to back; lane 2 merges batch 1 as each task reports; K6, K7, K8, K9 and K11 go to Codex as soon as batch 1's runners free up.
+- Tonight (2026-10-29): Q1 to Q3 run back to back; lane 2 merges batch 1 as each task reports; K8, K10 and K11 go to Codex as soon as batch 1's runners free up.
 - 2026-10-30: Q1 and Q3 read and merged or held; Q4's branch written and reviewed (K12); K5 briefed once `report-reply` is merged; the founder's stack checked (lane 2, step 5).
 - 2026-10-31 to 2026-11-02: Q4's three readings, then Q8 (Maya) on the merged code; Q5 on any free night; batch 2 merged as it reports.
 - 2026-11-03 onward: Q9, Q6, Q7 and Q10 one a night; Q11 once K10 is read; pooled trials toward the baseline.
