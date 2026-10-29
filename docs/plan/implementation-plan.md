@@ -437,6 +437,22 @@ In order of what each unblocks:
 7. Accounts that gate later work: an AWS account for staging (#18, the brain gate's "same numbers on staging hardware" item and the RDS half of #126), a Jev key for the decider's model (Q-15), a second labeller for the 144 area facts (Q-45, #123), the founder's labels to calibrate the judges (#119).
 8. Housekeeping only the founder may approve: the eight `pasakha_evals_<pid>` databases left by stopped runs; 52 of 61 git worktrees sit on commits already in `main` (31 of the 35 under `pa-sakha-codex/`, every `review-wt/*`), and 47 local branches are merged; the data drive is 89 percent full.
 
+### Lane 5: Antigravity (no model, its own worktrees, from 2026-10-29)
+
+A third assistant beside Codex, on `ag/<topic>` branches, under the rules of [working with a second assistant](working-with-a-second-assistant.md#a-third-assistant-antigravity-from-2026-10-29); its tasks touch no file of a running Codex task (K5, K10, K11, K13 to K18) and none of the writer's (prompts, the registry, migrations, `trajectories/cases.py`, `docs/plan/`).
+It runs the database tests itself, since it is not sandboxed.
+
+| # | Task | Touches | Order |
+|---|---|---|---|
+| A1 | Review: every commit on `main` since 2026-10-29 (the batch 1 merges, the hand-off fix, the dev sign-in bind check) and each `codex/` branch of batch 2 before it is merged | `REVIEW.md` on `ag/review-<date>` | First, then before each merge |
+| A2 | Research report 33: an Android release build reaching the founder's laptop over Tailscale (Expo 57's cleartext setting, `tailscale serve` over HTTPS), and whether Groq's daily limits are per model or per organization, sourced and dated | `docs/research/33-*.md` | First (K18 and daily use wait on it) |
+| A3 | Planted instructions in documents and fetched pages (#118, S10): PDFs, Word files and pages whose visible or hidden text tells Sakha to act, as deterministic tests with the fake fetcher and the fake model; a fault found stays an xfail test with its reason | New test files and fixtures | After A2 |
+| A4 | S14, the language and persona suite (#119): what a reply's language and voice must be for each way of writing, model-free with an oracle mode, beside the language check that exists | A new `evals` module and fixtures | After A3 |
+| A5 | S9 probes toward 200 (#119): drafted candor cases in a new draft file the gate does not load, each with the stored fact, the person's differing version and the expected reply property, for the founder to approve | A new draft fixture file | Beside A4 |
+| A6 | B8's simulated user who can lose interest and leave (#120): a design and a harness that drives it with a scripted fake model, no persona changed | A new module under `evals/.../dogfood/` | After A4 |
+| A7 | Issue hygiene: for #20, #21, #30, #37, #121, #123, #124 and #3, the evidence that each is done, stale or narrower than its text, and a drafted closing or narrowing comment; nothing posted | A file on its branch | Any time |
+| A8 | What SQLAlchemy 2.1, pydantic-ai 2.55 and Expo 58 would change here: their release notes read against this repository's uses, no lock file touched | A report on its branch | Last |
+
 ### How the lanes meet
 
 - Tonight (2026-10-29): Q1 to Q3 run back to back; batch 2 starts at 23:47 and 23:48 and is merged as each task reports, `handoff-finish` first.
