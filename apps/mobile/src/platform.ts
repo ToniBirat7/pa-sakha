@@ -9,6 +9,8 @@ import * as WebBrowser from 'expo-web-browser'
 import type { Platform } from './session'
 
 // The device side of a session: Android Keystore-backed storage, a Custom Tab for sign-in.
+const downloads = () => new Directory(Paths.cache, 'downloads')
+
 export const devicePlatform: Platform = {
   vault: {
     get: (key) => SecureStore.getItemAsync(key),
@@ -41,8 +43,8 @@ export const devicePlatform: Platform = {
     return { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream' }
   },
   saveDownload: async (response, name) => {
-    const directory = new Directory(Paths.cache, clientId())
-    directory.create()
+    const directory = new Directory(downloads(), clientId())
+    directory.create({ intermediates: true })
     try {
       const safeName = name.split(/[\\/]/).at(-1)
       const file = new File(
@@ -59,8 +61,9 @@ export const devicePlatform: Platform = {
     }
   },
   shareFile: (uri, mime) => Sharing.shareAsync(uri, { mimeType: mime }),
-  removeDownload: async (uri) => {
-    new File(uri).parentDirectory.delete()
+  clearDownloads: async () => {
+    const directory = downloads()
+    if (directory.exists) directory.delete()
   },
 }
 

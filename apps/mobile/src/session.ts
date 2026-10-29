@@ -39,7 +39,8 @@ export type Platform = {
   pickFile: () => Promise<DeviceFile | null>
   saveDownload: (response: Response, name: string) => Promise<string>
   shareFile: (uri: string, mime: string) => Promise<void>
-  removeDownload: (uri: string) => Promise<void>
+  /** Deletes every download kept in the app's cache. */
+  clearDownloads: () => Promise<void>
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -275,7 +276,7 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/documents')))
   }
 
-  /** Sends a private download through the system share sheet, then clears its cache copy. */
+  /** Sends a private download through the system share sheet. */
   async shareDownload(path: string, name: string, mime: string): Promise<void> {
     const url = `${this.baseUrl}${path}`
     const { response } = await this.authed(async () => ({
@@ -292,11 +293,15 @@ export class Session {
       } catch {}
       throw new Error(typeof detail === 'string' ? detail : failure(response))
     }
+    // Android ends the share sheet before the receiving app has read the file, so the file stays
+    // in the app's cache until the next download, or until sharing fails.
+    await this.platform.clearDownloads()
     const uri = await this.platform.saveDownload(response, name)
     try {
       await this.platform.shareFile(uri, mime)
-    } finally {
-      await this.platform.removeDownload(uri)
+    } catch (error) {
+      await this.platform.clearDownloads()
+      throw error
     }
   }
 

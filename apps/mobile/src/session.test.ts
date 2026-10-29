@@ -314,7 +314,7 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
     pickFile: async () => ({ uri: 'file:///cache/plan.txt', name: 'plan.txt', type: 'text/plain' }),
     saveDownload: jest.fn(async (_response, name) => `file:///cache/${name}`),
     shareFile: jest.fn(async () => {}),
-    removeDownload: jest.fn(async () => {}),
+    clearDownloads: jest.fn(async () => {}),
   }
   return { platform, vault }
 }
@@ -626,7 +626,11 @@ describe('today', () => {
       'file:///cache/sakha-export.json',
       'application/json',
     )
-    expect(platform.removeDownload).toHaveBeenCalledWith('file:///cache/sakha-export.json')
+    // Kept for the receiving app, which reads it after the share sheet closes.
+    expect(platform.clearDownloads).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(platform.clearDownloads).mock.invocationCallOrder[0]).toBeLessThan(
+      jest.mocked(platform.saveDownload).mock.invocationCallOrder[0] ?? 0,
+    )
   })
 
   it('shows the API detail for a refused export without saving a file', async () => {
@@ -644,7 +648,7 @@ describe('today', () => {
     expect(platform.saveDownload).not.toHaveBeenCalled()
   })
 
-  it('removes the downloaded file when sharing is cancelled', async () => {
+  it('removes the downloaded file when sharing fails', async () => {
     const api = fakeApi()
     const { platform } = fakePlatform(
       async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
@@ -652,11 +656,11 @@ describe('today', () => {
     )
     const session = new Session('http://api.test', platform, api.fetchImpl)
     await session.signIn()
-    jest.mocked(platform.shareFile).mockRejectedValueOnce(new Error('Sharing was cancelled.'))
+    jest.mocked(platform.shareFile).mockRejectedValueOnce(new Error('Sharing failed.'))
     await expect(
       session.shareDownload('/v1/export', 'sakha-export.json', 'application/json'),
-    ).rejects.toThrow('Sharing was cancelled.')
-    expect(platform.removeDownload).toHaveBeenCalledWith('file:///cache/sakha-export.json')
+    ).rejects.toThrow('Sharing failed.')
+    expect(platform.clearDownloads).toHaveBeenCalledTimes(2)
   })
 
   it('snoozes to nine tomorrow and reports a refused action', async () => {
