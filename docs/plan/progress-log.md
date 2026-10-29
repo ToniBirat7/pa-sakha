@@ -4,6 +4,33 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-29 - Day 22: the stopped runs on one base, four Codex tasks at once, and a plan by lanes
+
+### Resuming
+
+1. The machine had been restarted: Postgres was stopped (started again) and `eval-keepalive.service` no longer existed, because it was a transient unit made with `systemd-run`.
+   It was made again with the same inhibitor (sleep, idle and the lid switch, mode block), on mains power.
+2. A status paste from the relay was checked before acting on it (A-50 practice).
+   Three of its claims were wrong: the memory reading was to run on `main` at ec61495, which is no longer `main`; the brain gate waits on a paid Gemini key, which A-76 says is not coming (the baseline is built by pooling single trials instead, A-31); and the leftover eval databases were listed for dropping, which is the founder's call.
+
+### The three runs stopped on Day 21, on one base
+
+3. Both `try/` branches were far behind `main`: `try/topic-words` by 32 commits (it predates episodes) and `try/romanised-lai` by 43.
+   A reading of either against today's `main` would have mixed their change with everything merged since.
+   Each was put on `main` at 2ce7123 as a new branch: `try/topic-words-2` (4cb1761, its one commit) and `try/romanised-lai-2` (7bb183a, its three commits without the merges).
+   On the files each touches, both are identical to the originals.
+4. Both passed `tools/check.sh docs python` from their worktrees (2,955 and 2,808 tests).
+5. One queue (`queue-2026-10-29.sh`, outside the repo) runs them in turn, each waiting for its gate and for the run before: the candor trial of `try/romanised-lai-2` (started 18:50), the 365-day memory reading on `main` at 2ce7123, and the same reading on `try/topic-words-2`.
+
+### Codex
+
+6. The four tasks cut off by the usage limit on Day 21 run at once on their own worktrees: `mobile-export`, `mobile-theme` and `calendar-handoff` (each told to keep what is right of its partial changes) and `report-reply` (the server side of A-87).
+
+### The plan
+
+7. What is left is now ordered in four lanes in the implementation plan ([work plan from Day 22](implementation-plan.md#work-plan-from-day-22-2026-10-29-four-lanes-in-order)): the quota (one run at a time, Q1 to Q12), the writer without a model, Codex's next batch (K5 to K12, which run beside each other when their files differ), and the founder.
+   The target of 2026-11-13 for the brain gate holds only if the founder's two weeks of daily use start by 2026-10-30, and S11 still needs a clinician (Q-10).
+
 ## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
 
 1. The 365-day memory reading on `main` (5d1ff4a) started at 16:23 on 2026-10-19 and ended with a traceback, no score, at 18:13 the next day.
