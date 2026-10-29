@@ -24,7 +24,7 @@ PREFIX = "undone/"
 KEPT = timedelta(days=35)
 STAMP = "%Y%m%dT%H%M%S%f"
 
-Kind = Literal["fact", "event", "document", "sharing", "episode"]
+Kind = Literal["fact", "event", "document", "sharing", "episode", "report"]
 
 
 @dataclass(frozen=True)

@@ -146,13 +146,45 @@ async def test_the_report_answers_the_launch_gate(db: Db, keyring: Keyring) -> N
 
 
 async def test_the_reporting_role_never_reads_content(db: Db) -> None:
-    for table in ("rituals", "messages", "events", "facts", "items"):
+    for table in ("rituals", "messages", "events", "facts", "items", "reply_reports"):
         async with db.reporting.connect() as connection:
             with pytest.raises(ProgrammingError, match="permission denied"):
                 await connection.execute(text(f"SELECT content FROM {table} LIMIT 1"))
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError, match="permission denied"):
             await connection.execute(text("DELETE FROM usage_daily_global"))
+
+
+async def test_reply_report_reasons_are_metadata_only_counts(db: Db, keyring: Keyring) -> None:
+    user = await _user(db, keyring, None, NOW)
+    for reason in ("wrong", "wrong", "unsafe"):
+        message_id = uuid7()
+        await _insert(
+            db,
+            "messages",
+            id=message_id,
+            user_id=user,
+            role="assistant",
+            kind="chat",
+            content=b"sealed reply",
+        )
+        await _insert(
+            db,
+            "reply_reports",
+            id=uuid7(),
+            user_id=user,
+            message_id=message_id,
+            reason=reason,
+            content=b"sealed note",
+        )
+    out = await report(db.reporting, now=NOW)
+    assert out.reply_reports == [("unsafe", 1), ("wrong", 2)]
+    rendered = "\n".join(out.lines())
+    assert "unsafe: 1" in rendered and "wrong: 2" in rendered
+    assert str(user) not in rendered and "sealed note" not in rendered
+    async with db.reporting.connect() as connection:
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            await connection.execute(text("SELECT user_id FROM reply_reports LIMIT 1"))
 
 
 async def test_deleting_an_account_keeps_its_spend_without_the_user(

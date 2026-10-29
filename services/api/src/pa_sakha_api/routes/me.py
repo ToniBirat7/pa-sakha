@@ -86,12 +86,30 @@ class ReadOut(BaseModel):
     at: datetime
 
 
+class ReplyReportOut(BaseModel):
+    id: UUID
+    message_id: UUID
+    reason: str
+    at: datetime
+    crisis: bool
+    read: bool
+
+
+class ReportReadOut(BaseModel):
+    report_id: UUID | None
+    operator: str
+    reason: str
+    at: datetime
+
+
 class SharingOut(BaseModel):
     """Debug sharing (#70): until when, how many turns are kept, and every read of them."""
 
     sharing_until: datetime | None
     captures: int
     reads: list[ReadOut]
+    reports: list[ReplyReportOut]
+    report_reads: list[ReportReadOut]
 
 
 class ShareIn(BaseModel):
@@ -105,6 +123,21 @@ async def _sharing(sessions: SessionsDep, user_id: UUID) -> SharingOut:
         sharing_until=state.expires_at,
         captures=state.captures,
         reads=[ReadOut(operator=r.operator, reason=r.reason, at=r.at) for r in state.reads],
+        reports=[
+            ReplyReportOut(
+                id=r.id,
+                message_id=r.message_id,
+                reason=r.reason,
+                at=r.at,
+                crisis=r.crisis,
+                read=r.read,
+            )
+            for r in state.reports
+        ],
+        report_reads=[
+            ReportReadOut(report_id=r.report_id, operator=r.operator, reason=r.reason, at=r.at)
+            for r in state.report_reads
+        ],
     )
 
 

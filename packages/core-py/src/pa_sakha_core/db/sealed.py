@@ -38,6 +38,7 @@ SEALED = (
     Sealed("messages"),
     Sealed("pages"),
     Sealed("questions"),
+    Sealed("reply_reports"),
     Sealed("rituals"),
 )
 
