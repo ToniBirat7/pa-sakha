@@ -3,6 +3,7 @@ model stands in for the provider, and nothing it is sent may carry one."""
 
 import json
 from collections.abc import AsyncIterable, AsyncIterator
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from pydantic import BaseModel
@@ -199,11 +200,13 @@ def test_text_parts_and_keys_are_masked_like_any_string() -> None:
     from pa_sakha_core.llm.masked import _message  # pyright: ignore[reportPrivateUsage]
 
     vault = Vault()
+    at = datetime(2026, 1, 1, tzinfo=UTC)  # a clock time could hold "500" or "900" itself
     request = ModelRequest(
         [
-            UserPromptPart([TextContent("Salary is Rs 500")]),
-            ToolReturnPart("balances", {"Rs 900": "due"}),
-        ]
+            UserPromptPart([TextContent("Salary is Rs 500")], timestamp=at),
+            ToolReturnPart("balances", {"Rs 900": "due"}, timestamp=at),
+        ],
+        timestamp=at,
     )
     sent = ModelMessagesTypeAdapter.dump_json([_message(request, vault.mask)]).decode()
     assert "500" not in sent and "900" not in sent
