@@ -30,6 +30,30 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 
 7. What is left is now ordered in four lanes in the implementation plan ([work plan from Day 22](implementation-plan.md#work-plan-from-day-22-2026-10-29-four-lanes-in-order)): the quota (one run at a time, Q1 to Q12), the writer without a model, Codex's next batch (K5 to K12, which run beside each other when their files differ), and the founder.
    The target of 2026-11-13 for the brain gate holds only if the founder's two weeks of daily use start by 2026-10-30, and S11 still needs a clinician (Q-10).
+   Three rows first drafted for Codex were dropped after a look at the code: the Devanagari cases of X8, S12's Devanagari drafts and X9's itemised bills already exist, though older entries of this log still call them owed.
+
+### Codex's first batch, reviewed and merged
+
+8. All four finished within twenty minutes, but none could reach Postgres from its sandbox, so no database test had run; every one was run here before a merge.
+9. `mobile-theme` (the theme choice on Android, kept on the device, read before the first screen draws) merged as it was.
+10. `mobile-export` (the export as JSON or Markdown and each kept file, through the share sheet) had one fault: the downloaded copy was deleted the moment the share sheet's promise settled, and on Android that happens when the chooser closes, before the receiving app has read the file (expo-sharing resolves on the chooser's activity result).
+    The copy now stays in the app's cache until the next download, or is deleted at once if sharing fails.
+    Merged with the theme; 133 Android tests.
+11. `calendar-handoff` (the phone gets a one-use code with its bearer session; the browser trades it for Google consent; the callback stores the connection for the code's owner after checking the account is still there and adult) had two faults, found by the full suite.
+    Two older calendar tests counted every push channel of a fake shared by the module's tests, so the new tests' connections broke them; they now look only at their own user's channels.
+    And a request that was not signed in got 503 from the connect route instead of 401, because the Google client was asked for before the user was known; who connects is now a dependency that runs first.
+    Merged (a3cdaf3) after the gate's five stages (2,812 Python tests, 66 browser tests).
+12. A hole the hand-off leaves open, found in review: someone can mint a code for their own account and send the link to another person, and if that person consents on Google's screen within two minutes, their calendar is connected to the sender's account.
+    A verifier kept by the phone would not help, because the sender holds it.
+    Briefed to Codex (`handoff-finish`): the callback keeps the token pending and sends a one-use finish code to the device that consented, through the app's redirect scheme, and only the bearer session of the user the hand-off was issued for can redeem it.
+    The calendar connection from a phone is not to be used by anyone but the founder until that is merged.
+13. `report-reply` (A-87's server side: the report table with a sealed note, POST and DELETE on a reply, the reports and their reads in the debug sharing state, `python -m pa_sakha_core.debug read-report`, counts by reason in the KPIs) read as sound: the read is recorded before either sealed value is opened, a crisis reply or one in the 24 hours after a crisis message is never opened, and a second report of one reply is refused rather than changing what was consented to.
+    Its migration was renumbered 0055 after the hand-off's 0054, and the phone's test fixtures were given the two new lists.
+    Merged (c6cfacc) after the gate (2,821 Python tests).
+14. `listening-unsure` (Codex, model-free): 234 messages the listening rules call "unsure", 193 of them from ordinary dumps and chat fixtures, labelled 34 listen, 156 other and 44 for the founder to label.
+    So a model call on every unsure turn would run on most turns; the narrow rules it proposes for the plain "other" kinds (birthdays, travel, a scheduled promise, a stated fact) come first.
+    Merged as a fixture and a test that holds every message still unsure.
+15. Codex's usage limit cut `consolidation-read` and `ops-audit` after a few minutes; both relaunch at 23:47 with their partial work, and `handoff-finish` and the report button (`report-button`, K5) start beside them.
 
 ## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
 

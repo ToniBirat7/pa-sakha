@@ -396,7 +396,7 @@ In the hours a run takes, in this order:
 
 ### Lane 3: Codex (no model, its own worktrees)
 
-Batch 1, running since 2026-10-29: `mobile-export`, `mobile-theme`, `calendar-handoff`, `report-reply`.
+Batch 1 (2026-10-29): `mobile-export`, `mobile-theme`, `calendar-handoff` and `report-reply`, all merged the same evening after fixes found by the full suite; `listening-unsure` (K8) merged too.
 
 Batch 2, written as batch 1 merges; tasks in one row may run at the same time:
 
@@ -407,6 +407,7 @@ Batch 2, written as batch 1 merges; tasks in one row may run at the same time:
 | K10 | #101's design read: where duplicates and divergences show in the store today, model-free, with a proposed suite | Read-only report, then fixtures | Now |
 | K11 | C6 (#126) audit against report 29: what of backups, the restore drill, the isolation test and runbooks is still missing, with runbook drafts in `docs/architecture/` | `docs/architecture/` | Now |
 | K12 | A review of each `try/` branch before its trial (Q4, Q10, Q11), as Codex reviewed `try/more-free-routes` | Read-only | When the branch exists |
+| K13 | The hand-off finished by the phone that started it: the token kept pending and a one-use finish code sent to the consenting device through the app's redirect scheme, redeemable only by the issuing user's bearer session (a link sent to someone else must not connect their calendar to the sender) | `routes/connectors.py`, a migration, the mobile redirect handling | Now (`handoff-finish`) |
 
 Checked against the code on 2026-10-29, and so not briefed: X8's third way of writing is in the dumps, plans and decider suites already, S12 has drafts by email, to a family group and in Devanagari, and the twelve itemised bills of X9 exist (`documents/itemised.py`); older lines of the progress log that call these owed are settled.
 
