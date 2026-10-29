@@ -10,11 +10,12 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime
+from typing import Annotated
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func, insert, text
@@ -103,18 +104,18 @@ async def handoff(
     return HandoffOut(url=f"{url}/connect?{urlencode({'handoff': code})}")
 
 
-@router.get("/v1/connectors/google/connect")
-async def connect(
+async def connecting_user(
     request: Request,
     response: Response,
-    google: GoogleDep,
-    settings: SettingsDep,
-    cookies: CookiesDep,
-    sessions: SessionsDep,
     provider: ProviderDep,
-    next: str = "/settings",
+    sessions: SessionsDep,
+    cookies: CookiesDep,
     handoff: str = "",
-) -> RedirectResponse:
+) -> tuple[UUID, str]:
+    """Whose calendar a connection is for: the phone's hand-off code, or the web session.
+
+    A dependency of its own so that it runs before the Google client is asked for, and a
+    request that is not signed in is refused as on every other route."""
     if handoff:
         if len(handoff) != 43:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "connecting expired; start again")
@@ -125,16 +126,25 @@ async def connect(
             )
         if user_id is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "connecting expired; start again")
-        user_id = UUID(str(user_id))
-        source = "handoff"
-    else:
-        principal = await adult_principal(
-            await current_principal(
-                request, response, provider, sessions, cookies, request.headers.get("authorization")
-            )
+        return UUID(str(user_id)), "handoff"
+    principal = await adult_principal(
+        await current_principal(
+            request, response, provider, sessions, cookies, request.headers.get("authorization")
         )
-        user_id = principal.user_id
-        source = "web"
+    )
+    return principal.user_id, "web"
+
+
+@router.get("/v1/connectors/google/connect")
+async def connect(
+    who: Annotated[tuple[UUID, str], Depends(connecting_user)],
+    response: Response,
+    google: GoogleDep,
+    settings: SettingsDep,
+    cookies: CookiesDep,
+    next: str = "/settings",
+) -> RedirectResponse:
+    user_id, source = who
     state = secrets.token_urlsafe(24)
     url = google.authorization_url(state=state, redirect_uri=settings.google_redirect_uri)
     redirect = RedirectResponse(url, status_code=status.HTTP_302_FOUND)

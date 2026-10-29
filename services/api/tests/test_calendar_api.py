@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -270,7 +271,9 @@ async def test_account_deletion_removes_outstanding_handoffs(
     assert left == 0
 
 
-async def test_connecting_syncs_and_shows_todays_events(calendar: CalendarApi) -> None:
+async def test_connecting_syncs_and_shows_todays_events(
+    calendar: CalendarApi, sessions: Sessions
+) -> None:
     headers = await calendar.adult("user_calendar")
     await _settings(calendar, headers)
     before = (await calendar.client.get("/v1/connectors", headers=headers)).json()
@@ -286,7 +289,10 @@ async def test_connecting_syncs_and_shows_todays_events(calendar: CalendarApi) -
     await _until(synced)
     status = (await calendar.client.get("/v1/connectors", headers=headers)).json()[0]
     assert status["status"] == "connected" and status["synced_at"] is not None
-    assert len(calendar.google.watched) == 1  # a push channel, since a webhook URL is set
+    user_id = await find_identity(sessions, "workos", "user_calendar")
+    assert user_id is not None
+    # A push channel, since a webhook URL is set.
+    assert len(await _own_channels(calendar, sessions, user_id)) == 1
 
 
 async def test_a_push_notification_brings_in_a_new_event(
@@ -295,17 +301,20 @@ async def test_a_push_notification_brings_in_a_new_event(
     headers = await calendar.adult("user_pushed")
     await _settings(calendar, headers)
     await _connect(calendar, headers)
+    user_id = await find_identity(sessions, "workos", "user_pushed")
+    assert user_id is not None
 
     async def watched() -> bool:
-        return len(calendar.google.watched) >= 2
+        return bool(await _own_channels(calendar, sessions, user_id))
 
     await _until(watched)
+    # The person's first sync is done once its channel exists, so a new event is not in it.
+    channel = (await _own_channels(calendar, sessions, user_id))[0]
     today = datetime.now(UTC).astimezone(KTM)
     end = today.replace(hour=23, minute=59, second=0, microsecond=0)
     calendar.google.put(
         GoogleEvent("late", False, "Late call", "", end - timedelta(minutes=5), end)
     )
-    channel = calendar.google.watched[-1]
     forged = {
         "X-Goog-Channel-ID": channel,
         "X-Goog-Channel-Token": "forged",
@@ -331,6 +340,19 @@ async def test_a_push_notification_brings_in_a_new_event(
         return "Late call" in [e["title"] for e in today]
 
     await _until(arrived)
+
+
+async def _own_channels(api: CalendarApi, sessions: Sessions, user_id: UUID) -> list[str]:
+    # The fake is shared by the module's tests, whose syncs may still be running.
+    owned: list[str] = []
+    async with sessions() as db:
+        for channel in list(api.google.watched):
+            owner = (
+                await db.execute(text("SELECT * FROM calendar_channel_owner(:c)"), {"c": channel})
+            ).first()
+            if owner is not None and owner[0] == user_id:
+                owned.append(channel)
+    return owned
 
 
 async def _channel_token(api: CalendarApi, sessions: Sessions, channel: str) -> str:

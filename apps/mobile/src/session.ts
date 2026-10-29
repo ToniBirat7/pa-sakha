@@ -470,9 +470,7 @@ export class Session {
 
   /** Hand the signed-in phone's account to the browser for Google consent. */
   async connectCalendar(): Promise<void> {
-    const { url } = need(
-      await this.authed(() => this.api.POST('/v1/connectors/google/handoff')),
-    )
+    const { url } = need(await this.authed(() => this.api.POST('/v1/connectors/google/handoff')))
     await this.platform.openBrowser(url)
   }
 
