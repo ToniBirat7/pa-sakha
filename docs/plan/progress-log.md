@@ -54,6 +54,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     So a model call on every unsure turn would run on most turns; the narrow rules it proposes for the plain "other" kinds (birthdays, travel, a scheduled promise, a stated fact) come first.
     Merged as a fixture and a test that holds every message still unsure.
 15. Codex's usage limit cut `consolidation-read` and `ops-audit` after a few minutes; both relaunch at 23:47 with their partial work, and `handoff-finish` and the report button (`report-button`, K5) start beside them.
+16. The Python gate after the `listening-unsure` merge failed one test, and the merge and the docs were pushed in the same command before its exit code was read, against the rule.
+    The failure was the test's own: it looked for "500" and "900" anywhere in a serialized model request, which carries the clock's microseconds, and one run's time held "900".
+    The test now pins its timestamps (795ecaf), and the gate passed after it (2,822 tests); nothing pushed was wrong, but a push now waits for the exit code in a command of its own.
 
 ## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
 
