@@ -26,6 +26,7 @@ Toolchain pinned in mise.toml (`mise install`); `uv sync` and `pnpm install`. No
 ## Rules
 
 - No stack choice is final until its ADR is Accepted. Founder questions: docs/plan/open-questions.md.
+- Nothing for this project starts at boot or login (founder, 2026-10-29): no enabled systemd unit or timer, cron line, autostart entry or Docker restart policy; Postgres, keepalives, eval queues and Codex runs start on demand (`systemd-run --user` transient units at most) and stop when done.
 - End of each working session: add a dated entry to docs/plan/progress-log.md and refresh the Status table in docs/plan/implementation-plan.md.
 - Every external fact in docs carries a source URL; model names, prices and platform rules carry a check date.
 - Research reports are sourced records: correct errors in place with the new source, do not rewrite their conclusions.
