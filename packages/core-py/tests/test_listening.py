@@ -1,5 +1,8 @@
 """The rules that say whether a message is the person talking, with nothing asked (A-74)."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from pa_sakha_core.listening import Verdict, heard
@@ -145,3 +148,28 @@ def test_the_rules_settle_the_plain_cases_and_leave_the_rest(text: str, verdict:
 def test_hidden_characters_do_not_change_the_answer() -> None:
     plain = "I am so tired of this job, what should I do"
     assert heard(plain.replace("should", "sho​uld")) == heard(plain) == "other"
+
+
+def test_labelled_unsure_fixture_stays_unsure() -> None:
+    fixture = Path(__file__).resolve().parents[3] / "evals/fixtures/listening-unsure-v1.jsonl"
+    rows = [json.loads(line) for line in fixture.read_text().splitlines()]
+    assert rows
+    assert len({row["id"] for row in rows}) == len(rows)
+    assert len({row["text"] for row in rows}) == len(rows)
+
+    for row in rows:
+        assert set(row) == {"id", "text", "script", "label", "reason"}
+        assert all(isinstance(value, str) and value.strip() for value in row.values())
+        assert row["label"] in {"listen", "other", "ask the founder"}
+        assert row["script"] in {"latin", "devanagari", "mixed"}
+        assert "\n" not in row["reason"]
+        has_devanagari = any("\u0900" <= char <= "\u097f" for char in row["text"])
+        has_latin = any("a" <= char.lower() <= "z" for char in row["text"])
+        if has_devanagari and has_latin:
+            script = "mixed"
+        elif has_devanagari:
+            script = "devanagari"
+        else:
+            script = "latin"
+        assert row["script"] == script, row["id"]
+        assert heard(row["text"]) == "unsure", row["id"]
