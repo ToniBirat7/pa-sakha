@@ -16,10 +16,15 @@ It was checked against the code and the local settings on 2026-10-29 (setting na
    Whether to delete those two (through `db.erasures.erase`, never by hand) is the founder's call.
 3. How the phone reaches the API.
    Sign-in is `auth_mode = "dev"`: `pa_sakha_api.auth.DevProvider` takes any token of the form `dev:<subject>`, so anyone who can reach the API can be the founder.
-   It must therefore never listen on a network others share (the default `--host 127.0.0.1` is right).
+   It must therefore never listen on a network others share, and `python -m pa_sakha_api` refuses a `--host` other than loopback or a Tailscale address (100.64.0.0/10) while sign-in is dev.
    Two safe ways: a USB cable with `adb reverse` (apps/mobile/README.md step 4), which works only beside the laptop; or the API bound to the laptop's Tailscale address, reachable from the phone anywhere on the founder's own tailnet.
+   Away from the laptop the phone needs more than the API: a debug build loads its JavaScript from Metro on port 8081 and fixes `EXPO_PUBLIC_PA_SAKHA_API` when Metro bundles, and it crashes on about one cold start in eight (#111).
+   So for daily use away from the laptop the writer builds a release APK with the Tailscale address fixed in it, and checks once on the phone that it may reach that address over plain HTTP (not yet verified, since `android/` is generated and not committed); `tailscale serve` with HTTPS is the fallback.
    WorkOS sign-in (`auth_mode = "workos"`, ADR 0016) is the real fix and waits on Q-16.
-4. Optional: alerts.
+4. A cookie secret, so the browser stays signed in across restarts.
+   Without `PA_SAKHA_COOKIE_SECRET` each API start makes a new one (`web_session.CookieSealer`), and the web app signs in again at every start.
+   Generate it with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and put it in `.env` beside the root key.
+5. Optional: alerts.
    With `PA_SAKHA_ALERT_PUSHOVER_TOKEN` and `PA_SAKHA_ALERT_PUSHOVER_USER` set, the hourly health check reaches the founder's phone (`pa_sakha_core.alerting`); neither is set today, so problems show only in the API's log and `python -m pa_sakha_core.ops health`.
 
 ## Each day, on demand
@@ -36,6 +41,20 @@ Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they
 | Stop | Ctrl-C the API and web, then `docker compose -f infra/docker-compose.yml stop` |
 
 `main` is what the founder runs; a merge during the two weeks reaches the founder's stack at the next start, after `alembic upgrade head`.
+
+## Back up each evening
+
+Everything the two weeks write lives on this laptop's system disk, which has filled once and stopped Postgres: the database in the Docker volume `pa-sakha_db`, the sealed files in `~/.local/share/pa-sakha/blobs` (`PA_SAKHA_BLOB_DIR`), and the root key in `.env`.
+With the stack running, from the repo root:
+
+```sh
+B="/run/media/tonibirat/New Volume/pa-sakha-backups/$(date +%F)"; mkdir -p "$B"
+docker compose -f infra/docker-compose.yml exec -T db pg_dump -U pasakha -Fc pasakha > "$B/pasakha.dump"
+tar -C ~/.local/share/pa-sakha -czf "$B/blobs.tgz" blobs
+```
+
+The root key is never copied beside the backup: a dump and its key together are the founder's whole life in clear.
+To restore: `docker compose -f infra/docker-compose.yml exec -T db pg_restore -U pasakha -d pasakha --clean < "$B/pasakha.dump"`, the blob folder unpacked back in place, then `python -m pa_sakha_core.db.erasures replay` so whatever was deleted after the backup is deleted again ([after a restore](../architecture/after-a-restore.md)); the blob store holds the records of those deletions, so it is restored with the dump, never left out.
 
 ## Which models answer
 

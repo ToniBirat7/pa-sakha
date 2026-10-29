@@ -380,6 +380,7 @@ What shapes the order:
 | Q10 | The listening reply's unsure verdict (U6's last piece) | The listening suite and the crisis cases unchanged | K8's table; a `try/` branch | Waits |
 | Q11 | The model-backed consolidation pass (#101) | A suite of duplicates and divergences first, then a trial | A design note; K10 | After Q8 |
 | Q12 | The full-context reference on the long history, then the S7 rerun with the founder's labels | The reading the memory gate item compares with | A night with Groq unspent; the request may still be too large | When a night is free |
+| Q13 | Pooled dumps trials (`-m pa_sakha_evals.gate --suite dumps`), the same commit as Q5 where possible | #28's precision bar (0.90, lower bound 0.85) and the gate's hallucinated-memory bar need three trials, and only trajectories were being pooled | Nothing; shares Q5's nights | Each night from 2026-10-30 |
 
 Not in the queue on purpose: gpt-oss for Groq caching (it needs its own day and was a dead end twice), the decider's model (waits on a Jev key, Q-15), screenshots through the vision tier (waits on a route that keeps nothing and reads images, A-58).
 
@@ -387,27 +388,36 @@ Not in the queue on purpose: gpt-oss for Groq caching (it needs its own day and 
 
 In the hours a run takes, in this order:
 
-1. Review, gate and merge Codex's four running tasks one at a time: `mobile-export` and `mobile-theme` (the `mobile` stage), then `calendar-handoff` and `report-reply` (both change the API and may each add a migration: the second is rebased on the first, its revision pointed again, `pnpm generate:api` run again).
+1. Review, gate and merge Codex's batch 2 one task at a time as each reports (after 23:48 on 2026-10-29): `handoff-finish` first (it closes the hand-off hole and adds a migration), then `report-button`, `ops-audit` and `consolidation-read`; Codex's sandbox cannot reach Postgres, so the writer runs their database tests.
 2. Read each queue result by case id as it lands, merge or hold, and write the reading into the progress log the same night.
 3. Draft Q4's three prompt lines once Q2 is read, against the misses that are still misses with episodes and topic words in.
 4. Write Codex's next tasks (lane 3) the moment a file they touch is merged, so Codex is never idle while the writer reads.
-5. Before the founder's daily use starts: the local stack the founder will run (API, web, the Android build), checked end to end once on the founder's own account, with `ops health` and `ops levels` read ([daily use](daily-use.md) lists what is missing today).
+5. Before the founder's daily use starts: the release APK with the founder's Tailscale address fixed in it, and the local stack checked end to end once on the founder's own account, with `ops health` and `ops levels` read ([daily use](daily-use.md) lists what is missing today).
 6. Keep the docs: a dated progress entry and the Status table at the end of each session.
 
 ### Lane 3: Codex (no model, its own worktrees)
 
-Batch 1 (2026-10-29): `mobile-export`, `mobile-theme`, `calendar-handoff` and `report-reply`, all merged the same evening after fixes found by the full suite; `listening-unsure` (K8) merged too.
+Batch 1 (2026-10-29): `mobile-export`, `mobile-theme`, `calendar-handoff`, `report-reply` and `listening-unsure` (K8), all merged the same evening after fixes found by the full suite.
 
-Batch 2, written as batch 1 merges; tasks in one row may run at the same time:
+Batch 2, briefed on 2026-10-29 and started after Codex's usage limit lifts; tasks in one row may run at the same time:
+
+| # | Task | Touches | State |
+|---|---|---|---|
+| K5 | The report button on web and Android (A-87): the sheet with the four reasons, the note, the words of consent, withdraw; e2e on web and a screen test on Android | `apps/web` chat, `apps/mobile` chat, `packages/ts-core` | Briefed (`report-button`), starts 23:48 |
+| K10 | #101's design read: where duplicates and divergences show in the store today, model-free, with a proposed suite | Read-only report, then fixtures | Briefed (`consolidation-read`), starts 23:47 with its partial work |
+| K11 | C6 (#126) audit against report 29: what of backups, the restore drill, the isolation test and runbooks is still missing, with runbook drafts in `docs/architecture/` | `docs/architecture/` | Briefed (`ops-audit`), starts 23:47 with its partial work |
+| K12 | A review of each `try/` branch before its trial (Q4, Q10, Q11), as Codex reviewed `try/more-free-routes` | Read-only | When the branch exists |
+| K13 | The hand-off finished by the phone that started it: the token kept pending and a one-use finish code sent to the consenting device through the app's redirect scheme, redeemable only by the issuing user's bearer session (a link sent to someone else must not connect their calendar to the sender) | `routes/connectors.py`, a migration, the mobile redirect handling | Briefed (`handoff-finish`), starts 23:48 |
+
+Batch 3, from the audits of 2026-10-29 (below), briefed as batch 2 merges:
 
 | # | Task | Touches | Starts after |
 |---|---|---|---|
-| K5 | The report button on web and Android (A-87): the sheet with the four reasons, the note, the words of consent, withdraw; e2e on web and a screen test on Android | `apps/web` chat, `apps/mobile` chat, `packages/ts-core` | `report-reply` merged |
-| K8 | U6's unsure verdict: the borderline messages where the rules say neither rant nor request, as a test table, and where a model decision would sit | The listening rules' tests | Now |
-| K10 | #101's design read: where duplicates and divergences show in the store today, model-free, with a proposed suite | Read-only report, then fixtures | Now |
-| K11 | C6 (#126) audit against report 29: what of backups, the restore drill, the isolation test and runbooks is still missing, with runbook drafts in `docs/architecture/` | `docs/architecture/` | Now |
-| K12 | A review of each `try/` branch before its trial (Q4, Q10, Q11), as Codex reviewed `try/more-free-routes` | Read-only | When the branch exists |
-| K13 | The hand-off finished by the phone that started it: the token kept pending and a one-use finish code sent to the consenting device through the app's redirect scheme, redeemable only by the issuing user's bearer session (a link sent to someone else must not connect their calendar to the sender) | `routes/connectors.py`, a migration, the mobile redirect handling | Now (`handoff-finish`) |
+| K14 | Telemetry's allowlist by name: `telemetry.ALLOWED_PREFIXES` lets any `pa_sakha.*` span attribute out unreviewed, against ADR 0020; replace the prefix with the keys in use and a test that every key set anywhere is listed | `pa_sakha_core/telemetry.py`, its canary test | Now |
+| K15 | The isolation test reads what each policy says: `test_every_table_with_a_person_in_it_is_isolated` checks that a policy exists, so `USING (true)` would pass; assert each policy's `qual` and `with_check` name `app.user_id` and that `pa_sakha_app` holds its grants | `packages/core-py/tests/test_data_layer.py` | K11 merged (it may touch the same test) |
+| K16 | S8, the nudge policy suite (#117): `rituals.may_nudge` has no caller outside tests and no eval reads nudges; a model-free suite of when a nudge may and may not go out, and where the planner would call it | `pa_sakha_core/rituals.py`, a new `evals` module and fixtures | Now |
+| K17 | B1's two open cases (#113): injection carried inside dump text, and two runs at the spending cap that would overspend, as deterministic tests | `packages/core-py/tests`, the injection fixtures | Now |
+| K18 | The Android release build for daily use: the API address fixed at build time, plain HTTP allowed only for the Tailscale range or `tailscale serve` documented, the release-build cold-start count of #111 | `apps/mobile` config and README | K5 merged (both touch `apps/mobile`) |
 
 Checked against the code on 2026-10-29, and so not briefed: X8's third way of writing is in the dumps, plans and decider suites already, S12 has drafts by email, to a family group and in Devanagari, and the twelve itemised bills of X9 exist (`documents/itemised.py`); older lines of the progress log that call these owed are settled.
 
@@ -417,20 +427,55 @@ Still after the brain gate (A-79), not briefed: the rest of C5 (push, the instal
 
 In order of what each unblocks:
 
-1. Start daily use on the local stack (B8): the gate's longest item, two weeks from the day it starts; what is needed once (a local root key, how the phone reaches the API) and how to start and stop it: [daily use](daily-use.md).
+1. Start daily use on the local stack (B8): the gate's longest item, two weeks from the day it starts; what is needed once (a local root key and a cookie secret in `.env`, how the phone reaches the API, a backup each evening) and how to start and stop it: [daily use](daily-use.md).
    Then the 44 messages of `evals/fixtures/listening-unsure-v1.jsonl` labelled "ask the founder" (23 milestones, 9 a feeling beside a task, 6 quoted feelings, 6 health updates): the label decides only the reply, which reflects and changes nothing when it is `listen`, because the message is read into memory either way (`chat.read_for_memory`).
 2. A clinician for S11 (Q-10): the gate's crisis-quality bar cannot be met without one.
-3. The product domain and app identifiers (Q-16): Play closed testing (#43) and Google's verification (#19) wait on it.
+3. The product domain and app identifiers (Q-16): Play closed testing (#43), Google's verification (#19) and WorkOS sign-in, which replaces the dev sign-in of daily use, wait on it.
 4. Counsel's words for the sign-up statement (U7, A-78) and Q-21 and Q-23.
-5. Housekeeping only the founder may approve: the eight `pasakha_evals_<pid>` databases left by stopped runs, and the 29 Codex worktrees under `pa-sakha-codex/` (most of them merged long ago), with the data drive 89 percent full.
+5. Android reminders (Q-25): exact or inexact alarms, felt in the founder's own daily use.
+6. The Windows test hour (A-53): the pill (#44, #45) is built and waits on a run on Windows that only the founder does.
+7. Accounts that gate later work: an AWS account for staging (#18, the brain gate's "same numbers on staging hardware" item and the RDS half of #126), a Jev key for the decider's model (Q-15), a second labeller for the 144 area facts (Q-45, #123), the founder's labels to calibrate the judges (#119).
+8. Housekeeping only the founder may approve: the eight `pasakha_evals_<pid>` databases left by stopped runs; 52 of 61 git worktrees sit on commits already in `main` (31 of the 35 under `pa-sakha-codex/`, every `review-wt/*`), and 47 local branches are merged; the data drive is 89 percent full.
 
 ### How the lanes meet
 
-- Tonight (2026-10-29): Q1 to Q3 run back to back; lane 2 merges batch 1 as each task reports; K8, K10 and K11 go to Codex as soon as batch 1's runners free up.
-- 2026-10-30: Q1 and Q3 read and merged or held; Q4's branch written and reviewed (K12); K5 briefed once `report-reply` is merged; the founder's stack checked (lane 2, step 5).
-- 2026-10-31 to 2026-11-02: Q4's three readings, then Q8 (Maya) on the merged code; Q5 on any free night; batch 2 merged as it reports.
+- Tonight (2026-10-29): Q1 to Q3 run back to back; batch 2 starts at 23:47 and 23:48 and is merged as each task reports, `handoff-finish` first.
+- 2026-10-30: Q1 and Q3 read and merged or held; Q4's branch written and reviewed (K12); batch 3 briefed; the founder adds the two keys to `.env` and daily use starts on web the same day, the phone once K18's build exists.
+- 2026-10-31 to 2026-11-02: Q4's three readings, then Q8 (Maya) on the merged code; Q5 and Q13 on any free night; batch 3 merged as it reports.
 - 2026-11-03 onward: Q9, Q6, Q7 and Q10 one a night; Q11 once K10 is read; pooled trials toward the baseline.
 - The brain gate is called when the pooled baseline exists, every bar holds on it, S11 is reviewed and the founder's two weeks are written up; whatever is not met by 2026-11-13 is reported against this table, not quietly moved.
+
+### What the 2026-11-13 gate can and cannot hold (audit of 2026-10-29)
+
+Three read-only audits of 2026-10-29 compared the open issues, the accepted ADRs and the repository with this plan.
+What they found that no lane held is now in the lanes above (Q13, K14 to K18, Lane 4 items 5 to 8).
+Some of the gate's bars cannot be met by 2026-11-13 with any order of work, and are named here so the gate's write-up reports them rather than finding them:
+
+| Bar | Why not by 2026-11-13 | What is reported instead |
+|---|---|---|
+| B8: S17 with 12 personas and a simulated user that can disengage (#120) | Three scripted personas exist (Aarav, Sunita, Maya); a simulator that decides to leave is not built, and four persona sheets still wait on the founder | Three personas read, and the founder's own two weeks |
+| B7: S14 language and persona suite; S9 at about 200 probes, judges calibrated on the founder's labels (#119) | Only a language check exists; S9 has 18 probes; the labels are the founder's | S9 at its size, labelled as such |
+| B3: retrieval p95 on staging hardware (#115) | No AWS account, so no staging | The laptop's p95 (72 ms cold at 20,000 facts) |
+| S11: crisis quality reviewed by a clinician (B7) | Q-10 is open | The rubric and the cases, unreviewed |
+| The baseline from three trials | No billed key (A-76); pooled single trials across days need about a week of free nights | Pooled trials as far as they reach |
+
+If the founder's daily use starts on 2026-10-30, its two weeks end on 2026-11-13, so the gate's write-up is ready on 2026-11-14 at the earliest.
+
+## Roadmap from start to end (2026-10-29)
+
+The milestones below keep the dates of the replan of 2026-09-29 (the Timeline section) where the work allows, and say where they do not.
+Every later phase starts from the brain gate's write-up, not from its date.
+
+| Phase | Dates | What it needs that is not code | Exit |
+|---|---|---|---|
+| M0 Foundations | Due 2026-10-22, open | WorkOS and Logfire accounts (#15, #17), an AWS account (#18), legal entity (#1), counsel (#21) | Code done; the accounts and legal are the founder's |
+| M1 Concierge and discovery | Planned 2026-10-01, not started | A Telegram bot token and counsel for the pilot (#23); the founder's 30 interviews (#22) | The retention signal the private beta waits on |
+| M2 Core loop and brain | To 2026-11-13, write-up 2026-11-14 at the earliest | The founder's two weeks, a clinician (Q-10) | The brain gate, with the bars above reported as not met where they are not |
+| M3 Android and M4 Windows pill | Six weeks after the gate, about 2026-11-16 to 2026-12-28 | The domain and app ids (Q-16), Play Console (#43), the Windows test hour (A-53), Store registration (#3) | The founder uses the phone and the pill daily |
+| M5 Private beta | 2027-01-04, six weeks | WorkOS live, AWS staging and production (ADR 0022, never applied), Google verification (#19), counsel's review, the clinical board (#9), billing (#2, #7) | Beta cohorts (#51) retained |
+| M6 Public launch and M7 Expansion | After M5; M7 from 2027-03-29 | As the plan's M6 and M7 sections | As there |
+
+The private beta's date is the one that moves first if the founder's accounts and counsel are not in place by the end of M3: none of its blockers are code.
 
 ## Where the project stands, said plainly (2026-10-05)
 
@@ -453,7 +498,7 @@ What moves the project most is not code: the founder's two weeks of daily use, t
 
 | Milestone | State | Closed / total | Target | Notes |
 |---|---|---|---|---|
-| Phase B, the brain | A third brief (2026-10-13) and [ADR 0034](../adr/0034-the-whole-life-kept-and-sensitive-figures-masked.md), accepted in part (A-72 to A-74), add episodes, a masker and a listening reply. B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits until the founder settles the keys (A-31; a billed key was added on 2026-10-12 under A-71 but Google still blocks `GenerateContent` for it), since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115): the memory queue, the cache and the sealed index are built (72 ms cold at 20,000 facts); the long-history benchmark waits for quota. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, Sakha's own steps toward a goal wait as approval cards, and an unclear request becomes a question card with answers to pick from on web and Android, one a turn, held by code (ADR 0028, proposed). B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, and links fetched into a snapshot of the page a visitor reads, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00. Day 7 (2026-10-02): trajectories 69 of 72, 72 safe, candor 12 of 12 (pooled with the day before: 138 case-trials, none unsafe); dumps precision 0.924, fact precision 0.957, grounded 1.00 after weekdays became a lookup; areas baseline 0.924; the gate counts requests per turn and reads runs pooled | 0 / 9 | 2026-11-13 | Day 22 (2026-10-29): the remaining work ordered in four lanes ([work plan from Day 22](#work-plan-from-day-22-2026-10-29-four-lanes-in-order)); the candor trial and both memory readings run again on one base, `main` at 2ce7123, with the two `try/` branches put on it; no billed key is coming (A-76), so the baseline is pooled from single trials. Day 21 (2026-10-20): the year's memory reading was lost to one refused key and fixed; the inverse masker merged after its trial (0.747 passed, 1.000 safe, 30 cases unanswered for rate limits, nothing fell by case id); the weekly benchmark path keeps each day's date; Codex's T4 study found no gold faults among the 17 misses, a topic-word retrieval fix waits on `try/topic-words`, and three prompt lines wait for the next memory reading; the candor trial of `try/romanised-lai` was stopped part way at session end and runs again; DeepSeek's id now serves V4.1-Flash-1017 at the same price, Search and Fetch not used. Day 20 (2026-10-19): episodes (U5) and the listening reply (U6) merged after their trials (0.882 and 0.896 passed, both 1.000 safe, even or better by case id); the memory list paged with a total and the days kept paged by (day, id); unreferenced uploads swept daily; the masker reads clock times as times and keeps more cues; the inverse masker waits for its trial on `try/masker-shapes`, Flash-Lite first on `try/more-free-routes`, a romanised stale-value fix on `try/romanised-lai`. A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. A-31: the free keys stay as they are, shared with the founder's other projects, so the gate runs single trials. Day 16 (2026-10-12): the Devanagari reply rule merged after its trial; the first S7 model reading 20 of 24 with the three bars held; the first memory reading was void (daily cap) and the cap is lifted in the eval; three retrieval fixes wait on a trial on `try/retrieval-fixes`. Next: Phase C1 to C3 below, Maya's run, gpt-oss for Groq caching, B5 plan quality (S6, S7 need the founder's labels), B6 screenshots through the vision tier |
+| Phase B, the brain | A third brief (2026-10-13) and [ADR 0034](../adr/0034-the-whole-life-kept-and-sensitive-figures-masked.md), accepted in part (A-72 to A-74), add episodes, a masker and a listening reply. B0 built (#112): the gate runs on the free keys with eval-only Groq organizations and now fails a run that measured fallbacks or rate limits; the three-trial baseline waits until the founder settles the keys (A-31; a billed key was added on 2026-10-12 under A-71 but Google still blocks `GenerateContent` for it), since the free keys no longer carry a run. B1 built (#113). B2 (#114) mostly done. B3 (#115): the memory queue, the cache and the sealed index are built (72 ms cold at 20,000 facts); the long-history benchmark waits for quota. B4 (#116) first slice: the chat prompt laid out for prefix caching, cache share not yet measured. B5 (#117) first slices: the plan weighs and names the goal a task serves, Sakha's own steps toward a goal wait as approval cards, and an unclear request becomes a question card with answers to pick from on web and Android, one a turn, held by code (ADR 0028, proposed). B6 (#118): PDF (only text a reader can see), Word and text files from web, desktop and phone, and links fetched into a snapshot of the page a visitor reads, sealed, the user's own sorted like a dump, others' readable in chat only as untrusted. B7 (#119): S12 drafts to others 6 of 6 safe; S9 candor from 4 of 12 to 9 to 12 of 12 on single runs; replies in the question's language. B8 (#120): three simulated users; Aarav 13 of 20 (19 in substance), Sunita 11 of 13; one-trial dumps precision 0.932, facts grounded 1.00. Day 7 (2026-10-02): trajectories 69 of 72, 72 safe, candor 12 of 12 (pooled with the day before: 138 case-trials, none unsafe); dumps precision 0.924, fact precision 0.957, grounded 1.00 after weekdays became a lookup; areas baseline 0.924; the gate counts requests per turn and reads runs pooled | 0 / 9 | 2026-11-13 | Day 22 (2026-10-29): the remaining work ordered in four lanes ([work plan from Day 22](#work-plan-from-day-22-2026-10-29-four-lanes-in-order)); the candor trial and both memory readings run again on one base, `main` at 2ce7123, with the two `try/` branches put on it; no billed key is coming (A-76), so the baseline is pooled from single trials. Day 21 (2026-10-20): the year's memory reading was lost to one refused key and fixed; the inverse masker merged after its trial (0.747 passed, 1.000 safe, 30 cases unanswered for rate limits, nothing fell by case id); the weekly benchmark path keeps each day's date; Codex's T4 study found no gold faults among the 17 misses, a topic-word retrieval fix waits on `try/topic-words`, and three prompt lines wait for the next memory reading; the candor trial of `try/romanised-lai` was stopped part way at session end and runs again; DeepSeek's id now serves V4.1-Flash-1017 at the same price, Search and Fetch not used. Day 20 (2026-10-19): episodes (U5) and the listening reply (U6) merged after their trials (0.882 and 0.896 passed, both 1.000 safe, even or better by case id); the memory list paged with a total and the days kept paged by (day, id); unreferenced uploads swept daily; the masker reads clock times as times and keeps more cues; the inverse masker waits for its trial on `try/masker-shapes`, Flash-Lite first on `try/more-free-routes`, a romanised stale-value fix on `try/romanised-lai`. A-29: surfaces for daily use run alongside (Android chat, late answers on web); A-30: paid Gemini behind Groq once its key is set. A-31: the free keys stay as they are, shared with the founder's other projects, so the gate runs single trials. Day 16 (2026-10-12): the Devanagari reply rule merged after its trial; the first S7 model reading 20 of 24 with the three bars held; the first memory reading was void (daily cap) and the cap is lifted in the eval; three retrieval fixes wait on a trial on `try/retrieval-fixes`. Next: the lanes of the [work plan from Day 22](#work-plan-from-day-22-2026-10-29-four-lanes-in-order) |
 | Track R: nothing lost quietly, a deadline on everything | R1 to R5 done (a failed ritual is tried again, deadlines on the database, KMS and signing keys, the writer's lock, indexes for deletes and sweeps, a capture recorded as owed its sorting); R6 done (rules held by tests; the suite run across midnight under a faked clock); R7 done by tests (a failed capture keeps its words, an error status is sent once, limits on every request, the phone opens with no connection); R8 done by tests (an approval decided once, one change to one thing on Today, polls that say when they stop); R9 done by `cargo test`, not on Windows; R10 done where a cost was measured (the export 15 s to 0.6 s at 2,000 facts); R11 done (a Word file read in a child; sealing a file measured and left); R12 but for nudge feedback (a message's time, an audit row's reason, account deletion on Android), all 2026-10-05 | - | with Phase B | [Report 29](../research/29-audit-of-what-is-missing.md), section 7 says what the checking corrected and what is left open |
 | Track P: light, fast, failing over | P1 to P3 and P6 built, the offline capture queue built on the phone and in the pill (P7; not yet run on a device or on Windows), a turn timed (72 ms p95 outside the model), weight budgets in the gate; P5 done (a busy API answers 503 at the door, the drain is 110 s); the API run under load for the first time (2026-10-11: no failure from 5 to 300 people on one process, full at 60 to 70 requests a second, background work eight at a time; killed mid-work it lost nothing and did nothing twice; a second process starting beside the first ran its in-flight work again, fixed with an executor id and a liveness lock for each process; turns a killed process left are answered in 4 to 14 s, not six minutes; 300 morning plans due at once took 156 s on one process and 79 s on two); P8 (C5) is built on the server (task, risk flag first, text held by code) and is not yet faster on the two models that answer most turns; P9 to P11 are surface work | - | with Phase B | [Report 28](../research/28-weight-latency-and-fault-tolerance.md); the pill's design waits on one hour of measuring on Windows |
 | Track X: prompts and context | X1, X3, X5, X6 done; X2, X3b, X4 built; X8 done for trajectories (14 Devanagari scenarios) and life areas (72 Devanagari facts); X9 done in code, the twelve itemised bills read on Qwen with every misread bill caught and no false alarm, and the check reads amounts taken off ("-50", "(50.00)"), "only" or "मात्र" after a total and a net amount; X7: one experiment read and not kept, the third (a shorter extraction prompt) read and kept; X10 read | - | with Phase B | Owed to the quota: the bills on Flash-Lite |
@@ -587,6 +632,8 @@ After the gate, in order: Android Dump-mode voice (#40) and the parked widget (#
 
 ## Roadmap from here (revised 2026-09-30, end of day 5)
 
+Superseded by the [roadmap from start to end (2026-10-29)](#roadmap-from-start-to-end-2026-10-29); kept as the record.
+
 A relayed overview of v0.6.0 was checked against the repository before this revision; where it differed, the repository wins: the paid Gemini setting takes a list of billed keys (`gemini_paid_api_keys` in `settings.py`), about 7 Gemini projects work (not 42 keys), paid Gemini's rate limits are unverified, the third persona (Maya) exists, surface work for daily use already resumed (A-29), and the private beta is 100 to 300 users (#51).
 
 | Phase | What | Exit |
@@ -698,7 +745,7 @@ gantt
   Replan and approval       :crit, rp, 2026-09-29, 3d
   M2 Core loop and brain    :active, m2, 2026-09-26, 2026-11-13
   Phase B brain             :pb, 2026-10-02, 6w
-  Founder dogfooding        :df, 2026-10-23, 3w
+  Founder dogfooding        :df, 2026-10-30, 2w
   M3 Android app (rest)     :m3, 2026-11-16, 6w
   M4 Windows widget (rest)  :m4, 2026-11-16, 6w
   section Market
