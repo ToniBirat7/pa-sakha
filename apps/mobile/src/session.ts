@@ -37,6 +37,10 @@ export type Platform = {
   streams: (request: Request) => Promise<Response>
   /** Opens the system's file picker for the types Sakha reads; null if cancelled. */
   pickFile: () => Promise<DeviceFile | null>
+  saveDownload: (response: Response, name: string) => Promise<string>
+  shareFile: (uri: string, mime: string) => Promise<void>
+  /** Deletes every download kept in the app's cache. */
+  clearDownloads: () => Promise<void>
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -95,7 +99,7 @@ export class Session {
   private outbox: Promise<unknown> = Promise.resolve()
 
   constructor(
-    baseUrl: string,
+    private readonly baseUrl: string,
     private readonly platform: Platform,
     fetchImpl?: typeof fetch,
     private readonly wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
@@ -270,6 +274,35 @@ export class Session {
   /** Files and saved pages the person kept, newest first. */
   async documents(): Promise<Schemas['DocumentOut'][]> {
     return need(await this.authed(() => this.api.GET('/v1/documents')))
+  }
+
+  /** Sends a private download through the system share sheet. */
+  async shareDownload(path: string, name: string, mime: string): Promise<void> {
+    const url = `${this.baseUrl}${path}`
+    const { response } = await this.authed(async () => ({
+      response: await this.platform.streams(
+        new Request(url, {
+          headers: this.access ? { Authorization: `Bearer ${this.access}` } : {},
+        }),
+      ),
+    }))
+    if (!response.ok) {
+      let detail: unknown
+      try {
+        detail = ((await response.json()) as { detail?: unknown }).detail
+      } catch {}
+      throw new Error(typeof detail === 'string' ? detail : failure(response))
+    }
+    // Android ends the share sheet before the receiving app has read the file, so the file stays
+    // in the app's cache until the next download, or until sharing fails.
+    await this.platform.clearDownloads()
+    const uri = await this.platform.saveDownload(response, name)
+    try {
+      await this.platform.shareFile(uri, mime)
+    } catch (error) {
+      await this.platform.clearDownloads()
+      throw error
+    }
   }
 
   async deleteDocument(id: string): Promise<void> {

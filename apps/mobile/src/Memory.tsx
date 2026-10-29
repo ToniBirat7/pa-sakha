@@ -29,6 +29,7 @@ export type MemorySession = Pick<
   | 'audit'
   | 'pages'
   | 'coverage'
+  | 'shareDownload'
 >
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -223,6 +224,24 @@ export function Memory({
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
+  const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
+
+  const takeData = async (format: 'json' | 'markdown') => {
+    if (exporting) return
+    setExporting(format)
+    setError('')
+    try {
+      await session.shareDownload(
+        format === 'json' ? '/v1/export' : '/v1/export?format=markdown',
+        format === 'json' ? 'sakha-export.json' : 'sakha-export.md',
+        format === 'json' ? 'application/json' : 'text/markdown',
+      )
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setExporting(null)
+    }
+  }
 
   const daysUpTo = useCallback(async () => {
     const days: Episode[] = []
@@ -521,6 +540,23 @@ export function Memory({
                 ) : null}
               </View>
             ))}
+          </Card>
+          <Card title="Take your data">
+            <Text style={body}>Download everything Sakha holds about you.</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              <Button
+                variant="secondary"
+                label={exporting === 'json' ? 'Downloading JSON' : 'JSON'}
+                disabled={exporting !== null}
+                onPress={() => void takeData('json')}
+              />
+              <Button
+                variant="secondary"
+                label={exporting === 'markdown' ? 'Downloading Markdown' : 'Markdown'}
+                disabled={exporting !== null}
+                onPress={() => void takeData('markdown')}
+              />
+            </View>
           </Card>
           {onDeleteAccount ? (
             <Card title="Delete account">

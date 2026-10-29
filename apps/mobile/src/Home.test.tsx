@@ -255,6 +255,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       documents = documents.filter((doc) => doc.id !== id)
       return Promise.resolve()
     }),
+    shareDownload: jest.fn((_path: string, _name: string, _mime: string) => Promise.resolve()),
     pick: jest.fn(() =>
       Promise.resolve<DeviceFile | null>({
         uri: 'file:///cache/plan.pdf',
@@ -586,8 +587,23 @@ describe('Today', () => {
     expect(await screen.findByText('plan.pdf')).toBeOnTheScreen()
     expect(screen.getByText('2 pages, from someone else')).toBeOnTheScreen()
     expect(screen.getByRole('button', { name: 'Delete plan.pdf' })).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Download plan.pdf' })).toBeOnTheScreen()
     fireEvent(screen.UNSAFE_getByType(RefreshControl), 'refresh')
     await waitFor(() => expect(session.documents).toHaveBeenCalledTimes(2))
+  })
+
+  it('downloads a kept file with its name and content type', async () => {
+    const session = fakeSession(signedIn)
+    session.showDocuments([document])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Download plan.pdf' }))
+    await waitFor(() =>
+      expect(session.shareDownload).toHaveBeenCalledWith(
+        '/v1/documents/a1/file',
+        'plan.pdf',
+        'application/pdf',
+      ),
+    )
   })
 
   it('still shows Today when the file list cannot be read', async () => {
@@ -1301,6 +1317,49 @@ describe('Memory, what Sakha did and its pages', () => {
     expect(screen.getByText(/works at Nepa Wholesale$/)).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
+  })
+
+  it('exports JSON and Markdown using the web file names and content types', async () => {
+    const session = fakeSession(signedIn)
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    expect(await screen.findByText('Take your data')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'JSON' }))
+    await waitFor(() =>
+      expect(session.shareDownload).toHaveBeenCalledWith(
+        '/v1/export',
+        'sakha-export.json',
+        'application/json',
+      ),
+    )
+    fireEvent.press(screen.getByRole('button', { name: 'Markdown' }))
+    await waitFor(() =>
+      expect(session.shareDownload).toHaveBeenCalledWith(
+        '/v1/export?format=markdown',
+        'sakha-export.md',
+        'text/markdown',
+      ),
+    )
+  })
+
+  it('disables export while sharing and shows a refused export detail', async () => {
+    let refuse: (reason: Error) => void = () => {}
+    const session = fakeSession(signedIn, {
+      shareDownload: jest.fn(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            refuse = reject
+          }),
+      ),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'JSON' }))
+    expect(screen.getByRole('button', { name: 'Downloading JSON' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Markdown' })).toBeDisabled()
+    await act(async () => refuse(new Error('Export is unavailable.')))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export is unavailable.')
+    expect(screen.getByRole('button', { name: 'JSON' })).not.toBeDisabled()
   })
 })
 
