@@ -1,6 +1,23 @@
 import argparse
+import ipaddress
 
 import uvicorn
+
+from pa_sakha_core.settings import Settings
+
+# Tailscale's addresses (https://tailscale.com/kb/1015/100.x-addresses, checked 2026-10-29):
+# never exposed to the public internet.
+TAILNET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def only_this_machine_or_tailnet(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address in TAILNET
 
 
 def main() -> None:
@@ -14,6 +31,10 @@ def main() -> None:
     # this is cut and answered late by the sweep (ADR 0030); an idle process stops at once.
     parser.add_argument("--graceful-timeout", type=int, default=110)
     args = parser.parse_args()
+    # Dev sign-in takes any "dev:<subject>" token, so whoever reaches the port is whoever they
+    # say: it listens only where nobody else can reach it.
+    if Settings().auth_mode == "dev" and not only_this_machine_or_tailnet(args.host):
+        parser.error(f"dev sign-in listens on loopback or a Tailscale address, not {args.host}")
     uvicorn.run(
         "pa_sakha_api.app:create_app",
         factory=True,
