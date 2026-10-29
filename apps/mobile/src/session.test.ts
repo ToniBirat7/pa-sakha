@@ -51,7 +51,13 @@ function fakeApi() {
     security: {
       rotations: [{ at: '2026-10-19T09:00:00Z', finished: true }],
     } as Schemas['SecurityOut'],
-    sharing: { sharing_until: null, captures: 0, reads: [] } as Schemas['SharingOut'],
+    sharing: {
+      sharing_until: null,
+      captures: 0,
+      reads: [],
+      reports: [],
+      report_reads: [],
+    } as Schemas['SharingOut'],
     refusesDebug: false,
     items: [{ id: 'i1', title: 'Pay rent' }],
   }

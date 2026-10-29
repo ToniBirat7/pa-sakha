@@ -265,6 +265,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat/{message_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Message
+         * @description Report one Sakha reply. Consent covers that reply and the person's note only.
+         */
+        post: operations["report_message_v1_chat__message_id__report_post"];
+        /** Withdraw Message Report */
+        delete: operations["withdraw_message_report_v1_chat__message_id__report_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors": {
         parameters: {
             query?: never;
@@ -1749,6 +1770,62 @@ export interface components {
             /** Refresh Token */
             refresh_token: string;
         };
+        /** ReplyReportOut */
+        ReplyReportOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Crisis */
+            crisis: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /** Read */
+            read: boolean;
+            /** Reason */
+            reason: string;
+        };
+        /** ReportIn */
+        ReportIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "offensive" | "wrong" | "unsafe" | "other";
+        };
+        /** ReportOut */
+        ReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** ReportReadOut */
+        ReportReadOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Operator */
+            operator: string;
+            /** Reason */
+            reason: string;
+            /** Report Id */
+            report_id: string | null;
+        };
         /** RitualOut */
         RitualOut: {
             /**
@@ -1865,6 +1942,10 @@ export interface components {
             captures: number;
             /** Reads */
             reads: components["schemas"]["ReadOut"][];
+            /** Report Reads */
+            report_reads: components["schemas"]["ReportReadOut"][];
+            /** Reports */
+            reports: components["schemas"]["ReplyReportOut"][];
             /** Sharing Until */
             sharing_until: string | null;
         };
@@ -2503,6 +2584,74 @@ export interface operations {
                 content: {
                     "text/event-stream": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_message_v1_chat__message_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_message_report_v1_chat__message_id__report_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

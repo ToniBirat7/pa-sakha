@@ -814,19 +814,46 @@ class DebugCapture(Base):
 
 
 class DebugRead(Base):
-    """A break-glass read of a capture: who, why and when; shown to the user."""
+    """A break-glass read of one capture or reported reply; shown to the user."""
 
     __tablename__ = "debug_reads"
-    __table_args__ = (Index("ix_debug_reads_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_debug_reads_user_id", "user_id"),
+        _check("kind", ("capture", "report")),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     capture_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("debug_captures.id", ondelete="SET NULL"), index=True
     )
+    report_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("reply_reports.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text, server_default="capture")
     operator: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+ReportReason = Literal["offensive", "wrong", "unsafe", "other"]
+REPORT_REASONS: tuple[str, ...] = get_args(ReportReason)
+
+
+class ReplyReport(Base):
+    """One person's report and sealed note for one Sakha chat reply."""
+
+    __tablename__ = "reply_reports"
+    __table_args__ = (_check("reason", REPORT_REASONS),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    reason: Mapped[str] = mapped_column(Text)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # Connectors (#33, ADR 0012). A connection is the token vault for one provider: the refresh

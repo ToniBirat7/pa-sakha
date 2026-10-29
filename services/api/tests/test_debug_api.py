@@ -12,7 +12,13 @@ Sessions = async_sessionmaker[AsyncSession]
 async def test_the_user_starts_checks_and_stops_debug_sharing(api: Api) -> None:
     headers = await api.adult("user_debugging")
     off = (await api.client.get("/v1/me/debug", headers=headers)).json()
-    assert off == {"sharing_until": None, "captures": 0, "reads": []}
+    assert off == {
+        "sharing_until": None,
+        "captures": 0,
+        "reads": [],
+        "reports": [],
+        "report_reads": [],
+    }
     on = await api.client.post("/v1/me/debug", headers=headers, json={"days": 3})
     assert on.status_code == 200 and on.json()["sharing_until"] is not None
     too_long = await api.client.post("/v1/me/debug", headers=headers, json={"days": 30})

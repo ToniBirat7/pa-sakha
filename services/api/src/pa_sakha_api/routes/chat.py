@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -17,7 +17,9 @@ from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_api.turns import Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
+from pa_sakha_core.db.models import ReportReason
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.debug import AlreadyReportedError, report_reply, withdraw_report
 from pa_sakha_core.rituals import mark_engaged
 from pa_sakha_core.shown import Say
 
@@ -85,6 +87,45 @@ class MessageOut(BaseModel):
     disclosed: bool
     disclosure: str | None = Field(description="The AI notice this reply carried, if it did")
     crisis: bool
+
+
+class ReportIn(BaseModel):
+    reason: ReportReason
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ReportOut(BaseModel):
+    id: UUID
+
+
+@router.post("/v1/chat/{message_id}/report", status_code=status.HTTP_201_CREATED)
+async def report_message(
+    message_id: UUID,
+    body: ReportIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> ReportOut:
+    """Report one Sakha reply. Consent covers that reply and the person's note only."""
+    async with user_session(sessions, principal.user_id) as db:
+        try:
+            report_id = await report_reply(
+                db, keyring, principal.user_id, message_id, body.reason, body.note
+            )
+        except AlreadyReportedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+    if report_id is None:
+        raise HTTPException(status_code=404, detail="reply not found")
+    return ReportOut(id=report_id)
+
+
+@router.delete("/v1/chat/{message_id}/report", status_code=status.HTTP_204_NO_CONTENT)
+async def withdraw_message_report(
+    message_id: UUID, principal: AdultPrincipalDep, sessions: SessionsDep
+) -> None:
+    async with user_session(sessions, principal.user_id) as db:
+        if not await withdraw_report(db, principal.user_id, message_id):
+            raise HTTPException(status_code=404, detail="report not found")
 
 
 async def run_turn(

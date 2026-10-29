@@ -15,13 +15,13 @@ import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.accounts import delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DebugConsent, User
+from pa_sakha_core.db.models import DebugConsent, ReplyReport, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.db.undone import KEPT, Note, notes
 from pa_sakha_core.debug import revoke
@@ -133,6 +133,13 @@ async def replay_items(
             elif one.kind == "document":
                 found = await delete_document(session, blobs, one.user_id, one.row_id)
                 again, stored = found is not None, found or []
+            elif one.kind == "report":
+                gone = await session.execute(
+                    delete(ReplyReport)
+                    .where(ReplyReport.user_id == one.user_id, ReplyReport.id == one.row_id)
+                    .returning(ReplyReport.id)
+                )
+                again = gone.scalar_one_or_none() is not None
             else:
                 again = await _stop_sharing(session, one)
         for key in stored:  # after the commit, as the route does

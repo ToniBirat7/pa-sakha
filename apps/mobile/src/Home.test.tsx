@@ -74,7 +74,13 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     synced_at: null,
   }
   let security: Schemas['SecurityOut'] = { rotations: [] }
-  let sharing: Schemas['SharingOut'] = { sharing_until: null, captures: 0, reads: [] }
+  let sharing: Schemas['SharingOut'] = {
+    sharing_until: null,
+    captures: 0,
+    reads: [],
+    reports: [],
+    report_reads: [],
+  }
   let documents: Schemas['DocumentOut'][] = []
   let refusesDocumentDelete = false
   let onboarded = true
@@ -1417,6 +1423,8 @@ describe('Settings', () => {
       sharing_until: null,
       captures: 0,
       reads: [{ at: '2026-10-17T09:00:00Z', operator: 'Asha', reason: 'Bad answer' }],
+      reports: [],
+      report_reads: [],
     })
     render(<Home session={session} />)
     fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
@@ -1452,6 +1460,8 @@ describe('Settings', () => {
         operator: 'Asha',
         reason: `Review ${index + 1}`,
       })),
+      reports: [],
+      report_reads: [],
     })
     render(<Home session={session} />)
     fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))

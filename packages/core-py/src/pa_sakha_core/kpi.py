@@ -76,6 +76,7 @@ class Report:
     rituals_per_ritual_user_week: float = 0.0
     monthly_active: int = 0
     cogs_per_active_user_usd: Decimal = Decimal(0)
+    reply_reports: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
 
     def lines(self) -> list[str]:
         def pct(value: float | None) -> str:
@@ -101,6 +102,8 @@ class Report:
             f"Monthly active users: {self.monthly_active}",
             f"COGS per active user, last 30 days: ${self.cogs_per_active_user_usd:.4f}",
         ]
+        out += ["", "Reply reports by reason"]
+        out += [f"  {reason}: {count}" for reason, count in self.reply_reports] or ["  none"]
         return out
 
 
@@ -206,6 +209,13 @@ async def report(engine: AsyncEngine, weeks: int = 8, now: datetime | None = Non
         )
         out.monthly_active = int(monthly)
         out.cogs_per_active_user_usd = Decimal(spend) / monthly if monthly else Decimal(0)
+        out.reply_reports = [
+            (reason, int(count))
+            for reason, count in await _rows(
+                db,
+                "SELECT reason, count(*) FROM reply_reports GROUP BY reason ORDER BY reason",
+            )
+        ]
     return out
 
 
