@@ -2,11 +2,14 @@
 push notifications, and disconnecting."""
 
 import asyncio
+import hashlib
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -14,7 +17,7 @@ import pytest
 from api_harness import Api
 from dbos import DBOS
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
@@ -23,10 +26,12 @@ from pa_sakha_core.connectors.calendar import Vault, connect
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
-from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db import erasures
+from pa_sakha_core.db.accounts import create_account, find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Connection
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.settings import Settings
 
@@ -93,7 +98,182 @@ async def _settings(api: CalendarApi, headers: dict[str, str]) -> None:
     assert (await api.client.put("/v1/me/settings", headers=headers, json=body)).status_code == 200
 
 
-async def test_connecting_syncs_and_shows_todays_events(calendar: CalendarApi) -> None:
+def _path(url: str) -> str:
+    parsed = urlsplit(url)
+    return f"{parsed.path}?{parsed.query}"
+
+
+async def test_phone_handoff_connects_its_owner_without_a_browser_session(
+    calendar: CalendarApi, owner_engine: AsyncEngine
+) -> None:
+    phone = await calendar.adult("user_handoff_phone")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    assert issued.status_code == 200
+    url = str(issued.json()["url"])
+    code = parse_qs(urlsplit(url).query)["handoff"][0]
+    assert len(code) > 32
+    async with owner_engine.connect() as db:
+        stored = (await db.execute(text("SELECT code_hash FROM calendar_handoffs"))).scalars().all()
+    assert hashlib.sha256(code.encode()).hexdigest() in stored
+    assert code not in stored
+    start = await calendar.client.get(_path(url))
+    assert start.status_code == 302
+    assert (await calendar.client.get(_path(url))).status_code == 400
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    back = await calendar.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": calendar.google.issue_code(), "state": state},
+    )
+    assert back.headers["location"].endswith("?calendar=connected")
+    assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
+        "status"
+    ] == "connected"
+
+
+async def test_expired_handoff_is_refused_and_removed(
+    calendar: CalendarApi, owner_engine: AsyncEngine
+) -> None:
+    phone = await calendar.adult("user_handoff_expired")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    url = str(issued.json()["url"])
+    code = parse_qs(urlsplit(url).query)["handoff"][0]
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    async with owner_engine.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE calendar_handoffs SET expires_at = now() - interval '1 second' "
+                "WHERE code_hash = :hash"
+            ),
+            {"hash": digest},
+        )
+    assert (await calendar.client.get(_path(url))).status_code == 400
+    async with owner_engine.connect() as db:
+        left = await db.scalar(
+            text("SELECT count(*) FROM calendar_handoffs WHERE code_hash = :hash"),
+            {"hash": digest},
+        )
+    assert left == 0
+
+
+async def test_two_browser_requests_cannot_use_one_handoff(calendar: CalendarApi) -> None:
+    phone = await calendar.adult("user_handoff_race")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    path = _path(issued.json()["url"])
+    first, second = await asyncio.gather(calendar.client.get(path), calendar.client.get(path))
+    assert sorted((first.status_code, second.status_code)) == [302, 400]
+
+
+async def _web_sign_in(api: CalendarApi, subject: str) -> None:
+    login = await api.client.get("/v1/auth/web/login")
+    state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
+    back = await api.client.get(
+        "/v1/auth/web/callback",
+        params={"code": api.workos.issue_code(subject), "state": state},
+    )
+    assert back.status_code == 302
+
+
+async def test_handoff_uses_phone_owner_even_with_another_browser_account(
+    calendar: CalendarApi,
+) -> None:
+    phone = await calendar.adult("user_handoff_owner")
+    browser = await calendar.adult("user_handoff_browser")
+    await _web_sign_in(calendar, "user_handoff_browser")
+    assert (
+        await calendar.client.post(
+            "/v1/connectors/google/handoff", headers={"X-Pa-Sakha-Csrf": "1"}
+        )
+    ).status_code == 401
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    start = await calendar.client.get(_path(issued.json()["url"]))
+    assert start.status_code == 302
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    back = await calendar.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": calendar.google.issue_code(), "state": state},
+    )
+    assert back.headers["location"].endswith("?calendar=connected")
+    assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
+        "status"
+    ] == "connected"
+    assert (await calendar.client.get("/v1/connectors", headers=browser)).json()[0][
+        "status"
+    ] == "not_connected"
+
+    web_start = await calendar.client.get("/v1/connectors/google/connect")
+    web_state = parse_qs(urlsplit(web_start.headers["location"]).query)["state"][0]
+    web_back = await calendar.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": calendar.google.issue_code(), "state": web_state},
+    )
+    assert web_back.headers["location"].endswith("?calendar=connected")
+    assert (await calendar.client.get("/v1/connectors", headers=browser)).json()[0][
+        "status"
+    ] == "connected"
+
+
+async def test_a_web_flow_refuses_a_switched_browser_account(calendar: CalendarApi) -> None:
+    first = await calendar.adult("user_web_flow_first")
+    await calendar.adult("user_web_flow_second")
+    await _web_sign_in(calendar, "user_web_flow_first")
+    start = await calendar.client.get("/v1/connectors/google/connect")
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    await _web_sign_in(calendar, "user_web_flow_second")
+    refused = await calendar.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": calendar.google.issue_code(), "state": state},
+    )
+    assert refused.status_code == 403
+    assert (await calendar.client.get("/v1/connectors", headers=first)).json()[0][
+        "status"
+    ] == "not_connected"
+
+
+async def test_handoff_callback_rechecks_adult_status(
+    calendar: CalendarApi, sessions: Sessions, owner_engine: AsyncEngine
+) -> None:
+    phone = await calendar.adult("user_handoff_restricted")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    start = await calendar.client.get(_path(issued.json()["url"]))
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    user_id = await find_identity(sessions, "workos", "user_handoff_restricted")
+    assert user_id is not None
+    async with owner_engine.begin() as db:
+        await db.execute(
+            text("UPDATE users SET restricted_at = now() WHERE id = :user_id"),
+            {"user_id": user_id},
+        )
+    refused = await calendar.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": calendar.google.issue_code(), "state": state},
+    )
+    assert refused.status_code == 403
+
+
+async def test_account_deletion_removes_outstanding_handoffs(
+    calendar: CalendarApi,
+    sessions: Sessions,
+    owner_engine: AsyncEngine,
+    tmp_path: Path,
+) -> None:
+    phone = await calendar.adult("user_handoff_deleted")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    url = issued.json()["url"]
+    user_id = await find_identity(sessions, "workos", "user_handoff_deleted")
+    assert user_id is not None
+    await erasures.erase(sessions, calendar.keyring, LocalBlobStore(tmp_path), user_id)
+    assert (await calendar.client.get(_path(url))).status_code == 400
+    async with owner_engine.connect() as db:
+        left = await db.scalar(
+            text("SELECT count(*) FROM calendar_handoffs WHERE user_id = :user_id"),
+            {"user_id": user_id},
+        )
+    assert left == 0
+
+
+async def test_connecting_syncs_and_shows_todays_events(
+    calendar: CalendarApi, sessions: Sessions
+) -> None:
     headers = await calendar.adult("user_calendar")
     await _settings(calendar, headers)
     before = (await calendar.client.get("/v1/connectors", headers=headers)).json()
@@ -109,7 +289,10 @@ async def test_connecting_syncs_and_shows_todays_events(calendar: CalendarApi) -
     await _until(synced)
     status = (await calendar.client.get("/v1/connectors", headers=headers)).json()[0]
     assert status["status"] == "connected" and status["synced_at"] is not None
-    assert len(calendar.google.watched) == 1  # a push channel, since a webhook URL is set
+    user_id = await find_identity(sessions, "workos", "user_calendar")
+    assert user_id is not None
+    # A push channel, since a webhook URL is set.
+    assert len(await _own_channels(calendar, sessions, user_id)) == 1
 
 
 async def test_a_push_notification_brings_in_a_new_event(
@@ -118,17 +301,20 @@ async def test_a_push_notification_brings_in_a_new_event(
     headers = await calendar.adult("user_pushed")
     await _settings(calendar, headers)
     await _connect(calendar, headers)
+    user_id = await find_identity(sessions, "workos", "user_pushed")
+    assert user_id is not None
 
     async def watched() -> bool:
-        return len(calendar.google.watched) >= 2
+        return bool(await _own_channels(calendar, sessions, user_id))
 
     await _until(watched)
+    # The person's first sync is done once its channel exists, so a new event is not in it.
+    channel = (await _own_channels(calendar, sessions, user_id))[0]
     today = datetime.now(UTC).astimezone(KTM)
     end = today.replace(hour=23, minute=59, second=0, microsecond=0)
     calendar.google.put(
         GoogleEvent("late", False, "Late call", "", end - timedelta(minutes=5), end)
     )
-    channel = calendar.google.watched[-1]
     forged = {
         "X-Goog-Channel-ID": channel,
         "X-Goog-Channel-Token": "forged",
@@ -154,6 +340,19 @@ async def test_a_push_notification_brings_in_a_new_event(
         return "Late call" in [e["title"] for e in today]
 
     await _until(arrived)
+
+
+async def _own_channels(api: CalendarApi, sessions: Sessions, user_id: UUID) -> list[str]:
+    # The fake is shared by the module's tests, whose syncs may still be running.
+    owned: list[str] = []
+    async with sessions() as db:
+        for channel in list(api.google.watched):
+            owner = (
+                await db.execute(text("SELECT * FROM calendar_channel_owner(:c)"), {"c": channel})
+            ).first()
+            if owner is not None and owner[0] == user_id:
+                owned.append(channel)
+    return owned
 
 
 async def _channel_token(api: CalendarApi, sessions: Sessions, channel: str) -> str:
@@ -217,3 +416,38 @@ async def test_without_a_google_client_the_calendar_is_off(api: Api) -> None:
     headers = await api.adult("user_no_google")
     response = await api.client.get("/v1/connectors/google/connect", headers=headers)
     assert response.status_code == 503
+
+
+async def test_another_api_instance_consumes_the_same_handoff_once(
+    calendar: CalendarApi, sessions: Sessions
+) -> None:
+    phone = await calendar.adult("user_handoff_other_process")
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    assert calendar.app is not None
+    other = create_app(
+        calendar.app.state.settings,
+        sessions=sessions,
+        keyring=calendar.keyring,
+        provider=calendar.workos,
+        google=calendar.google,
+        blobs=calendar.app.state.blobs,
+        run_workflows=False,
+    )
+    async with (
+        other.router.lifespan_context(other),
+        httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=other), base_url="http://test"
+        ) as client,
+    ):
+        start = await client.get(_path(issued.json()["url"]))
+        assert start.status_code == 302
+        assert (await calendar.client.get(_path(issued.json()["url"]))).status_code == 400
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        back = await client.get(
+            "/v1/connectors/google/callback",
+            params={"code": calendar.google.issue_code(), "state": state},
+        )
+        assert back.headers["location"].endswith("?calendar=connected")
+    assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
+        "status"
+    ] == "connected"

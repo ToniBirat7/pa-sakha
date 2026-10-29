@@ -443,11 +443,19 @@ async def purge_expired_captures() -> int:
     return await purge_debug(_get().sessions)
 
 
+@DBOS.step()
+async def purge_expired_calendar_handoffs() -> int:
+    async with _get().sessions.begin() as db:
+        return await db.scalar(text("SELECT purge_calendar_handoffs()")) or 0
+
+
 @DBOS.workflow()
 async def debug_purge(scheduled_at: datetime, context: object) -> None:
-    """Daily: consented debug captures are deleted when they expire (#70)."""
+    """Daily: delete expired debug captures and Calendar handoffs."""
     del scheduled_at, context
     await purge_expired_captures()
+    if await DBOS.patch_async("purge-calendar-handoffs"):
+        await purge_expired_calendar_handoffs()
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=10.0)

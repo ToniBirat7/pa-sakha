@@ -28,8 +28,6 @@ export type Platform = {
   browse: (url: string, redirect: string) => Promise<string | null>
   /** Opens a web page in the system browser without waiting for an app redirect. */
   openBrowser: (url: string) => Promise<void>
-  /** The first-party web origin that receives Google's callback and holds its session cookie. */
-  browserOrigin: string
   randomBytes: (count: number) => Uint8Array
   sha256: (text: string) => Promise<Uint8Array>
   timezone: () => string
@@ -503,12 +501,10 @@ export class Session {
     return need(result)
   }
 
-  /** The browser needs its own web session before Google's consent page can be opened. */
+  /** Hand the signed-in phone's account to the browser for Google consent. */
   async connectCalendar(): Promise<void> {
-    const next = '/v1/connectors/google/connect?next=/settings'
-    await this.platform.openBrowser(
-      `${this.platform.browserOrigin.replace(/\/$/, '')}/v1/auth/web/login?next=${encodeURIComponent(next)}`,
-    )
+    const { url } = need(await this.authed(() => this.api.POST('/v1/connectors/google/handoff')))
+    await this.platform.openBrowser(url)
   }
 
   async calendarStatus(): Promise<Schemas['ConnectorOut'] | null> {

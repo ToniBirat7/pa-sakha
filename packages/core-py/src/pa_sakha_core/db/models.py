@@ -832,6 +832,16 @@ class DebugRead(Base):
 # Connectors (#33, ADR 0012). A connection is the token vault for one provider: the refresh
 # token, sync token and push-channel token are sealed with the user's key. Calendar events
 # keep their times in the clear for today's queries; titles and places are sealed.
+class CalendarHandoff(Base):
+    __tablename__ = "calendar_handoffs"
+    __table_args__ = (Index("ix_calendar_handoffs_expires_at", "expires_at"),)
+
+    code_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 ConnectionStatus = Literal["active", "broken"]
 CONNECTION_STATUSES: tuple[str, ...] = get_args(ConnectionStatus)
 
