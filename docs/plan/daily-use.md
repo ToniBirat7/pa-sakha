@@ -1,0 +1,59 @@
+# The founder's two weeks of daily use (B8)
+
+The brain gate's longest item is two weeks of the founder using Sakha for their own day (B8, #120, A-23), so it starts first, by 2026-10-30 for the 2026-11-13 target ([work plan from Day 22](implementation-plan.md#work-plan-from-day-22-2026-10-29-four-lanes-in-order)).
+This page says what has to be in place once, how the stack is started and stopped on demand, and what the two weeks produce.
+It was checked against the code and the local settings on 2026-10-29 (setting names and counts only, never values).
+
+## Once, before the first day (the founder)
+
+1. A local root key for the founder's data.
+   `pa_sakha_core.keys.create_key_wrapper` refuses to start without `PA_SAKHA_LOCAL_ROOT_KEY` in `local`, and it is not set in `.env` today.
+   Generate it with `python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"` and put it in `.env` yourself (the assistants never write `.env`).
+   Keep a second copy off this laptop: every data key is wrapped by it, so losing it loses everything written in the two weeks, and changing it later means `pa_sakha_core.db.reseal rewrap`.
+2. A clean account.
+   The `pasakha` database holds 2 users from earlier development runs; their data keys are wrapped by whatever root key those runs had, so a new key leaves them unreadable.
+   The founder's account is created on first sign-in.
+   Whether to delete those two (through `db.erasures.erase`, never by hand) is the founder's call.
+3. How the phone reaches the API.
+   Sign-in is `auth_mode = "dev"`: `pa_sakha_api.auth.DevProvider` takes any token of the form `dev:<subject>`, so anyone who can reach the API can be the founder.
+   It must therefore never listen on a network others share (the default `--host 127.0.0.1` is right).
+   Two safe ways: a USB cable with `adb reverse` (apps/mobile/README.md step 4), which works only beside the laptop; or the API bound to the laptop's Tailscale address, reachable from the phone anywhere on the founder's own tailnet.
+   WorkOS sign-in (`auth_mode = "workos"`, ADR 0016) is the real fix and waits on Q-16.
+4. Optional: alerts.
+   With `PA_SAKHA_ALERT_PUSHOVER_TOKEN` and `PA_SAKHA_ALERT_PUSHOVER_USER` set, the hourly health check reaches the founder's phone (`pa_sakha_core.alerting`); neither is set today, so problems show only in the API's log and `python -m pa_sakha_core.ops health`.
+
+## Each day, on demand
+
+Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they use it and stops it after.
+
+| Step | Command (from the repo root) |
+|---|---|
+| Database | `docker compose -f infra/docker-compose.yml up -d` |
+| Schema at head | `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` |
+| API | `.venv/bin/python -m pa_sakha_api` (add `--host <tailscale address>` for the phone away from the laptop) |
+| Web | `pnpm --filter @pa-sakha/web dev`, then http://localhost:5173 |
+| Android | the debug build with `EXPO_PUBLIC_PA_SAKHA_API` pointing at the API (apps/mobile/README.md) |
+| Stop | Ctrl-C the API and web, then `docker compose -f infra/docker-compose.yml stop` |
+
+`main` is what the founder runs; a merge during the two weeks reaches the founder's stack at the next start, after `alembic upgrade head`.
+
+## Which models answer
+
+The settings load `models.free.toml` with `allow_training_endpoints` off, as the API requires (`settings.refuse_eval_routes`), so no free Gemini endpoint ever sees the founder's words (A-27).
+The founder's turns go to Groq, where Zero Data Retention is on in every organization behind the keys (A-27, [Groq rate limits](https://console.groq.com/docs/rate-limits), checked 2026-09-30); 2 app keys are set.
+Groq's limits are per organization: 1,000 requests and 200,000 tokens a day for each model (same source).
+Evals use their own Groq keys (`PA_SAKHA_EVAL_GROQ_API_KEYS`, 2 set), so a night's eval queue does not spend the founder's day.
+The one billed Gemini key (A-30) is still refused by Google (A-76), so it adds nothing.
+
+## What is not there yet
+
+- Google Calendar: no client id or secret is set, so the calendar card stays off.
+  When it is set, connect from the browser on the laptop, not with the phone's hand-off, until the hand-off is finished by the phone that started it (K13, `codex/handoff-finish`).
+- Reporting a reply from the chat: the server side is merged (A-87), the button waits on K5 (`codex/report-button`).
+
+## What the two weeks produce
+
+- Debug capture with consent (A-23): the founder turns it on in Settings under debug sharing ("Share for 7 days", so once more after the first week); every read of a capture is recorded and listed there.
+- `python -m pa_sakha_core.kpi` and `python -m pa_sakha_core.ops levels` read at the end of each week (metadata only, the reporting role).
+- A short note each day in the founder's own words: what Sakha got right, what it got wrong, what it should have asked.
+- At the end, a written verdict against B8's bar in the [Phase B table](implementation-plan.md), calibrating the simulated users (Aarav, Sunita, Maya).

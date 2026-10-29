@@ -57,6 +57,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 16. The Python gate after the `listening-unsure` merge failed one test, and the merge and the docs were pushed in the same command before its exit code was read, against the rule.
     The failure was the test's own: it looked for "500" and "900" anywhere in a serialized model request, which carries the clock's microseconds, and one run's time held "900".
     The test now pins its timestamps (795ecaf), and the gate passed after it (2,822 tests); nothing pushed was wrong, but a push now waits for the exit code in a command of its own.
+17. At 20:05 every Docker container on the laptop stopped at once, another project's included, and the candor trial ended on a refused connection to Postgres; the cause was not found.
+    The containers, the queue and the Codex relaunch scripts were started again at 20:15, and the trial ran again from its first case; its stopped run left an eighth `pasakha_evals_<pid>` database.
+18. The founder ruled that nothing for the project starts at boot or login: an audit found nothing that did (no unit, timer, cron line or autostart entry, and `pa-sakha-db-1` has restart policy `no`), and the rule is in CLAUDE.md (35c4734).
+19. The founder's daily use (B8) has its page, [daily use](daily-use.md): what is needed once, the start and stop commands, which models answer, and what is missing.
+    Checked against the settings by name and count: no local root key is set, so the API cannot start until the founder adds one; sign-in is the local dev provider, which takes any `dev:<subject>` token, so the API must stay on 127.0.0.1 or the founder's Tailscale address; no calendar client and no alert route are set.
+20. A relayed summary said a `listen` label would keep the 44 founder messages' facts out of memory; the code says otherwise, as `chat.read_for_memory` queues the message before the reply and does not ask whether the turn is a listening one, so the label decides only whether the reply may act or offer help.
 
 ## 2026-10-20 - Day 21: a year's memory reading lost to one refused key, and fixed
 

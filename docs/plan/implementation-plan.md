@@ -368,7 +368,7 @@ What shapes the order:
 
 | # | Run | Gate or reading | Depends on | State |
 |---|---|---|---|---|
-| Q1 | The candor trial of `try/romanised-lai-2` (Day 20's romanised "lai" fix, Codex's stated-date parser, a dated item held against a stored day; put on `main` at 2ce7123) | One trajectories trial; merge if nothing falls by case id and candor holds | Its gate (docs, python: 2,955 passed) | Running since 2026-10-29 18:50 |
+| Q1 | The candor trial of `try/romanised-lai-2` (Day 20's romanised "lai" fix, Codex's stated-date parser, a dated item held against a stored day; put on `main` at 2ce7123) | One trajectories trial; merge if nothing falls by case id and candor holds | Its gate (docs, python: 2,955 passed) | Running; started 18:50, cut at 20:05 when every Docker container on the laptop stopped and Postgres with them, started again from the first case at 20:15 |
 | Q2 | The 365-day memory reading on `main` (2ce7123) | Question by question, the reading T4 is read against | Q1 ends | Queued |
 | Q3 | The same reading on `try/topic-words-2` (the topic-word fix of T4 on 2ce7123) | Merge if no question is lost and the kaam, employer and drink questions are won | Q2 ends; its gate passed (2,808) | Queued |
 | Q4 | The three prompt lines of the T4 study, on a `try/` branch | The dumps suite, then the memory reading, then a trajectories trial (ADR 0027) | Q2 and Q3 read; the lines checked against the misses that remain | Waits |
@@ -391,7 +391,7 @@ In the hours a run takes, in this order:
 2. Read each queue result by case id as it lands, merge or hold, and write the reading into the progress log the same night.
 3. Draft Q4's three prompt lines once Q2 is read, against the misses that are still misses with episodes and topic words in.
 4. Write Codex's next tasks (lane 3) the moment a file they touch is merged, so Codex is never idle while the writer reads.
-5. Before the founder's daily use starts: the local stack the founder will run (API, web, the Android build), checked end to end once on the founder's own account, with `ops health` and `ops levels` read.
+5. Before the founder's daily use starts: the local stack the founder will run (API, web, the Android build), checked end to end once on the founder's own account, with `ops health` and `ops levels` read ([daily use](daily-use.md) lists what is missing today).
 6. Keep the docs: a dated progress entry and the Status table at the end of each session.
 
 ### Lane 3: Codex (no model, its own worktrees)
@@ -417,11 +417,12 @@ Still after the brain gate (A-79), not briefed: the rest of C5 (push, the instal
 
 In order of what each unblocks:
 
-1. Start daily use on the local stack (B8): the gate's longest item, two weeks from the day it starts.
+1. Start daily use on the local stack (B8): the gate's longest item, two weeks from the day it starts; what is needed once (a local root key, how the phone reaches the API) and how to start and stop it: [daily use](daily-use.md).
+   Then the 44 messages of `evals/fixtures/listening-unsure-v1.jsonl` labelled "ask the founder" (23 milestones, 9 a feeling beside a task, 6 quoted feelings, 6 health updates): the label decides only the reply, which reflects and changes nothing when it is `listen`, because the message is read into memory either way (`chat.read_for_memory`).
 2. A clinician for S11 (Q-10): the gate's crisis-quality bar cannot be met without one.
 3. The product domain and app identifiers (Q-16): Play closed testing (#43) and Google's verification (#19) wait on it.
 4. Counsel's words for the sign-up statement (U7, A-78) and Q-21 and Q-23.
-5. Housekeeping only the founder may approve: the seven `pasakha_evals_<pid>` databases left by stopped runs, and the 29 Codex worktrees under `pa-sakha-codex/` (most of them merged long ago), with the data drive 89 percent full.
+5. Housekeeping only the founder may approve: the eight `pasakha_evals_<pid>` databases left by stopped runs, and the 29 Codex worktrees under `pa-sakha-codex/` (most of them merged long ago), with the data drive 89 percent full.
 
 ### How the lanes meet
 
