@@ -37,6 +37,9 @@ export type Platform = {
   streams: (request: Request) => Promise<Response>
   /** Opens the system's file picker for the types Sakha reads; null if cancelled. */
   pickFile: () => Promise<DeviceFile | null>
+  saveDownload: (response: Response, name: string) => Promise<string>
+  shareFile: (uri: string, mime: string) => Promise<void>
+  removeDownload: (uri: string) => Promise<void>
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -95,7 +98,7 @@ export class Session {
   private outbox: Promise<unknown> = Promise.resolve()
 
   constructor(
-    baseUrl: string,
+    private readonly baseUrl: string,
     private readonly platform: Platform,
     fetchImpl?: typeof fetch,
     private readonly wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
@@ -270,6 +273,31 @@ export class Session {
   /** Files and saved pages the person kept, newest first. */
   async documents(): Promise<Schemas['DocumentOut'][]> {
     return need(await this.authed(() => this.api.GET('/v1/documents')))
+  }
+
+  /** Sends a private download through the system share sheet, then clears its cache copy. */
+  async shareDownload(path: string, name: string, mime: string): Promise<void> {
+    const url = `${this.baseUrl}${path}`
+    const { response } = await this.authed(async () => ({
+      response: await this.platform.streams(
+        new Request(url, {
+          headers: this.access ? { Authorization: `Bearer ${this.access}` } : {},
+        }),
+      ),
+    }))
+    if (!response.ok) {
+      let detail: unknown
+      try {
+        detail = ((await response.json()) as { detail?: unknown }).detail
+      } catch {}
+      throw new Error(typeof detail === 'string' ? detail : failure(response))
+    }
+    const uri = await this.platform.saveDownload(response, name)
+    try {
+      await this.platform.shareFile(uri, mime)
+    } finally {
+      await this.platform.removeDownload(uri)
+    }
   }
 
   async deleteDocument(id: string): Promise<void> {

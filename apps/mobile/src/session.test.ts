@@ -23,6 +23,7 @@ function fakeApi() {
     refreshes: 0,
     sortedAfter: 2,
     refusesFiles: false, // the API answers 415 to a type it does not read
+    refusesExport: false,
     refusesDocumentDelete: false,
     documents: [
       {
@@ -87,6 +88,13 @@ function fakeApi() {
       })
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
+    if (path === '/v1/export') {
+      if (!bearer) return json(401, {})
+      if (state.refusesExport) return json(422, { detail: 'Export is unavailable.' })
+      return new Response('exported', { status: 200 })
+    }
+    if (path === '/v1/documents/a1/file')
+      return bearer ? new Response('file bytes', { status: 200 }) : json(401, {})
     if (path === '/v1/audit') return bearer ? json(200, []) : json(401, {})
     if (path === '/v1/me' && request.method === 'DELETE')
       return bearer ? new Response(null, { status: 204 }) : json(401, {})
@@ -304,6 +312,9 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
     // Without one given, a device that cannot stream.
     streams: streams ?? (() => Promise.reject(new TypeError('Network request failed'))),
     pickFile: async () => ({ uri: 'file:///cache/plan.txt', name: 'plan.txt', type: 'text/plain' }),
+    saveDownload: jest.fn(async (_response, name) => `file:///cache/${name}`),
+    shareFile: jest.fn(async () => {}),
+    removeDownload: jest.fn(async () => {}),
   }
   return { platform, vault }
 }
@@ -593,6 +604,59 @@ describe('today', () => {
     api.state.expired = true
     await session.today()
     expect(api.state.refreshes).toBe(1)
+  })
+
+  it('downloads with the bearer token, refreshes once on 401, and clears the shared file', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+      api.fetchImpl,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    await session.signIn()
+    api.state.expired = true
+    await session.shareDownload('/v1/export', 'sakha-export.json', 'application/json')
+    expect(api.state.refreshes).toBe(1)
+    expect(api.calls.filter((call) => call.path === '/v1/export')).toMatchObject([
+      { auth: 'Bearer access-1' },
+      { auth: `Bearer ${api.state.access}` },
+    ])
+    expect(platform.saveDownload).toHaveBeenCalledWith(expect.any(Response), 'sakha-export.json')
+    expect(platform.shareFile).toHaveBeenCalledWith(
+      'file:///cache/sakha-export.json',
+      'application/json',
+    )
+    expect(platform.removeDownload).toHaveBeenCalledWith('file:///cache/sakha-export.json')
+  })
+
+  it('shows the API detail for a refused export without saving a file', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+      api.fetchImpl,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    await session.signIn()
+    api.state.refusesExport = true
+    await expect(
+      session.shareDownload('/v1/export', 'sakha-export.json', 'application/json'),
+    ).rejects.toThrow('Export is unavailable.')
+    expect(platform.saveDownload).not.toHaveBeenCalled()
+  })
+
+  it('removes the downloaded file when sharing is cancelled', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+      api.fetchImpl,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    await session.signIn()
+    jest.mocked(platform.shareFile).mockRejectedValueOnce(new Error('Sharing was cancelled.'))
+    await expect(
+      session.shareDownload('/v1/export', 'sakha-export.json', 'application/json'),
+    ).rejects.toThrow('Sharing was cancelled.')
+    expect(platform.removeDownload).toHaveBeenCalledWith('file:///cache/sakha-export.json')
   })
 
   it('snoozes to nine tomorrow and reports a refused action', async () => {

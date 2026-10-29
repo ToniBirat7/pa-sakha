@@ -38,6 +38,7 @@ export type TodaySession = Pick<
   | 'keepLink'
   | 'documents'
   | 'deleteDocument'
+  | 'shareDownload'
   | 'inbox'
   | 'later'
 >
@@ -73,6 +74,7 @@ export function Today({
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [downloading, setDownloading] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [kept, setKept] = useState(0) // captures on the phone, not yet sent
   const [error, setError] = useState('')
@@ -285,6 +287,23 @@ export function Today({
       setError(message(e))
     } finally {
       setDeleting(null)
+    }
+  }
+
+  const downloadDocument = async (doc: Schemas['DocumentOut']) => {
+    if (downloading) return
+    setDownloading(doc.id)
+    setError('')
+    try {
+      await session.shareDownload(
+        `/v1/documents/${encodeURIComponent(doc.id)}/file`,
+        doc.name,
+        doc.mime,
+      )
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setDownloading(null)
     }
   }
 
@@ -516,13 +535,22 @@ export function Today({
                   {documentMeta(doc)}
                 </Text>
               </View>
-              <Button
-                variant="quiet"
-                label="Delete"
-                accessibilityLabel={`Delete ${doc.name}`}
-                disabled={deleting !== null}
-                onPress={() => void deleteDocument(doc)}
-              />
+              <View style={{ gap: space.sm }}>
+                <Button
+                  variant="secondary"
+                  label={downloading === doc.id ? 'Downloading' : 'Download'}
+                  accessibilityLabel={`Download ${doc.name}`}
+                  disabled={downloading !== null}
+                  onPress={() => void downloadDocument(doc)}
+                />
+                <Button
+                  variant="quiet"
+                  label="Delete"
+                  accessibilityLabel={`Delete ${doc.name}`}
+                  disabled={deleting !== null}
+                  onPress={() => void deleteDocument(doc)}
+                />
+              </View>
             </View>
           ))}
         </Card>
