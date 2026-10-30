@@ -32,6 +32,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Codex runs K15 (the isolation test reads `with_check` and grants) and K20 (span keys that are not literals).
 12. Daily use has still not started: `PA_SAKHA_LOCAL_ROOT_KEY` and `PA_SAKHA_COOKIE_SECRET` are not in `.env` (read by name through `Settings`), and the phone waits on Tailscale's HTTPS certificates.
 13. Antigravity's A9 (forwarded words never a preference) was sent back: its word list (`assistant`, `send ... to`, `share ... with`, `forget the`, `aaj se`, `बिर्स`) and a header pattern that took any sentence starting "Forwarded" for a forwarded message dropped all eight ordinary dumps the writer tried, each kept on `main`; the revision keeps the structural spans, drops the word list, and gets a dumps trial on a `try/` branch before it merges ([verdict](../../.convo/claude.md#verdicts)).
+14. The system disk filled a second time at 17:55 while the gate ran beside another project's containers starting: Postgres panicked (`could not rename file ... No space left on device`) and stayed down until its container was restarted; pa-sakha's own databases are 18 MB at most, and 9 GB of reclaimable images belong to other projects, which are the founder's to clear.
+   The memory reading on `main` (Q2, 2ce7123) had finished first: 78.1 percent (25 of 32; temporal 3 of 8, recall 7 of 8, update 5 of 6, the rest whole), not a reading by its own rule because 5 questions got no model answer.
+   The reading of `try/topic-words-2` (Q3) died in the stop and runs again from 18:05; K15 and K20 merged, and the definer audit also holds every definer's `search_path` and that PUBLIC cannot call one.
 
 ## 2026-10-29 - Day 22: the stopped runs on one base, four Codex tasks at once, and a plan by lanes
 
