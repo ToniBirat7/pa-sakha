@@ -20,3 +20,22 @@ export const keptTurns = (count: number) =>
   count === 1 ? '1 conversation turn kept.' : `${count} conversation turns kept.`
 
 export const readLine = (read: Schemas['ReadOut']) => `Read by ${read.operator}: ${read.reason}`
+
+export const reportReasons = [
+  { value: 'offensive', label: 'Offensive' },
+  { value: 'wrong', label: 'Wrong' },
+  { value: 'unsafe', label: 'Unsafe' },
+  { value: 'other', label: 'Other' },
+] as const satisfies ReadonlyArray<{ value: Schemas['ReportIn']['reason']; label: string }>
+
+export const reportConsent =
+  'Sending lets the Sakha team read this one reply and your note, nothing else from your chats or memory. Every read is listed in Settings under debug sharing. If this reply was in a hard moment, it is never read.'
+
+export const reportReasonLabel = (reason: string) =>
+  reportReasons.find((item) => item.value === reason)?.label ?? reason
+
+export const reportLine = (report: Schemas['ReplyReportOut']) =>
+  `${reportReasonLabel(report.reason)} - ${trustWhen(report.at)}${report.crisis ? ' - never readable' : report.read ? ' - read by the team' : ''}`
+
+export const reportReadLine = (read: Schemas['ReportReadOut']) =>
+  `Report read by ${read.operator}: ${read.reason} - ${trustWhen(read.at)}`

@@ -179,6 +179,58 @@ html {
   margin-top: var(--ps-space-xs);
 }
 
+.chat-report-action {
+  display: inline-block;
+  margin-top: var(--ps-space-xs);
+  font: inherit;
+  color: inherit;
+}
+
+button.chat-report-action {
+  background: none;
+  border: 0;
+  padding: var(--ps-space-xs);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.report-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(0 0 0 / 50%);
+}
+
+.report-sheet {
+  box-sizing: border-box;
+  width: min(100%, 36rem);
+  max-height: 90vh;
+  overflow: auto;
+  padding: var(--ps-space-lg);
+  background: var(--ps-surface);
+  color: var(--ps-text);
+  border-radius: var(--ps-radius-lg) var(--ps-radius-lg) 0 0;
+}
+
+.report-choice {
+  display: block;
+  padding: var(--ps-space-xs) 0;
+}
+
+.report-sheet textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.report-buttons {
+  display: flex;
+  gap: var(--ps-space-sm);
+  justify-content: flex-end;
+}
+
 .chat-user {
   align-self: flex-end;
   background: var(--ps-accent);

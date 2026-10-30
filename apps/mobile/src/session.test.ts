@@ -95,6 +95,30 @@ function fakeApi() {
       })
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
+    if (path.match(/^\/v1\/chat\/[^/]+\/report$/)) {
+      if (!bearer) return json(401, {})
+      const messageId = path.split('/')[3]
+      if (messageId === 'missing') return json(404, { detail: 'reply not found' })
+      if (request.method === 'DELETE') {
+        if (!state.sharing.reports.some((report) => report.message_id === messageId))
+          return json(404, { detail: 'report not found' })
+        state.sharing.reports = state.sharing.reports.filter(
+          (report) => report.message_id !== messageId,
+        )
+        return new Response(null, { status: 204 })
+      }
+      if (state.sharing.reports.some((report) => report.message_id === messageId))
+        return json(409, { detail: 'already reported' })
+      state.sharing.reports.push({
+        id: 'report-1',
+        message_id: messageId ?? '',
+        reason: String(body?.reason),
+        at: '2026-10-20T09:00:00Z',
+        crisis: false,
+        read: false,
+      })
+      return json(201, { id: 'report-1' })
+    }
     if (path === '/v1/export') {
       if (!bearer) return json(401, {})
       if (state.refusesExport) return json(422, { detail: 'Export is unavailable.' })
@@ -455,6 +479,34 @@ describe('a signed-in session', () => {
     api.state.refusesDebug = true
     await expect(session.shareForDebugging()).rejects.toThrow('Sakha refused that (422).')
     await expect(session.stopDebugSharing()).rejects.toThrow('Sakha refused that (422).')
+  })
+
+  it('reports and withdraws one reply with authenticated calls', async () => {
+    const { api, session } = await signedIn()
+    expect(await session.reportReply('reply-1', { reason: 'wrong', note: 'Wrong date' })).toBe(
+      'report-1',
+    )
+    expect(await session.reportReply('reply-1', { reason: 'wrong' })).toBeNull()
+    expect(api.calls.slice(-2)).toMatchObject([
+      {
+        method: 'POST',
+        path: '/v1/chat/reply-1/report',
+        body: { reason: 'wrong', note: 'Wrong date' },
+        auth: 'Bearer access-1',
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/reply-1/report',
+        body: { reason: 'wrong' },
+        auth: 'Bearer access-1',
+      },
+    ])
+    await session.withdrawReplyReport('reply-1')
+    expect((await session.debugSharing()).reports).toEqual([])
+    await expect(session.reportReply('missing', { reason: 'unsafe' })).rejects.toThrow(
+      'Reply not found.',
+    )
+    await expect(session.withdrawReplyReport('reply-1')).rejects.toThrow('Report not found.')
   })
 
   it('confirms 18+ and captures with the device time zone', async () => {

@@ -328,6 +328,26 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/chat', { params })))
   }
 
+  /** A 409 means this reply already has a report. */
+  async reportReply(messageId: string, body: Schemas['ReportIn']): Promise<string | null> {
+    const params = { path: { message_id: messageId } }
+    const result = await this.authed(() =>
+      this.api.POST('/v1/chat/{message_id}/report', { params, body }),
+    )
+    if (result.response.status === 409) return null
+    if (result.response.status === 404) throw new Error('Reply not found.')
+    return need(result).id
+  }
+
+  async withdrawReplyReport(messageId: string): Promise<void> {
+    const params = { path: { message_id: messageId } }
+    const result = await this.authed(() =>
+      this.api.DELETE('/v1/chat/{message_id}/report', { params }),
+    )
+    if (result.response.status === 404) throw new Error('Report not found.')
+    if (!result.response.ok) throw new Error(failure(result.response))
+  }
+
   /** One chat turn, streamed: `show` gets the reply as far as it has been written, and the
    * turn returned replaces it. A reply held while every model is busy comes later as a
    * `chat:late` message in the conversation, and so does the answer to a turn that broke

@@ -4,6 +4,8 @@ import {
   decisionText,
   keepLooking,
   NOT_COMING,
+  reportConsent,
+  reportReasons,
   STILL_COMING,
   sentAt,
   watchTurn,
@@ -18,6 +20,7 @@ type Card = Schemas['ActionCard']
 type Citation = Schemas['CitationOut']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
+type ReportReason = Schemas['ReportIn']['reason']
 
 const showing = () => document.visibilityState !== 'hidden'
 
@@ -50,6 +53,13 @@ export function Chat() {
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
+  const [reported, setReported] = useState<string[]>([])
+  const [reporting, setReporting] = useState<string | null>(null)
+  const [reason, setReason] = useState<ReportReason | ''>('')
+  const [note, setNote] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
+  const [reportError, setReportError] = useState('')
+  const [reportStatus, setReportStatus] = useState('')
   // The card being decided, and how the last decision ended: a card that only disappears
   // looks the same whether its action ran or failed (report 29, C6).
   const [deciding, setDeciding] = useState('')
@@ -57,6 +67,7 @@ export function Chat() {
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Citation[]>([])
   const end = useRef<HTMLDivElement>(null)
+  const firstReportReason = useRef<HTMLInputElement>(null)
   const heard = useRef<string | null>(null) // the last message when the page opened
   const unsent = useRef<{ said: string; id: string } | null>(null)
 
@@ -84,6 +95,23 @@ export function Chat() {
   useEffect(() => {
     if (inFront) void load()
   }, [inFront, load])
+
+  useEffect(() => {
+    let current = true
+    void must(api.GET('/v1/me/debug')).then(
+      (sharing) => {
+        if (current) setReported(sharing.reports.map((report) => report.message_id))
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (reporting) firstReportReason.current?.focus()
+  }, [reporting])
 
   // A message held while every model was busy, or left without a reply by a crash or a deploy,
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
@@ -205,6 +233,63 @@ export function Chat() {
     }
   }
 
+  const openReport = (id: string) => {
+    setReporting(id)
+    setReason('')
+    setNote('')
+    setReportError('')
+    setReportStatus('')
+  }
+
+  const submitReport = async () => {
+    if (!reporting || !reason || reportBusy) return
+    setReportBusy(true)
+    setReportError('')
+    try {
+      await must(
+        api.POST('/v1/chat/{message_id}/report', {
+          params: { path: { message_id: reporting } },
+          body: { reason, ...(note.trim() ? { note: note.trim() } : {}) },
+        }),
+      )
+      setReported((held) => [...new Set([...held, reporting])])
+      setReporting(null)
+      setReportStatus('Reported.')
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setReported((held) => [...new Set([...held, reporting])])
+        setReporting(null)
+        setReportStatus('This reply was already reported.')
+      } else {
+        setReportError(
+          e instanceof ApiError && e.status === 404
+            ? 'Reply not found.'
+            : 'Could not send report. Try again.',
+        )
+      }
+    } finally {
+      setReportBusy(false)
+    }
+  }
+
+  const withdrawReport = async (id: string) => {
+    setReportError('')
+    setReportStatus('')
+    try {
+      await must(
+        api.DELETE('/v1/chat/{message_id}/report', { params: { path: { message_id: id } } }),
+      )
+      setReported((held) => held.filter((item) => item !== id))
+      setReportStatus('Report withdrawn.')
+    } catch (e) {
+      setReportError(
+        e instanceof ApiError && e.status === 404
+          ? 'Report not found.'
+          : 'Could not withdraw report. Try again.',
+      )
+    }
+  }
+
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (sends(event)) {
       event.preventDefault()
@@ -270,6 +355,25 @@ export function Chat() {
                 {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
               </p>
             ) : null}
+            {m.role !== 'user' ? (
+              reported.includes(m.id) ? (
+                <span className="chat-report-action">
+                  Reported{' '}
+                  <Button variant="secondary" onClick={() => void withdrawReport(m.id)}>
+                    Withdraw
+                  </Button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="chat-report-action"
+                  onClick={() => openReport(m.id)}
+                  aria-label={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                >
+                  Report
+                </button>
+              )
+            ) : null}
           </li>
         ))}
         {/* Reading the conversation while the turn runs already brings the message back. */}
@@ -286,6 +390,79 @@ export function Chat() {
           </li>
         ) : null}
       </ol>
+      {reportStatus ? <p role="status">{reportStatus}</p> : null}
+      {!reporting && reportError ? (
+        <p role="alert" className="app-error">
+          {reportError}
+        </p>
+      ) : null}
+      {reporting ? (
+        <div className="report-backdrop">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-title"
+            className="report-sheet"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !reportBusy) setReporting(null)
+              if (event.key !== 'Tab') return
+              const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
+                'input, textarea, button:not(:disabled)',
+              )
+              const first = focusable[0]
+              const last = focusable[focusable.length - 1]
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault()
+                last?.focus()
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault()
+                first?.focus()
+              }
+            }}
+          >
+            <h2 id="report-title">Report this reply</h2>
+            <fieldset>
+              <legend>Why are you reporting it?</legend>
+              {reportReasons.map((item) => (
+                <label key={item.value} className="report-choice">
+                  <input
+                    type="radio"
+                    name="report-reason"
+                    value={item.value}
+                    checked={reason === item.value}
+                    onChange={() => setReason(item.value)}
+                    ref={item.value === 'offensive' ? firstReportReason : undefined}
+                  />
+                  {item.label}
+                </label>
+              ))}
+            </fieldset>
+            <label htmlFor="report-note">Note (optional)</label>
+            <textarea
+              id="report-note"
+              maxLength={500}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              aria-describedby="report-limit"
+            />
+            <p id="report-limit">{note.length}/500 characters</p>
+            <p>{reportConsent}</p>
+            {reportError ? (
+              <p role="alert" className="app-error">
+                {reportError}
+              </p>
+            ) : null}
+            <div className="report-buttons">
+              <Button variant="secondary" onClick={() => setReporting(null)} disabled={reportBusy}>
+                Cancel
+              </Button>
+              <Button onClick={() => void submitReport()} disabled={!reason || reportBusy}>
+                Send report
+              </Button>
+            </div>
+          </section>
+        </div>
+      ) : null}
       {waiting && last?.role === 'user' ? (
         <p className="ps-muted ps-small">{gaveUp ? NOT_COMING : STILL_COMING}</p>
       ) : null}

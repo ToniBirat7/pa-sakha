@@ -1,6 +1,8 @@
 import {
   keptTurns,
   readLine,
+  reportLine,
+  reportReadLine,
   rotationLine,
   type Schemas,
   securityEmpty,
@@ -28,6 +30,7 @@ export type SettingsSession = Pick<
   | 'debugSharing'
   | 'shareForDebugging'
   | 'stopDebugSharing'
+  | 'withdrawReplyReport'
 >
 
 type Prefs = Schemas['SettingsIn']
@@ -256,6 +259,20 @@ function DebugSharingCard({ session }: { session: SettingsSession }) {
     }
   }
 
+  const withdraw = async (messageId: string) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await session.withdrawReplyReport(messageId)
+      setSharing(await session.debugSharing())
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card title="Debug sharing">
       <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '600' }}>
@@ -293,6 +310,42 @@ function DebugSharingCard({ session }: { session: SettingsSession }) {
               onPress={() => setVisible((count) => count + LIST_PAGE)}
             />
           ) : null}
+        </View>
+      ) : null}
+      {sharing?.reports.length ? (
+        <View style={{ gap: space.sm }}>
+          <Text accessibilityRole="header" style={{ color: color.text, fontSize: font.size.lg }}>
+            Your reports
+          </Text>
+          {sharing.reports.map((report) => (
+            <View key={report.id} style={{ gap: space.xs }}>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>
+                {reportLine(report)}
+              </Text>
+              <Button
+                label="Withdraw"
+                accessibilityLabel={`Withdraw ${reportLine(report)}`}
+                variant="secondary"
+                disabled={busy}
+                onPress={() => void withdraw(report.message_id)}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {sharing?.report_reads.length ? (
+        <View style={{ gap: space.sm }}>
+          <Text accessibilityRole="header" style={{ color: color.text, fontSize: font.size.lg }}>
+            Report reads
+          </Text>
+          {sharing.report_reads.map((read) => (
+            <Text
+              key={`${read.report_id}-${read.at}`}
+              style={{ color: color.text, fontSize: font.size.md }}
+            >
+              {reportReadLine(read)}
+            </Text>
+          ))}
         </View>
       ) : null}
       {error ? (
