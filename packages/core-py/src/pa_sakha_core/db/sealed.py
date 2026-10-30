@@ -37,6 +37,7 @@ SEALED = (
     Sealed("memory_index_segments"),
     Sealed("messages"),
     Sealed("pages"),
+    Sealed("pending_calendar_connections"),
     Sealed("questions"),
     Sealed("reply_reports"),
     Sealed("rituals"),
