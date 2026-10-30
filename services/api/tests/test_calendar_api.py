@@ -93,6 +93,22 @@ async def _connect(api: CalendarApi, headers: dict[str, str]) -> httpx2.Response
     )
 
 
+async def _handoff_consent(api: CalendarApi, phone: dict[str, str]) -> str:
+    issued = await api.client.post("/v1/connectors/google/handoff", headers=phone)
+    assert issued.status_code == 200
+    start = await api.client.get(_path(issued.json()["url"]))
+    assert start.status_code == 302
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    back = await api.client.get(
+        "/v1/connectors/google/callback",
+        params={"code": api.google.issue_code(), "state": state},
+    )
+    assert back.status_code == 302
+    assert urlsplit(back.headers["location"]).path == "/oauth/callback"
+    assert parse_qs(urlsplit(back.headers["location"]).query)["calendar"] == ["pending"]
+    return parse_qs(urlsplit(back.headers["location"]).query)["calendar_finish"][0]
+
+
 async def _settings(api: CalendarApi, headers: dict[str, str]) -> None:
     body = {"timezone": "Asia/Kathmandu"}
     assert (await api.client.put("/v1/me/settings", headers=headers, json=body)).status_code == 200
@@ -124,7 +140,28 @@ async def test_phone_handoff_connects_its_owner_without_a_browser_session(
         "/v1/connectors/google/callback",
         params={"code": calendar.google.issue_code(), "state": state},
     )
-    assert back.headers["location"].endswith("?calendar=connected")
+    assert parse_qs(urlsplit(back.headers["location"]).query)["calendar"] == ["pending"]
+    assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
+        "status"
+    ] == "not_connected"
+    finish_code = parse_qs(urlsplit(back.headers["location"]).query)["calendar_finish"][0]
+    async with owner_engine.connect() as db:
+        pending = (
+            await db.execute(
+                text(
+                    "SELECT code_hash, content FROM pending_calendar_connections "
+                    "WHERE code_hash = :hash"
+                ),
+                {"hash": hashlib.sha256(finish_code.encode()).hexdigest()},
+            )
+        ).one()
+    assert pending.code_hash != finish_code
+    assert b"refresh-" not in pending.content
+    assert (
+        await calendar.client.post(
+            "/v1/connectors/google/handoff/finish", headers=phone, json={"code": finish_code}
+        )
+    ).status_code == 204
     assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
     ] == "connected"
@@ -175,6 +212,7 @@ async def _web_sign_in(api: CalendarApi, subject: str) -> None:
 
 async def test_handoff_uses_phone_owner_even_with_another_browser_account(
     calendar: CalendarApi,
+    owner_engine: AsyncEngine,
 ) -> None:
     phone = await calendar.adult("user_handoff_owner")
     browser = await calendar.adult("user_handoff_browser")
@@ -184,19 +222,31 @@ async def test_handoff_uses_phone_owner_even_with_another_browser_account(
             "/v1/connectors/google/handoff", headers={"X-Pa-Sakha-Csrf": "1"}
         )
     ).status_code == 401
-    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
-    start = await calendar.client.get(_path(issued.json()["url"]))
-    assert start.status_code == 302
-    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
-    back = await calendar.client.get(
-        "/v1/connectors/google/callback",
-        params={"code": calendar.google.issue_code(), "state": state},
-    )
-    assert back.headers["location"].endswith("?calendar=connected")
+    finish_code = await _handoff_consent(calendar, phone)
     assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
-    ] == "connected"
+    ] == "not_connected"
     assert (await calendar.client.get("/v1/connectors", headers=browser)).json()[0][
+        "status"
+    ] == "not_connected"
+    refused = await calendar.client.post(
+        "/v1/connectors/google/handoff/finish", headers=browser, json={"code": finish_code}
+    )
+    assert refused.status_code == 400
+    async with owner_engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM pending_calendar_connections WHERE code_hash = :digest"),
+                {"digest": hashlib.sha256(finish_code.encode()).hexdigest()},
+            )
+            == 0
+        )
+    reused = await calendar.client.post(
+        "/v1/connectors/google/handoff/finish", headers=phone, json={"code": finish_code}
+    )
+    assert reused.status_code == refused.status_code
+    assert reused.json() == refused.json()
+    assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
     ] == "not_connected"
 
@@ -210,6 +260,94 @@ async def test_handoff_uses_phone_owner_even_with_another_browser_account(
     assert (await calendar.client.get("/v1/connectors", headers=browser)).json()[0][
         "status"
     ] == "connected"
+
+
+async def test_finish_without_consent_twice_or_after_expiry(
+    calendar: CalendarApi, owner_engine: AsyncEngine
+) -> None:
+    phone = await calendar.adult("user_handoff_finish_cases")
+    missing = await calendar.client.post(
+        "/v1/connectors/google/handoff/finish", headers=phone, json={"code": "x" * 43}
+    )
+    assert missing.status_code == 400
+    issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
+    handoff_code = parse_qs(urlsplit(issued.json()["url"]).query)["handoff"][0]
+    without_consent = await calendar.client.post(
+        "/v1/connectors/google/handoff/finish", headers=phone, json={"code": handoff_code}
+    )
+    assert without_consent.json() == missing.json()
+    first_code = await _handoff_consent(calendar, phone)
+    finish = "/v1/connectors/google/handoff/finish"
+    used = await calendar.client.post(finish, headers=phone, json={"code": first_code})
+    assert used.status_code == 204
+    twice = await calendar.client.post(finish, headers=phone, json={"code": first_code})
+    assert twice.status_code == missing.status_code
+    assert twice.json() == missing.json()
+
+    second_code = await _handoff_consent(calendar, phone)
+    digest = hashlib.sha256(second_code.encode()).hexdigest()
+    async with owner_engine.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE pending_calendar_connections SET expires_at = now() - interval '1 second' "
+                "WHERE code_hash = :digest"
+            ),
+            {"digest": digest},
+        )
+    expired = await calendar.client.post(finish, headers=phone, json={"code": second_code})
+    assert expired.status_code == missing.status_code
+    assert expired.json() == missing.json()
+    async with owner_engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM pending_calendar_connections WHERE code_hash = :digest"),
+                {"digest": digest},
+            )
+            == 0
+        )
+
+    purge_code = await _handoff_consent(calendar, phone)
+    purge_hash = hashlib.sha256(purge_code.encode()).hexdigest()
+    async with owner_engine.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE pending_calendar_connections SET expires_at = now() - interval '1 second' "
+                "WHERE code_hash = :digest"
+            ),
+            {"digest": purge_hash},
+        )
+        assert await db.scalar(text("SELECT purge_pending_calendar_connections()")) == 1
+
+
+async def test_account_deletion_removes_pending_connection(
+    calendar: CalendarApi, sessions: Sessions, owner_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    phone = await calendar.adult("user_handoff_pending_deleted")
+    finish_code = await _handoff_consent(calendar, phone)
+    user_id = await find_identity(sessions, "workos", "user_handoff_pending_deleted")
+    assert user_id is not None
+    async with owner_engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM pending_calendar_connections WHERE user_id = :user_id"),
+                {"user_id": user_id},
+            )
+            == 1
+        )
+    await erasures.erase(sessions, calendar.keyring, LocalBlobStore(tmp_path), user_id)
+    async with owner_engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM pending_calendar_connections WHERE user_id = :user_id"),
+                {"user_id": user_id},
+            )
+            == 0
+        )
+    assert (
+        await calendar.client.post(
+            "/v1/connectors/google/handoff/finish", headers=phone, json={"code": finish_code}
+        )
+    ).status_code == 401
 
 
 async def test_a_web_flow_refuses_a_switched_browser_account(calendar: CalendarApi) -> None:
@@ -447,7 +585,16 @@ async def test_another_api_instance_consumes_the_same_handoff_once(
             "/v1/connectors/google/callback",
             params={"code": calendar.google.issue_code(), "state": state},
         )
-        assert back.headers["location"].endswith("?calendar=connected")
+        finish_code = parse_qs(urlsplit(back.headers["location"]).query)["calendar_finish"][0]
+        assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
+            "status"
+        ] == "not_connected"
+        finish = "/v1/connectors/google/handoff/finish"
+        assert (
+            await calendar.client.post(finish, headers=phone, json={"code": finish_code})
+        ).status_code == 204
+        reused = await client.post(finish, headers=phone, json={"code": finish_code})
+        assert reused.status_code == 400
     assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
     ] == "connected"

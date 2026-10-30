@@ -26,8 +26,6 @@ export type Platform = {
   }
   /** Opens the sign-in page and resolves with the URL it came back on, or null if cancelled. */
   browse: (url: string, redirect: string) => Promise<string | null>
-  /** Opens a web page in the system browser without waiting for an app redirect. */
-  openBrowser: (url: string) => Promise<void>
   randomBytes: (count: number) => Uint8Array
   sha256: (text: string) => Promise<Uint8Array>
   timezone: () => string
@@ -67,16 +65,20 @@ export function base64url(bytes: Uint8Array): string {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
-/** The code on the redirect, only when it carries our state. */
-export function codeFrom(url: string, expectedState: string): string {
+function queryFrom(url: string): Map<string, string> {
   // By hand: React Native's URL has no working searchParams.
-  const query = new Map(
+  return new Map(
     (url.split('?')[1] ?? '')
       .split('#')[0]
       ?.split('&')
       .map((pair) => pair.split('=').map((part) => decodeURIComponent(part.replaceAll('+', ' '))))
       .map(([key = '', value = '']) => [key, value] as const),
   )
+}
+
+/** The code on the redirect, only when it carries our state. */
+export function codeFrom(url: string, expectedState: string): string {
+  const query = queryFrom(url)
   if (query.get('state') !== expectedState)
     throw new SignInError('Sign-in did not come from Sakha.')
   const code = query.get('code')
@@ -501,10 +503,24 @@ export class Session {
     return need(result)
   }
 
-  /** Hand the signed-in phone's account to the browser for Google consent. */
+  /** Give Google consent in the browser, then finish on this signed-in phone. */
   async connectCalendar(): Promise<void> {
     const { url } = need(await this.authed(() => this.api.POST('/v1/connectors/google/handoff')))
-    await this.platform.openBrowser(url)
+    const back = await this.platform.browse(url, REDIRECT_URI)
+    if (!back) return
+    const query = queryFrom(back)
+    if (query.get('calendar') === 'declined')
+      throw new Error('Google Calendar access was declined. Nothing was connected.')
+    const code = query.get('calendar_finish')
+    if (query.get('calendar') !== 'pending' || !code)
+      throw new Error('Google Calendar could not be connected. Start again.')
+    const result = await this.authed(() =>
+      this.api.POST('/v1/connectors/google/handoff/finish', { body: { code } }),
+    )
+    if (!result.response.ok)
+      throw new Error(
+        'This calendar request could not be finished for this account. It may belong to another account or have expired. Start again from this phone.',
+      )
   }
 
   async calendarStatus(): Promise<Schemas['ConnectorOut'] | null> {

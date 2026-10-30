@@ -1540,6 +1540,19 @@ describe('Settings', () => {
     expect(screen.getByText('Google Calendar connected')).toBeOnTheScreen()
   })
 
+  it('shows why a calendar finish was refused on this account', async () => {
+    const reason =
+      'This calendar request could not be finished for this account. It may belong to another account or have expired. Start again from this phone.'
+    const session = fakeSession(signedIn, {
+      connectCalendar: jest.fn(() => Promise.reject(new Error(reason))),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Connect Google Calendar' }))
+    expect(await screen.findByText(reason)).toBeOnTheScreen()
+    expect(screen.getByText('Google Calendar not connected')).toBeOnTheScreen()
+  })
+
   it('opens the fourth tab with saved values, then sends a changed time and day', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)

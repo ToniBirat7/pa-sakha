@@ -48,6 +48,7 @@ function fakeApi() {
       synced_at: null,
     } as Schemas['ConnectorOut'],
     refusesCalendar: false,
+    refusesCalendarFinish: false,
     security: {
       rotations: [{ at: '2026-10-19T09:00:00Z', finished: true }],
     } as Schemas['SecurityOut'],
@@ -147,6 +148,13 @@ function fakeApi() {
     }
     if (path === '/v1/connectors/google/handoff' && request.method === 'POST') {
       return bearer ? json(200, { url: 'http://web.test/calendar-handoff' }) : json(401, {})
+    }
+    if (path === '/v1/connectors/google/handoff/finish' && request.method === 'POST') {
+      if (!bearer) return json(401, {})
+      if (state.refusesCalendarFinish) return json(400, { detail: 'refused' })
+      if (body?.code !== 'finish-code') return json(400, { detail: 'refused' })
+      state.calendar = { ...state.calendar, status: 'connected', synced_at: null }
+      return new Response(null, { status: 204 })
     }
     if (path === '/v1/connectors/google' && request.method === 'DELETE') {
       if (!bearer) return json(401, {})
@@ -307,7 +315,6 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
       },
     },
     browse: browse ?? (async () => null),
-    openBrowser: async () => {},
     randomBytes: (count) => new Uint8Array(count).map((_, i) => i),
     sha256: async (text) => new Uint8Array(createHash('sha256').update(text).digest()),
     timezone: () => 'Asia/Kathmandu',
@@ -378,7 +385,7 @@ describe('a signed-in session', () => {
     return { api, platform, vault, session }
   }
 
-  it('reads calendar status and opens the phone session handoff', async () => {
+  it('finishes calendar consent on the signed-in phone', async () => {
     const { api, platform, session } = await signedIn()
     api.state.calendar = {
       provider: 'google_calendar',
@@ -387,14 +394,29 @@ describe('a signed-in session', () => {
     }
     expect(await session.calendarStatus()).toEqual(api.state.calendar)
     expect(api.calls.at(-1)).toMatchObject({ path: '/v1/connectors', auth: 'Bearer access-1' })
-    platform.openBrowser = jest.fn(async () => {})
+    platform.browse = jest.fn(
+      async () => 'app.pasakha:/oauth/callback?calendar=pending&calendar_finish=finish-code',
+    )
     await session.connectCalendar()
-    expect(api.calls.at(-1)).toMatchObject({
+    expect(api.calls.at(-2)).toMatchObject({
       method: 'POST',
       path: '/v1/connectors/google/handoff',
       auth: 'Bearer access-1',
     })
-    expect(platform.openBrowser).toHaveBeenCalledWith('http://web.test/calendar-handoff')
+    expect(platform.browse).toHaveBeenCalledWith('http://web.test/calendar-handoff', REDIRECT_URI)
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/v1/connectors/google/handoff/finish',
+      auth: 'Bearer access-1',
+    })
+  })
+
+  it('explains when the calendar handoff belongs to another account', async () => {
+    const { api, platform, session } = await signedIn()
+    platform.browse = async () =>
+      'app.pasakha:/oauth/callback?calendar=pending&calendar_finish=someone-elses-code'
+    api.state.refusesCalendarFinish = true
+    await expect(session.connectCalendar()).rejects.toThrow('another account or have expired')
   })
 
   it('disconnects the calendar and reports a refusal', async () => {

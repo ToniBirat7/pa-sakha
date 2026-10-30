@@ -21,9 +21,6 @@ export const devicePlatform: Platform = {
     const result = await WebBrowser.openAuthSessionAsync(url, redirect)
     return result.type === 'success' ? result.url : null
   },
-  openBrowser: async (url) => {
-    await WebBrowser.openBrowserAsync(url)
-  },
   randomBytes: (count) => Crypto.getRandomBytes(count),
   sha256: async (text) =>
     new Uint8Array(

@@ -842,6 +842,17 @@ class CalendarHandoff(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class PendingCalendarConnection(Base):
+    __tablename__ = "pending_calendar_connections"
+    __table_args__ = (Index("ix_pending_calendar_connections_expires_at", "expires_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(Text, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 ConnectionStatus = Literal["active", "broken"]
 CONNECTION_STATUSES: tuple[str, ...] = get_args(ConnectionStatus)
 

@@ -1,9 +1,9 @@
 """Connecting Google Calendar (#33): consent in the browser, a sealed token vault, today's events.
 
 `connect` puts `state` and the return path in a short-lived sealed cookie and sends the
-browser to Google; the callback checks `state`, exchanges the code, stores the refresh token
-sealed with the user's key and queues the first sync. Disconnecting revokes at Google and
-deletes the connection and every cached event.
+browser to Google; the callback checks `state` and exchanges the code. A web callback stores
+the connection; a phone hand-off holds the token sealed until that phone finishes with bearer
+auth. Disconnecting revokes at Google and deletes the connection and every cached event.
 """
 
 import hashlib
@@ -12,7 +12,7 @@ import secrets
 from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import urlencode
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid7
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -33,12 +33,13 @@ from pa_sakha_api.deps import (
     current_principal,
 )
 from pa_sakha_api.web_session import FLOW_SECONDS, safe_next
+from pa_sakha_core.connectors.calendar import Vault, disconnect, events_on
 from pa_sakha_core.connectors.calendar import connect as store_connection
-from pa_sakha_core.connectors.calendar import disconnect, events_on
 from pa_sakha_core.connectors.calendar import status as connection_status
 from pa_sakha_core.connectors.google import GoogleError
-from pa_sakha_core.db.models import CalendarHandoff, User, UserSettings
+from pa_sakha_core.db.models import CalendarHandoff, PendingCalendarConnection, User, UserSettings
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory.store import Sealer
 
 router = APIRouter(tags=["connectors"])
 FLOW_COOKIE = "pa_sakha_google"
@@ -61,6 +62,10 @@ class CalendarEventOut(BaseModel):
 
 class HandoffOut(BaseModel):
     url: str
+
+
+class FinishIn(BaseModel):
+    code: str
 
 
 def _carry_session_cookie(response: Response, redirect: RedirectResponse) -> None:
@@ -192,8 +197,14 @@ async def callback(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "connecting account changed")
     elif flow.get("source") != "handoff":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "connecting expired; start again")
-    back = settings.web_origin + safe_next(str(flow["next"]))
+    handoff_flow = flow["source"] == "handoff"
+    back = (
+        settings.mobile_redirect_uri
+        if handoff_flow
+        else settings.web_origin + safe_next(str(flow["next"]))
+    )
     outcome = "connected"
+    finish_code = ""
     if error or not code:
         outcome = "declined"  # the user said no on Google's page
     else:
@@ -210,12 +221,75 @@ async def callback(
                     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown account")
                 if user.adult_confirmed_at is None or user.restricted_at is not None:
                     raise HTTPException(status.HTTP_403_FORBIDDEN, "adult_confirmation_required")
-                await store_connection(db, keyring, user_id, tokens.refresh_token)
-            await workflows.enqueue_calendar_sync(user_id, f"connect-{uuid4()}")
-    redirect = RedirectResponse(f"{back}?calendar={outcome}", status_code=status.HTTP_302_FOUND)
+                if handoff_flow:
+                    finish_code = secrets.token_urlsafe(32)
+                    pending_id = uuid7()
+                    sealed = await Sealer(db, keyring, user_id).seal(
+                        "pending_calendar_connections",
+                        pending_id,
+                        Vault(refresh_token=tokens.refresh_token),
+                    )
+                    db.add(
+                        PendingCalendarConnection(
+                            id=pending_id,
+                            user_id=user_id,
+                            code_hash=hashlib.sha256(finish_code.encode()).hexdigest(),
+                            expires_at=func.now() + text("interval '10 minutes'"),
+                            content=sealed,
+                        )
+                    )
+                else:
+                    await store_connection(db, keyring, user_id, tokens.refresh_token)
+            if not handoff_flow:
+                await workflows.enqueue_calendar_sync(user_id, f"connect-{uuid4()}")
+    query = {"calendar": "pending" if finish_code else outcome}
+    if finish_code:
+        query["calendar_finish"] = finish_code
+    redirect = RedirectResponse(f"{back}?{urlencode(query)}", status_code=status.HTTP_302_FOUND)
+    redirect.headers["Cache-Control"] = "no-store"
+    redirect.headers["Referrer-Policy"] = "no-referrer"
     cookies.clear(redirect, FLOW_COOKIE, path=FLOW_PATH)
     _carry_session_cookie(response, redirect)
     return redirect
+
+
+@router.post("/v1/connectors/google/handoff/finish", status_code=status.HTTP_204_NO_CONTENT)
+async def finish_handoff(
+    request: Request,
+    body: FinishIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> None:
+    if not request.headers.get("authorization", "").lower().startswith("bearer "):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "bearer token required")
+    found = None
+    if len(body.code) == 43:
+        digest = hashlib.sha256(body.code.encode()).hexdigest()
+        async with user_session(sessions, principal.user_id) as db:
+            found = (
+                await db.execute(
+                    text("SELECT id, content FROM consume_pending_calendar_connection(:digest)"),
+                    {"digest": digest},
+                )
+            ).first()
+            if found is not None:
+                user = await db.get(User, principal.user_id, with_for_update=True)
+                if (
+                    user is None
+                    or user.adult_confirmed_at is None
+                    or user.restricted_at is not None
+                ):
+                    found = None
+                else:
+                    pending_id, sealed = found
+                    vault = await Sealer(db, keyring, principal.user_id).open(
+                        Vault, "pending_calendar_connections", pending_id, sealed
+                    )
+                    await store_connection(db, keyring, principal.user_id, vault.refresh_token)
+    if found is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "calendar connection refused; start again")
+    await workflows.enqueue_calendar_sync(principal.user_id, f"connect-{uuid4()}")
 
 
 @router.delete("/v1/connectors/google", status_code=status.HTTP_204_NO_CONTENT)
