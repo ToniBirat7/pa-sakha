@@ -1,6 +1,8 @@
+import ast
 import json
 from collections.abc import Iterator
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,7 +25,13 @@ from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, spent_today
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.telemetry import AllowlistSpanExporter, configure_tracing, instrument_agents
+from pa_sakha_core.telemetry import (
+    ALLOWED_KEYS,
+    AllowlistSpanExporter,
+    configure_tracing,
+    instrument_agents,
+    redact,
+)
 
 CANARY = "CANARY-7f3a-private-journal"
 Sessions = async_sessionmaker[AsyncSession]
@@ -65,6 +73,7 @@ def test_allowlist_drops_content_attributes_exception_messages_and_status_text()
                 "gen_ai.request.model": "gpt-6-luna",
                 "gen_ai.usage.input_tokens": 12,
                 "pa_sakha.tier": "fast",
+                "pa_sakha.unlisted": CANARY,
                 "gen_ai.input.messages": CANARY,
                 "gen_ai.tool.definitions": CANARY,
                 "pydantic_ai.all_messages": CANARY,
@@ -83,6 +92,51 @@ def test_allowlist_drops_content_attributes_exception_messages_and_status_text()
     }
     assert [dict(e.attributes or {}) for e in out.events] == [{"exception.type": "ValueError"}]
     assert out.status.status_code is StatusCode.ERROR
+
+
+def test_redact_drops_unlisted_pa_sakha_attribute() -> None:
+    memory = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(memory))
+    with provider.get_tracer("test").start_as_current_span("test") as span:
+        span.set_attribute("pa_sakha.unlisted", CANARY)
+    [raw] = memory.get_finished_spans()
+    assert "pa_sakha.unlisted" in (raw.attributes or {})
+    assert "pa_sakha.unlisted" not in (redact(raw).attributes or {})
+
+
+def test_source_span_attributes_are_allowlisted() -> None:
+    root = Path(__file__).resolve().parents[3]
+    unknown: list[str] = []
+    for directory in ("packages", "services", "evals"):
+        for path in (root / directory).rglob("*.py"):
+            if "tests" in path.parts:
+                continue
+            tree = ast.parse(path.read_text(), filename=str(path))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attribute":
+                    candidates = [*node.args[:1]]
+                    candidates.extend(
+                        keyword.value for keyword in node.keywords if keyword.arg == "key"
+                    )
+                else:
+                    candidates = []
+                    if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attributes":
+                        candidates.extend(node.args[:1])
+                    candidates.extend(
+                        keyword.value for keyword in node.keywords if keyword.arg == "attributes"
+                    )
+                for candidate in candidates:
+                    keys = candidate.keys if isinstance(candidate, ast.Dict) else [candidate]
+                    for key in keys:
+                        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                            if key.value.startswith("pa_sakha.") and key.value not in ALLOWED_KEYS:
+                                unknown.append(
+                                    f"{path.relative_to(root)}:{key.lineno}: {key.value}"
+                                )
+    assert not unknown, "Unreviewed span attributes:\n" + "\n".join(unknown)
 
 
 def test_no_endpoint_means_no_tracing() -> None:

@@ -39,10 +39,21 @@ ALLOWED_KEYS = frozenset(
         "http.route",
         "http.response.status_code",
         "http.status_code",
+        "pa_sakha.subject",  # Random telemetry subject, never the user row id.
+        "pa_sakha.requested_tier",  # Tier requested before budget adjustment.
+        "pa_sakha.budget_state",  # Budget band at the start of the run.
+        "pa_sakha.intimate",  # Whether the run needs an intimate route.
+        "pa_sakha.registry_version",  # Model registry version used for the run.
+        "pa_sakha.tier",  # Effective tier after budget adjustment.
+        "pa_sakha.debug_capture_id",  # Id of a consented debug capture.
+        "pa_sakha.calls",  # Number of billed model calls in the run.
+        "pa_sakha.cost_usd",  # Total billed model cost in USD.
+        "pa_sakha.fallback",  # Whether any call used a fallback route.
+        "pa_sakha.zdr",  # Whether every call used a ZDR route.
     }
 )
-# Numeric token counts, and our own namespace (set only by our code, reviewed like a schema).
-ALLOWED_PREFIXES = ("gen_ai.usage.", "gen_ai.aggregated_usage.", "pa_sakha.")
+# Numeric token counts.
+ALLOWED_PREFIXES = ("gen_ai.usage.", "gen_ai.aggregated_usage.")
 
 
 def is_allowed(key: str) -> bool:
