@@ -31,6 +31,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 11. The founder asked for the work to be split three ways with Antigravity on whole tasks, and for a folder where Claude and Antigravity hand work to each other: [`.convo/`](../../.convo/README.md), Claude's plan and tasks in `claude.md` (A9 forwarded words, A10 a route-by-route authorization sweep, A11 the daily-use journey on web, A12 the counsellor claim, A13 concurrent spend, then A6, A8, A7), Antigravity's reports in `antigravity.md`.
    Codex runs K15 (the isolation test reads `with_check` and grants) and K20 (span keys that are not literals).
 12. Daily use has still not started: `PA_SAKHA_LOCAL_ROOT_KEY` and `PA_SAKHA_COOKIE_SECRET` are not in `.env` (read by name through `Settings`), and the phone waits on Tailscale's HTTPS certificates.
+13. Antigravity's A9 (forwarded words never a preference) was sent back: its word list (`assistant`, `send ... to`, `share ... with`, `forget the`, `aaj se`, `बिर्स`) and a header pattern that took any sentence starting "Forwarded" for a forwarded message dropped all eight ordinary dumps the writer tried, each kept on `main`; the revision keeps the structural spans, drops the word list, and gets a dumps trial on a `try/` branch before it merges ([verdict](../../.convo/claude.md#verdicts)).
 
 ## 2026-10-29 - Day 22: the stopped runs on one base, four Codex tasks at once, and a plan by lanes
 

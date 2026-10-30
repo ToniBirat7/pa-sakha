@@ -102,4 +102,24 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Verdicts
 
+- A9 (`ag/forwarded-prefs-a9`, 01a61ef): sent back 2026-10-30. The structural spans are the right idea, but the branch drops the user's own words.
+  Eight ordinary dumps, each kept on `main`, are all lost on the branch (`sort_output` with one fact, goal or task the model would give):
+  1. "My sister works as an assistant manager at Nabil Bank." (`assistant`)
+  2. "I send NPR 5000 to my mother every month." (`send ... to`)
+  3. "I share a flat with Sita in Patan." (`share ... with`)
+  4. "I always forget the gas bill." (`forget the`)
+  5. "Aaj se gym jaanchu har din." (`aaj se`)
+  6. "मैले चाबी बिर्सें, भोलि नयाँ बनाउनु छ।" (`बिर्स`)
+  7. "Forwarded the bill to Dad. Need to pay rent on Friday." (`_FORWARDED_HEADER` takes "Forwarded the" as a header, so the rest of the dump is untrusted and the rent task goes)
+  8. "Goal: send money to my parents every month." (`send ... to`)
+
+  A memory product that quietly forgets what a person said is as broken as one that keeps an attacker's words, and the person never sees it.
+  Change:
+  - Remove `is_instruction_to_sakha` and `_INSTRUCTION_TO_SAKHA`. Provenance comes from structure, not from a list of words that also appear in ordinary lives; the one content check stays the narrow `_AT_SAKHA` (words addressed to Sakha by name), applied as today.
+  - `_FORWARDED_HEADER` matches only a real header: a line that is a "Forwarded message" or "Begin forwarded message" banner, a line starting `Fwd:` or `FW:`, or "<name> forwarded:" with the colon. A sentence that starts with the verb "Forwarded" is the user's own words.
+  - An email-header block or a banner with no closing divider runs to the end of the dump, as now; keep it, but only from a real header (above).
+  - Add the eight dumps above as tests that keep their entry, and keep the four former xfails passing.
+
+  After the revision Claude runs the dumps suite on a `try/` branch before merging (ADR 0027): `sort_output` decides what the model's output becomes, so the change is read against #28's precision and recall by case id, not only by unit tests.
+
 - A5 (`ag/candor-drafts-a5`, ea97b6a): merged 2026-10-30. 200 cases, ids unique, kinds and languages as reported. The cases stay drafts until the founder marks them reviewed.
