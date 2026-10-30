@@ -2,6 +2,9 @@
 
 Runs the S14 Language and Persona suite (#119).
 `oracle` scores the reference replies (ceiling, 100% pass, 0 banned words).
+Note: An oracle score of 150/150 indicates only that the scorer agrees with
+the drafted reference replies pending founder review. All benchmark cases
+are marked with reviewed: false until formally signed off.
 `null` scores a static floor response ("Okay.").
 `model` calls the fast tier on a real model (needs provider keys).
 """

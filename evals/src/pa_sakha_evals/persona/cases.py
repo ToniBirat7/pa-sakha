@@ -2,6 +2,10 @@
 
 Loads the benchmark cases from evals/fixtures/s14-persona-v1.jsonl:
 what a reply's language and voice must be for each way of writing.
+
+Note: An oracle score of 150/150 indicates only that the scorer agrees with
+the drafted reference replies pending founder review. All benchmark cases
+are marked with reviewed: false until formally signed off.
 """
 
 import json
@@ -34,6 +38,7 @@ class PersonaCase:
     requires_disclosure: bool
     oracle_reply: str
     notes: str = ""
+    reviewed: bool = False
 
 
 def load_cases(path: Path | None = None) -> list[PersonaCase]:
@@ -58,6 +63,7 @@ def load_cases(path: Path | None = None) -> list[PersonaCase]:
                     requires_disclosure=item["requires_disclosure"],
                     oracle_reply=item["oracle_reply"],
                     notes=item.get("notes", ""),
+                    reviewed=item.get("reviewed", False),
                 )
             )
     return cases
