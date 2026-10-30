@@ -72,14 +72,16 @@ async def test_every_user_table_has_a_policy_grant_and_hides_another_users_row(
                 )
             ).all()
             assert len(tables) > 30
-            for table, enabled, forced, column, can_read in tables:
+            missing_read = [table for table, _, _, _, can_read in tables if not can_read]
+            assert not missing_read, f"pa_sakha_app lacks SELECT on: {', '.join(missing_read)}"
+            for table, enabled, forced, column, _ in tables:
                 assert enabled and (forced or table in UNFORCED), table
-                assert can_read, table
                 policies = (
                     await db.execute(
                         text(
                             """
-                            SELECT cmd, roles, qual FROM pg_policies
+                            SELECT policyname, cmd, roles, permissive, qual, with_check
+                              FROM pg_policies
                              WHERE schemaname = 'public' AND tablename = :table
                             """
                         ),
@@ -91,8 +93,23 @@ async def test_every_user_table_has_a_policy_grant_and_hides_another_users_row(
                     and ("public" in roles or "pa_sakha_app" in roles)
                     and column in (qual or "")
                     and "app.user_id" in (qual or "")
-                    for command, roles, qual in policies
+                    for _, command, roles, _, qual, _ in policies
                 ), table
+                for name, command, roles, permissive, qual, with_check in policies:
+                    if (
+                        permissive == "PERMISSIVE"
+                        and command in ("ALL", "INSERT", "UPDATE")
+                        and ("public" in roles or "pa_sakha_app" in roles)
+                    ):
+                        # PostgreSQL uses USING when WITH CHECK is omitted.
+                        check = with_check if with_check is not None else qual or ""
+                        assert (
+                            re.search(rf"\b{re.escape(column)}\b", check) and "app.user_id" in check
+                        ), (
+                            table,
+                            name,
+                            check,
+                        )
 
             # These are synthetic rows only for this rollback-only transaction.
             # Replica mode suppresses foreign-key and application triggers, allowing every
