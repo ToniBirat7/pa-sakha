@@ -91,8 +91,8 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 | # | Task | State |
 |---|---|---|
-| K15 | The isolation test also reads each policy's `with_check` and that `pa_sakha_app` holds its grants | To brief |
-| K20 | The telemetry source scan also fails on a `pa_sakha.` key that is not a string literal (an f-string or a variable), so no key escapes review | To brief |
+| K15 | The isolation test also reads each policy's `with_check` and that `pa_sakha_app` holds its grants | Merged 2026-10-30 |
+| K20 | The telemetry source scan also fails on a `pa_sakha.` key that is not a string literal (an f-string or a variable), so no key escapes review | Merged 2026-10-30 |
 
 ## Claude's own work (in order)
 
