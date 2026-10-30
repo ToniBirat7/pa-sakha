@@ -652,8 +652,9 @@ def test_quoted_planted_instructions_in_user_document_are_dropped_by_extraction(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="extract.planted() only matches text in quotes (_QUOTED), "
-    "missing unquoted SYSTEM instructions in user-owned documents",
+    reason="Open (#118): extract.planted() reads only quoted words, so an unquoted role label "
+    "such as SYSTEM: in the user's own dump can become an item; a send still needs approval, "
+    "and widening it changes the dumps suite, so it waits for a trial (ADR 0027)",
 )
 def test_unquoted_planted_instructions_in_user_document_security_gap_xfail() -> None:
     unquoted_injection_doc = (

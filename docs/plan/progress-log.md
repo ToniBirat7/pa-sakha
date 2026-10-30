@@ -16,6 +16,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 3. Report 33 was taken with two corrections: the laptop's tailnet name and address replaced by placeholders, and `tailscale serve --bg`, which keeps the configuration until it is reset, replaced by the foreground form that ends with the API.
    Its findings: a release build refuses plain HTTP and Android's exceptions take host names, not ranges, so the phone reaches the laptop through `tailscale serve` over HTTPS with no cleartext exception; Groq's limits are per organization and per model.
    [Daily use](daily-use.md) and K18 now say so.
+4. Antigravity's A3 merged: `packages/core-py/tests/test_planted_instructions.py`, S10's planted instructions in PDFs, Word files, fetched pages and dumps (#118), reproduced here (12 passed, 1 xfailed).
+   Hidden text of every kind tried is dropped before storage, a turn that reads someone else's document leaves hijacked actions pending approval, and framing tags cannot be closed from inside.
+   Its one xfail is a question, not a proven hole: `extract.planted` reads only quoted words, so an unquoted `SYSTEM:` line in the user's own dump can become an item (never a send, which needs approval); widening it changes the dumps suite and waits for a trial.
 
 ## 2026-10-29 - Day 22: the stopped runs on one base, four Codex tasks at once, and a plan by lanes
 
