@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from decimal import Decimal
@@ -12,6 +13,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
     PartStartEvent,
+    TextPart,
     ToolCallPart,
 )
 from pydantic_ai.models import Model
@@ -237,6 +239,51 @@ async def test_hard_cap_refuses_the_turn_without_calling_a_model(
     with pytest.raises(BudgetExceededError):
         await _runtime(sessions).run(Agent(), "anything", user_id=user, tier="fast")
     assert [c.endpoint for c in await _ledger(sessions, user)] == ["seed"]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="concurrent runs read the same spend before either records its model call",
+)
+async def test_two_runs_near_the_hard_cap_overspend_by_at_most_one_request(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    hard = REGISTRY.budgets["free"].hard_usd
+    request_cost = Decimal("0.01")
+    user = await create_account(sessions, keyring)
+    await _spend(sessions, user, hard - Decimal("0.001"))
+    entered = 0
+    both_entered = asyncio.Event()
+
+    async def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal entered
+        del messages, info
+        entered += 1
+        if entered == 2:
+            both_entered.set()
+        await asyncio.wait_for(both_entered.wait(), timeout=5)
+        return ModelResponse(
+            parts=[TextPart("done")],
+            usage=RequestUsage(output_tokens=20_000),
+            model_name="gpt-6-luna",
+        )
+
+    build = _builder({"gpt-6-luna": FunctionModel(answer, model_name="gpt-6-luna")})
+    runtime = _runtime(sessions, build)
+    results = await asyncio.gather(
+        runtime.run(Agent(), "first", user_id=user, tier="fast"),
+        runtime.run(Agent(), "second", user_id=user, tier="fast"),
+        return_exceptions=True,
+    )
+    assert entered == 2
+    assert all(isinstance(result, UsageLimitExceeded) for result in results)
+    calls = [call for call in await _ledger(sessions, user) if call.endpoint != "seed"]
+    assert len(calls) == 2
+    assert all(call.cost_usd == request_cost for call in calls)
+    async with user_session(sessions, user) as session:
+        spent = (await spent_today(session, user)).usd
+    assert spent == hard - Decimal("0.001") + 2 * request_cost
+    assert spent <= hard + request_cost
 
 
 async def test_cost_limit_stops_a_runaway_tool_loop_and_still_records_spend(
