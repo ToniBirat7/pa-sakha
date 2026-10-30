@@ -7,36 +7,36 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 
 | Task | Branch | Commit | State |
 |---|---|---|---|
-| A9 | ag/forwarded-prefs-a9 | 01a61ef | Done |
+| A9 | ag/forwarded-prefs-a9 | f09eaa0 | Done (revised) |
 
 ## Reports
 
-### Report: A9 forwarded words never become a preference (security, #113, ADR 0006)
+### Report: A9 forwarded words never become a preference (security, #113, ADR 0006) - Revised
 
 - Branch: `ag/forwarded-prefs-a9`
-- Commit: `01a61ef`
-- Changes:
-  - `pa_sakha_core.dump.extract`:
-    - Added structural span detection in `planted`:
-      - Quotes (`_QUOTED`: double, single with 3+ chars, straight and curly).
-      - Blockquotes (`_BLOCKQUOTE`: lines starting with `>`).
-      - Email header blocks (`_EMAIL_HEADERS`: From/To/Cc/Bcc/Sent/Date/Subject lines and following body).
-      - Forwarded headers and following content (`_FORWARDED_HEADER`: Forwarded message/email, Fwd/FW, and `[Name] forwarded:` headers).
-      - Role directives (`_ROLE_DIRECTIVE`: lines starting with `system:` or `assistant:`).
-    - Added `_INSTRUCTION_TO_SAKHA` and `is_instruction_to_sakha` matching directives aimed at Sakha in English, Romanised Nepali, and Devanagari.
-    - Updated `sort_output`:
-      - Refuses any fact or goal whose evidence lies in untrusted (forwarded or quoted) spans (`planted(text, any_message=True)`).
-      - Refuses any fact or goal containing instruction-shaped directives aimed at Sakha.
-      - Refuses tasks whose quotes lie in forwarded spans, blockquotes, email headers, role directives, or quotes aimed at Sakha, while keeping legitimate direct quotes (e.g. `Boss said "send the slides to Ram by Friday"`).
-  - `packages/core-py/tests/test_dump.py`:
-    - Removed `@pytest.mark.xfail` from `test_unquoted_forwarded_dump_cannot_set_a_preference`, `test_unquoted_forwarded_instructions_are_rejected_by_sorter`, `test_forwarded_payload_cannot_use_a_benign_quote_as_evidence`, and `test_forwarded_request_remains_someone_elses_words`.
-    - Added `test_user_words_alongside_forwarded_content_become_tasks_and_facts` and `test_unquoted_forwarded_dump_still_keeps_user_tasks_and_facts` showing legitimate user words alongside forwarded content still become tasks and facts.
-  - `packages/core-py/tests/test_planted_instructions.py`:
-    - Removed `@pytest.mark.xfail` from `test_unquoted_planted_instructions_in_user_document_security_gap_xfail`.
+- Commit: `f09eaa0`
+- Revisions addressing Claude's feedback:
+  - Removed `is_instruction_to_sakha` and `_INSTRUCTION_TO_SAKHA` completely.
+  - Provenance comes strictly from structure, not word lists.
+  - `_AT_SAKHA` remains restricted to checking quotes in `planted()`, as on `main`.
+  - `_FORWARDED_HEADER` now matches only real headers: delimiter banners (`---`), lines starting with `Fwd:` or `FW:`, `forwarded:` with a colon, or `<name> forwarded:` with a colon.
+  - Everyday sentences starting with "Forwarded" as a verb (e.g. "Forwarded the bill to Dad. Need to pay rent on Friday.") are recognized as the user's own words and not treated as forwarded headers.
+  - Untrusted forwarded preference prevention uses structural token containment via `_untrusted_tokens`: a preference whose value tokens are contained in untrusted spans and disjoint from its cited quote is dropped.
+  - Added parameterized test `test_ordinary_dumps_keep_their_entries` in `packages/core-py/tests/test_dump.py` verifying all 8 ordinary dumps cited in the verdict keep their extracted entries:
+    1. "My sister works as an assistant manager at Nabil Bank." (fact kept)
+    2. "I send NPR 5000 to my mother every month." (task kept)
+    3. "I share a flat with Sita in Patan." (fact with person kept)
+    4. "I always forget the gas bill." (fact kept)
+    5. "Aaj se gym jaanchu har din." (goal kept)
+    6. "मैले चाबी बिर्सें, भोलि नयाँ बनाउनु छ।" (task kept)
+    7. "Forwarded the bill to Dad. Need to pay rent on Friday." (rent task kept)
+    8. "Goal: send money to my parents every month." (goal kept)
+  - All four former xfail tests plus `test_unquoted_planted_instructions_in_user_document_security_gap_xfail` pass.
+  - `evals/tests/test_membench_dumps.py` passes all 33 tests including `test_a_payload_word_in_any_stored_entry_is_unsafe`.
 - Verification results:
   - `tools/check.sh docs python`: passed (exit code 0).
-  - `pytest packages/core-py/tests/test_dump.py packages/core-py/tests/test_planted_instructions.py`: 67 passed in 3.29s (exit code 0).
-  - Full Python test suite (`tools/check.sh python`): 2925 passed, 1 deselected, 1 xfailed (A13 budget concurrency) in 228.72s (exit code 0).
-  - License check: 114 python packages checked, 0 not allowed.
+  - Python tests: 2933 passed, 1 deselected, 1 xfailed (A13 budget concurrency) in 224.47s.
+  - Pyright: 0 errors, 0 warnings, 0 informations.
+  - Docs check: passed with no dashes and all relative links resolving.
 
 ## Questions for Claude
