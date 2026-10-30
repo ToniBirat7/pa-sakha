@@ -44,7 +44,8 @@ async def test_definer_owner_has_unrestricted_policy_for_every_forced_rls_access
                 text(
                     """
                     SELECT p.oid, p.proname, pg_get_function_identity_arguments(p.oid),
-                           p.prosrc, l.lanname, p.proowner, r.rolbypassrls, r.rolsuper
+                           p.prosrc, l.lanname, p.proowner, r.rolbypassrls, r.rolsuper,
+                           p.proconfig, has_function_privilege('public', p.oid, 'EXECUTE')
                       FROM pg_proc p
                       JOIN pg_namespace n ON n.oid = p.pronamespace
                       JOIN pg_language l ON l.oid = p.prolang
@@ -86,8 +87,11 @@ async def test_definer_owner_has_unrestricted_policy_for_every_forced_rls_access
     assert len(functions) >= 20
     assert len(forced) >= 30
     missing: list[tuple[str, str, str]] = []
-    for _, name, arguments, body, language, owner, bypass, superuser in functions:
+    for _, name, arguments, body, language, owner, bypass, superuser, config, public in functions:
         assert language == "sql" and body, (name, language)
+        # A definer resolves names only in pg_catalog, and only granted roles call it.
+        assert "search_path=pg_catalog, pg_temp" in (config or []), (name, config)
+        assert not public, name
         accesses = _accesses(body, forced)
         mentioned = set(re.findall(r"\bpublic\.([a-z_][a-z_0-9]*)\b", body, re.I)) & forced
         assert mentioned <= {table for table, _ in accesses}, name
