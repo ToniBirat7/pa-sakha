@@ -4,6 +4,19 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
+
+1. The laptop shut down at 22:05 on 2026-10-29 and started again at 09:19 (`journalctl --list-boots`): the candor trial (Q1) died partway, Q2 and Q3 never started, and Codex's batch 2 never began (its four branches hold no commit after 19:34, each worktree with uncommitted partial work from before).
+   All of it runs again; nothing was set to start at boot, as the rule says.
+2. Antigravity's first two tasks reported: A1, a review of `main` from 2ce7123 to 3d1a88e on `ag/review-2026-10-29` (seven findings, five as xfail tests), and A2, report 33 on `ag/research-33-tailscale-groq`.
+   Each finding was read against the code before acting:
+   - Fixed: `POST /v1/connectors/google/handoff` issued a code when Google Calendar is not set up (now 503, as the other two calendar routes); the Android app kept the last shared export or document in its cache after sign-out, account deletion or a lost session (`letGo` now clears it); the dev sign-in's listening check refused Tailscale's IPv6 range `fd7a:115c:a1e0::/48` ([Tailscale](https://tailscale.com/kb/1033/ip-and-dns-addresses), checked 2026-10-30); an app started and stopped inside another cleared the store that notes what people delete (`undone.keep_in` now hands back the one before).
+   - Widened: `reply_report_owner` returns nothing under an owner without `BYPASSRLS`, as on RDS; about twenty migrations define `SECURITY DEFINER` functions over forced tables and only 0054 gives the owner a policy, so it is task K19 with a catalog test rather than one migration now (no staging exists to break).
+   - Declined: `read_report` keeps its audit row when the second step refuses (the row is written before anything is opened, on purpose: a read attempted is recorded); `sharing()` queries once per reported reply (a person has few).
+3. Report 33 was taken with two corrections: the laptop's tailnet name and address replaced by placeholders, and `tailscale serve --bg`, which keeps the configuration until it is reset, replaced by the foreground form that ends with the API.
+   Its findings: a release build refuses plain HTTP and Android's exceptions take host names, not ranges, so the phone reaches the laptop through `tailscale serve` over HTTPS with no cleartext exception; Groq's limits are per organization and per model.
+   [Daily use](daily-use.md) and K18 now say so.
+
 ## 2026-10-29 - Day 22: the stopped runs on one base, four Codex tasks at once, and a plan by lanes
 
 ### Resuming

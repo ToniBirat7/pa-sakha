@@ -19,7 +19,9 @@ It was checked against the code and the local settings on 2026-10-29 (setting na
    It must therefore never listen on a network others share, and `python -m pa_sakha_api` refuses a `--host` other than loopback or a Tailscale address (100.64.0.0/10) while sign-in is dev.
    Two safe ways: a USB cable with `adb reverse` (apps/mobile/README.md step 4), which works only beside the laptop; or the API bound to the laptop's Tailscale address, reachable from the phone anywhere on the founder's own tailnet.
    Away from the laptop the phone needs more than the API: a debug build loads its JavaScript from Metro on port 8081 and fixes `EXPO_PUBLIC_PA_SAKHA_API` when Metro bundles, and it crashes on about one cold start in eight (#111).
-   So for daily use away from the laptop the writer builds a release APK with the Tailscale address fixed in it, and checks once on the phone that it may reach that address over plain HTTP (not yet verified, since `android/` is generated and not committed); `tailscale serve` with HTTPS is the fallback.
+   A release build refuses plain HTTP by default, and Android's exceptions take host names, not an address range ([report 33](../research/33-tailscale-and-groq-limits.md)).
+   So for daily use away from the laptop the API stays on 127.0.0.1, `tailscale serve 8000` (in the foreground, ended with the API) gives it the laptop's `https://<machine>.<tailnet>.ts.net` name with a Let's Encrypt certificate, and the writer builds a release APK with that address fixed in it.
+   The founder turns on HTTPS certificates once, on the DNS page of the Tailscale admin console.
    WorkOS sign-in (`auth_mode = "workos"`, ADR 0016) is the real fix and waits on Q-16.
 4. A cookie secret, so the browser stays signed in across restarts.
    Without `PA_SAKHA_COOKIE_SECRET` each API start makes a new one (`web_session.CookieSealer`), and the web app signs in again at every start.
@@ -35,7 +37,7 @@ Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they
 |---|---|
 | Database | `docker compose -f infra/docker-compose.yml up -d` |
 | Schema at head | `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` |
-| API | `.venv/bin/python -m pa_sakha_api` (add `--host <tailscale address>` for the phone away from the laptop) |
+| API | `.venv/bin/python -m pa_sakha_api`, and for the phone away from the laptop `tailscale serve 8000` beside it |
 | Web | `pnpm --filter @pa-sakha/web dev`, then http://localhost:5173 |
 | Android | the debug build with `EXPO_PUBLIC_PA_SAKHA_API` pointing at the API (apps/mobile/README.md) |
 | Stop | Ctrl-C the API and web, then `docker compose -f infra/docker-compose.yml stop` |
