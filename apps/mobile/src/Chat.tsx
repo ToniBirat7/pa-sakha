@@ -5,21 +5,33 @@ import {
   decisionText,
   keepLooking,
   NOT_COMING,
+  reportConsent,
+  reportReasons,
   type Schemas,
   STILL_COMING,
   sentAt,
   withEarlier,
 } from '@pa-sakha/ts-core'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, ScrollView, Text, TextInput, View } from 'react-native'
+import { AppState, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
 export type ChatSession = Pick<
   Session,
-  'conversation' | 'say' | 'approvals' | 'decide' | 'questions' | 'answer'
+  | 'conversation'
+  | 'say'
+  | 'approvals'
+  | 'decide'
+  | 'questions'
+  | 'answer'
+  | 'debugSharing'
+  | 'reportReply'
+  | 'withdrawReplyReport'
 >
+
+type ReportReason = Schemas['ReportIn']['reason']
 
 /** Whether the app is in front; in the background it asks the API nothing. */
 function useInFront(): boolean {
@@ -72,6 +84,13 @@ export function Chat({ session }: { session: ChatSession }) {
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
+  const [reported, setReported] = useState<string[]>([])
+  const [reporting, setReporting] = useState<string | null>(null)
+  const [reason, setReason] = useState<ReportReason | ''>('')
+  const [note, setNote] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
+  const [reportError, setReportError] = useState('')
+  const [reportStatus, setReportStatus] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
   const scroll = useRef<ScrollView>(null)
@@ -113,6 +132,19 @@ export function Chat({ session }: { session: ChatSession }) {
   useEffect(() => {
     if (inFront) void load()
   }, [inFront, load])
+
+  useEffect(() => {
+    let current = true
+    void session.debugSharing().then(
+      (sharing) => {
+        if (current) setReported(sharing.reports.map((report) => report.message_id))
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [session])
 
   // A message held while every model was busy, or left without a reply by a crash or a deploy,
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
@@ -207,6 +239,48 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
+  const openReport = (id: string) => {
+    setReporting(id)
+    setReason('')
+    setNote('')
+    setReportError('')
+    setReportStatus('')
+  }
+
+  const submitReport = async () => {
+    if (!reporting || !reason || reportBusy) return
+    setReportBusy(true)
+    setReportError('')
+    try {
+      const id = await session.reportReply(reporting, {
+        reason,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      })
+      setReported((held) => [...new Set([...held, reporting])])
+      setReporting(null)
+      setReportStatus(id ? 'Reported.' : 'This reply was already reported.')
+    } catch (e) {
+      setReportError(
+        e instanceof Error && e.message === 'Reply not found.'
+          ? e.message
+          : 'Could not send report. Try again.',
+      )
+    } finally {
+      setReportBusy(false)
+    }
+  }
+
+  const withdrawReport = async (id: string) => {
+    setReportError('')
+    try {
+      await session.withdrawReplyReport(id)
+      setReported((held) => held.filter((item) => item !== id))
+      setReportStatus('Report withdrawn.')
+    } catch (e) {
+      setReportError(message(e))
+    }
+  }
+
   const last = messages.at(-1)
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -271,6 +345,26 @@ export function Chat({ session }: { session: ChatSession }) {
                   {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
                 </Text>
               ) : null}
+              {!mine ? (
+                reported.includes(m.id) ? (
+                  <View style={{ gap: space.xs }}>
+                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>Reported</Text>
+                    <Button
+                      label="Withdraw"
+                      variant="quiet"
+                      accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
+                      onPress={() => void withdrawReport(m.id)}
+                    />
+                  </View>
+                ) : (
+                  <Button
+                    label="Report"
+                    variant="quiet"
+                    accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                    onPress={() => openReport(m.id)}
+                  />
+                )
+              ) : null}
             </Bubble>
           )
         })}
@@ -310,7 +404,110 @@ export function Chat({ session }: { session: ChatSession }) {
             {error}
           </Text>
         ) : null}
+        {reportStatus ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: color.text }}>
+            {reportStatus}
+          </Text>
+        ) : null}
+        {!reporting && reportError ? (
+          <Text accessibilityRole="alert" style={{ color: color.danger }}>
+            {reportError}
+          </Text>
+        ) : null}
       </ScrollView>
+      <Modal
+        visible={reporting !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!reportBusy) setReporting(null)
+        }}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}>
+          <ScrollView
+            accessibilityViewIsModal
+            keyboardShouldPersistTaps="handled"
+            style={{ maxHeight: '90%' }}
+            contentContainerStyle={{
+              backgroundColor: color.surface,
+              borderTopLeftRadius: radius.lg,
+              borderTopRightRadius: radius.lg,
+              padding: space.lg,
+              gap: space.sm,
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}
+            >
+              Report this reply
+            </Text>
+            <Text style={{ color: color.text, fontSize: font.size.md }}>
+              Why are you reporting it?
+            </Text>
+            {reportReasons.map((item) => (
+              <Pressable
+                key={item.value}
+                accessibilityRole="radio"
+                accessibilityLabel={item.label}
+                accessibilityState={{ checked: reason === item.value }}
+                onPress={() => setReason(item.value)}
+                style={{
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  paddingHorizontal: space.sm,
+                  borderWidth: 1,
+                  borderColor: reason === item.value ? color.accent : color.border,
+                  borderRadius: radius.md,
+                }}
+              >
+                <Text style={{ color: color.text, fontSize: font.size.md }}>
+                  {reason === item.value ? 'Selected: ' : ''}
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+            <TextInput
+              accessibilityLabel="Note (optional)"
+              placeholder="Note (optional)"
+              placeholderTextColor={color.textMuted}
+              value={note}
+              maxLength={500}
+              multiline
+              onChangeText={setNote}
+              style={{
+                minHeight: 80,
+                borderWidth: 1,
+                borderColor: color.border,
+                borderRadius: radius.md,
+                color: color.text,
+                padding: space.sm,
+                fontSize: font.size.md,
+              }}
+            />
+            <Text style={{ color: color.textMuted }}>{note.length}/500 characters</Text>
+            <Text style={{ color: color.text, fontSize: font.size.md }}>{reportConsent}</Text>
+            {reportError ? (
+              <Text accessibilityRole="alert" style={{ color: color.danger }}>
+                {reportError}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button
+                label="Cancel"
+                variant="secondary"
+                disabled={reportBusy}
+                onPress={() => setReporting(null)}
+              />
+              <Button
+                label="Send report"
+                disabled={!reason || reportBusy}
+                onPress={() => void submitReport()}
+              />
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
       <View
         style={{
           flexDirection: 'row',

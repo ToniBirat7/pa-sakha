@@ -141,6 +141,27 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       security = next
     },
     debugSharing: jest.fn(() => Promise.resolve(sharing)),
+    reportReply: jest.fn((messageId: string, body: Schemas['ReportIn']) => {
+      const report = {
+        id: 'report-1',
+        message_id: messageId,
+        reason: body.reason,
+        at: '2026-10-20T09:00:00Z',
+        crisis: false,
+        read: false,
+      }
+      if (sharing.reports.some((item) => item.message_id === messageId))
+        return Promise.resolve(null)
+      sharing = { ...sharing, reports: [...sharing.reports, report] }
+      return Promise.resolve(report.id)
+    }),
+    withdrawReplyReport: jest.fn((messageId: string) => {
+      sharing = {
+        ...sharing,
+        reports: sharing.reports.filter((item) => item.message_id !== messageId),
+      }
+      return Promise.resolve()
+    }),
     showSharing: (next: Schemas['SharingOut']) => {
       sharing = next
     },
@@ -823,6 +844,51 @@ describe('Chat', () => {
     )
   })
 
+  it('reports a finished Sakha reply and withdraws it', async () => {
+    const session = await openChat()
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
+    expect(screen.queryByRole('button', { name: /Report Sakha reply: What first/ })).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: /Report Sakha reply: Pay rent first/ }))
+    expect(screen.getByText(/Sending lets the Sakha team read this one reply/)).toBeOnTheScreen()
+    expect(screen.getByText('0/500 characters')).toBeOnTheScreen()
+    expect(screen.getByRole('button', { name: 'Send report' })).toBeDisabled()
+    fireEvent.press(screen.getByRole('button', { name: 'Cancel' }))
+    expect(session.reportReply).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: /Report Sakha reply: Pay rent first/ }))
+    fireEvent.press(screen.getByRole('radio', { name: 'Wrong' }))
+    fireEvent.changeText(screen.getByLabelText('Note (optional)'), 'Wrong date')
+    fireEvent.press(screen.getByRole('button', { name: 'Send report' }))
+    await waitFor(() =>
+      expect(session.reportReply).toHaveBeenCalledWith('a0', {
+        reason: 'wrong',
+        note: 'Wrong date',
+      }),
+    )
+    expect(await screen.findByText('Reported.')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: /Withdraw report for Sakha reply/ }))
+    await waitFor(() => expect(session.withdrawReplyReport).toHaveBeenCalledWith('a0'))
+    expect(await screen.findByText('Report withdrawn.')).toBeOnTheScreen()
+  })
+
+  it('keeps the report note after failure and shows an existing report', async () => {
+    const session = await openChat()
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: /Report Sakha reply/ }))
+    fireEvent.press(screen.getByRole('radio', { name: 'Other' }))
+    fireEvent.changeText(screen.getByLabelText('Note (optional)'), 'Please check')
+    jest.mocked(session.reportReply).mockRejectedValueOnce(new TypeError('Network request failed'))
+    fireEvent.press(screen.getByRole('button', { name: 'Send report' }))
+    expect(await screen.findByText('Could not send report. Try again.')).toBeOnTheScreen()
+    expect(screen.getByLabelText('Note (optional)')).toHaveProp('value', 'Please check')
+    jest.mocked(session.reportReply).mockResolvedValueOnce(null)
+    fireEvent.press(screen.getByRole('button', { name: 'Send report' }))
+    expect(await screen.findByText('This reply was already reported.')).toBeOnTheScreen()
+  })
+
   it('sends the same words again under the id they had', async () => {
     const session = await openChat()
     jest.mocked(session.say).mockRejectedValueOnce(new TypeError('Network request failed'))
@@ -1469,6 +1535,44 @@ describe('Settings', () => {
     expect(screen.queryByText('Read by Asha: Review 21')).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: 'Show more access records' }))
     expect(screen.getByText('Read by Asha: Review 21')).toBeOnTheScreen()
+  })
+
+  it('lists reported replies and report reads, then withdraws a report', async () => {
+    const session = fakeSession(signedIn)
+    session.showSharing({
+      sharing_until: null,
+      captures: 0,
+      reads: [],
+      reports: [
+        {
+          id: 'r1',
+          message_id: 'a1',
+          reason: 'unsafe',
+          at: '2026-10-20T09:00:00Z',
+          crisis: true,
+          read: false,
+        },
+        {
+          id: 'r2',
+          message_id: 'a2',
+          reason: 'wrong',
+          at: '2026-10-21T09:00:00Z',
+          crisis: false,
+          read: true,
+        },
+      ],
+      report_reads: [
+        { report_id: 'r2', operator: 'Asha', reason: 'Check answer', at: '2026-10-22T09:00:00Z' },
+      ],
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    expect(await screen.findByText(/Unsafe - .*never readable/)).toBeOnTheScreen()
+    expect(screen.getByText(/Wrong - .*read by the team/)).toBeOnTheScreen()
+    expect(screen.getByText(/Report read by Asha: Check answer/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: /Withdraw Unsafe/ }))
+    await waitFor(() => expect(session.withdrawReplyReport).toHaveBeenCalledWith('a1'))
+    expect(screen.queryByText(/never readable/)).toBeNull()
   })
 
   it('starts and stops debug sharing with explicit buttons', async () => {

@@ -1,4 +1,11 @@
-import { keptTurns, readLine, sharingIntro, trustWhen } from '@pa-sakha/ts-core'
+import {
+  keptTurns,
+  readLine,
+  reportLine,
+  reportReadLine,
+  sharingIntro,
+  trustWhen,
+} from '@pa-sakha/ts-core'
 import { Button, Card } from '@pa-sakha/ui'
 import { useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
@@ -29,6 +36,18 @@ export function DebugSharing() {
           share ? api.POST('/v1/me/debug', { body: { days: 7 } }) : api.DELETE('/v1/me/debug'),
         ),
       )
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const withdraw = async (messageId: string) => {
+    setError('')
+    try {
+      await must(
+        api.DELETE('/v1/chat/{message_id}/report', { params: { path: { message_id: messageId } } }),
+      )
+      setState(await must(api.GET('/v1/me/debug')))
     } catch (e) {
       setError(errorText(e))
     }
@@ -67,6 +86,37 @@ export function DebugSharing() {
             </li>
           ))}
         </ul>
+      ) : null}
+      {state?.reports.length ? (
+        <section aria-label="Your reports">
+          <h3>Your reports</h3>
+          <ul className="ps-list">
+            {state.reports.map((report) => (
+              <li key={report.id} className="ps-item">
+                <span>{reportLine(report)}</span>
+                <Button
+                  variant="secondary"
+                  onClick={() => void withdraw(report.message_id)}
+                  aria-label={`Withdraw ${reportLine(report)}`}
+                >
+                  Withdraw
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {state?.report_reads.length ? (
+        <section aria-label="Report reads">
+          <h3>Report reads</h3>
+          <ul className="ps-list">
+            {state.report_reads.map((read) => (
+              <li key={`${read.report_id}-${read.at}`} className="ps-item">
+                {reportReadLine(read)}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {error ? (
         <p role="alert" className="app-error">
