@@ -5,9 +5,10 @@ import uvicorn
 
 from pa_sakha_core.settings import Settings
 
-# Tailscale's addresses (https://tailscale.com/kb/1015/100.x-addresses, checked 2026-10-29):
+# Tailscale's addresses (https://tailscale.com/kb/1015/100.x-addresses and
+# https://tailscale.com/kb/1033/ip-and-dns-addresses, checked 2026-10-30):
 # never exposed to the public internet.
-TAILNET = ipaddress.ip_network("100.64.0.0/10")
+TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
 def only_this_machine_or_tailnet(host: str) -> bool:
@@ -17,7 +18,7 @@ def only_this_machine_or_tailnet(host: str) -> bool:
         address = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return address.is_loopback or address in TAILNET
+    return address.is_loopback or any(address in network for network in TAILNET)
 
 
 def main() -> None:

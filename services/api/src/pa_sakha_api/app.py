@@ -97,7 +97,8 @@ def create_app(
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
         app.state.cookies = CookieSealer(settings)
         app.state.blobs = blobs or create_blob_store(settings)
-        undone.keep_in(app.state.blobs)  # what a person deletes is noted outside the database
+        # What a person deletes is noted outside the database.
+        kept_before = undone.keep_in(app.state.blobs)
         app.state.fetch_link = fetch_link or links.fetch
         # Tries, kept or not, per user in this process; the daily cap on what is kept is in
         # the route.
@@ -140,7 +141,7 @@ def create_app(
             if run_workflows:
                 await workflows.stop()
             await http.aclose()
-            undone.keep_in(None)
+            undone.keep_in(kept_before)  # an app started inside another leaves it its store
             for name in ALERTING_LOGGERS:
                 logging.getLogger(name).removeHandler(to_a_person)
             if engine is not None:

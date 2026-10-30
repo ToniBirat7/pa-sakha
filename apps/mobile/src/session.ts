@@ -607,6 +607,7 @@ export class Session {
     await this.platform.vault.remove('refresh')
     await this.platform.vault.remove(ADULT)
     await this.platform.vault.remove(OUTBOX)
+    await this.platform.clearDownloads() // the last export or document shared from here
   }
 
   /** Runs a call; if the access token expired while the app slept, refreshes once and retries.

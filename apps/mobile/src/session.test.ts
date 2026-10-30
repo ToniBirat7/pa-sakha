@@ -674,6 +674,19 @@ describe('today', () => {
     expect(platform.clearDownloads).toHaveBeenCalledTimes(2)
   })
 
+  it('removes the last shared file on sign-out', async () => {
+    const api = fakeApi()
+    const { platform } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+      api.fetchImpl,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl)
+    await session.signIn()
+    await session.shareDownload('/v1/export', 'sakha-export.json', 'application/json')
+    await session.signOut()
+    expect(platform.clearDownloads).toHaveBeenCalledTimes(2)
+  })
+
   it('snoozes to nine tomorrow and reports a refused action', async () => {
     const { api, session } = await signedIn()
     await session.act('i1', 'snooze', new Date(2026, 8, 29, 21, 0))

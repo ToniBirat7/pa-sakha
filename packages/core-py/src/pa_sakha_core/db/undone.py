@@ -38,9 +38,11 @@ class Note:
 _kept_in: BlobStore | None = None
 
 
-def keep_in(blobs: BlobStore | None) -> None:
+def keep_in(blobs: BlobStore | None) -> BlobStore | None:
+    """Returns the store kept before, for an app that stops to hand back."""
     global _kept_in
-    _kept_in = blobs
+    before, _kept_in = _kept_in, blobs
+    return before
 
 
 async def note(user_id: UUID, kind: Kind, row_id: UUID, now: datetime | None = None) -> None:

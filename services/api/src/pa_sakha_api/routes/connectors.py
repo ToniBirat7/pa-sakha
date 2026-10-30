@@ -85,7 +85,9 @@ async def handoff(
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
     settings: SettingsDep,
+    google: GoogleDep,  # no code is handed out for a calendar that cannot be connected
 ) -> HandoffOut:
+    del google
     if not request.headers.get("authorization", "").lower().startswith("bearer "):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "bearer token required")
     code = secrets.token_urlsafe(32)

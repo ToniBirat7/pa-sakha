@@ -18,7 +18,9 @@ def _start(monkeypatch: pytest.MonkeyPatch, *argv: str) -> list[dict[str, Any]]:
     return runs
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1", "100.101.102.103"])
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "localhost", "::1", "100.101.102.103", "fd7a:115c:a1e0::1"]
+)
 def test_dev_sign_in_listens_on_this_machine_or_the_tailnet(
     monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:

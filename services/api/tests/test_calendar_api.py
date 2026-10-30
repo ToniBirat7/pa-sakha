@@ -26,7 +26,7 @@ from pa_sakha_core.connectors.calendar import Vault, connect
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
 from pa_sakha_core.crypto import LocalKeyWrapper
-from pa_sakha_core.db import erasures
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import create_account, find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Connection
@@ -416,6 +416,9 @@ async def test_without_a_google_client_the_calendar_is_off(api: Api) -> None:
     headers = await api.adult("user_no_google")
     response = await api.client.get("/v1/connectors/google/connect", headers=headers)
     assert response.status_code == 503
+    # Nor is a hand-off code issued that would only open the browser on that refusal.
+    response = await api.client.post("/v1/connectors/google/handoff", headers=headers)
+    assert response.status_code == 503
 
 
 async def test_another_api_instance_consumes_the_same_handoff_once(
@@ -448,6 +451,10 @@ async def test_another_api_instance_consumes_the_same_handoff_once(
             params={"code": calendar.google.issue_code(), "state": state},
         )
         assert back.headers["location"].endswith("?calendar=connected")
+    # The second app's stop leaves the first its store for the notes of what people delete.
+    kept = undone.keep_in(None)
+    undone.keep_in(kept)
+    assert kept is calendar.app.state.blobs
     assert (await calendar.client.get("/v1/connectors", headers=phone)).json()[0][
         "status"
     ] == "connected"
