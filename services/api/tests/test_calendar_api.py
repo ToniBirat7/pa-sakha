@@ -271,7 +271,8 @@ async def test_finish_without_consent_twice_or_after_expiry(
     )
     assert missing.status_code == 400
     issued = await calendar.client.post("/v1/connectors/google/handoff", headers=phone)
-    handoff_code = parse_qs(urlsplit(issued.json()["url"]).query)["handoff"][0]
+    url: str = issued.json()["url"]
+    handoff_code = parse_qs(urlsplit(url).query)["handoff"][0]
     without_consent = await calendar.client.post(
         "/v1/connectors/google/handoff/finish", headers=phone, json={"code": handoff_code}
     )
