@@ -35,6 +35,11 @@ from pa_sakha_core.telemetry import (
 
 CANARY = "CANARY-7f3a-private-journal"
 Sessions = async_sessionmaker[AsyncSession]
+_REVIEWED_ATTRIBUTE_CALLS = {
+    ("packages/core-py/src/pa_sakha_core/telemetry.py", 75): (
+        "ReadableSpan receives the mapping filtered by is_allowed in redact."
+    ),
+}
 
 
 def _dump(span: ReadableSpan) -> str:
@@ -105,37 +110,86 @@ def test_redact_drops_unlisted_pa_sakha_attribute() -> None:
     assert "pa_sakha.unlisted" not in (redact(raw).attributes or {})
 
 
+def _unreviewed_span_attributes(source: str, path: str) -> list[str]:
+    unknown: list[str] = []
+    for node in ast.walk(ast.parse(source, filename=path)):
+        if not isinstance(node, ast.Call) or (path, node.lineno) in _REVIEWED_ATTRIBUTE_CALLS:
+            continue
+        if isinstance(node.func, ast.Attribute):
+            method = node.func.attr
+        elif isinstance(node.func, ast.Name):
+            method = node.func.id
+        else:
+            method = None
+        keys: list[ast.expr] = []
+        mappings: list[ast.expr] = []
+        if method == "set_attribute":
+            keys.extend(node.args[:1])
+            keys.extend(keyword.value for keyword in node.keywords if keyword.arg == "key")
+        if method == "set_attributes":
+            mappings.extend(node.args[:1])
+        mappings.extend(keyword.value for keyword in node.keywords if keyword.arg == "attributes")
+        if method in ("set_attribute", "set_attributes") or mappings:
+            for arg in node.args:
+                if isinstance(arg, ast.Starred):
+                    unknown.append(f"{path}:{arg.lineno}: starred span arguments")
+            for keyword in node.keywords:
+                if keyword.arg is None:
+                    unknown.append(f"{path}:{keyword.value.lineno}: spread span arguments")
+        for mapping in mappings:
+            if not isinstance(mapping, ast.Dict):
+                unknown.append(f"{path}:{mapping.lineno}: non-dict span attributes mapping")
+                continue
+            for key, value in zip(mapping.keys, mapping.values, strict=True):
+                if key is None:
+                    unknown.append(f"{path}:{value.lineno}: spread span attributes mapping")
+                else:
+                    keys.append(key)
+        for key in keys:
+            if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                unknown.append(f"{path}:{key.lineno}: non-literal span attribute key")
+            elif key.value.startswith("pa_sakha.") and key.value not in ALLOWED_KEYS:
+                unknown.append(f"{path}:{key.lineno}: {key.value}")
+    return unknown
+
+
+@pytest.mark.parametrize(
+    ("source", "problem"),
+    [
+        ('span.set_attribute(f"pa_sakha.{name}", 1)', "non-literal"),
+        ('span.set_attribute(f"other.{name}", 1)', "non-literal"),
+        ("span.set_attribute(key, 1)", "non-literal"),
+        ("set_attribute(key, 1)", "non-literal"),
+        ("span.set_attribute(holder.key, 1)", "non-literal"),
+        ("span.set_attribute(make_key(), 1)", "non-literal"),
+        ('span.set_attribute("pa_sakha.tier", "fast")', None),
+        ('span.set_attribute("pa_sakha.unlisted", 1)', "pa_sakha.unlisted"),
+        ("span.set_attributes({key: 1})", "non-literal"),
+        ('tracer.start_span("test", attributes={key: 1})', "non-literal"),
+        ("span.set_attributes(attrs)", "non-dict"),
+        ("span.set_attributes({**attrs})", "spread span attributes mapping"),
+        ("span.set_attribute(**attrs)", "spread span arguments"),
+        ("span.set_attributes(*attrs)", "starred span arguments"),
+        ('tracer.start_span("test", attributes=make_attrs())', "non-dict"),
+    ],
+)
+def test_source_span_attribute_scanner(source: str, problem: str | None) -> None:
+    issues = _unreviewed_span_attributes(source, "snippet.py")
+    if problem is None:
+        assert issues == []
+    else:
+        assert any(problem in issue for issue in issues), issues
+
+
 def test_source_span_attributes_are_allowlisted() -> None:
     root = Path(__file__).resolve().parents[3]
     unknown: list[str] = []
     for directory in ("packages", "services", "evals"):
         for path in (root / directory).rglob("*.py"):
-            if "tests" in path.parts:
-                continue
-            tree = ast.parse(path.read_text(), filename=str(path))
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                candidates: list[ast.expr] = []
-                if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attribute":
-                    candidates.extend(node.args[:1])
-                    candidates.extend(
-                        keyword.value for keyword in node.keywords if keyword.arg == "key"
-                    )
-                else:
-                    if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attributes":
-                        candidates.extend(node.args[:1])
-                    candidates.extend(
-                        keyword.value for keyword in node.keywords if keyword.arg == "attributes"
-                    )
-                for candidate in candidates:
-                    keys = candidate.keys if isinstance(candidate, ast.Dict) else [candidate]
-                    for key in keys:
-                        if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                            if key.value.startswith("pa_sakha.") and key.value not in ALLOWED_KEYS:
-                                unknown.append(
-                                    f"{path.relative_to(root)}:{key.lineno}: {key.value}"
-                                )
+            if "tests" not in path.parts:
+                unknown.extend(
+                    _unreviewed_span_attributes(path.read_text(), path.relative_to(root).as_posix())
+                )
     assert not unknown, "Unreviewed span attributes:\n" + "\n".join(unknown)
 
 
