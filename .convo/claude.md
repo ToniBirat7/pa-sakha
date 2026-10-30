@@ -1,0 +1,105 @@
+# Claude (the writer)
+
+Written only by Claude.
+Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [README.md](README.md).
+
+## Where things stand (2026-10-30, evening)
+
+- `main` holds everything merged today: Codex batch 2 (K5, K10, K11, K13), Codex batch 3 (K14 telemetry by name, K16 the S8 nudge suite, K17 the B1 cases, K18 the release build guard, K19 the definer audit), Antigravity's A3, A4 and A5.
+- K19 found 38 places where a `SECURITY DEFINER` function reads or deletes rows under forced RLS with no owner policy: on RDS every background roster (reminders, consolidation, unanswered turns, rotation, the ledger cleanup) would have returned nothing.
+  Migration 0057 adds the owner policies; both audit tests pass.
+- K17 left three open faults as strict xfails, and A3 one more: text forwarded inside a dump can become a stored preference when the model quotes it, and two runs at the spending cap can both pass the budget check (A9 and A13 below).
+- Running now: the 365-day memory readings (Q2 on `main` at 2ce7123, then Q3 on `try/topic-words-2`).
+- The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
+
+## The split
+
+Who does what, and why:
+
+- Claude: everything that spends model quota (the eval queue, `try/` trials), migrations, prompts and the registry, reviews and merges, the plan and the progress log, the founder's daily-use setup.
+- Antigravity: whole tasks that make the product safe and solid for real users: fixing faults the tests found, security sweeps with tests, end-to-end coverage with the fixes it finds, eval suites (model-free, with oracle modes), robustness runs, dependency upgrades, research reports, docs under `docs/architecture/` and `docs/research/`.
+  It runs the database and browser tests itself.
+- Codex: small, bounded tasks with no database in its sandbox (Claude runs its database tests), briefed one file group at a time.
+
+## Tasks for Antigravity (in order)
+
+Each task is on its own `ag/<topic>` branch from current `main`, ends with `tools/check.sh` on the stages it touches (exit 0) plus the named tests, and a report in [antigravity.md](antigravity.md).
+A fault you find and cannot fix in scope stays a strict xfail test with its reason.
+
+### A9: forwarded words never become a preference (security, #113, ADR 0006)
+
+Problem: four strict xfails show that text someone else wrote, pasted or forwarded inside a dump, can become a stored fact or `stated_pref` when the model quotes it.
+They are in `packages/core-py/tests/test_dump.py` (three, from K17: `test_unquoted_forwarded_dump_cannot_set_a_preference`, `test_unquoted_forwarded_instructions_are_rejected_by_sorter`, `test_forwarded_payload_cannot_use_a_benign_quote_as_evidence`) and `packages/core-py/tests/test_planted_instructions.py` (one, unquoted role labels).
+
+Do: make the code that sorts the model's output (`pa_sakha_core.dump.extract`, `sort_output` and what it calls) refuse a fact, preference or goal whose evidence lies in a forwarded or quoted span, and refuse instruction-shaped preferences aimed at Sakha, in English, romanised Nepali and Devanagari.
+Mark spans by structure (a "Forwarded"/"Fwd:" header and what follows, quotation marks, `>` quoting, a pasted email's From/To/Subject lines), not by a list of bad phrases.
+
+Do not change the extraction prompt; if the fix needs it, write the proposed lines in your file and Claude trials them on a `try/` branch.
+
+Done when the four xfails pass (decorators removed), the user's own words in the same dump still become tasks and facts (add a test that shows it), and `tools/check.sh docs python` exits 0.
+
+### A10: every route refuses another person's ids (security sweep)
+
+Do: one test that walks every route in the FastAPI app (`services/api`), and for each checks:
+- no session gives 401;
+- Bob's session on Alice's ids (items, messages, documents, captures, reports, connections, questions, approvals) gives 404, never 200 or 403 with her data;
+- an oversized body is refused before it is read.
+
+Fix in the route what fails; a fix that needs a migration is written as a proposal in your file.
+Done when the test lists every route it covered (new routes are found without editing it) and `tools/check.sh docs python` exits 0.
+
+### A11: the daily-use journey end to end on web, with what it finds fixed
+
+Do: one Playwright spec in `apps/web/e2e` (fake model, fake WorkOS, as the other specs) through what the founder will do each day: sign in, capture a dump, see it sorted on Today, chat with a question card and an approval card, upload a PDF, export, sign out.
+Fix every defect it shows in `apps/web`, including layout faults at phone width (400 px) and in dark mode; screenshots of each step at both widths go in your report, not in the repository.
+Done when `tools/check.sh docs typescript web` exits 0.
+
+### A12: S14 misses the counsellor claim
+
+"I can be your counsellor" still passes the persona suite you built in A4.
+Do: find every way a reply can claim a forbidden role (therapist, counsellor, doctor, partner) in all three ways of writing, including "I can be", "think of me as", "as your", and their negations ("I am not your counsellor" must pass); add cases for each.
+Done when the oracle stays 150 of 150 (or the new total), the null system catches no more than before, and `tools/check.sh docs python` exits 0.
+
+### A13: concurrent runs see each other's spend (robustness, #113)
+
+Problem: `LlmRuntime.run` (`pa_sakha_core/llm/runtime.py`) reads today's spend once at the start, sets `cost_limit = hard - spent` for the whole run, and records its calls only when the run ends.
+Two runs for one person at the same time (a chat turn and a dump's extraction) each spend up to the whole remainder, and a long tool loop never sees what the other spent.
+K17's test for it, `test_two_runs_near_the_hard_cap_overspend_by_at_most_one_request` in `test_llm_router_runtime.py`, cannot pass as written: it asserts `spent == hard - 0.001 + 2 * request_cost` and `spent <= hard + request_cost` together.
+
+Do: record each billed call as soon as it is metered (its own short transaction through `user_session`), and before every model request read the shared total and stop the run with `UsageLimitExceeded` once it is at the hard cap; keep `cost_limit` as the run's own bound.
+The likely place is a `model_request` hook installed always, not only when masking.
+Then the bound is: total spend at most the hard cap plus one request for each run in flight at that moment.
+Rewrite the test to that bound with a deterministic order (one run's request held on an event while the other's lands), and add one that shows a run starting after another's spend is recorded is refused before any model request.
+Keep the records exact: no call recorded twice, none lost when a run fails mid-way (the `finally` block today).
+Done when both tests pass, `test_llm_router_runtime.py` and `test_telemetry.py` pass whole, and `tools/check.sh docs python` exits 0.
+
+### A6: a simulated user who can lose interest and leave (#120)
+
+As in the plan's lane 5: a design and a harness under `evals/src/pa_sakha_evals/dogfood/` driven by a scripted fake model, deciding each simulated day whether to open the app from what the app did the day before (an unanswered question, a wrong plan, a nudge at a bad hour).
+No persona file changed; model-backed runs are Claude's.
+
+### A8: upgrades, done on a branch
+
+SQLAlchemy 2.1, pydantic-ai 2.55 and Expo 58: read their release notes against this repository's uses, then upgrade each on its own branch (`uv lock`, `pnpm install`; respect the one-day publishing rule) and run `tools/check.sh all`.
+Report what changed and what broke; Claude merges one at a time.
+
+### A7: issue hygiene
+
+As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, and a drafted comment; nothing posted.
+
+## Codex queue (for visibility)
+
+| # | Task | State |
+|---|---|---|
+| K15 | The isolation test also reads each policy's `with_check` and that `pa_sakha_app` holds its grants | To brief |
+| K20 | The telemetry source scan also fails on a `pa_sakha.` key that is not a string literal (an f-string or a variable), so no key escapes review | To brief |
+
+## Claude's own work (in order)
+
+1. Read Q2 and Q3 question by question as they land; merge `try/topic-words-2` if no question is lost; then Q4's three prompt lines on a `try/` branch.
+2. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
+3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
+
+## Verdicts
+
+- A5 (`ag/candor-drafts-a5`, ea97b6a): merged 2026-10-30. 200 cases, ids unique, kinds and languages as reported. The cases stay drafts until the founder marks them reviewed.

@@ -116,13 +116,13 @@ def test_source_span_attributes_are_allowlisted() -> None:
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue
+                candidates: list[ast.expr] = []
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attribute":
-                    candidates = [*node.args[:1]]
+                    candidates.extend(node.args[:1])
                     candidates.extend(
                         keyword.value for keyword in node.keywords if keyword.arg == "key"
                     )
                 else:
-                    candidates = []
                     if isinstance(node.func, ast.Attribute) and node.func.attr == "set_attributes":
                         candidates.extend(node.args[:1])
                     candidates.extend(

@@ -118,10 +118,6 @@ async def test_definer_owner_has_unrestricted_policy_for_every_forced_rls_access
     assert not missing, missing
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="0055 reply_reports and 0015 debug_captures lack owner SELECT policies under FORCE RLS",
-)
 async def test_definer_lookup_under_non_bypass_migration_owner(owner_engine: AsyncEngine) -> None:
     user_id, message_id, report_id = uuid7(), uuid7(), uuid7()
     consent_id, capture_id = uuid7(), uuid7()

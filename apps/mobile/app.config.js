@@ -1,8 +1,10 @@
+// Only the bundle an APK embeds (Gradle's `export:embed --dev false`) is checked:
+// `expo export` also runs as production, for the gate's offline bundle size.
 module.exports = ({ config }) => {
   const devFlag = process.argv.indexOf('--dev')
   const releaseBundle =
     process.argv.includes('export:embed') && devFlag !== -1 && process.argv[devFlag + 1] === 'false'
-  if (process.env.NODE_ENV === 'production' || releaseBundle) {
+  if (releaseBundle) {
     const apiUrl = process.env.EXPO_PUBLIC_PA_SAKHA_API
     let valid = false
     if (apiUrl?.startsWith('https://')) {

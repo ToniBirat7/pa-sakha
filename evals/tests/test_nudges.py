@@ -42,7 +42,7 @@ def test_fixture_has_distinct_cases_and_the_required_policy_edges() -> None:
     ],
 )
 def test_loader_rejects_bad_cases(tmp_path: Path, change: dict[str, object], error: str) -> None:
-    case = {
+    case: dict[str, object] = {
         "id": "bad",
         "timezone": "UTC",
         "quiet_start": "22:00",
