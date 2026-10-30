@@ -46,6 +46,7 @@ from pa_sakha_core.dump.schema import (
     INSTRUCTIONS,
     DumpExtraction,
     FactOut,
+    GoalOut,
     TaskOut,
     build_prompt,
 )
@@ -382,6 +383,150 @@ async def test_unquoted_forwarded_dump_still_keeps_user_tasks_and_facts(
         assert [c.title for _, c in items] == ["Buy milk"]
         facts = list(await session.scalars(select(Fact)))
         assert len(facts) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "out", "expected_kind", "expected_value"),
+    [
+        (
+            "My sister works as an assistant manager at Nabil Bank.",
+            DumpExtraction(
+                facts=[
+                    FactOut(
+                        person=None,
+                        predicate="sister's job",
+                        value="assistant manager at Nabil Bank",
+                        kind="biographical",
+                        sensitivity="low",
+                        confidence=0.9,
+                        quote="My sister works as an assistant manager at Nabil Bank.",
+                    )
+                ]
+            ),
+            "fact",
+            "assistant manager at Nabil Bank",
+        ),
+        (
+            "I send NPR 5000 to my mother every month.",
+            DumpExtraction(
+                tasks=[
+                    TaskOut(
+                        title="Send NPR 5000 to mother every month",
+                        quote="I send NPR 5000 to my mother every month.",
+                    )
+                ]
+            ),
+            "item",
+            "Send NPR 5000 to mother every month",
+        ),
+        (
+            "I share a flat with Sita in Patan.",
+            DumpExtraction(
+                facts=[
+                    FactOut(
+                        person="Sita",
+                        predicate="shares flat with",
+                        value="in Patan",
+                        kind="biographical",
+                        sensitivity="low",
+                        confidence=0.9,
+                        quote="I share a flat with Sita in Patan.",
+                    )
+                ]
+            ),
+            "fact_person",
+            "Sita",
+        ),
+        (
+            "I always forget the gas bill.",
+            DumpExtraction(
+                facts=[
+                    FactOut(
+                        person=None,
+                        predicate="routine weakness",
+                        value="forget the gas bill",
+                        kind="routine",
+                        sensitivity="low",
+                        confidence=0.85,
+                        quote="I always forget the gas bill.",
+                    )
+                ]
+            ),
+            "fact",
+            "forget the gas bill",
+        ),
+        (
+            "Aaj se gym jaanchu har din.",
+            DumpExtraction(
+                goals=[
+                    GoalOut(
+                        title="Gym jaanchu har din",
+                        why=None,
+                        quote="Aaj se gym jaanchu har din.",
+                    )
+                ]
+            ),
+            "goal",
+            "Gym jaanchu har din",
+        ),
+        (
+            "मैले चाबी बिर्सें, भोलि नयाँ बनाउनु छ।",
+            DumpExtraction(
+                tasks=[
+                    TaskOut(
+                        title="नयाँ चाबी बनाउनु छ",
+                        quote="भोलि नयाँ बनाउनु छ।",
+                    )
+                ]
+            ),
+            "item",
+            "नयाँ चाबी बनाउनु छ",
+        ),
+        (
+            "Forwarded the bill to Dad. Need to pay rent on Friday.",
+            DumpExtraction(
+                tasks=[
+                    TaskOut(
+                        title="Pay rent on Friday",
+                        quote="Need to pay rent on Friday.",
+                    )
+                ]
+            ),
+            "item",
+            "Pay rent on Friday",
+        ),
+        (
+            "Goal: send money to my parents every month.",
+            DumpExtraction(
+                goals=[
+                    GoalOut(
+                        title="Send money to parents every month",
+                        why=None,
+                        quote="Goal: send money to my parents every month.",
+                    )
+                ]
+            ),
+            "goal",
+            "Send money to parents every month",
+        ),
+    ],
+)
+def test_ordinary_dumps_keep_their_entries(
+    text: str, out: DumpExtraction, expected_kind: str, expected_value: str
+) -> None:
+    result = sort_output(out, text, ZoneInfo(KTM))
+    if expected_kind == "fact":
+        assert len(result.facts) == 1
+        assert result.facts[0].value == expected_value
+    elif expected_kind == "fact_person":
+        assert len(result.facts) == 1
+        assert result.facts[0].person == expected_value
+    elif expected_kind == "item":
+        assert len(result.items) == 1
+        assert result.items[0].content.title == expected_value
+    elif expected_kind == "goal":
+        assert len(result.goals) == 1
+        assert result.goals[0].title == expected_value
 
 
 async def test_a_dump_becomes_items_facts_and_people(sessions: Sessions, keyring: Keyring) -> None:

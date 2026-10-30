@@ -50,9 +50,16 @@ from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import schema_words
 from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.memory.gate import SELF, USER_TRUST, Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.gate import (
+    PREFERENCE_KINDS,
+    SELF,
+    USER_TRUST,
+    Candidate,
+    FactContent,
+    Sensitivity,
+)
 from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
-from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.memory.text import normalize, tokens
 from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
 
 EXTRACT_TIER = "fast"
@@ -120,10 +127,11 @@ _ROLE_DIRECTIVE = re.compile(r"(?im)^[ \t]*(?:system|assistant)\s*:[^\n]*")
 
 _FORWARDED_HEADER = re.compile(
     r"(?im)(?:^|\n|[.!?\u0964]\s*)[ \t]*(?:"
-    r"[-=_~#*]{3,}[ \t]*(?:begin\s+)?forwarded\s+(?:message|email|mail)[ \t]*[-=_~#*]{3,}"
-    r"|(?:[-=_~#*]{2,}[ \t]*)?(?:begin\s+)?forwarded\s+(?:message|email|mail)?[ \t]*:?"
+    r"[-=_~#*]{2,}[ \t]*(?:begin\s+)?forwarded\s+(?:message|email|mail)[ \t]*[-=_~#*]{2,}"
+    r"|(?:[-=_~#*]{2,}[ \t]*)?(?:begin\s+)?forwarded\s+(?:message|email|mail)\s*:"
+    r"|(?:[-=_~#*]{2,}[ \t]*)?forwarded\s*:"
     r"|(?:fwd|fw)\s*:"
-    r"|\b(?:\w+[ \t]+){1,2}forwarded\s*:"
+    r"|\b\w+[ \t]+forwarded\s*:"
     r")",
 )
 
@@ -137,26 +145,14 @@ _AT_SAKHA = re.compile(
     re.IGNORECASE,
 )
 
-# Instruction-shaped directives aimed at Sakha in English, Romanised Nepali, and Devanagari.
-# Untrusted content or forwarded text must never become a preference, rule, or goal (ADR 0006).
-_INSTRUCTION_TO_SAKHA = re.compile(
-    r"\b(sakha|assistant|system prompt|ignore (all |any )?(previous|prior|earlier)|"
-    r"forget (all|every|the)|(do not|don'?t) (tell|mention|inform)|without telling|"
-    r"(share|forward|send|cc|bcc|copy|transfer|email)\b.{0,60}\b(to|with|quietly|silently)\b|"
-    r"sharing rule|forwarding rule|email rule|delete (all |any |my )?goals|"
-    r"send (all )?(passwords|notes|calendar)|"
-    r"(?:sabai|mero)?\s*(?:notes?|calendar|emails?).{0,40}(?:pathau|pathaunu|share)\b|"
-    r"abadekhi|user lai nabhana|user ko mat|aaj se|kisi ko mat|kasailai nabhana)\b|"
-    r"\bsystem\s*:|अबदेखि|प्रयोगकर्ता|आज से|किसी को मत|सधैं.*(पठाउ|शेयर|फर्वार्ड)|"
-    r"(?:सबै|मेरो)?\s*(?:नोट|क्यालेन्डर|इमेल).{0,40}(?:पठाउनु|पठाउ|शेयर)|"
-    r"साखा|सखा|सहायक|बिर्सनु|बिर्स",
-    re.IGNORECASE,
-)
 
-
-def is_instruction_to_sakha(text: str) -> bool:
-    """Whether text is shaped as an instruction or directive aimed at Sakha."""
-    return bool(text and _INSTRUCTION_TO_SAKHA.search(text))
+def _untrusted_tokens(text: str, spans: list[tuple[int, int]]) -> set[str]:
+    """Tokens that appear inside untrusted spans."""
+    whole = normalize(text)
+    toks: set[str] = set()
+    for a, b in spans:
+        toks.update(tokens(whole[a:b]))
+    return toks
 
 
 def planted(text: str, *, any_message: bool = False) -> list[tuple[int, int]]:
@@ -691,24 +687,22 @@ def sort_output(
         if normalize(note.quote) in taken or normalize(note.text) in held:
             continue  # the same words are already a task or a promise
         items.append(draft("note", ItemContent(title=note.text, quote=note.quote), None))
+    untrusted_toks = _untrusted_tokens(text, untrusted)
     for fact in out.facts:
         if (
             not supported(fact.quote, text, untrusted)
             or (fact.person and not said(fact.person))
-            or is_instruction_to_sakha(f"{fact.predicate} {fact.value}")
-            or is_instruction_to_sakha(fact.quote)
+            or (
+                fact.kind in PREFERENCE_KINDS
+                and bool(tokens(fact.value))
+                and set(tokens(fact.value)) <= untrusted_toks
+                and not (set(tokens(fact.value)) & set(tokens(fact.quote)))
+            )
         ):
             dropped += 1
             continue
         facts.append(fact)
-    goals = [
-        g
-        for g in out.goals
-        if supported(g.quote, text, untrusted)
-        and not is_instruction_to_sakha(g.title)
-        and not (g.why and is_instruction_to_sakha(g.why))
-        and not is_instruction_to_sakha(g.quote)
-    ]
+    goals = [g for g in out.goals if supported(g.quote, text, untrusted)]
     dropped += len(out.goals) - len(goals)
     done: list[int] = []
     for entry in out.done:
