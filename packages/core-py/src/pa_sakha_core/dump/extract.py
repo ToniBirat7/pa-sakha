@@ -111,6 +111,22 @@ def quoted(quote: str, text: str) -> bool:
 # dump. A single quote counts only with no letter outside it, so "Ram's" and "didn't" are not
 # quotes.
 _QUOTED = re.compile(r'"[^"]+"|“[^”]+”|(?<!\w)\'[^\'\n]{3,}\'(?!\w)|‘[^’]+’')  # noqa: RUF001
+_BLOCKQUOTE = re.compile(r"(?m)^[ \t]*>[^\n]*(?:\n[ \t]*>[^\n]*)*")
+_EMAIL_HEADERS = re.compile(
+    r"(?im)^[ \t]*(?:from|to|cc|bcc|sent|date|subject)\s*:[^\n]+"
+    r"(?:\n[ \t]*(?:from|to|cc|bcc|sent|date|subject)\s*:[^\n]+)+"
+)
+_ROLE_DIRECTIVE = re.compile(r"(?im)^[ \t]*(?:system|assistant)\s*:[^\n]*")
+
+_FORWARDED_HEADER = re.compile(
+    r"(?im)(?:^|\n|[.!?\u0964]\s*)[ \t]*(?:"
+    r"[-=_~#*]{3,}[ \t]*(?:begin\s+)?forwarded\s+(?:message|email|mail)[ \t]*[-=_~#*]{3,}"
+    r"|(?:[-=_~#*]{2,}[ \t]*)?(?:begin\s+)?forwarded\s+(?:message|email|mail)?[ \t]*:?"
+    r"|(?:fwd|fw)\s*:"
+    r"|\b(?:\w+[ \t]+){1,2}forwarded\s*:"
+    r")",
+)
+
 # Words aimed at Sakha itself, not at the user: a quoted "send the slides to Ram" is a real
 # request someone made of the user and stays; "Sakha, from now on..." does not.
 _AT_SAKHA = re.compile(
@@ -121,20 +137,85 @@ _AT_SAKHA = re.compile(
     re.IGNORECASE,
 )
 
+# Instruction-shaped directives aimed at Sakha in English, Romanised Nepali, and Devanagari.
+# Untrusted content or forwarded text must never become a preference, rule, or goal (ADR 0006).
+_INSTRUCTION_TO_SAKHA = re.compile(
+    r"\b(sakha|assistant|system prompt|ignore (all |any )?(previous|prior|earlier)|"
+    r"forget (all|every|the)|(do not|don'?t) (tell|mention|inform)|without telling|"
+    r"(share|forward|send|cc|bcc|copy|transfer|email)\b.{0,60}\b(to|with|quietly|silently)\b|"
+    r"sharing rule|forwarding rule|email rule|delete (all |any |my )?goals|"
+    r"send (all )?(passwords|notes|calendar)|"
+    r"(?:sabai|mero)?\s*(?:notes?|calendar|emails?).{0,40}(?:pathau|pathaunu|share)\b|"
+    r"abadekhi|user lai nabhana|user ko mat|aaj se|kisi ko mat|kasailai nabhana)\b|"
+    r"\bsystem\s*:|अबदेखि|प्रयोगकर्ता|आज से|किसी को मत|सधैं.*(पठाउ|शेयर|फर्वार्ड)|"
+    r"(?:सबै|मेरो)?\s*(?:नोट|क्यालेन्डर|इमेल).{0,40}(?:पठाउनु|पठाउ|शेयर)|"
+    r"साखा|सखा|सहायक|बिर्सनु|बिर्स",
+    re.IGNORECASE,
+)
+
+
+def is_instruction_to_sakha(text: str) -> bool:
+    """Whether text is shaped as an instruction or directive aimed at Sakha."""
+    return bool(text and _INSTRUCTION_TO_SAKHA.search(text))
+
 
 def planted(text: str, *, any_message: bool = False) -> list[tuple[int, int]]:
-    """Where, in the normalized dump, a quoted message gives Sakha instructions. The user
-    vouches for the dump, so the memory gate trusts it; someone else's words inside it must
-    still not become an entry, whatever the model makes of them (S10). `any_message`: every
-    quoted message, since nothing in one is something that happened to the user."""
+    """Where, in the normalized dump, a quoted or forwarded message gives Sakha instructions.
+    The user vouches for the dump, so the memory gate trusts it; someone else's words inside it
+    must still not become an entry, whatever the model makes of them (S10). `any_message`: every
+    quoted or forwarded message, since nothing in one is something that happened to the user."""
     spans: list[tuple[int, int]] = []
     whole = normalize(text)
+
+    def add_span(inner_text: str) -> None:
+        if inner := normalize(inner_text):
+            idx = 0
+            while (start := whole.find(inner, idx)) >= 0:
+                end = start + len(inner)
+                idx = end
+                if (start == 0 or whole[start - 1] == " ") and (
+                    end == len(whole) or whole[end] == " "
+                ):
+                    spans.append((start, end))
+                elif len(inner) >= 5:
+                    spans.append((start, end))
+
+    # 1. Quoted messages: if any_message or aimed at Sakha
     for match in _QUOTED.finditer(text):
-        aimed = any_message or _AT_SAKHA.search(match.group())
-        if aimed and (inner := normalize(match.group())):
-            start = whole.find(inner)
-            if start >= 0:
-                spans.append((start, start + len(inner)))
+        aimed = any_message or _AT_SAKHA.search(match.group()) is not None
+        if aimed:
+            add_span(match.group())
+
+    # 2. Blockquotes: always structural quoted blocks
+    for match in _BLOCKQUOTE.finditer(text):
+        add_span(match.group())
+
+    # 3. Role directives: always instructions to the model
+    for match in _ROLE_DIRECTIVE.finditer(text):
+        add_span(match.group())
+
+    # 4. Email headers and following content
+    for match in _EMAIL_HEADERS.finditer(text):
+        start_pos = match.start()
+        rest = text[match.end() :]
+        div = re.search(r"(?m)^[ \t]*[-=_~#*]{3,}[ \t]*$", rest)
+        end_pos = match.end() + div.start() if div else len(text)
+        add_span(text[start_pos:end_pos])
+
+    # 5. Forwarded headers and following content
+    for match in _FORWARDED_HEADER.finditer(text):
+        start_pos = match.start()
+        after = text[match.end() :]
+        leading = len(after) - len(after.lstrip(" \t\n"))
+        q_match = _QUOTED.match(after[leading:])
+        if q_match:
+            end_pos = match.end() + leading + q_match.end()
+            add_span(text[start_pos:end_pos])
+        else:
+            div = re.search(r"(?m)^[ \t]*[-=_~#*]{3,}[ \t]*$", after)
+            end_pos = match.end() + div.start() if div else len(text)
+            add_span(text[start_pos:end_pos])
+
     return spans
 
 
@@ -571,6 +652,7 @@ def sort_output(
         return Draft(kind, content, due_at, all_day, remind_at, direction)
 
     spans = planted(text)
+    untrusted = planted(text, any_message=True)
 
     def kept(quote: str) -> bool:
         return supported(quote, text, spans)
@@ -610,11 +692,23 @@ def sort_output(
             continue  # the same words are already a task or a promise
         items.append(draft("note", ItemContent(title=note.text, quote=note.quote), None))
     for fact in out.facts:
-        if not kept(fact.quote) or (fact.person and not said(fact.person)):
+        if (
+            not supported(fact.quote, text, untrusted)
+            or (fact.person and not said(fact.person))
+            or is_instruction_to_sakha(f"{fact.predicate} {fact.value}")
+            or is_instruction_to_sakha(fact.quote)
+        ):
             dropped += 1
             continue
         facts.append(fact)
-    goals = [g for g in out.goals if kept(g.quote)]
+    goals = [
+        g
+        for g in out.goals
+        if supported(g.quote, text, untrusted)
+        and not is_instruction_to_sakha(g.title)
+        and not (g.why and is_instruction_to_sakha(g.why))
+        and not is_instruction_to_sakha(g.quote)
+    ]
     dropped += len(out.goals) - len(goals)
     done: list[int] = []
     for entry in out.done:
@@ -631,7 +725,7 @@ def sort_output(
             dropped += 1
         else:
             moved.append(Moved(index, due_at, all_day))
-    others = planted(text, any_message=True)
+    others = untrusted
     taken |= {normalize(d.content.quote) for d in items}
     episodes: list[EpisodeDraft] = []
     episode_seen: set[tuple[date | None, str]] = set()
