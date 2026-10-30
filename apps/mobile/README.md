@@ -22,6 +22,28 @@ Delete that folder to remove all of it; adb alone keeps its key in `~/.android` 
 5. Build and install: `CI=1 pnpm exec expo prebuild --platform android --no-install` (only after native dependencies or `app.json` change; `android/` is generated and not committed), then `cd android && ./gradlew assembleDebug` (about 20 minutes the first time, 3 to 5 after) and `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
 6. `scripts/droid.sh` drives the device from the shell: `tap "<text>"`, `type "<text>"`, `key 66`, `dump`, `shot <name>`.
 
+## Release build for daily use
+
+Turn on "HTTPS Certificates" once on the DNS page of the Tailscale admin console, and connect the phone and laptop to the same tailnet ([Tailscale HTTPS guide](https://tailscale.com/kb/1153/enabling-https), checked 2026-10-29).
+Start the API on the laptop with `.venv/bin/python -m pa_sakha_api`; it stays on 127.0.0.1:8000.
+In another terminal, run `tailscale serve 8000` in the foreground to expose `https://<machine>.<tailnet>.ts.net` to the tailnet ([Tailscale Serve](https://tailscale.com/kb/1312/serve), checked 2026-10-29).
+Stop Serve with Ctrl-C when you stop the API.
+
+From `apps/mobile`, build and install the APK with the Android toolchain named above:
+
+```sh
+source /run/media/tonibirat/EA1AD7931AD75AE1/pa-sakha-android/env.sh
+export EXPO_PUBLIC_PA_SAKHA_API='https://<machine>.<tailnet>.ts.net'
+CI=1 pnpm exec expo prebuild --platform android --no-install
+(cd android && ./gradlew assembleRelease)
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+The release bundle requires an HTTPS API URL and includes its JavaScript, so Metro and `adb reverse` are not needed for daily use away from the laptop.
+For #111, measure 20 cold starts with Today holding items: before each launch run `adb shell am force-stop app.pasakha` and `adb logcat -c`, then run `adb shell am start -W -n app.pasakha/.MainActivity`.
+Record `TotalTime` in milliseconds (or its absence) and whether the app crashed for each launch; `adb shell pidof app.pasakha` checks whether it is still running, and `adb logcat -d -s AndroidRuntime:E libc:F` shows crash evidence from that launch.
+Report the crash count out of 20 and the recorded launch times to the writer.
+
 ## Quick capture from outside the app
 
 `modules/quick-capture` is a local Expo module (Kotlin, autolinked from `modules/`): a share target for plain text and a quick settings tile.
