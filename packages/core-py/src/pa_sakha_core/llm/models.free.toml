@@ -372,8 +372,8 @@ source = "https://api-docs.deepseek.com/quick_start/pricing"
 # qwen, then Groq's gpt-oss, then paid Gemini once its key is set (A-30), then Cerebras (no
 # key: A-30 declined the card trial). Intimate turns keep only the ZDR ones (Groq).
 decider = { chain = ["qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "flash_lite", "flash_31_lite", "deepseek_flash"] }
-fast = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "flash_31_lite", "deepseek_flash"] }
-agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
+fast = { chain = ["flash_31_lite", "flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "deepseek_flash"] }
+agent = { chain = ["flash_31_lite", "flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "deepseek_flash"] }
 deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
 batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss", "flash_31_lite", "deepseek_flash"] }
 # Pictures (report 26, A-54). A real picture takes the route that keeps nothing (A-48), which
