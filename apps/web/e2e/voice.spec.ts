@@ -7,7 +7,7 @@ async function installFakeVoice(page: Page) {
   await page.addInitScript(() => {
     const win = window as unknown as {
       __nextUtterance: string
-      __spoken: { text: string; lang: string }[]
+      __spoken: { text: string; lang: string; voice: string }[]
       __speaking: boolean
     }
     win.__nextUtterance = 'What should I do first?'
@@ -104,14 +104,17 @@ async function installFakeVoice(page: Page) {
 
     let currentUtterance: FakeUtterance | null = null
     const fakeSynth = {
+      // A network voice comes first, as Chrome lists them: it must never be used.
       getVoices: () => [
-        { lang: 'en-US', name: 'Fake English' },
-        { lang: 'ne-NP', name: 'Fake Nepali' },
+        { lang: 'en-US', name: 'Google US English', localService: false },
+        { lang: 'en-US', name: 'Fake English', localService: true },
+        { lang: 'ne-NP', name: 'Fake Nepali', localService: true },
       ],
       speak(u: FakeUtterance) {
         currentUtterance = u
         win.__speaking = true
-        win.__spoken.push({ text: u.text, lang: u.lang })
+        const voice = (u.voice as { name?: string } | null)?.name ?? ''
+        win.__spoken.push({ text: u.text, lang: u.lang, voice })
         u.onstart?.()
       },
       cancel() {
@@ -183,6 +186,10 @@ test('listening sheet opens from any screen, records, speaks reply, answers ques
     () => (window as unknown as { __spoken: { text: string }[] }).__spoken.at(-1)?.text ?? '',
   )
   expect(spokenFirst).toContain('Start with the first thing')
+  const voiceUsed = await page.evaluate(
+    () => (window as unknown as { __spoken: { voice: string }[] }).__spoken.at(-1)?.voice ?? '',
+  )
+  expect(voiceUsed).toBe('Fake English')
 
   // Stop speaking returns the sheet to Ready (idle).
   await sheet.getByRole('button', { name: 'Stop speaking' }).click()
@@ -207,6 +214,9 @@ test('listening sheet opens from any screen, records, speaks reply, answers ques
   await sheet.getByRole('button', { name: 'Done speaking' }).click()
   await expect(sheet.getByTestId('voice-reply')).toContainText('Done: The dentist on Tuesday.')
   await expect(sheet.getByRole('region', { name: 'Question: Which meeting' })).toHaveCount(0)
+  // The spoken choice answered the card and was not also sent as a chat message.
+  const said = (await (await page.request.get('/v1/chat')).json()) as { text: string }[]
+  expect(said.map((m) => m.text)).not.toContain('पहिलो')
 
   // 3. Trigger an ApprovalCard ("Forget what you know about Asha") and verify spoken "yes" only focuses Approve.
   await sheet.getByLabel('Type to Sakha').fill('Forget what you know about Asha')

@@ -1060,6 +1060,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voice Words
+         * @description Only the words, no turn: the client answers an open question or approval card with them
+         *     (a spoken choice), or sends them on as a chat message when they choose nothing.
+         */
+        post: operations["voice_words_v1_voice_words_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webhooks/google-calendar": {
         parameters: {
             query?: never;
@@ -1282,6 +1303,11 @@ export interface components {
              * @description IANA time zone of the device
              */
             timezone: string;
+        };
+        /** Body_voice_words_v1_voice_words_post */
+        Body_voice_words_v1_voice_words_post: {
+            /** Audio */
+            audio: string;
         };
         /** CalendarEventOut */
         CalendarEventOut: {
@@ -2174,6 +2200,13 @@ export interface components {
             history: components["schemas"]["Change"][];
             /** Sources */
             sources: components["schemas"]["Source"][];
+        };
+        /** WordsOut */
+        WordsOut: {
+            /** Language */
+            language: string | null;
+            /** Transcript */
+            transcript: string;
         };
     };
     responses: never;
@@ -4392,6 +4425,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoiceOut"];
+                };
+            };
+            /** @description The clip is over 2 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a recording this route takes */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing was heard in the clip */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Today's spend cap is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No listener could be reached, or none is set up */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    voice_words_v1_voice_words_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_voice_words_v1_voice_words_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordsOut"];
                 };
             };
             /** @description The clip is over 2 MB */

@@ -75,6 +75,7 @@ export {
   trustWhen,
 } from './trust'
 export {
+  hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,
   sendVoice,

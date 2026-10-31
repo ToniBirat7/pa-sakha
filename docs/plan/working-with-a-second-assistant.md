@@ -267,6 +267,46 @@ baselines would have to be written again, and anything that would make an episod
 highly sensitive fact is kept out today. At most 40 rows; no prose beyond that; no praise.
 ```
 
+### Tasks K21 and K22: spoken choices (2026-10-31)
+
+The founder pastes this into a new Codex session; K22 starts after K21 is handed back.
+
+```text
+You are the second assistant on pa-sakha. Read AGENTS.md first, then
+docs/adr/0035-voice-first-assistant.md and docs/research/34-voice-assistant.md section 5.
+Do not read docs/plan/progress-log.md.
+
+Work only in a worktree at ~/.cache/pa-sakha/codex-wt/spoken-choices on branch
+codex/spoken-choices from current main (commands in "Working in parallel"; then
+`pnpm install --frozen-lockfile` in the worktree). Never commit to main, never push, never open
+.env, never call a model or a provider. No new dependency. No em or en dashes, no emojis.
+
+Files you may change: packages/ts-core/src/voice.ts, packages/ts-core/src/voice.test.ts,
+packages/ts-core/src/index.ts (exports only). Nothing else: the sheets in apps/ belong to
+Antigravity's running task A17, and Claude wires your functions in.
+
+K21: export parseSpokenChoices(text: string, options: readonly string[]): string[] | null for
+question cards that take several answers. It returns the chosen options in the options' own
+order, without repeats, or null when nothing is chosen or any part is unclear (never a partial
+guess). It reuses parseSpokenChoice's lists for each part. Parts are joined by "and", "ra",
+"र", "aur", "और", commas or "&". "both", "dubai", "दुवै", "dono", "दोनों" mean all of two
+options and null otherwise; "all", "sabai", "सबै", "sab", "सब" mean every option.
+Cases (at least 30, the three ways of writing): "first and third", "pahilo ra tesro",
+"पहिलो र तेस्रो", "1, 3", "१ र ३", "the dentist and the review", "both" with two options and
+with three (null), "all", "first and first" (one answer), "first and sixth" with five (null),
+"first and something" (null), and parseSpokenChoice's existing cases still passing unchanged.
+
+K22: spokenTurnText reads a question's numbered choices and the approval prompt in Nepali when
+the reply holds Devanagari ("विकल्प १: ...", "स्वीकृति चाहिन्छ: <reason>। पक्का गर्न Approve
+थिच्नुहोस्, रद्द गर्न Reject।"), in English otherwise, with cases for both and for a reply that
+mixes scripts (Devanagari decides). The tool name is read as words in both.
+
+Prove it: `pnpm --filter @pa-sakha/ts-core test`, `pnpm --filter @pa-sakha/ts-core typecheck`,
+`pnpm exec biome check packages/ts-core/src/voice.ts packages/ts-core/src/voice.test.ts`;
+read each exit code. Commit on your branch with a plain message that lists what ran and its
+exit codes. Hand back the branch name and a five-line summary to the founder.
+```
+
 ## A third assistant: Antigravity (from 2026-10-29)
 
 On 2026-10-29 the founder asked for Antigravity to work on the project beside the writer (Claude) and Codex, each checking the other's work.

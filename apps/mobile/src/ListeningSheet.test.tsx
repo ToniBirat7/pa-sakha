@@ -121,6 +121,7 @@ describe('ListeningSheet on Android', () => {
         language: 'nepali',
         turn: makeTurn('Heard.'),
       })),
+      words: jest.fn(async () => ({ transcript: nextSpoken, language: 'nepali' })),
     })
 
     render(<ListeningSheet open={true} onClose={() => {}} session={session} />)
@@ -164,6 +165,9 @@ describe('ListeningSheet on Android', () => {
     })
     // Must not have decided the approval by voice!
     expect(session.decide).not.toHaveBeenCalled()
+    // With a card open only the words were heard: no spoken choice became a chat turn.
+    expect(session.voice).not.toHaveBeenCalled()
+    expect(session.words).toHaveBeenCalledTimes(2)
 
     // Physical press on Approve decides it.
     fireEvent.press(screen.getByLabelText('Approve forget fact'))

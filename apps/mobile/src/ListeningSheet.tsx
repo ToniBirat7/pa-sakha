@@ -26,6 +26,7 @@ export type VoiceSession = Pick<
   'say' | 'approvals' | 'decide' | 'questions' | 'answer'
 > & {
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
+  words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
 }
 
 export type SheetState = 'idle' | 'listening' | 'thinking' | 'speaking'
@@ -195,31 +196,41 @@ export function ListeningSheet({
     [deciding, loadCards, onUpdated, session, stopSpeaking],
   )
 
-  const handleRecognizedWords = useCallback(
-    async (words: string, turnFromVoice?: Schemas['TurnOut'] | null) => {
+  /** Uses what was said or typed on the open card when it chooses: a question is answered, and
+   * a yes to an approval only points at Approve (ADR 0010, 0035). True when the words were used. */
+  const answerOpenCard = useCallback(
+    async (words: string) => {
       const activeQuestion = askedRef.current[0]
       if (activeQuestion) {
         const matched = parseSpokenChoice(words, activeQuestion.options)
         if (matched) {
           await answerQuestion(activeQuestion, [matched], null)
-          return
+          return true
         }
       }
-      const activeApproval = pendingRef.current[0]
-      if (activeApproval && isSpokenApprovalYes(words)) {
+      if (pendingRef.current[0] && isSpokenApprovalYes(words)) {
         setFocusApprovalHint(true)
-        if (turnFromVoice) {
-          await presentTurn(turnFromVoice)
-        } else {
-          setState('idle')
-        }
-        return
+        setState('idle')
+        return true
       }
-      if (turnFromVoice) {
-        await presentTurn(turnFromVoice)
+      return false
+    },
+    [answerQuestion],
+  )
+
+  const sendChat = useCallback(
+    async (said: string) => {
+      setState('thinking')
+      try {
+        const turn = await session.say(said)
+        await presentTurn(turn)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+        setTyped((now) => now || said)
+        setState('idle')
       }
     },
-    [answerQuestion, presentTurn],
+    [presentTurn, session],
   )
 
   const startListening = useCallback(async () => {
@@ -284,14 +295,22 @@ export function ListeningSheet({
         setState('idle')
         return
       }
-      const out = await session.voice({ uri, name: 'voice.m4a', type: 'audio/mp4' }, clientId())
+      const clip = { uri, name: 'voice.m4a', type: 'audio/mp4' }
+      // With a card open, only the words come back, so a spoken choice is not also a chat message.
+      if ((askedRef.current.length > 0 || pendingRef.current.length > 0) && session.words) {
+        const { transcript: words } = await session.words(clip)
+        setTranscript(words)
+        if (!(await answerOpenCard(words))) await sendChat(words)
+        return
+      }
+      const out = await session.voice(clip, clientId())
       setTranscript(out.transcript)
-      await handleRecognizedWords(out.transcript, out.turn)
+      await presentTurn(out.turn)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setState('idle')
     }
-  }, [clearMeterTimer, handleRecognizedWords, session])
+  }, [answerOpenCard, clearMeterTimer, presentTurn, sendChat, session])
 
   const closeSheet = useCallback(() => {
     discardRef.current = true
@@ -323,30 +342,8 @@ export function ListeningSheet({
     setSettled('')
     setFocusApprovalHint(false)
 
-    const activeQuestion = askedRef.current[0]
-    if (activeQuestion) {
-      const matched = parseSpokenChoice(said, activeQuestion.options)
-      if (matched) {
-        await answerQuestion(activeQuestion, [matched], null)
-        return
-      }
-    }
-    const activeApproval = pendingRef.current[0]
-    if (activeApproval && isSpokenApprovalYes(said)) {
-      setFocusApprovalHint(true)
-      setState('idle')
-      return
-    }
-
-    setState('thinking')
-    try {
-      const turn = await session.say(said)
-      await presentTurn(turn)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setTyped((now) => now || said)
-      setState('idle')
-    }
+    if (await answerOpenCard(said)) return
+    await sendChat(said)
   }
 
   useEffect(() => {

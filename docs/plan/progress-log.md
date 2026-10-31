@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first and V1
+## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
 1. The laptop restarted overnight, which ended the keepalive and emptied the scratchpad; both memory readings had finished before it.
 2. Q2 and Q3 compared question by question (both on 2ce7123; neither a reading by its own rule, 5 and 4 of 32 questions unanswered):
@@ -37,6 +37,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     English, Hindi and "the second one" came back right; Devanagari Nepali was understood with spelling slips; romanised Nepali was taken for English and came back reworded ("Call Sita at 9.00 AM").
     A fixed primer (a sentence in each way of writing, `speech.PRIMER`) fixed both: the five came back word for word, Devanagari spelt right.
     The real bar is still the founder's recordings (#25): `groq-whisper` and `groq-whisper-turbo` joined the speech benchmark.
+11. Antigravity's A14 (report 34), A15 (the listening sheet on web) and A16 (on Android, with the assistant gesture and a "Talk to Sakha" shortcut) merged; the gate passed with 76 Playwright tests and 155 mobile tests.
+12. Review found three faults, fixed before the push:
+    a spoken choice on a question card ran twice, once as a chat message through `POST /v1/voice` and once as the answer (the contract I wrote caused it; `POST /v1/voice/words` now returns the words alone and the sheets use it while a card is open);
+    the option "No" matched inside "not now" (whole words now);
+    the web sheet could read a reply through Chrome's network voices, which send the text to Google (only voices on the device speak now).
+13. Next, split three ways: Antigravity A17 (the phone pass: the assistant role without taking over the phone's speech recogniser, 16 kHz mono recording, end of speech by silence, device voices on Android, cold starts and utterances measured), A18 (a self-hosted Nepali voice for screens without one) and A19 ("Hey Sakha" on web, off by default, false wakes measured); Codex K21 and K22 (several choices in one answer, choices read in Nepali); the writer reviews, merges and keeps the founder's stack and APK current.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 

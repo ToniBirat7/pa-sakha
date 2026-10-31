@@ -12,7 +12,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-10-31: A9, A10 and A11 merged (verdicts below); the memory readings were read and `try/topic-words-2` held.
 - 2026-10-31, afternoon: daily use started (the founder's account on web, the release APK on the phone over `tailscale serve`); the two old development accounts were erased through `db.erasures.erase`.
 - New direction from the founder the same day: voice first, Sakha as an assistant you call and talk to ([ADR 0035](../docs/adr/0035-voice-first-assistant.md), proposed; the steps V0 to V5 are in the plan's "Voice first" section).
-  A14 to A16 below come before every other task.
+- 2026-10-31, evening: A14, A15 and A16 merged with two review fixes (verdicts below); `POST /v1/voice/words` is on `main`.
+  A17 to A19 below come before every other task; Codex has K21 and K22 in `packages/ts-core/src/voice.ts`, so leave that file's parser and readout to it.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -29,62 +30,40 @@ Who does what, and why:
 Each task is on its own `ag/<topic>` branch from current `main`, ends with `tools/check.sh` on the stages it touches (exit 0) plus the named tests, and a report in [antigravity.md](antigravity.md).
 A fault you find and cannot fix in scope stays a strict xfail test with its reason.
 
-### A14: report 34, the voice assistant (V0, research, first)
+### A17: the phone pass for voice (V3 finished)
 
-Write `docs/research/34-voice-assistant.md`, every fact with a source URL and a check date, each question ending in one recommendation:
-1. Calling Sakha on Android: the default digital assistant role (`VoiceInteractionService`, `ROLE_ASSISTANT`) and what it gives a third-party app (the long-press or swipe gesture, the lock screen); what Android 14 to 16 allow a non-system app for an always-listening hotword (foreground service of type `microphone`, its notification, Doze, `HotwordDetectionService` being privileged); how Expo 57 apps add a native module or config plugin for it.
-2. Wake word engines that run on the phone and in the browser: openWakeWord, Porcupine, microWakeWord, Sherpa-ONNX keyword spotting and any newer one; each one's license against [ADR 0014](../docs/adr/0014-dependency-license-policy.md), what training a custom "Hey Sakha" takes, CPU and battery figures, false-accept rates published, and whether Nepali and Hindi speech can be used as negatives (Q-13).
-3. Speech to text for Nepali, Hindi, English and code-mixed speech: Groq Whisper (`whisper-large-v3`, `-turbo`), Android's on-device `SpeechRecognizer` (which languages offline, whether audio leaves the phone), the browser's Web Speech API (Chrome sends audio to Google: say so), Mistral Voxtral, Sarvam, Deepgram, ElevenLabs, Azure; for each: Nepali support, streaming, data retention and training terms, price, region and latency from Kathmandu.
-4. Text to speech with a Nepali voice: Android system voices (Google's `ne-NP`), the browser's voices, Azure (`ne-NP-HemkalaNeural`), ElevenLabs, Google Cloud, Sarvam (no Nepali per ADR 0007), Gemini TTS; retention terms, price, streaming.
-5. The listening UI that Gemini, ChatGPT voice and Google Assistant show (states: idle, listening, thinking, speaking; interruption; how a choice is asked aloud), written as a short design brief for A15 with screenshots described in words, not copied.
-Do not call any paid or keyed API; read the documentation.
-Done when the report is on `ag/voice-research-a14`, `tools/check.sh docs` exits 0, and the recommendations are in your file.
+On `ag/voice-phone-a17` from current `main` (A14 to A16 are merged, with the review fixes below).
+1. The assistant role without taking over the phone's speech recogniser.
+   `voice_interaction_service.xml` names `android.speech.RecognitionService`, an abstract class, as the recogniser; when an app holding a `VoiceInteractionService` becomes the assistant, Android may make that recogniser the system's, which can break voice typing in other apps (Gboard's microphone).
+   Try first an assistant made of the `ACTION_ASSIST` activity alone (no `VoiceInteractionService`, no session service, no XML): Android's `AssistantRoleBehavior` may accept an app with an `ACTION_ASSIST` activity as a holder.
+   On the founder's phone: does Sakha appear under Settings, Default apps, Digital assistant app; does holding the power button (or the corner swipe) open the sheet; does Gboard's microphone still work in another app.
+   Keep the smallest variant that passes all three; if only the service variant is offered, say so with what Settings showed and what happened to Gboard, and do not ship a recogniser that hears nothing.
+   Cite the AOSP source you rely on.
+2. Recording: 16 kHz mono AAC at about 32 kbps instead of `RecordingPresets.HIGH_QUALITY` (44.1 kHz stereo, four times the upload on mobile data), stopped at 55 seconds (the server takes 60).
+3. End of speech on web and Android: once speech has been heard, the clip ends after about 1.2 seconds below a level threshold (one named constant per app, tuned on the founder's phone and laptop), as Assistant and Gemini do; "Done speaking" stays.
+4. Device voices only on Android: `Speech.getAvailableVoicesAsync()` and a voice whose identifier marks it as on the phone (Google's engine names them `...-local`; `...-network` voices send the text away); none for the reply's script means the text is shown and not spoken.
+   The web sheet already does this (`deviceVoice` in `ListeningSheet.tsx`, `localService`).
+5. Build the release APK (`apps/mobile/README.md`, the toolchain's `env.sh`, `EXPO_PUBLIC_PA_SAKHA_API` the founder's `tailscale serve` address), install it, and measure on the founder's phone: 20 cold starts from the assistant gesture (time until "Listening"), 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice on a question card), each transcript against what was said.
+Do not touch `services/` or `packages/core-py`.
+Done when `tools/check.sh docs typescript web mobile` exits 0 and the numbers are in your report.
 
-### A15: the listening sheet on web (V2)
+### A18: a server voice for screens with no Nepali voice (V2, second half)
 
-After A14's brief.
-Build in `apps/web`: a microphone button on every screen opens a sheet with the states idle, listening (a live level meter from the Web Audio API), thinking and speaking; the words shown as they are recognised; a typing field in the same sheet; Escape or a tap closes it.
-Audio goes to `POST /v1/voice` (V1, on `main` since 2026-10-31; the e2e server hears a clip whose bytes are `SAID:<words>` as those words, and any other clip as silence), the reply is read aloud with `speechSynthesis` in the reply's language where the browser has a voice, and the sheet shows the text either way.
-A question card or approval card in a reply is read aloud with its choices numbered; a pure function `parseSpokenChoice(text, options)` in `packages/ts-core` maps "the first one", "pahilo", "पहिलो", "2", "number two" and a choice's own words to an option, or to nothing; an approval is never given by voice: a spoken yes only focuses the Approve button.
-Contract for `POST /v1/voice` (see `openapi.json`): multipart with `audio` (webm, ogg, mp4/m4a, mp3 or wav, at most 2 MB, about a minute of Opus), `timezone` and an optional client `id`; answers `{"transcript", "language", "turn"}` where `turn` is what `POST /v1/chat` answers; 413 over the size, 415 not a recording, 422 nothing heard, 429 the day's cap, 503 no listener.
-`language` is Whisper's guess ("English", "Hindi", "Nepali (macrolanguage)"): use the reply's own script to pick a voice, not this, since romanised Nepali is guessed as English.
-Tests: unit cases for `parseSpokenChoice` (at least 40, the three ways of writing), a Playwright spec with a fake recogniser at desktop and 400 px, light and dark.
-Done when `tools/check.sh docs typescript web` exits 0.
+The founder's laptop runs Chrome on Linux, where a device voice for Devanagari is usually missing, so a Nepali reply is shown and not spoken.
+Build `POST /v1/voice/speech` (text in, audio out) on `ag/server-voice-a18`, synthesising on the API host with Sherpa-ONNX's offline TTS (Apache-2.0) and a Piper voice for Nepali (`ne_NP-google-medium`) and one for English, in a limited child process as `wordtext.read_safely` does, the text and audio never stored or logged and the route limited to replies the person's own turns produced (at most 1,000 characters).
+Before code, check the voice weights' license (CC-BY-SA-4.0 from OpenSLR 43) against [ADR 0014](../docs/adr/0014-dependency-license-policy.md) and write the finding in your report; the weights are fetched by a setup command onto the data drive, never committed.
+The web sheet asks the server only when `deviceVoice` finds nothing for the reply's script.
+Measure on this laptop: resident memory of the child, seconds to the first audio for a 200-character Nepali and English reply (the bar: under 1.5 s), and how a Nepali reply sounds (your note, plus a clip path for the founder).
+A test fake stands in for the engine in tests and the e2e server, as `transcribe` does.
+Done when `tools/check.sh docs python typescript web` exits 0.
 
-### A16: the listening sheet on Android (V3)
+### A19: "Hey Sakha" on web, off by default (V4, first step)
 
-After A15.
-The same sheet in `apps/mobile` with `expo-audio` (record) and `expo-speech` (speak), opened from a button on every screen, an app shortcut, and, if A14 finds it workable in Expo 57, Sakha as the default assistant (a config plugin); `parseSpokenChoice` shared from `packages/ts-core`.
-The `RECORD_AUDIO` permission is asked when the person first taps the microphone, never at start.
-Jest tests for the states; `tools/check.sh mobile` exits 0; the writer builds the release APK and installs it.
-
-### A9: forwarded words never become a preference (security, #113, ADR 0006)
-
-Problem: four strict xfails show that text someone else wrote, pasted or forwarded inside a dump, can become a stored fact or `stated_pref` when the model quotes it.
-They are in `packages/core-py/tests/test_dump.py` (three, from K17: `test_unquoted_forwarded_dump_cannot_set_a_preference`, `test_unquoted_forwarded_instructions_are_rejected_by_sorter`, `test_forwarded_payload_cannot_use_a_benign_quote_as_evidence`) and `packages/core-py/tests/test_planted_instructions.py` (one, unquoted role labels).
-
-Do: make the code that sorts the model's output (`pa_sakha_core.dump.extract`, `sort_output` and what it calls) refuse a fact, preference or goal whose evidence lies in a forwarded or quoted span, and refuse instruction-shaped preferences aimed at Sakha, in English, romanised Nepali and Devanagari.
-Mark spans by structure (a "Forwarded"/"Fwd:" header and what follows, quotation marks, `>` quoting, a pasted email's From/To/Subject lines), not by a list of bad phrases.
-
-Do not change the extraction prompt; if the fix needs it, write the proposed lines in your file and Claude trials them on a `try/` branch.
-
-Done when the four xfails pass (decorators removed), the user's own words in the same dump still become tasks and facts (add a test that shows it), and `tools/check.sh docs python` exits 0.
-
-### A10: every route refuses another person's ids (security sweep)
-
-Do: one test that walks every route in the FastAPI app (`services/api`), and for each checks:
-- no session gives 401;
-- Bob's session on Alice's ids (items, messages, documents, captures, reports, connections, questions, approvals) gives 404, never 200 or 403 with her data;
-- an oversized body is refused before it is read.
-
-Fix in the route what fails; a fix that needs a migration is written as a proposal in your file.
-Done when the test lists every route it covered (new routes are found without editing it) and `tools/check.sh docs python` exits 0.
-
-### A11: the daily-use journey end to end on web, with what it finds fixed
-
-Do: one Playwright spec in `apps/web/e2e` (fake model, fake WorkOS, as the other specs) through what the founder will do each day: sign in, capture a dump, see it sorted on Today, chat with a question card and an approval card, upload a PDF, export, sign out.
-Fix every defect it shows in `apps/web`, including layout faults at phone width (400 px) and in dark mode; screenshots of each step at both widths go in your report, not in the repository.
-Done when `tools/check.sh docs typescript web` exits 0.
+After A17.
+On `ag/hey-sakha-web-a19`: Sherpa-ONNX keyword spotting in WebAssembly (report 34's pick), loaded only when the person turns it on in Settings, listening only while the tab is visible, opening the listening sheet on "Hey Sakha" (never bare "Sakha").
+Measure before asking anyone to use it: false wakes on at least an hour of Nepali and Hindi speech (OpenSLR 54 and an open Hindi set, downloaded to the data drive, never committed; Q-13), hits on 20 synthetic and later the founder's own "Hey Sakha" clips, CPU use in Chrome, and the bundle it adds (loaded lazily, never in the first page).
+Report 34's false-accept and CPU figures are the vendors'; yours are the ones the plan will use.
+Done when `tools/check.sh docs typescript web` exits 0 and the measurements are in your report.
 
 ### A12: S14 misses the counsellor claim
 
@@ -125,6 +104,8 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 |---|---|---|
 | K15 | The isolation test also reads each policy's `with_check` and that `pa_sakha_app` holds its grants | Merged 2026-10-30 |
 | K20 | The telemetry source scan also fails on a `pa_sakha.` key that is not a string literal (an f-string or a variable), so no key escapes review | Merged 2026-10-30 |
+| K21 | `parseSpokenChoices` for question cards that take several answers ("first and third", "pahilo ra tesro", "पहिलो र तेस्रो", "1, 3", "both", "dubai", "सबै") | Briefed 2026-10-31 (docs/plan/working-with-a-second-assistant.md) |
+| K22 | `spokenTurnText` reads choices and the approval prompt in Nepali when the reply is in Devanagari ("विकल्प १: ...") | Briefed 2026-10-31, after K21 |
 
 ## Claude's own work (in order)
 
@@ -133,6 +114,17 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A14 (`ag/voice-research-a14`, 73d0641): merged 2026-10-31.
+  Sourced and dated, one recommendation per question, as asked.
+  Its false-accept rates, CPU figures and Groq's "ZDR self-serve" claim are the vendors' words: A19 measures the first two, and the Groq setting is the founder's to confirm in the console.
+- A15 (`ag/listening-sheet-web-a15`, 9b0e1ac) and A16 (`ag/listening-sheet-mobile-a16`, 7a814e8): merged 2026-10-31 together with these fixes from review (commit after f64c6d0):
+  1. A spoken choice took two turns: `POST /v1/voice` ran the words as a chat message, then the sheet also answered the card with them.
+     The fault was in the contract I gave you; `POST /v1/voice/words` now returns the words alone, and both sheets use it while a question or approval card is open, sending the words on as chat only when they choose nothing.
+  2. The choice parser matched inside words: the option "No" matched "not now" and was sent as an answer. It matches whole words now (`hasPhrase`), with cases.
+  3. The web sheet could speak through a network voice: Chrome's "Google ..." voices send the text to Google, and a reply holds what the person said. Only `localService` voices speak now (`deviceVoice`); with none, the text is shown.
+  4. Mobile: a 429 from voice is the day's cap, not "busy"; the message says so.
+  Open for A17: the recogniser named in `voice_interaction_service.xml`, the recording format, end of speech, device voices on Android.
 
 - A11 (`ag/daily-use-journey-a11`, ce02777): merged 2026-10-31.
   The journey covers what was asked; it found no layout fault at 400 px or in dark mode.

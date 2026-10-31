@@ -358,6 +358,20 @@
         "title": "Body_voice_v1_voice_post",
         "type": "object"
       },
+      "Body_voice_words_v1_voice_words_post": {
+        "properties": {
+          "audio": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Audio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audio"
+        ],
+        "title": "Body_voice_words_v1_voice_words_post",
+        "type": "object"
+      },
       "CalendarEventOut": {
         "properties": {
           "all_day": {
@@ -2516,6 +2530,31 @@
           "history"
         ],
         "title": "Why",
+        "type": "object"
+      },
+      "WordsOut": {
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "transcript": {
+            "title": "Transcript",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transcript",
+          "language"
+        ],
+        "title": "WordsOut",
         "type": "object"
       }
     }
@@ -6273,6 +6312,71 @@
           }
         },
         "summary": "Voice",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/words": {
+      "post": {
+        "description": "Only the words, no turn: the client answers an open question or approval card with them\n(a spoken choice), or sends them on as a chat message when they choose nothing.",
+        "operationId": "voice_words_v1_voice_words_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_voice_words_v1_voice_words_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WordsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "The clip is over 2 MB"
+          },
+          "415": {
+            "description": "Not a recording this route takes"
+          },
+          "422": {
+            "description": "Nothing was heard in the clip"
+          },
+          "429": {
+            "description": "Today's spend cap is reached"
+          },
+          "503": {
+            "description": "No listener could be reached, or none is set up"
+          }
+        },
+        "summary": "Voice Words",
         "tags": [
           "voice"
         ]

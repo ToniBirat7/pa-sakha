@@ -2,7 +2,7 @@
 same turn typed words take, or come back alone when the client answers an open card with them.
 The audio is never stored."""
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -30,7 +30,7 @@ from pa_sakha_core.speech import (
 
 router = APIRouter(tags=["voice"])
 
-REFUSALS = {
+REFUSALS: dict[int | str, dict[str, Any]] = {
     413: {"description": "The clip is over 2 MB"},
     415: {"description": "Not a recording this route takes"},
     422: {"description": "Nothing was heard in the clip"},

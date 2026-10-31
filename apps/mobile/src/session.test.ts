@@ -95,6 +95,10 @@ function fakeApi() {
       })
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
+    if (path === '/v1/voice/words') {
+      if (!bearer) return json(401, {})
+      return json(200, { transcript: 'dosro', language: 'nepali' })
+    }
     if (path === '/v1/voice') {
       if (!bearer) return json(401, {})
       return json(200, {
@@ -884,6 +888,21 @@ describe('chat', () => {
     expect(await session.say('What first?', show)).toEqual(TURN)
     expect(shown).toEqual([])
     expect(paths(api)).toEqual(['/v1/chat'])
+  })
+
+  it('hears only the words of a clip for an open card, with no turn', async () => {
+    const { api, session } = await signedIn(false)
+    const out = await session.words({
+      uri: 'file:///cache/voice.m4a',
+      name: 'voice.m4a',
+      type: 'audio/mp4',
+    })
+    expect(out).toEqual({ transcript: 'dosro', language: 'nepali' })
+    expect(api.calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/v1/voice/words',
+      auth: 'Bearer access-1',
+    })
   })
 
   it('sends a voice recording to /v1/voice with the bearer token and timezone', async () => {

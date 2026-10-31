@@ -124,6 +124,14 @@ describe('parseSpokenChoice', () => {
       parseSpokenChoice('meeting', ['Morning meeting with Sita', 'Evening meeting with Ram']),
     ).toBeNull()
   })
+
+  it('matches an option only as whole words, so a spoken sentence does not pick by accident', () => {
+    expect(parseSpokenChoice('not now', ['Yes', 'No'])).toBeNull()
+    expect(parseSpokenChoice("I don't know", ['Yes', 'No'])).toBeNull()
+    expect(parseSpokenChoice('no, not that', ['Yes', 'No'])).toBe('No')
+    expect(parseSpokenChoice('the morning walk, please', FIVE_OPTIONS)).toBe('Morning walk')
+    expect(parseSpokenChoice('walking', FIVE_OPTIONS)).toBeNull()
+  })
 })
 
 describe('isSpokenApprovalYes', () => {

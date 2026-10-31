@@ -282,6 +282,16 @@ const STOP_WORDS = new Set([
   'choice',
 ])
 
+/** Whether `phrase` occurs in `text` as whole words. */
+function hasPhrase(text: string, phrase: string): boolean {
+  const words = (t: string) =>
+    ` ${t
+      .replace(/[.,?!।:;"'()]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()} `
+  return words(text).includes(words(phrase))
+}
+
 /** Maps what a person said ("the first one", "pahilo", "पहिलो", "2", "number two", or an
  * option's own words) to one of `options`, or `null` when nothing or more than one matches. */
 export function parseSpokenChoice(text: string, options: readonly string[]): string | null {
@@ -320,10 +330,11 @@ export function parseSpokenChoice(text: string, options: readonly string[]): str
 
   // 3. Unique substring containment (either the spoken phrase contains one option's label,
   // or one option's label contains the spoken phrase of at least 3 characters).
+  // Whole words only: the option "No" is not inside "not now".
   const substringMatches = normalizedOptions.filter((opt) => {
     if (!opt.clean) return false
-    if (said.includes(opt.clean)) return true
-    if (stripped.length >= 3 && opt.clean.includes(stripped)) return true
+    if (hasPhrase(said, opt.clean)) return true
+    if (stripped.length >= 3 && hasPhrase(opt.clean, stripped)) return true
     return false
   })
   if (substringMatches.length === 1) {
@@ -391,40 +402,54 @@ export function spokenTurnText(
   return parts.join(' ')
 }
 
-/** Sends one recorded audio clip to `POST /v1/voice` as multipart form data. */
+/** The multipart body of a recorded clip, for `POST /v1/voice` and `POST /v1/voice/words`. */
+function voiceForm(audio: Blob | DeviceFile, fields: Record<string, string>): FormData {
+  const form = new FormData()
+  if ('uri' in audio) {
+    form.append('audio', audio as unknown as Blob)
+  } else {
+    const type = (audio.type || 'audio/webm').split(';', 1)[0]?.trim() || 'audio/webm'
+    const ext = type.includes('mp4')
+      ? 'm4a'
+      : type.includes('ogg')
+        ? 'ogg'
+        : type.includes('wav')
+          ? 'wav'
+          : type.includes('mpeg') || type.includes('mp3')
+            ? 'mp3'
+            : 'webm'
+    form.append(
+      'audio',
+      audio.type === type ? audio : audio.slice(0, audio.size, type),
+      `voice.${ext}`,
+    )
+  }
+  for (const [name, value] of Object.entries(fields)) form.append(name, value)
+  return form
+}
+
+/** Sends one recorded audio clip to `POST /v1/voice`: its words take a chat turn. */
 export async function sendVoice(
   api: ApiClient,
   audio: Blob | DeviceFile,
   timezone: string,
   id?: string,
 ): Promise<{ data?: Schemas['VoiceOut']; error?: unknown; response: Response }> {
-  const body = { audio: '', timezone, ...(id ? { id } : {}) }
+  const fields = { timezone, ...(id ? { id } : {}) }
   return api.POST('/v1/voice', {
-    body,
-    bodySerializer: () => {
-      const form = new FormData()
-      if ('uri' in audio) {
-        form.append('audio', audio as unknown as Blob)
-      } else {
-        const type = (audio.type || 'audio/webm').split(';', 1)[0]?.trim() || 'audio/webm'
-        const ext = type.includes('mp4')
-          ? 'm4a'
-          : type.includes('ogg')
-            ? 'ogg'
-            : type.includes('wav')
-              ? 'wav'
-              : type.includes('mpeg') || type.includes('mp3')
-                ? 'mp3'
-                : 'webm'
-        form.append(
-          'audio',
-          audio.type === type ? audio : audio.slice(0, audio.size, type),
-          `voice.${ext}`,
-        )
-      }
-      form.append('timezone', timezone)
-      if (id) form.append('id', id)
-      return form
-    },
+    body: { audio: '', ...fields },
+    bodySerializer: () => voiceForm(audio, fields),
+  })
+}
+
+/** Sends one clip to `POST /v1/voice/words`: only its words come back and no turn starts, so a
+ * spoken choice can answer an open card without also reaching the model as a chat message. */
+export async function hearWords(
+  api: ApiClient,
+  audio: Blob | DeviceFile,
+): Promise<{ data?: Schemas['WordsOut']; error?: unknown; response: Response }> {
+  return api.POST('/v1/voice/words', {
+    body: { audio: '' },
+    bodySerializer: () => voiceForm(audio, {}),
   })
 }

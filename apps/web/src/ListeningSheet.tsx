@@ -1,5 +1,6 @@
 import {
   decisionText,
+  hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,
   sendVoice,
@@ -41,6 +42,22 @@ function pickRecorderMimeType(): string {
   return 'audio/webm'
 }
 
+/** A voice on this device for the reply's script, or none: a network voice (Chrome's "Google"
+ * voices) sends the text to its maker, and a reply can hold anything the person has said. With
+ * none, the sheet still shows the reply. */
+function deviceVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  lang: 'ne-NP' | 'en-US',
+): SpeechSynthesisVoice | null {
+  const here = voices.filter((v) => v.localService)
+  const wanted = lang === 'ne-NP' ? ['ne', 'hi'] : ['en-in', 'en']
+  for (const prefix of wanted) {
+    const found = here.find((v) => v.lang.toLowerCase().replace('_', '-').startsWith(prefix))
+    if (found) return found
+  }
+  return null
+}
+
 function speakAloud(text: string, onStart: () => void, onDone: () => void): () => void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
     onDone()
@@ -50,20 +67,13 @@ function speakAloud(text: string, onStart: () => void, onDone: () => void): () =
   try {
     synth.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
-    const targetLang = voiceLangForText(text)
-    utterance.lang = targetLang
-    const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : []
-    if (voices.length > 0) {
-      const match =
-        voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.slice(0, 2).toLowerCase())) ??
-        (targetLang === 'ne-NP'
-          ? voices.find((v) => v.lang.toLowerCase().startsWith('hi'))
-          : voices.find((v) => v.lang.toLowerCase().startsWith('en')))
-      if (match) {
-        utterance.voice = match
-        utterance.lang = match.lang
-      }
+    const voice = deviceVoice(synth.getVoices(), voiceLangForText(text))
+    if (!voice) {
+      onDone()
+      return () => {}
     }
+    utterance.voice = voice
+    utterance.lang = voice.lang
     let finished = false
     const finish = () => {
       if (finished) return
@@ -227,33 +237,49 @@ export function ListeningSheet({ open, onClose }: { open: boolean; onClose: () =
     [deciding, loadCards, stopSpeaking],
   )
 
-  const handleRecognizedWords = useCallback(
-    async (words: string, turnFromVoice?: Turn | null) => {
+  /** Uses what was said or typed on the open card when it chooses: a question is answered, and
+   * a yes to an approval only focuses Approve (ADR 0010, 0035). True when the words were used. */
+  const answerOpenCard = useCallback(
+    async (words: string) => {
       const activeQuestion = askedRef.current[0]
       if (activeQuestion) {
         const matched = parseSpokenChoice(words, activeQuestion.options)
         if (matched) {
           await answerQuestion(activeQuestion, [matched], null)
-          return
+          return true
         }
       }
-      const activeApproval = pendingRef.current[0]
-      if (activeApproval && isSpokenApprovalYes(words)) {
+      if (pendingRef.current[0] && isSpokenApprovalYes(words)) {
         focusApproveButton()
-        if (turnFromVoice) {
-          await presentTurn(turnFromVoice)
-        } else {
-          setState('idle')
-        }
-        return
+        setState('idle')
+        return true
       }
-      if (turnFromVoice) {
-        await presentTurn(turnFromVoice)
-      }
+      return false
     },
-    [answerQuestion, focusApproveButton, presentTurn],
+    [answerQuestion, focusApproveButton],
   )
 
+  const sendChat = useCallback(
+    async (said: string) => {
+      setState('thinking')
+      try {
+        const turn = await sendOnce(
+          (msgId) =>
+            must(api.POST('/v1/chat', { body: { text: said, timezone: zone, id: msgId } })),
+          800,
+          clientId(),
+        )
+        await presentTurn(turn)
+      } catch (e) {
+        setError(errorText(e))
+        setTyped((now) => now || said)
+        setState('idle')
+      }
+    },
+    [presentTurn],
+  )
+
+  // With a card open, only the words come back, so a spoken choice is not also a chat message.
   const submitBlob = useCallback(
     async (blob: Blob) => {
       setState('thinking')
@@ -261,16 +287,21 @@ export function ListeningSheet({ open, onClose }: { open: boolean; onClose: () =
       setSettled('')
       setFocusApprovalHint(false)
       try {
-        const id = clientId()
-        const out = await must(sendVoice(api, blob, zone, id))
-        setTranscript(out.transcript)
-        await handleRecognizedWords(out.transcript, out.turn)
+        if (askedRef.current.length > 0 || pendingRef.current.length > 0) {
+          const { transcript: words } = await must(hearWords(api, blob))
+          setTranscript(words)
+          if (!(await answerOpenCard(words))) await sendChat(words)
+        } else {
+          const out = await must(sendVoice(api, blob, zone, clientId()))
+          setTranscript(out.transcript)
+          await presentTurn(out.turn)
+        }
       } catch (e) {
         setError(errorText(e))
         setState('idle')
       }
     },
-    [handleRecognizedWords],
+    [answerOpenCard, presentTurn, sendChat],
   )
 
   const startListening = useCallback(async () => {
@@ -409,36 +440,8 @@ export function ListeningSheet({ open, onClose }: { open: boolean; onClose: () =
     setSettled('')
     setFocusApprovalHint(false)
 
-    // Check if the user typed a choice to an active question or approval first.
-    const activeQuestion = askedRef.current[0]
-    if (activeQuestion) {
-      const matched = parseSpokenChoice(said, activeQuestion.options)
-      if (matched) {
-        await answerQuestion(activeQuestion, [matched], null)
-        return
-      }
-    }
-    const activeApproval = pendingRef.current[0]
-    if (activeApproval && isSpokenApprovalYes(said)) {
-      focusApproveButton()
-      setState('idle')
-      return
-    }
-
-    setState('thinking')
-    const id = clientId()
-    try {
-      const turn = await sendOnce(
-        (msgId) => must(api.POST('/v1/chat', { body: { text: said, timezone: zone, id: msgId } })),
-        800,
-        id,
-      )
-      await presentTurn(turn)
-    } catch (e) {
-      setError(errorText(e))
-      setTyped((now) => now || said)
-      setState('idle')
-    }
+    if (await answerOpenCard(said)) return
+    await sendChat(said)
   }
 
   useEffect(() => {
@@ -455,6 +458,8 @@ export function ListeningSheet({ open, onClose }: { open: boolean; onClose: () =
 
   useEffect(() => {
     if (!open) return
+    // Chrome loads its voice list on first ask; by the first reply it is there.
+    if ('speechSynthesis' in window) window.speechSynthesis.getVoices()
     void loadCards()
     void startListening()
     return () => {

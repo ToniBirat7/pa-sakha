@@ -3,6 +3,7 @@ import {
   clientId,
   createApi,
   type DeviceFile,
+  hearWords,
   keepLink,
   type Schemas,
   sendVoice,
@@ -380,12 +381,14 @@ export class Session {
    * and chat turn. The audio is never stored by the server (ADR 0035). */
   async voice(file: DeviceFile, id: string = clientId()): Promise<Schemas['VoiceOut']> {
     const result = await this.authed(() => sendVoice(this.api, file, this.platform.timezone(), id))
-    if (result.response.status === 413) throw new Error('The recording is over 2 MB.')
-    if (result.response.status === 415) throw new Error('That recording could not be read.')
-    if (result.response.status === 422) throw new Error('Nothing was heard. Try speaking again.')
-    if (result.response.status === 429) throw new Error('Sakha is busy. Try again in a moment.')
-    if (result.response.status === 503)
-      throw new Error('Voice is not available right now. Type below instead.')
+    refuseClip(result.response.status)
+    return need(result)
+  }
+
+  /** Only the words of one clip (`POST /v1/voice/words`), no turn: for answering an open card. */
+  async words(file: DeviceFile): Promise<Schemas['WordsOut']> {
+    const result = await this.authed(() => hearWords(this.api, file))
+    refuseClip(result.response.status)
     return need(result)
   }
 
@@ -711,4 +714,13 @@ function failure(response: Response): string {
 function need<T>(result: { data?: T; response: Response }): T {
   if (result.data === undefined) throw new Error(failure(result.response))
   return result.data
+}
+
+/** What the person is told when a clip is refused. */
+function refuseClip(status: number): void {
+  if (status === 413) throw new Error('The recording is over 2 MB.')
+  if (status === 415) throw new Error('That recording could not be read.')
+  if (status === 422) throw new Error('Nothing was heard. Try speaking again.')
+  if (status === 429) throw new Error("Today's limit is reached.")
+  if (status === 503) throw new Error('Voice is not available right now. Type below instead.')
 }
