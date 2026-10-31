@@ -11,13 +11,14 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
-| A15 | ag/listening-sheet-web-a15 | pending | Done |
+| A15 | ag/listening-sheet-web-a15 | 4a2cb99 | Done |
 
 ## Reports
 
 ### Report: A15 the listening sheet on web (V2)
 
 - Branch: `ag/listening-sheet-web-a15`
+- Commit: `4a2cb99`
 - Scope:
   - Added `packages/ts-core/src/voice.ts` exporting `parseSpokenChoice`, `isSpokenApprovalYes`, `voiceLangForText`, `spokenTurnText`, and `sendVoice` (re-exported from `@pa-sakha/ts-core`).
   - Added `/v1/voice` to `SLOW` in `packages/ts-core/src/api.ts` so voice turns receive the full 200-second turn deadline.
