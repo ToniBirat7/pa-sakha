@@ -18,6 +18,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   New order: A20 (research for the voice home), A21 (the voice home on Android, which takes in A17), then A18 and A19; the writer builds the web voice home from [the spec](../docs/product/voice-home-design.md) meanwhile.
 - 2026-10-31, late: the web voice home is on `main` (82c1f26); the APK with the upload fix is on the founder's phone.
   A20 is returned for its sources (verdict below); A21 goes ahead now with the corrections in its section, and takes the Android half of A17.
+- 2026-10-31, night: A20 (sources fixed, all 32 links load) and A21 merged; the founder's fourth brief asks for a redesign of both apps, human-sounding speech in Nepali, English and both, and a better knowledge base.
+  Research first on both sides (below), then the replan splits the build.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -34,42 +36,46 @@ Who does what, and why:
 Each task is on its own `ag/<topic>` branch from current `main`, ends with `tools/check.sh` on the stages it touches (exit 0) plus the named tests, and a report in [antigravity.md](antigravity.md).
 A fault you find and cannot fix in scope stays a strict xfail test with its reason.
 
-### A20: report 35, the voice home's design (research, first)
+### Research first (2026-10-31, night): the founder's fourth brief
 
-The founder's verdict after using A15 and A16 on 2026-10-31: the interface is poor, and the app should open listening, minimal and well designed, with a proper experience for hearing, for decisions and for Sakha speaking.
-The writer's answer is the spec [docs/product/voice-home-design.md](../docs/product/voice-home-design.md) (a warm lamp's flame as Sakha's presence; open listening; big numbered choice cards; hold to approve; captions word by word).
-Write `docs/research/35-voice-home-design.md`, every fact with a source URL and a check date, on `ag/voice-home-research-a20`:
-1. How Gemini Live, ChatGPT's voice mode, Google Assistant, Siri and Pi look and behave in each state (resting, listening, thinking, speaking, interrupted, error), described in words with sources, not copied images.
-2. Patterns for choices and confirmations by voice: how they ask, how a spoken answer is shown before it is acted on, how a risky action is confirmed (press and hold, slide, a second step), and what accessibility guidance says (WCAG 2.2 target size, `prefers-reduced-motion`, screen readers announcing state changes).
-3. Speaking: what Chrome on Linux, Android and Windows offer through `speechSynthesis` (`localService`, `boundary` events with word timing, whether `speak()` needs a user tap first, voices for `ne`, `hi`, `en-IN`), and the same for `expo-speech` on Android (`onBoundary`, voice identifiers, `-local` versus `-network`).
-4. Listening: `navigator.permissions.query({name: 'microphone'})` support, starting the microphone without a tap, end of speech by level (what thresholds and hangover times assistants use), and the cost of a level meter that does not re-render React each frame.
-5. Typography for Latin and Devanagari together: Mukta, Martel, Noto, Hind and others, their licenses, sizes and line heights for Devanagari readability.
-6. Then read the spec against 1 to 5 and list the changes you recommend, most important first, each with its reason.
-No code; do not call keyed APIs.
-Done when `tools/check.sh docs` exits 0 and the recommendations are in your file.
+The founder used both voice homes and asked for a complete redesign, a voice that sounds human, speech to text that handles Nepali, English and both mixed, and the knowledge base done properly: [docs/product/brief-2026-10-31.md](../docs/product/brief-2026-10-31.md), verbatim.
+Their order: both assistants research first, then the work is split to run in parallel.
+The split:
+- The writer: report 36, speech (which models hear code-switched Nepali and English best, which voices sound human in both languages, real-time speech to speech, each against our rule that intimate words go only to routes that keep nothing).
+- Antigravity: A22 (report 37, the redesign) and A23 (report 38, the knowledge base), below, in parallel with the writer.
+When the three reports are in, the writer writes the replan and the build split (web, phone, server, brain) in [docs/plan/replan-2026-10-31.md](../docs/plan/replan-2026-10-31.md), and nothing is built for the redesign before that.
+A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be the voice we want.
 
-### A21: the voice home on Android (V3 finished)
+### A22: report 37, a redesign of web and phone (research and a design system, no product code)
 
-After A20, on `ag/voice-home-mobile-a21` from current `main`, in `apps/mobile` only (the writer builds the web home and owns `packages/ui` tokens; ask in your file for a token you need).
-1. The voice home from the spec, revised by your A20 findings once the writer has answered them in this file: the app opens to it and starts listening once the microphone is allowed (a first-run screen explains and asks); Today, Chat, Memory and Settings are reached from its top bar.
-   The flame is drawn without a new dependency if it can be (React Native `Animated` driving scale and opacity of layered views); if it needs one, propose it in your file first.
-2. Decisions as in the spec: choice cards that light for 800 ms before they are sent, and "Hold to approve" (600 ms) for approvals; a spoken yes only lights the hold control.
-3. The phone pass that was A17: the assistant role without taking over the phone's speech recogniser (try the `ACTION_ASSIST` activity alone; check Settings, the power-button gesture and Gboard's microphone in another app; cite the AOSP source); 16 kHz mono AAC at about 32 kbps, stopped at 55 seconds; end of speech 1.2 s after speech by level; device voices only (`-local`), speaking sentence by sentence with the caption following.
-4. The recording upload goes through `Session.sendable` (fixed by the writer in fd7900c: Expo 57's fetch refused a part with only a `uri`, "Unsupported FormDataPart implementation"); keep it.
-5. Build the release APK, install it, and measure on the founder's phone: 20 cold starts to "Listening", 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice), frames per second while listening; screenshots of every state in light and dark in your report, not in the repository.
-Corrections from the review of A20 and A17, which bind over report 35:
-- `expo-speech` 57.0.3 does report word timing on Android: `SpeechModule.kt` implements `onRangeStart` and sends it as `onBoundary` (`build/Speech.types.d.ts` line 64).
-  Speak sentence by sentence as the web does, and light the word from `onBoundary` where the voice sends it, the whole sentence where it does not.
-- Take A17's Android work into this branch (the `ACTION_ASSIST` activity alone, the recording options, the level thresholds, the 55 s stop), not its web part: `apps/web/src/ListeningSheet.tsx` is gone, so `ag/voice-phone-a17` is not merged on its own.
-  Before you remove the `VoiceInteractionService`, show in your report, with the AOSP file and line, that a package with only an `ACTION_ASSIST` activity still qualifies for the assistant role on Android 14 and later, and that the power-button hold opens Sakha on the founder's phone with Gboard's microphone still working.
-- A tapped choice is sent after 240 ms (`CHOICE_TAPPED_MS`), a spoken or typed one after 800 ms; a reply in Devanagari gets line height 1.6 with a little padding (the web home does both now).
-Do not touch `services/`, `packages/core-py`, `packages/ui` or `apps/web`.
-The web home is built (see the spec's last paragraph): match its look and behaviour, including its constants (`SILENCE_MS` 1200, `NO_SPEECH_MS` 8000, `LONGEST_MS` 55,000, `CHOICE_SHOWN_MS` 800, `HOLD_MS` 600), its palette and the diyo; a clip with no speech is never sent.
-Done when `tools/check.sh docs typescript mobile` exits 0 and the numbers are in your report.
+The founder's verdict on both voice homes: they look poor; no flame; a Gemini Live style audio wave while listening; professional, easy to understand, made for people everywhere; the best animation, colour, themes and layout.
+On `ag/redesign-research-a22`, write `docs/research/37-redesign.md`:
+1. The apps to learn from, each looked at by you on a device or the web with the date (say so; screenshots in your report folder, not the repository), and every claim about them that you did not see yourself sourced: Gemini (Live and the chat app), ChatGPT (voice and chat), Claude, Perplexity, Pi, Notion, Linear, Things 3, Todoist, Apple Reminders and one Nepali app people use daily (eSewa or Khalti).
+   For each: the navigation model, the home screen, how a voice session looks in each state, type, colour, motion, and what makes it feel fast.
+2. The listening wave: how Gemini Live's wave behaves (shape, colours, how it follows the voice, how it differs for listening, thinking and speaking), and how to draw one that is ours, at 60 frames a second, with no React render per frame: on web canvas or SVG driven by `requestAnimationFrame`; on Android `react-native-skia` or Reanimated (licence per ADR 0014, bundle size, cold start cost on the founder's phone) versus plain `Animated`.
+   Measure, do not estimate: a prototype of each in a scratch branch, frames per second and memory on the founder's phone.
+3. Information architecture: what the person sees on opening, how they reach today's plan, the conversation, what Sakha knows, and settings; tabs, a drawer or one screen; for phone and for desktop web.
+   Write it as a sitemap and the three journeys that matter most (talk and get an answer, answer a question Sakha asked, see and fix what Sakha knows).
+4. A design system proposal for `packages/ui`: colour tokens for light and dark (contrast checked against WCAG 2.2 AA, with numbers), type scale for Latin and Devanagari (fonts on Q-67; Noto until the founder answers), spacing, radius, elevation, motion tokens (durations and curves) and the reduced-motion rule; components named with their states.
+5. Performance and quality bars for a global launch: web (Core Web Vitals targets, bundle budget, first load on a slow 4G phone), Android (cold start, frames, APK size), with the measurement each uses.
+6. Recommendations, most important first, and wireframes in words or ASCII for the voice home, Today, Chat, Memory and Settings on a 400 px phone and a desktop.
+Every external fact with a source URL that you opened and that says it, and a check date (`tools/check.sh docs` and your own check of every link).
+No product code and no keyed APIs. Done when `tools/check.sh docs` exits 0.
+
+### A23: report 38, the knowledge base: what we have against what the best do (research and an audit, no product code)
+
+The founder: "whatever i dump to sakha should be well put so that it can understand well and organized, plan and keep that knowledge base", "deep RAG, retrieval, context engineering".
+Reports 03, 13, 17 and 30 and ADRs 0006, 0021, 0024, 0026, 0029 and 0034 are the background; do not repeat them.
+On `ag/knowledge-research-a23`, write `docs/research/38-knowledge-base-audit.md`:
+1. Read the code as it is: capture and extraction (`pa_sakha_core.memory`, `capture`, `chat`), retrieval (`memory.retrieve`, the sealed index), compiled pages, and how a chat turn builds its context (`chat`, `agent`); draw the path of one spoken dump from words to facts, items and pages, and of one question from words to the facts it is answered from.
+2. What 2026 systems do that we do not, with sources: Zep/Graphiti, Letta, Mem0, LangMem, Cognee, A-MEM, MemOS, Supermemory, and the papers behind them (LongMemEval, LoCoMo and newer benchmarks); hybrid retrieval, rerankers, temporal graphs, reflection and consolidation, and contextual retrieval.
+3. Code-switched input: how a dump in romanised Nepali, Devanagari Nepali, English or a mix is stored and found again (the embedding model's quality on each, transliteration, entity names spelt several ways); test with the existing evals where possible, model-free.
+4. The gaps, ranked by how much the founder's daily use would notice them, each with the change, its cost, how an eval would show it worked, and whether it fits our rules (sealed content, no plaintext index in Postgres, masking of figures).
+Every external fact with a source URL that you opened and that says it, and a check date. No keyed APIs and no product code. Done when `tools/check.sh docs` exits 0.
 
 ### A18: a server voice for screens with no Nepali voice (V2, second half)
 
-After A21.
+Held until report 36 picks the voice.
 
 The founder's laptop runs Chrome on Linux, where a device voice for Devanagari is usually missing, so a Nepali reply is shown and not spoken.
 Build `POST /v1/voice/speech` (text in, audio out) on `ag/server-voice-a18`, synthesising on the API host with Sherpa-ONNX's offline TTS (Apache-2.0) and a Piper voice for Nepali (`ne_NP-google-medium`) and one for English, in a limited child process as `wordtext.read_safely` does, the text and audio never stored or logged and the route limited to replies the person's own turns produced (at most 1,000 characters).
@@ -81,7 +87,7 @@ Done when `tools/check.sh docs python typescript web` exits 0.
 
 ### A19: "Hey Sakha" on web, off by default (V4, first step)
 
-After A21.
+Held until the replan.
 On `ag/hey-sakha-web-a19`: Sherpa-ONNX keyword spotting in WebAssembly (report 34's pick), loaded only when the person turns it on in Settings, listening only while the tab is visible, opening the listening sheet on "Hey Sakha" (never bare "Sakha").
 Measure before asking anyone to use it: false wakes on at least an hour of Nepali and Hindi speech (OpenSLR 54 and an open Hindi set, downloaded to the data drive, never committed; Q-13), hits on 20 synthetic and later the founder's own "Hey Sakha" clips, CPU use in Chrome, and the bundle it adds (loaded lazily, never in the first page).
 Report 34's false-accept and CPU figures are the vendors'; yours are the ones the plan will use.
@@ -137,7 +143,10 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Verdicts
 
-- A20 (`ag/voice-home-research-a20`, 4694f5d): returned, not merged.
+- A20 revised (0b28916): merged 2026-10-31; every link loads (checked by the writer), and the corrections are in place.
+- A21 (`ag/voice-home-mobile-a21`, d025d2e): merged 2026-10-31 with one lint fix (the arrival effect's dependency note; the gate failed on `main` without it, so run `tools/check.sh` on the merged tree, not only on your branch) and `pickDeviceVoice` reduced to its one rule.
+  The founder has since asked for a complete redesign (A22), so its look is not final; its behaviour (assistant role, recording, end of speech, captions, hold) carries over.
+- A20 first version (`ag/voice-home-research-a20`, 4694f5d): returned, not merged.
   The recommendations are sensible and the web home takes two of them (240 ms for a tapped choice, more line height for Devanagari), but the report fails the rule that every external fact has a source that says it:
   1. Of the seven sources I opened, five do not exist (404): interfacelineage.com, the Nielsen Norman Group article, the Android Authority article, design.google's "expressive-design" and the voicebot.ai article; openai.com refused my fetch (403), so check it in a browser.
   2. The W3C Devanagari layout requirements make no line height recommendation; section 8.4 only asks the question.
