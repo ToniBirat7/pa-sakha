@@ -366,6 +366,7 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
     saveDownload: jest.fn(async (_response, name) => `file:///cache/${name}`),
     shareFile: jest.fn(async () => {}),
     clearDownloads: jest.fn(async () => {}),
+    readFile: jest.fn(async () => new Uint8Array([1, 2, 3])),
   }
   return { platform, vault }
 }

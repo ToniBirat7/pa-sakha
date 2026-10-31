@@ -39,6 +39,8 @@ export type Platform = {
   shareFile: (uri: string, mime: string) => Promise<void>
   /** Deletes every download kept in the app's cache. */
   clearDownloads: () => Promise<void>
+  /** The bytes of a file on the device, read when it is sent. */
+  readFile: (uri: string) => Promise<Uint8Array>
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -265,7 +267,7 @@ export class Session {
    * is only read in chat, as someone else's words. */
   async keep(file: DeviceFile, mine: boolean): Promise<Schemas['StoredOut']> {
     const result = await this.authed(() =>
-      uploadDocument(this.api, file, file.name, mine, this.platform.timezone()),
+      uploadDocument(this.api, this.sendable(file), file.name, mine, this.platform.timezone()),
     )
     if (result.response.status === 415)
       throw new Error('PDF, Word, text or Markdown files for now.')
@@ -377,17 +379,25 @@ export class Session {
     return need(await this.authed(() => this.api.POST('/v1/chat', { body })))
   }
 
+  /** A file Expo's fetch can send: it takes a part's `bytes()` and refuses one with only a `uri`
+   * ("Unsupported FormDataPart implementation"). */
+  private sendable(file: DeviceFile): DeviceFile {
+    return { ...file, bytes: () => this.platform.readFile(file.uri) }
+  }
+
   /** Sends one recorded audio clip to `POST /v1/voice` and returns the recognized transcript
    * and chat turn. The audio is never stored by the server (ADR 0035). */
   async voice(file: DeviceFile, id: string = clientId()): Promise<Schemas['VoiceOut']> {
-    const result = await this.authed(() => sendVoice(this.api, file, this.platform.timezone(), id))
+    const result = await this.authed(() =>
+      sendVoice(this.api, this.sendable(file), this.platform.timezone(), id),
+    )
     refuseClip(result.response.status)
     return need(result)
   }
 
   /** Only the words of one clip (`POST /v1/voice/words`), no turn: for answering an open card. */
   async words(file: DeviceFile): Promise<Schemas['WordsOut']> {
-    const result = await this.authed(() => hearWords(this.api, file))
+    const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
     refuseClip(result.response.status)
     return need(result)
   }

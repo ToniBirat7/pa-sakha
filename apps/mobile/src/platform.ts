@@ -57,6 +57,7 @@ export const devicePlatform: Platform = {
     }
   },
   shareFile: (uri, mime) => Sharing.shareAsync(uri, { mimeType: mime }),
+  readFile: (uri) => new File(uri).bytes(),
   clearDownloads: async () => {
     const directory = downloads()
     if (directory.exists) directory.delete()

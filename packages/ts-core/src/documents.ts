@@ -19,7 +19,13 @@ export const DOCUMENT_MIME_TYPES = [
 ]
 
 /** A file as a phone hands it over: where it is on the device, not its bytes. */
-export type DeviceFile = { uri: string; name: string; type: string }
+/** A file on the phone. Expo's fetch sends a file part only from its `bytes()`, not its `uri`. */
+export type DeviceFile = {
+  uri: string
+  name: string
+  type: string
+  bytes?: () => Promise<Uint8Array>
+}
 
 /** The type Sakha reads a file as, by its name: browsers and phones report none, or one of
  * several, for Markdown and Word files. Undefined for a name v1 does not read. */
