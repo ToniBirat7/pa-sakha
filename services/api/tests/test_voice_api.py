@@ -1,0 +1,116 @@
+from decimal import Decimal
+
+from api_harness import Api
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_api.auth import PROVIDER
+from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.runtime import MeteredCall, record_calls
+from pa_sakha_core.speech import Heard
+
+KTM = "Asia/Kathmandu"
+CLIP = b"\x1aE\xdf\xa3" + b"\x00" * 2000  # a webm header and silence; the fake never reads it
+
+
+def heard(text: str, cost: str = "0.0003") -> Heard:
+    return Heard(
+        text=text,
+        language="nepali",
+        seconds=6.5,
+        call=MeteredCall(
+            tier="stt", endpoint="whisper", model="whisper-large-v3", input_tokens=0,
+            cache_read_tokens=0, cache_write_tokens=0, output_tokens=0,
+            cost_usd=Decimal(cost), fallback=False, zdr=True,
+        ),
+    )  # fmt: skip
+
+
+def said(api: Api, text: str) -> list[tuple[bytes, str]]:
+    """Puts a fake listener on the app that hears `text`; returns what it was given."""
+    given: list[tuple[bytes, str]] = []
+
+    async def transcribe(audio: bytes, kind: str) -> Heard:
+        given.append((audio, kind))
+        return heard(text)
+
+    assert api.app is not None
+    api.app.state.transcribe = transcribe
+    return given
+
+
+async def post(api: Api, headers: dict[str, str], kind: str = "audio/webm", clip: bytes = CLIP):
+    return await api.client.post(
+        "/v1/voice",
+        headers=headers,
+        files={"audio": ("said.webm", clip, kind)},
+        data={"timezone": KTM},
+    )
+
+
+async def test_what_is_said_takes_the_turn_typed_words_take(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_speaker")
+    given = said(api, "Bholi bihana Sita didi lai phone garnu chha")
+    response = await post(api, headers, "audio/webm;codecs=opus")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["transcript"] == "Bholi bihana Sita didi lai phone garnu chha"
+    assert body["language"] == "nepali"
+    # No model key in tests: the turn is held, as a typed one is.
+    assert body["turn"]["held"]
+    assert given == [(CLIP, "audio/webm")]
+    messages = (await api.client.get("/v1/chat", headers=headers)).json()
+    assert messages[0]["role"] == "user"
+    assert messages[0]["text"] == "Bholi bihana Sita didi lai phone garnu chha"
+    identity = await find_identity(sessions, PROVIDER, "user_speaker")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "stt"))).all()
+    assert [(c.endpoint, c.cost_usd) for c in calls] == [("whisper", Decimal("0.0003"))]
+
+
+async def test_a_clip_is_refused_before_it_is_heard(api: Api) -> None:
+    headers = await api.adult("user_refused_clip")
+    given = said(api, "anything")
+    assert (await post(api, headers, "text/plain")).status_code == 415
+    big = b"\x00" * (2 * 1024 * 1024 + 1)
+    assert (await post(api, headers, clip=big)).status_code == 413
+    bad_zone = await api.client.post(
+        "/v1/voice",
+        headers=headers,
+        files={"audio": ("said.webm", CLIP, "audio/webm")},
+        data={"timezone": "Nowhere/Land"},
+    )
+    assert bad_zone.status_code == 422
+    assert given == []
+
+
+async def test_silence_starts_no_turn(api: Api) -> None:
+    headers = await api.adult("user_silent")
+    said(api, "")
+    assert (await post(api, headers)).status_code == 422
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []
+
+
+async def test_without_a_listener_the_microphone_says_so(api: Api) -> None:
+    # The test settings carry no Groq key, so no listener that keeps nothing is set up.
+    headers = await api.adult("user_no_listener")
+    response = await post(api, headers)
+    assert (response.status_code, response.json()["detail"]) == (503, "voice is not set up")
+
+
+async def test_nothing_is_heard_past_the_daily_cap(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_capped")
+    given = said(api, "one more thing")
+    identity = await find_identity(sessions, PROVIDER, "user_capped")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        await record_calls(db, identity, [heard("x", "5").call], 1)
+    assert (await post(api, headers)).status_code == 429
+    assert given == []

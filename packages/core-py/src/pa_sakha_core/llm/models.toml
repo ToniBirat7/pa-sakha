@@ -4,7 +4,7 @@
 # `zdr = true` only once our organization's zero-data-retention agreement is confirmed.
 # `timeout_s`: a request slower than this fails over to the next endpoint of its chain; without
 # it the read timeout is ten minutes, longer than a chat turn's whole deadline.
-version = 4
+version = 5
 
 [budgets]  # USD per user per UTC day; placeholders until beta usage data sets them
 free = { soft_usd = "0.10", hard_usd = "0.20" }
@@ -125,3 +125,26 @@ batch = { chain = ["gemini_flash", "luna"] }
 # Pictures (report 26). No endpoint here keeps nothing, and a real picture takes only such a
 # route (A-48), so with this registry a picture is kept and waits unread (A-58).
 vision = { chain = ["flash_lite"] }
+
+# Speech to text (ADR 0035), tried in order; a clip under 10 seconds is billed as 10.
+[listeners.whisper]
+provider = "groq"
+model = "whisper-large-v3"
+usd_per_hour = "0.111"
+min_seconds = 10
+timeout_s = 30
+zdr = true
+retention_days = 0
+checked = 2026-10-31
+source = "https://console.groq.com/docs/speech-to-text"
+
+[listeners.whisper_turbo]
+provider = "groq"
+model = "whisper-large-v3-turbo"
+usd_per_hour = "0.04"
+min_seconds = 10
+timeout_s = 30
+zdr = true
+retention_days = 0
+checked = 2026-10-31
+source = "https://console.groq.com/docs/speech-to-text"

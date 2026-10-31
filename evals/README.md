@@ -355,6 +355,7 @@ Candidates and request formats were checked against each vendor's API reference 
 
 | Engine | Kind | Model | Nepali | Data use and how the harness limits it |
 |---|---|---|---|---|
+| Groq | STT | `whisper-large-v3`, `whisper-large-v3-turbo` (the app's listeners, ADR 0035), run on the eval Groq keys | Whisper's languages include Nepali; romanised Nepali needs the app's primer (2026-10-31 trial) | Zero Data Retention on in the organization; [speech to text](https://console.groq.com/docs/speech-to-text) |
 | Deepgram | STT | `nova-3`, `language=ne` | Listed; its multilingual code-switching mode excludes Nepali | Keeps audio to improve models by default; every request sends `mip_opt_out=true` ([your data](https://developers.deepgram.com/trust-security/your-data)) |
 | ElevenLabs | STT, TTS | `scribe_v2`; `eleven_v3` | Listed for both | May train on data unless "Data use" is switched off in account settings; zero retention is Enterprise only ([privacy](https://elevenlabs.io/privacy-policy), [zero retention](https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode)) |
 | Sarvam | STT | `saaras:v3`, `ne-IN`; `sarvam-codemix` uses `mode=codemix` | Listed; its TTS (Bulbul) has no Nepali | May train on inputs unless you opt out in account settings or by email ([privacy](https://www.sarvam.ai/privacy-policy)) |

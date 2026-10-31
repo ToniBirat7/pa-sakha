@@ -48,7 +48,9 @@ class LimitRequestBodySize:
             return
 
         path = scope.get("path", "")
-        limit = self.documents_max_bytes if path.startswith("/v1/documents") else self.max_bytes
+        # A recording is checked again by its route (2 MB).
+        uploads = ("/v1/documents", "/v1/voice")
+        limit = self.documents_max_bytes if path.startswith(uploads) else self.max_bytes
 
         headers = Headers(raw=scope.get("headers", []))
         content_length = headers.get("content-length")

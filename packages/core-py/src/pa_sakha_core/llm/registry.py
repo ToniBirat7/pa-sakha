@@ -75,6 +75,25 @@ class Endpoint(BaseModel, frozen=True):
         return self
 
 
+class Listener(BaseModel, frozen=True):
+    """A speech-to-text endpoint (ADR 0035), billed by the length of the audio."""
+
+    provider: ProviderName
+    model: str
+    usd_per_hour: Decimal = Field(ge=0)
+    min_seconds: NonNegativeInt = 0  # a shorter clip is billed as this long
+    timeout_s: PositiveInt
+    zdr: bool
+    trains: bool = False
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, seconds: float) -> Decimal:
+        billed = Decimal(str(max(seconds, self.min_seconds)))
+        return self.usd_per_hour * billed / 3600
+
+
 class TierConfig(BaseModel, frozen=True):
     chain: list[str] = Field(min_length=1)
     # Endpoints on trial, tried ahead of the chain only when `model_trials` is on; the chain
@@ -106,6 +125,8 @@ class Registry(BaseModel, frozen=True):
     budgets: dict[str, Budget]
     endpoints: dict[str, Endpoint]
     tiers: dict[Tier, TierConfig]
+    # Speech to text, tried in order; only a listener that keeps nothing hears a person.
+    listeners: dict[str, Listener] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

@@ -94,6 +94,24 @@ class SarvamStt:
         return _json(response)["transcript"]
 
 
+class GroqWhisperStt:
+    """The app's listener (ADR 0035), on the eval Groq keys; Groq keeps nothing with zero data
+    retention on."""
+
+    def __init__(self, client: httpx2.AsyncClient, key: str, model: str) -> None:
+        self._client, self._key, self._model = client, key, model
+        self.name = "groq-whisper" if model == "whisper-large-v3" else "groq-whisper-turbo"
+
+    async def transcribe(self, audio: bytes, mime: str, language: str) -> str:
+        response = await self._client.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {self._key}"},
+            data={"model": self._model, "language": language},
+            files={"file": ("clip.wav", audio, mime)},
+        )
+        return _json(response)["text"]
+
+
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/models"
 TRANSCRIBE_PROMPT = (
     "Transcribe this audio verbatim. Write Nepali and Hindi words in Devanagari and English "
