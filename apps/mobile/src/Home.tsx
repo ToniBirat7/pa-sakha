@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Chat, type ChatSession } from './Chat'
 import { Button } from './components'
 import type { Incoming } from './incoming'
-import { ListeningSheet, type VoiceSession } from './ListeningSheet'
 import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
 import { Onboarding, type OnboardingSession } from './Onboarding'
@@ -11,6 +10,8 @@ import { Settings, type SettingsSession } from './Settings'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
+import { vh } from './voice/palette'
+import { VoiceHome, type VoiceSession } from './voice/VoiceHome'
 
 export type SessionLike = TodaySession &
   ChatSession &
@@ -41,21 +42,30 @@ export function Home({
   session,
   notifier,
   inbox,
+  onDarkRoom,
 }: {
   session: SessionLike
   notifier?: Notifier
   inbox?: Inbox
+  onDarkRoom?: (dark: boolean) => void
 }) {
   const { color, space, font } = useTheme()
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
-  const [tab, setTab] = useState<'today' | 'chat' | 'memory' | 'settings'>('today')
+  const [tab, setTab] = useState<'talk' | 'today' | 'chat' | 'memory' | 'settings'>('talk')
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
-  const [listening, setListening] = useState(false)
+  const [byTap, setByTap] = useState(false)
+  const [talkRun, setTalkRun] = useState(0)
+
+  const openTalk = useCallback(() => {
+    setByTap(true)
+    setTalkRun((n) => n + 1)
+    setTab('talk')
+  }, [])
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -86,7 +96,10 @@ export function Home({
       .then((interview) => setOnboarded(interview.done))
       // Sakha could not be asked (no connection): Today opens, so what is typed can be kept.
       // Someone who has not done the interview is asked at the next start instead.
-      .catch(() => setOnboarded(true))
+      .catch(() => {
+        setTab('today')
+        setOnboarded(true)
+      })
   }, [view, session])
 
   // The API refused the stored sign-in while a screen was open: back to signing in, where
@@ -103,26 +116,42 @@ export function Home({
 
   useEffect(() => inbox?.listen(() => setArrivals((n) => n + 1)), [inbox])
 
-  // A share, a tile tap, a shortcut, or the assistant gesture waits until Today can take it.
+  // A share, a tile tap, a shortcut, or the assistant gesture waits until the app can take it.
   const ready = view === 'today' && onboarded === true
+  useEffect(() => {
+    onDarkRoom?.(ready && tab === 'talk')
+  }, [ready, tab, onDarkRoom])
   // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
   useEffect(() => {
     if (!ready) return
     const next = inbox?.take()
     if (next) {
       if ('listen' in next) {
-        setListening(true)
+        openTalk()
       } else {
         setIncoming(next)
         setTab('today')
       }
     }
-  }, [ready, inbox, arrivals])
+  }, [ready, inbox, arrivals, openTalk])
 
   if (view === 'today' && onboarded === false) {
-    return <Onboarding session={session} onDone={() => setOnboarded(true)} />
+    return (
+      <Onboarding
+        session={session}
+        onDone={() => {
+          setTab('today')
+          setOnboarded(true)
+        }}
+      />
+    )
   }
   if (view === 'today' && onboarded) {
+    if (tab === 'talk') {
+      return (
+        <VoiceHome key={String(talkRun)} session={session} listenAtOnce={byTap} onOpen={setTab} />
+      )
+    }
     const tabs = [
       { key: 'today', label: 'Today' },
       { key: 'chat', label: 'Chat' },
@@ -192,23 +221,33 @@ export function Home({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Talk to Sakha"
-            onPress={() => setListening(true)}
+            onPress={openTalk}
             style={{
-              backgroundColor: color.accent,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
+              width: 44,
+              height: 44,
               marginRight: space.sm,
-              borderRadius: 999,
-              minHeight: 40,
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: vh.lineStrong,
+              backgroundColor: vh.ink,
+              alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: color.accentText, fontSize: font.size.sm, fontWeight: '700' }}>
-              Talk
-            </Text>
+            <View
+              style={{
+                width: 12,
+                height: 18,
+                backgroundColor: vh.gold,
+                borderTopLeftRadius: 6,
+                borderTopRightRadius: 6,
+                borderBottomLeftRadius: 6,
+                borderBottomRightRadius: 2,
+                transform: [{ rotate: '-45deg' }],
+              }}
+            />
           </Pressable>
         </View>
-        <ListeningSheet open={listening} onClose={() => setListening(false)} session={session} />
       </View>
     )
   }
