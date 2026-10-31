@@ -1,4 +1,4 @@
-import { voiceLangForText } from '@pa-sakha/ts-core'
+import { type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
 
 /** A voice on this device for the text's script, or none: a network voice (Chrome's "Google"
  * voices) sends the text to its maker, and a reply can hold anything the person has said. */
@@ -15,45 +15,50 @@ export function deviceVoice(
   return null
 }
 
-/** Sentences, each kept with its offset in the whole text so captions can follow. */
-export function sentences(text: string): { text: string; at: number }[] {
-  const out: { text: string; at: number }[] = []
-  const pattern = /[^.!?।\n]+[.!?।]*\s*/g
-  for (const m of text.matchAll(pattern)) {
-    if (m[0].trim()) out.push({ text: m[0], at: m.index ?? 0 })
-  }
-  return out
-}
-
 export type Speaking = {
   /** Stops at once; `onEnd` is not called. */
   stop: () => void
 }
 
-/** Speaks `text` sentence by sentence through a voice on this device. `onWord` gets the
- * character offset in `text` of the word being said (from `boundary` events, or each
- * sentence's start where the voice sends none). Returns null when no device voice can speak
- * it, or the browser cannot speak at all. */
-export function speak(
-  text: string,
+export type Voice = Speaking & {
+  /** Queues a sentence; it is said after the ones before it. */
+  add: (sentence: Sentence) => void
+  /** Drops what is queued and stops the sentence being said; more may be added. */
+  hush: () => void
+  /** No more sentences: `onEnd` follows the last one. */
+  close: () => void
+}
+
+/** A queue of sentences said through a voice on this device, each in a voice for its own
+ * script; a sentence with none is skipped and `onSkip` called. `onWord` gets the character
+ * offset in the whole reply of the word being said (from `boundary` events, or each
+ * sentence's start where the voice sends none). Null when the browser cannot speak. */
+export function openVoice(
   onWord: (at: number) => void,
   onEnd: () => void,
-): Speaking | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return null
+  onSkip: () => void = () => {},
+): Voice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null
   const synth = window.speechSynthesis
-  const voice = deviceVoice(synth.getVoices(), voiceLangForText(text))
-  if (!voice) return null
-  const parts = sentences(text)
+  const queue: Sentence[] = []
+  let busy = false
+  let closed = false
   let stopped = false
-  let index = 0
   const next = () => {
     if (stopped) return
-    const part = parts[index]
+    const part = queue.shift()
     if (!part) {
-      onEnd()
+      busy = false
+      if (closed) onEnd()
       return
     }
-    index += 1
+    const voice = deviceVoice(synth.getVoices(), voiceLangForText(part.text))
+    if (!voice) {
+      onSkip()
+      next()
+      return
+    }
+    busy = true
     const utterance = new SpeechSynthesisUtterance(part.text)
     utterance.voice = voice
     utterance.lang = voice.lang
@@ -66,13 +71,41 @@ export function speak(
     synth.speak(utterance)
   }
   synth.cancel()
-  next()
   return {
+    add: (sentence) => {
+      if (!sentence.text.trim()) return
+      queue.push(sentence)
+      if (!busy) next()
+    },
+    hush: () => {
+      queue.length = 0
+      synth.cancel()
+    },
+    close: () => {
+      closed = true
+      if (!busy) next()
+    },
     stop: () => {
       stopped = true
       synth.cancel()
     },
   }
+}
+
+/** Speaks the whole of `text`, sentence by sentence. Null when no device voice can speak its
+ * script, or the browser cannot speak at all. */
+export function speak(
+  text: string,
+  onWord: (at: number) => void,
+  onEnd: () => void,
+): Speaking | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return null
+  if (!deviceVoice(window.speechSynthesis.getVoices(), voiceLangForText(text))) return null
+  const voice = openVoice(onWord, onEnd)
+  if (!voice) return null
+  for (const sentence of sentencesFrom(text, 0, true)) voice.add(sentence)
+  voice.close()
+  return voice
 }
 
 /** Asks Chrome for its voice list early; it fills it on first ask. */

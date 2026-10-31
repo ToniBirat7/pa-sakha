@@ -80,6 +80,10 @@ LATE_REPLY = "Sorry for the wait: start with the first thing on your list."
 # A chat message containing SLOWLY gets its reply written up to the "; " in it, then the rest
 # after SLOW_FOR seconds: long enough for a browser test to see the half written reply.
 SLOWLY, SLOW_FOR = "(slowly)", 2.0
+# A chat message containing ALOUD gets a reply whose first sentence is whole before its "; ":
+# with SLOWLY, the voice home says that sentence while the rest is still being written.
+ALOUD = "Read it aloud"
+ALOUD_REPLY = "Call Sita first. Then the dentist at eleven; that is all."
 # Seconds the fake model takes over every answer (`--thinks`): for the load run, where a model
 # that answers at once hides what many turns waiting at the same time cost.
 _model = {"thinks": 0.0}
@@ -157,6 +161,8 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
             return {"reply": "I have asked for your approval to forget that."}
         if said.startswith("Q: "):
             return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
+        if ALOUD in said:
+            return {"reply": ALOUD_REPLY}
         if BUSY in said:
             if DBOS.workflow_id is None:
                 raise ModelHTTPError(429, "fake", "every key is resting")

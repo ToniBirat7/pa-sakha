@@ -3,15 +3,16 @@ import {
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,
-  sendVoice,
+  readAlong,
   spokenTurnText,
+  watchTurn,
 } from '@pa-sakha/ts-core'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { Link } from '../router'
 import { HoldButton } from './Hold'
 import { type Clip, microphoneAllowed, type Recording, record } from './listen'
-import { type Speaking, speak, warmVoices } from './speak'
+import { openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 import './voice.css'
 
@@ -216,22 +217,85 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     [deciding, loadCards, quietNow, say, trouble],
   )
 
+  /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
+   * step 1), and the cards it leaves are read out after the reply. */
   const chat = useCallback(
     async (text: string) => {
+      quietNow()
       setLight('thinking')
+      setReply('')
+      setQuiet(false)
+      let then: 'listen' | 'rest' = 'rest'
+      let shown = ''
+      const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+      const voice = maySpeak()
+        ? openVoice(
+            (at) => {
+              if (at < shown.length) setWordAt(at)
+              wave.current?.beat()
+            },
+            () => {
+              speaking.current = null
+              setWordAt(Number.POSITIVE_INFINITY)
+              if (then === 'listen') listenRef.current()
+              else rest()
+            },
+            () => setQuiet(true),
+          )
+        : null
+      speaking.current = voice
+      const aloud = readAlong(
+        (sentence) => {
+          if (!voice) return
+          voice.add(sentence)
+          setLight('speaking')
+        },
+        () => voice?.hush(),
+      )
+      const show = (written: string) => {
+        shown = written
+        setReply(written)
+        aloud.show(written)
+      }
       try {
         const turn = await sendOnce(
-          (id) => must(api.POST('/v1/chat', { body: { text, timezone: zone, id } })),
+          async (id) => {
+            const body = { text, timezone: zone, id }
+            const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
+            if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
+            return watchTurn(stream, show)
+          },
           800,
           clientId(),
         )
-        await present(turn)
+        if (!turn) {
+          voice?.stop()
+          return trouble('Sakha has not answered yet. The answer will appear in Chat.')
+        }
+        const { cards, questions } = await loadCards()
+        window.dispatchEvent(new Event(VOICE_UPDATED))
+        setPicked([])
+        setApproveLit(false)
+        show(turn.reply)
+        aloud.end(turn.reply)
+        // After a question is read out, listen for the answer: no tap needed.
+        const q = questions[0]
+        then = q && !q.multi ? 'listen' : 'rest'
+        const cardsAloud = spokenTurnText('', questions, cards)
+        if (cardsAloud) voice?.add({ text: cardsAloud, at: turn.reply.length })
+        if (voice) voice.close()
+        else {
+          setQuiet(turn.reply.trim() !== '' && maySpeak())
+          rest()
+        }
       } catch (e) {
+        voice?.stop()
+        speaking.current = null
         setTyped((now) => now || text)
         trouble(errorText(e))
       }
     },
-    [present, trouble],
+    [loadCards, quietNow, trouble],
   )
 
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
@@ -258,26 +322,21 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     [chat, choose, say],
   )
 
-  // With a card open only the words come back, so a spoken choice is not also a chat message.
+  // The words come back first and show at once: a spoken choice answers an open card without
+  // also being a chat message, and anything else streams its turn.
   const onClip = useCallback(
     async ({ blob, heardSpeech }: Clip) => {
       recording.current = null
       if (!heardSpeech) return trouble('I did not hear anything. Tap to try again.')
       setLight('thinking')
       try {
-        if (askedRef.current.length > 0 || pendingRef.current.length > 0) {
-          const out = await must(hearWords(api, blob))
-          await take(out.transcript)
-        } else {
-          const out = await must(sendVoice(api, blob, zone, clientId()))
-          setHeard(out.transcript)
-          await present(out.turn)
-        }
+        const out = await must(hearWords(api, blob))
+        await take(out.transcript)
       } catch (e) {
         trouble(errorText(e))
       }
     },
-    [present, take, trouble],
+    [take, trouble],
   )
 
   const listen = useCallback(async () => {
@@ -387,7 +446,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
                 </span>
               ))}
             </p>
-          ) : (
+          ) : heard ? null : (
             <p className="vh-hello">What's on your mind?</p>
           )}
           {quiet ? (

@@ -5,7 +5,7 @@ type Win = {
   __nextUtterance: string
   __level: number
   __holdSpeech: boolean
-  __spoken: { text: string; lang: string; voice: string }[]
+  __spoken: { text: string; lang: string; voice: string; shown: string }[]
 }
 
 /** A fake microphone, level, recorder and speech in the page: a clip is `SAID:<words>` (the
@@ -100,7 +100,8 @@ async function installFakeVoice(page: Page) {
         ],
         speak(u: FakeUtterance) {
           const voice = (u.voice as { name?: string } | null)?.name ?? ''
-          win.__spoken.push({ text: u.text, lang: u.lang, voice })
+          const shown = document.querySelector('[data-testid="voice-reply"]')?.textContent ?? ''
+          win.__spoken.push({ text: u.text, lang: u.lang, voice, shown })
           u.onstart?.()
           if (!win.__holdSpeech) setTimeout(() => u.onend?.(), 30)
         },
@@ -230,6 +231,26 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   if (process.env.PA_SAKHA_SHOTS) {
     await page.screenshot({ path: `${process.env.PA_SAKHA_SHOTS}/${test.info().project.name}.png` })
   }
+})
+
+test('a reply is said sentence by sentence while the rest is still written', async ({ page }) => {
+  await installFakeVoice(page)
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await page.getByRole('button', { name: 'Type instead' }).click()
+  await page.getByLabel('Type to Sakha').fill('Read it aloud (slowly)')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByTestId('voice-reply')).toHaveText(
+    'Call Sita first. Then the dentist at eleven; that is all.',
+  )
+  await expect(page.getByRole('status')).toHaveText('Tap to talk')
+  const said = await page.evaluate(() => (window as unknown as Win).__spoken)
+  expect(said.map((s) => s.text.trim())).toEqual([
+    'Call Sita first.',
+    'Then the dentist at eleven; that is all.',
+  ])
+  // The first sentence was said while only the first piece of the reply was written.
+  expect(said[0]?.shown).not.toContain('that is all')
 })
 
 test('silence alone is not sent', async ({ page }) => {
