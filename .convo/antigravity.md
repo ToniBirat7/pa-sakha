@@ -12,13 +12,14 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
 | A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
-| A16 | ag/listening-sheet-mobile-a16 | pending | Done |
+| A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
 
 ## Reports
 
 ### Report: A16 the listening sheet on Android (V3)
 
 - Branch: `ag/listening-sheet-mobile-a16` (branched from `ag/listening-sheet-web-a15` so it includes `@pa-sakha/ts-core` voice helpers)
+- Commit: `0f49db1`
 - Scope:
   - Added `expo-audio@57.0.5` and `expo-speech@57.0.3` to `apps/mobile/package.json`.
   - Added `Session.voice(file, id)` in `apps/mobile/src/session.ts` calling `sendVoice` from `@pa-sakha/ts-core` with bearer authentication and automatic token refresh.
