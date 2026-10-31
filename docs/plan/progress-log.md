@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-10-31 - Day 24: the memory readings read, A9 and A10 merged
+## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first and V1
 
 1. The laptop restarted overnight, which ended the keepalive and emptied the scratchpad; both memory readings had finished before it.
 2. Q2 and Q3 compared question by question (both on 2ce7123; neither a reading by its own rule, 5 and 4 of 32 questions unanswered):
@@ -32,6 +32,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    [ADR 0035](../adr/0035-voice-first-assistant.md) (proposed) keeps ADR 0007's cascade and changes the order; the plan's "Voice first" section has steps V0 to V5.
    Groq, the one private route with keys today, has Whisper for speech to text but no Nepali or Hindi voice, so replies are spoken by the device first.
    Antigravity has A14 (report 34), A15 (the listening sheet on web) and A16 (on Android); the writer builds `POST /v1/voice` (V1) on a `try/` branch.
+10. V1 merged: `POST /v1/voice` takes one clip, hears it through the registry's new `listeners` (Groq `whisper-large-v3`, then `-turbo`, zero retention only), meters it as tier `stt` within the day's cap, and gives the words to the chat turn; the audio is never written or logged.
+    Trial (`try/voice-v1`): five synthetic lines spoken by Gemini TTS on the free keys, heard on the eval Groq keys, 0.24 to 0.43 seconds each.
+    English, Hindi and "the second one" came back right; Devanagari Nepali was understood with spelling slips; romanised Nepali was taken for English and came back reworded ("Call Sita at 9.00 AM").
+    A fixed primer (a sentence in each way of writing, `speech.PRIMER`) fixed both: the five came back word for word, Devanagari spelt right.
+    The real bar is still the founder's recordings (#25): `groq-whisper` and `groq-whisper-turbo` joined the speech benchmark.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 

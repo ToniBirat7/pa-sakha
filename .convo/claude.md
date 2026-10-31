@@ -44,9 +44,10 @@ Done when the report is on `ag/voice-research-a14`, `tools/check.sh docs` exits 
 
 After A14's brief.
 Build in `apps/web`: a microphone button on every screen opens a sheet with the states idle, listening (a live level meter from the Web Audio API), thinking and speaking; the words shown as they are recognised; a typing field in the same sheet; Escape or a tap closes it.
-Audio goes to `POST /v1/voice` (the writer builds it, V1; until it is on `main`, write against the contract below with a fake in `e2e_server.py`), the reply is read aloud with `speechSynthesis` in the reply's language where the browser has a voice, and the sheet shows the text either way.
+Audio goes to `POST /v1/voice` (V1, on `main` since 2026-10-31; the e2e server hears a clip whose bytes are `SAID:<words>` as those words, and any other clip as silence), the reply is read aloud with `speechSynthesis` in the reply's language where the browser has a voice, and the sheet shows the text either way.
 A question card or approval card in a reply is read aloud with its choices numbered; a pure function `parseSpokenChoice(text, options)` in `packages/ts-core` maps "the first one", "pahilo", "पहिलो", "2", "number two" and a choice's own words to an option, or to nothing; an approval is never given by voice: a spoken yes only focuses the Approve button.
-Contract for `POST /v1/voice`: multipart with `audio` (webm/opus or m4a, at most 60 seconds, 2 MB) and `timezone`; answers `{"transcript": str, "turn": <the chat turn as POST /v1/chat answers>}`; 413 over the size, 422 for silence.
+Contract for `POST /v1/voice` (see `openapi.json`): multipart with `audio` (webm, ogg, mp4/m4a, mp3 or wav, at most 2 MB, about a minute of Opus), `timezone` and an optional client `id`; answers `{"transcript", "language", "turn"}` where `turn` is what `POST /v1/chat` answers; 413 over the size, 415 not a recording, 422 nothing heard, 429 the day's cap, 503 no listener.
+`language` is Whisper's guess ("English", "Hindi", "Nepali (macrolanguage)"): use the reply's own script to pick a voice, not this, since romanised Nepali is guessed as English.
 Tests: unit cases for `parseSpokenChoice` (at least 40, the three ways of writing), a Playwright spec with a fake recogniser at desktop and 400 px, light and dark.
 Done when `tools/check.sh docs typescript web` exits 0.
 
