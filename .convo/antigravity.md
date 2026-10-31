@@ -9,6 +9,7 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 |---|---|---|---|
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
+| A11 | ag/daily-use-journey-a11 | | Started |
 
 ## Reports
 
