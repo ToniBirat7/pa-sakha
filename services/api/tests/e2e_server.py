@@ -91,6 +91,8 @@ ASKS: dict[str, Any] = {
     "question": "Which meeting should I move?",
     "options": ["The dentist on Tuesday", "The review with Prakash"],
 }
+# A chat message containing APPROVAL makes the fake model propose an action that needs approval.
+APPROVAL = "Forget what you know about Asha"
 
 
 def fresh_database(database: str = DATABASE, *, keep: bool = False) -> str:
@@ -149,6 +151,8 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
         said = prompt.rsplit("The user says:\n", 1)[-1]
         if UNCLEAR in said:
             return {"reply": ASKS["question"]}
+        if APPROVAL in said:
+            return {"reply": "I have asked for your approval to forget that."}
         if said.startswith("Q: "):
             return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if BUSY in said:
@@ -167,6 +171,11 @@ def build(endpoint: Endpoint) -> Model:
         )
         if UNCLEAR in said and info.function_tools and not returned:
             return ModelResponse(parts=[ToolCallPart("ask_user", ASKS)], model_name=endpoint.model)
+        if APPROVAL in said and info.function_tools and not returned:
+            return ModelResponse(
+                parts=[ToolCallPart("forget_fact", {"fact_id": "r1"})],
+                model_name=endpoint.model,
+            )
         output = answer(messages, info)
         if "reply" in output:
             output = {"risk": "none", **output}  # the flag first: no text is shown before it
