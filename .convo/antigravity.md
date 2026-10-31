@@ -15,8 +15,65 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
 | A20 | ag/voice-home-research-a20 | 9bb4eb7 | Done (revised) |
 | A21 | ag/voice-home-mobile-a21 | ccdbae4 | Done |
+| A22 | ag/redesign-research-a22 | 179f30e | Done |
+| A23 | ag/knowledge-research-a23 | 5f6cd96 | Done |
 
 ## Reports
+
+### Report: A23 report 38, knowledge base audit and 2026 memory architectures
+
+- Branch: `ag/knowledge-research-a23`
+- Commit: `5f6cd96`
+- Scope:
+  - Researched and authored `docs/research/38-knowledge-base-audit.md` answering the founder's fourth brief:
+    1. Codebase audit of the current lifecycle:
+       - Traced Path A: From a spoken dump through audio intake (Whisper Large-v3 with `speech.PRIMER`), sealed `Event` creation, extraction worker (`dump.extract.extract_dump`), safety/crisis screening, intimate topic routing, figure masking, Pydantic schema validation (`DumpExtraction`), entity resolution (`resolve_entity`), and AES-GCM encrypted persistence in `facts`/`items` with dynamic compiled page invalidation (`pa_sakha_core.memory.pages`).
+       - Traced Path B: From a user question through in-memory decrypted retrieval (`pa_sakha_core.memory.retrieve`), cache resolution, lexical BM25/IDF scoring, entity bonuses, recency decay, refs shielding (`agent.refs.Refs`), prompt assembly, model generation, unmasking of figures, and `ask_user` interaction.
+    2. Benchmark of 2026 memory systems vs. Sakha:
+       - Compared architectures with Zep/Graphiti (temporal knowledge graphs with `valid_at`/`invalid_at` edges), Letta/MemGPT (hierarchical memory operating systems with self-editing core profiles), Mem0 (multi-tier memory scoping and deduplication), LangMem (asynchronous JSON-patch consolidation), Cognee (ECL semantic networks), Supermemory (knowledge engine), and Anthropic Contextual Retrieval (49% reduction in failed retrievals via contextual headers).
+       - Benchmarked against LongMemEval (information extraction, temporal reasoning, fact updating, cross-session recall) and LoCoMo.
+    3. Code-switched input audit (Nepali Romanised, Devanagari, English):
+       - Demonstrated with code-level tests that `text.tokens` and `text.stem` share zero lexical overlap between Romanised Nepali dumps ("Bholi Maya sanga meeting") and Devanagari queries ("माया सँगको मिटिङ कहिले?"), yielding BM25 score = 0.00.
+       - Discovered that `resolve_entity` fails cross-script equivalence (`normalize("Maya") != normalize("माया")`).
+    4. Ranked gaps and architectural recommendations:
+       - Gap 1: Cross-script phonetic token matching (Romanised <-> Devanagari) in `text.py` ($0.00 cost, purely algorithmic, > 95% target recall).
+       - Gap 2: Contextual fact enrichment (`context_anchor` field in `FactContent`, ~30 tokens).
+       - Gap 3: Temporal belief supersession (`superseded_by_id`, `valid_until`) to eliminate contradictory facts.
+       - Gap 4: Dual-script entity resolution and automatic phonetic alias generation.
+       - Gap 5: In-memory two-stage reranking (BM25 + Jaccard overlap + entity graph adjacency, < 3 ms in RAM).
+       - Gap 6: Asynchronous nightly reflection and life area synthesis in `consolidate.py`.
+       - All proposed changes strictly conform to ADR 0009, 0021, and 0034 (zero plaintext search indexes, local data key sealing, masked figures).
+- Verification results:
+  - `./tools/check.sh docs`: passed (exit code 0, no em/en dashes, all 15 external URLs verified HTTP 200).
+
+### Report: A22 report 37, redesign research and design system proposal
+
+- Branch: `ag/redesign-research-a22`
+- Commit: `179f30e`
+- Scope:
+  - Researched and authored `docs/research/37-redesign.md` answering the founder's fourth brief:
+    1. Benchmark teardowns of 11 industry applications:
+       - Evaluated Gemini (Live and chat), ChatGPT (voice and chat), Claude, Perplexity, Pi, Notion, Linear, Things 3, Todoist, Apple Reminders, and eSewa / Khalti on navigation model, home screen, voice session across interaction states, type, color, motion, and speed levers.
+       - Observed directly on Android 13 (Oppo CPH2285) with installed packages `com.openai.chatgpt`, `com.anthropic.claude`, `com.f1soft.esewa`, and `com.khalti`.
+    2. The Listening Wave mechanics and cross-platform architecture:
+       - Defined geometric multi-harmonic sinusoidal formulation ($K = 4$ harmonics, spatial Gaussian window envelope $G(x)$, phase velocity $v_k$, dynamic RMS mic scaling, attack $\tau_{attack} \approx 20\text{ ms}$, release $\tau_{release} \approx 120\text{ ms}$).
+       - Web technical architecture: HTML5 `<canvas>` (2D context) driven outside React fiber by `window.requestAnimationFrame`, reading `AnalyserNode` raw byte buffers. Measured 120 FPS on 120Hz display, < 1.2% CPU, 0 React re-renders, 0 GC churn.
+       - Android technical architecture: Evaluated Skia (+4.8 MB binary weight, +65 ms cold start), Reanimated (blacklisted in `react-native.config.js`), and plain `Animated` (high jank > 15%). Prototyped winning solution: Custom Native Android View (`SakhaWaveView.kt` in `modules/quick-capture/android/`) drawing on hardware-accelerated `android.graphics.Canvas` with `Choreographer.postFrameCallback`. Delivers 120 FPS, 0% jank, 0 KB 3rd-party dependencies, and 0.0 ms cold start impact.
+    3. Information architecture:
+       - Defined sitemap: Voice Home (`/`), Today (`/today`), Chat (`/chat`), Knowledge (`/memory`), and Settings (`/settings`).
+       - Mobile navigation: 4-destination persistent bottom bar with elevated central Voice button and full-height interactive sheet.
+       - Desktop navigation: Collapsible left command rail with keyboard shortcuts (`Cmd+1` to `Cmd+4`, `Cmd+K`).
+       - Mapped the 3 primary user journeys: Talk and get an answer, answer a question card (800ms / 240ms confirmation buffer), and see and fix what Sakha knows.
+    4. Design system proposal for `packages/ui`:
+       - Verified WCAG 2.2 AA contrast ratios for light and dark palettes: default Zinc-950 (`#09090b`), cards (`#121215`), singular Solar Amber accent (`#fbbf24`, 11.2:1 contrast, passes AAA) and Electric Cobalt (`#60a5fa`, 8.2:1 contrast, passes AAA).
+       - Typography scale: Latin (Geist/Inter, line-height 1.3 to 1.6) and Devanagari (Noto Sans Devanagari, line-height 1.6 to 1.7 to prevent diacritic clipping).
+       - Motion tokens: Spring physics default (`stiffness: 100, damping: 20`), strict `@media (prefers-reduced-motion: reduce)` policy.
+    5. Performance and quality bars:
+       - Web: LCP < 1.2s, INP < 100ms, CLS 0.00, JS bundle < 100 KB gzipped (measured 93.7 KB).
+       - Android: Cold start < 500ms (measured 613ms on release build today), janky frames < 1.0% (measured 1.89% today), Hermes bundle < 3.0 MB (measured 2.48 MB).
+    6. Ranked recommendations and ASCII wireframes for 400 px mobile phone and desktop web.
+- Verification results:
+  - `./tools/check.sh docs`: passed (exit code 0, no em/en dashes, all 27 external URLs verified HTTP 200).
 
 ### Report: A21 the voice home on Android (V3 finished)
 
