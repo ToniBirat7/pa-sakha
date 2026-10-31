@@ -11,11 +11,11 @@ test('crisis words in a capture get the crisis lines, not a sorted list', async 
 
 test('sign-in returns to the page asked for, and sign-out ends the session', async ({ page }) => {
   const email = newEmail()
-  await page.goto('/memory')
+  await page.goto('/knowledge')
   await signIn(page, email)
   await confirmAdult(page)
   await onboard(page)
-  await page.goto('/memory')
+  await page.goto('/knowledge')
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Settings' }).click()

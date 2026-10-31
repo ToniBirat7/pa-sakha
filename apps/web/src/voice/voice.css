@@ -1,58 +1,27 @@
-/* The voice home (docs/product/voice-home-design.md): a dark room lit by one small lamp.
-   Its own palette in both themes; the pages behind it keep the shared tokens. */
+/* The voice home (docs/product/design-system.md): night in both themes (the shell sets
+   data-night), the words of the exchange above, the listening wave below. */
 
 .vh {
-  --vh-ink: #14110f;
-  --vh-ink-raised: #1d1814;
-  --vh-text: #f3ede4;
-  --vh-muted: #b3a898;
-  --vh-ahead: rgba(243, 237, 228, 0.36);
-  --vh-line: rgba(255, 214, 170, 0.12);
-  --vh-line-strong: rgba(255, 196, 130, 0.38);
-  --vh-gold: #ffb547;
-  --vh-gold-soft: rgba(255, 181, 71, 0.16);
-  --vh-ember: #ff7a2f;
-  --vh-warm-text: #ffe6c4;
-  --vh-amber: #f2c66d;
-  --vh-serif: "Martel", "Noto Serif", "Noto Serif Devanagari", Georgia, serif;
-  --vh-sans:
-    "Mukta", "Noto Sans", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --vh-ease: cubic-bezier(0.22, 1, 0.36, 1);
-
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-rows: auto 1fr auto auto;
-  min-height: 100dvh;
-  padding: max(env(safe-area-inset-top), 0px) 16px max(env(safe-area-inset-bottom), 12px);
-  background: var(--vh-ink);
-  color: var(--vh-text);
-  font-family: var(--vh-sans);
-  color-scheme: dark;
-  overflow: hidden;
+  grid-template-rows: 1fr auto auto;
+  flex: 1;
+  min-height: 0;
+  padding-inline: 16px;
+  color: var(--ps-text);
 }
 
-/* The lamp lights the room from below; grain keeps the dark from looking flat. */
+/* A low marigold glow where the wave lives; it brightens while the wave moves. */
 .vh::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background:
-    radial-gradient(60% 45% at 50% 100%, rgba(255, 140, 50, 0.16), transparent 70%),
-    radial-gradient(120% 80% at 50% 120%, rgba(120, 60, 20, 0.22), transparent 60%),
-    radial-gradient(90% 70% at 50% 0%, rgba(40, 32, 28, 0.9), transparent 70%);
-  transition: opacity 600ms var(--vh-ease);
-}
-
-.vh::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
   pointer-events: none;
-  opacity: 0.07;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background: radial-gradient(70% 38% at 50% 92%, rgba(244, 178, 62, 0.12), transparent 72%);
+  opacity: 0.6;
+  transition: opacity var(--ps-motion-slow) var(--ps-motion-ease);
 }
 
 .vh[data-light="listening"]::before,
@@ -60,56 +29,10 @@
   opacity: 1;
 }
 
-.vh[data-light="resting"]::before,
-.vh[data-light="trouble"]::before {
-  opacity: 0.6;
-}
-
 .vh > * {
   width: 100%;
-  max-width: 560px;
+  max-width: 600px;
   margin-inline: auto;
-}
-
-/* Top: the name, and the pages behind the voice, quietly. */
-.vh-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-block: 14px 8px;
-}
-
-.vh-brand {
-  font-family: var(--vh-serif);
-  font-size: 19px;
-  letter-spacing: 0.01em;
-  color: var(--vh-warm-text);
-}
-
-.vh-nav {
-  display: flex;
-  gap: 2px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.vh-nav a {
-  padding: 8px 10px;
-  border-radius: 999px;
-  color: var(--vh-muted);
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-decoration: none;
-  transition:
-    color 200ms,
-    background 200ms;
-}
-
-.vh-nav a:hover {
-  color: var(--vh-text);
-  background: rgba(255, 240, 220, 0.06);
 }
 
 /* The exchange: your words small, Sakha's large, nothing older. */
@@ -117,10 +40,10 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 22px;
+  gap: 24px;
   min-height: 0;
   overflow-y: auto;
-  padding-block: 16px 8px;
+  padding-block: 24px 8px;
   scrollbar-width: thin;
 }
 
@@ -128,78 +51,81 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: vh-rise 520ms var(--vh-ease) both;
+  animation: vh-rise var(--ps-motion-slow) var(--ps-motion-ease) both;
 }
 
 .vh-heard {
   margin: 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--vh-line-strong);
-  color: var(--vh-muted);
-  font-size: 15.5px;
-  line-height: 1.5;
+  color: var(--ps-text-muted);
+  font-size: var(--ps-font-lg);
+}
+
+.vh-heard::before {
+  content: "You";
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--ps-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .vh-hello,
 .vh-reply {
   margin: 0;
-  font-family: var(--vh-serif);
-  font-size: clamp(24px, 6.4vw, 31px);
-  line-height: 1.45;
-  font-weight: 400;
+  font-size: clamp(26px, 6.6vw, var(--ps-font-display));
+  font-weight: 450;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
   text-wrap: pretty;
 }
 
 .vh-hello {
-  color: var(--vh-ahead);
+  color: var(--ps-text-muted);
 }
 
 /* Devanagari's marks above the headline and below the line need more room between lines. */
 .vh-reply:lang(ne) {
   line-height: 1.6;
-  padding-block: 4px;
 }
 
-/* Nothing said yet: the greeting stands centred over the lamp. */
+/* Nothing said yet: the greeting stands centred over the wave. */
 .vh-stage:has(.vh-hello) {
   justify-content: center;
   text-align: center;
 }
 
 .vh-reply span {
-  transition:
-    color 160ms,
-    opacity 160ms;
+  transition: color var(--ps-motion-fast);
 }
 
 .vh-said {
-  color: var(--vh-text);
+  color: var(--ps-text);
 }
 
 .vh-now {
-  color: var(--vh-warm-text);
-  text-shadow: 0 0 18px rgba(255, 170, 80, 0.45);
+  color: var(--ps-accent);
 }
 
 .vh-ahead {
-  color: var(--vh-ahead);
+  color: var(--ps-text-muted);
+  opacity: 0.55;
 }
 
 .vh-aside {
   margin: 0;
-  color: var(--vh-muted);
-  font-size: 13px;
+  color: var(--ps-text-muted);
+  font-size: var(--ps-font-sm);
 }
 
 /* Choices: big, numbered, answered by voice, tap or typing. */
 .vh-choices {
-  animation: vh-rise 520ms 80ms var(--vh-ease) both;
+  animation: vh-rise var(--ps-motion-slow) 80ms var(--ps-motion-ease) both;
 }
 
 .vh-ask {
   margin: 0 0 12px;
-  color: var(--vh-muted);
-  font-size: 15px;
+  color: var(--ps-text-muted);
 }
 
 .vh-options {
@@ -217,24 +143,26 @@
   width: 100%;
   min-height: 60px;
   padding: 12px 16px;
-  border: 1px solid var(--vh-line);
-  border-radius: 18px;
-  background: rgba(255, 240, 220, 0.045);
-  color: var(--vh-text);
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-radius-lg);
+  background: var(--ps-surface);
+  color: var(--ps-text);
   font: inherit;
-  font-size: 17px;
+  font-size: var(--ps-font-lg);
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 220ms,
-    background 220ms,
-    transform 220ms var(--vh-ease),
-    box-shadow 220ms;
+    border-color var(--ps-motion-base),
+    background var(--ps-motion-base),
+    transform var(--ps-motion-base) var(--ps-motion-ease);
 }
 
 .vh-option:hover {
-  border-color: var(--vh-line-strong);
-  transform: translateY(-1px);
+  border-color: var(--ps-text-muted);
+}
+
+.vh-option:active {
+  transform: scale(0.99);
 }
 
 .vh-num {
@@ -243,28 +171,27 @@
   flex: none;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--vh-line-strong);
+  border: 1px solid var(--ps-border);
   border-radius: 50%;
-  color: var(--vh-gold);
-  font-size: 15px;
+  color: var(--ps-accent);
+  font-family: var(--ps-font-mono);
+  font-size: var(--ps-font-sm);
 }
 
 .vh-picked {
-  border-color: var(--vh-gold);
-  background: var(--vh-gold-soft);
-  box-shadow:
-    0 0 0 4px rgba(255, 181, 71, 0.1),
-    0 10px 40px -12px rgba(255, 140, 50, 0.5);
+  border-color: var(--ps-accent);
+  background: var(--ps-accent-soft);
 }
 
 .vh-picked .vh-num {
-  background: var(--vh-gold);
-  color: var(--vh-ink);
-  border-color: var(--vh-gold);
+  background: var(--ps-accent-fill);
+  border-color: var(--ps-accent-fill);
+  color: var(--ps-accent-text);
 }
 
 .vh-quiet-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 10px;
 }
@@ -273,55 +200,54 @@
   min-height: 44px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ps-radius-pill);
   background: transparent;
-  color: var(--vh-muted);
+  color: var(--ps-text-muted);
   font: inherit;
-  font-size: 15px;
   cursor: pointer;
 }
 
 .vh-text-btn:hover:not(:disabled) {
-  color: var(--vh-text);
-  background: rgba(255, 240, 220, 0.06);
+  color: var(--ps-text);
+  background: var(--ps-surface-muted);
 }
 
 .vh-strong {
-  color: var(--vh-gold);
+  color: var(--ps-accent);
 }
 
 /* An approval: what will happen, plainly, and a button that must be held. */
 .vh-approval {
   padding: 18px;
-  border: 1px solid var(--vh-line-strong);
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 200, 140, 0.07), rgba(255, 200, 140, 0.02));
-  animation: vh-rise 520ms 80ms var(--vh-ease) both;
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-radius-lg);
+  background: var(--ps-surface);
+  animation: vh-rise var(--ps-motion-slow) 80ms var(--ps-motion-ease) both;
 }
 
 .vh-tainted {
-  border-color: rgba(242, 198, 109, 0.6);
+  border-color: var(--ps-warning);
 }
 
 .vh-kicker {
   margin: 0 0 6px;
-  color: var(--vh-gold);
-  font-size: 12px;
-  letter-spacing: 0.1em;
+  color: var(--ps-accent);
+  font-family: var(--ps-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
 .vh-what {
   margin: 0 0 12px;
-  font-size: 19px;
-  line-height: 1.45;
+  font-size: var(--ps-font-lg);
 }
 
 .vh-args {
   display: grid;
   gap: 6px;
   margin: 0 0 16px;
-  font-size: 14px;
+  font-size: var(--ps-font-sm);
 }
 
 .vh-args div {
@@ -331,7 +257,7 @@
 }
 
 .vh-args dt {
-  color: var(--vh-muted);
+  color: var(--ps-text-muted);
 }
 
 .vh-args dd {
@@ -342,9 +268,9 @@
 .vh-flag {
   margin-left: 8px;
   padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(242, 198, 109, 0.14);
-  color: var(--vh-amber);
+  border-radius: var(--ps-radius-pill);
+  background: var(--ps-warning-soft);
+  color: var(--ps-warning);
   font-size: 12px;
 }
 
@@ -359,17 +285,16 @@
   flex: 1;
   min-height: 56px;
   overflow: hidden;
-  border: 1px solid var(--vh-gold);
-  border-radius: 999px;
+  border: 1px solid var(--ps-accent);
+  border-radius: var(--ps-radius-pill);
   background: transparent;
-  color: var(--vh-warm-text);
+  color: var(--ps-text);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--ps-font-lg);
   cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: box-shadow 220ms;
 }
 
 .hold:disabled {
@@ -380,7 +305,7 @@
 .hold-fill {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, var(--vh-ember), var(--vh-gold));
+  background: var(--ps-accent-fill);
   transform: scaleX(0);
   transform-origin: left;
 }
@@ -391,7 +316,7 @@
 }
 
 .hold-holding {
-  color: var(--vh-ink);
+  color: var(--ps-accent-text);
 }
 
 .hold-label {
@@ -402,38 +327,37 @@
   animation: vh-call 1.4s ease-in-out infinite;
 }
 
-/* The dock: type, the light, the conversation. */
+/* The dock: type, the wave, the conversation. */
 .vh-dock {
   display: grid;
-  grid-template-columns: 52px 1fr 52px;
+  grid-template-columns: 48px 1fr 48px;
   align-items: center;
-  padding-top: 4px;
+  gap: 8px;
+  padding-block: 8px 12px;
 }
 
 .vh-center {
   display: grid;
   justify-items: center;
+  min-width: 0;
 }
 
 .vh-side {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border: 1px solid var(--vh-line);
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--ps-border);
   border-radius: 50%;
-  background: rgba(255, 240, 220, 0.04);
-  color: var(--vh-muted);
+  background: var(--ps-surface);
+  color: var(--ps-text-muted);
   cursor: pointer;
-  transition:
-    color 200ms,
-    border-color 200ms;
+  transition: color var(--ps-motion-fast);
 }
 
 .vh-side:hover,
 .vh-side[aria-expanded="true"] {
-  color: var(--vh-text);
-  border-color: var(--vh-line-strong);
+  color: var(--ps-text);
 }
 
 .vh-side svg {
@@ -448,27 +372,29 @@
 
 .vh-state {
   min-height: 22px;
-  margin: 2px 0 0;
-  max-width: 30ch;
-  color: var(--vh-muted);
-  font-size: 13px;
-  letter-spacing: 0.08em;
+  margin: 0;
+  max-width: 34ch;
+  color: var(--ps-text-muted);
+  font-family: var(--ps-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-align: center;
   text-transform: uppercase;
 }
 
 .vh[data-light="trouble"] .vh-state {
+  font-family: inherit;
+  font-size: var(--ps-font-sm);
   letter-spacing: 0;
   text-transform: none;
-  font-size: 14px;
-  color: var(--vh-text);
+  color: var(--ps-text);
 }
 
 .vh-type {
   display: flex;
   gap: 8px;
-  padding-top: 12px;
-  animation: vh-rise 320ms var(--vh-ease) both;
+  padding-bottom: 12px;
+  animation: vh-rise var(--ps-motion-base) var(--ps-motion-ease) both;
 }
 
 .vh-type input {
@@ -476,24 +402,24 @@
   min-width: 0;
   min-height: 50px;
   padding: 0 18px;
-  border: 1px solid var(--vh-line-strong);
-  border-radius: 999px;
-  background: var(--vh-ink-raised);
-  color: var(--vh-text);
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-radius-pill);
+  background: var(--ps-surface);
+  color: var(--ps-text);
   font: inherit;
   font-size: 16px;
 }
 
 .vh-type input::placeholder {
-  color: var(--vh-ahead);
+  color: var(--ps-text-muted);
 }
 
 .vh-type button {
   min-width: 76px;
   border: 0;
-  border-radius: 999px;
-  background: var(--vh-gold);
-  color: var(--vh-ink);
+  border-radius: var(--ps-radius-pill);
+  background: var(--ps-accent-fill);
+  color: var(--ps-accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -504,216 +430,23 @@
   cursor: default;
 }
 
-.vh :focus-visible {
-  outline: 2px solid var(--vh-gold);
-  outline-offset: 3px;
-}
-
-/* The light. Its size follows --level (0 to 1), written by the listener without a render. */
-.flame {
-  --level: 0;
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 168px;
+/* The wave fills the dock's middle; the whole of it is the button. */
+.wave {
+  display: block;
+  width: 100%;
   height: 168px;
+  padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--ps-radius-lg);
   background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.flame-halo {
-  position: absolute;
-  inset: -10%;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 50% 56%,
-    rgba(255, 170, 70, 0.42),
-    rgba(255, 120, 40, 0.12) 42%,
-    transparent 68%
-  );
-  opacity: calc(0.45 + var(--level) * 0.55);
-  transform: scale(calc(0.9 + var(--level) * 0.35));
-  transition:
-    opacity 120ms linear,
-    transform 120ms linear;
-}
-
-.flame-ring {
-  position: absolute;
-  inset: 18%;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 196, 130, 0.22);
-  opacity: 0;
-  transition: opacity 400ms;
-}
-
-.flame-body {
-  position: relative;
-  width: 64px;
-  height: 92px;
-  transform-origin: 50% 100%;
-  transform: translateY(-6px) scale(calc(0.9 + var(--level) * 0.55));
-  transition: transform 110ms linear;
-}
-
-/* A teardrop: a square with one sharp corner, turned so the point is up. */
-.flame-outer,
-.flame-inner,
-.flame-core {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  border-radius: 50% 0 50% 50%;
-  transform: translateX(-50%) rotate(-45deg);
-  transform-origin: 50% 50%;
-}
-
-.flame-outer {
-  width: 58px;
-  height: 58px;
-  bottom: 2px;
-  background: radial-gradient(circle at 70% 30%, #ffc56b, var(--vh-ember) 62%, #c2451a);
-  box-shadow:
-    0 0 30px 6px rgba(255, 122, 47, 0.45),
-    0 0 80px 20px rgba(255, 122, 47, 0.16);
-  filter: blur(0.6px);
-}
-
-.flame-inner {
-  width: 36px;
-  height: 36px;
-  bottom: 6px;
-  background: radial-gradient(circle at 65% 35%, #fff1c9, var(--vh-gold) 70%);
-  filter: blur(0.8px);
-}
-
-.flame-core {
-  width: 16px;
-  height: 16px;
-  bottom: 9px;
-  background: #fffaf0;
-  filter: blur(1.2px);
-}
-
-/* The diyo: a small clay bowl the flame sits in. */
-.flame-wick {
-  position: absolute;
-  bottom: 31px;
-  width: 70px;
-  height: 20px;
-  border-radius: 6px 6px 40px 40px / 4px 4px 20px 20px;
-  background:
-    radial-gradient(60% 40% at 50% 0%, rgba(255, 190, 120, 0.55), transparent 70%),
-    linear-gradient(180deg, #a9532b 0%, #7a3519 55%, #4a1f0e 100%);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 200, 140, 0.35),
-    0 10px 24px -6px rgba(255, 120, 40, 0.35);
-}
-
-/* States */
-.flame-resting .flame-body {
-  animation: flame-breathe 4s ease-in-out infinite;
-}
-
-.flame-listening .flame-ring {
-  opacity: 1;
-  animation: flame-ripple 1.8s ease-out infinite;
-}
-
-.flame-listening .flame-outer,
-.flame-speaking .flame-outer {
-  animation: flame-flicker 1.6s ease-in-out infinite;
-}
-
-.flame-thinking .flame-body {
-  animation: flame-sway 1.8s ease-in-out infinite;
-}
-
-.flame-thinking .flame-ring {
-  opacity: 1;
-  border-color: transparent;
-  border-top-color: rgba(255, 196, 130, 0.6);
-  animation: flame-turn 1.4s linear infinite;
-}
-
-.flame-choosing .flame-ring {
-  opacity: 1;
-  border-color: rgba(255, 196, 130, 0.4);
-}
-
-.flame-trouble .flame-body {
-  filter: saturate(0.4);
-  opacity: 0.55;
-}
-
-.flame-trouble .flame-halo {
-  opacity: 0.2;
-}
-
-.flame-beat .flame-body {
-  animation: flame-beat 260ms var(--vh-ease);
-}
-
-@keyframes flame-breathe {
-  0%,
-  100% {
-    transform: translateY(-6px) scale(0.86);
-  }
-  50% {
-    transform: translateY(-6px) scale(0.96);
-  }
-}
-
-@keyframes flame-flicker {
-  0%,
-  100% {
-    transform: translateX(-50%) rotate(-45deg) skew(0deg);
-  }
-  30% {
-    transform: translateX(-52%) rotate(-43deg) skew(2deg, 1deg);
-  }
-  65% {
-    transform: translateX(-48%) rotate(-47deg) skew(-2deg, -1deg);
-  }
-}
-
-@keyframes flame-sway {
-  0%,
-  100% {
-    transform: translateY(-6px) scale(0.94) rotate(-4deg);
-  }
-  50% {
-    transform: translateY(-6px) scale(0.98) rotate(4deg);
-  }
-}
-
-@keyframes flame-ripple {
-  from {
-    transform: scale(0.9);
-    opacity: 0.9;
-  }
-  to {
-    transform: scale(1.5);
-    opacity: 0;
-  }
-}
-
-@keyframes flame-turn {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@keyframes flame-beat {
-  from {
-    transform: translateY(-6px) scale(1.1);
-  }
-  to {
-    transform: translateY(-6px) scale(0.95);
-  }
+.wave-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 @keyframes vh-rise {
@@ -730,40 +463,36 @@
 @keyframes vh-call {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 181, 71, 0.5);
+    box-shadow: 0 0 0 0 rgba(244, 178, 62, 0.5);
   }
   50% {
-    box-shadow: 0 0 0 8px rgba(255, 181, 71, 0);
+    box-shadow: 0 0 0 8px rgba(244, 178, 62, 0);
   }
 }
 
-@media (min-width: 720px) {
+@media (min-width: 960px) {
   .vh-stage {
-    padding-block: 40px 16px;
+    padding-block: 48px 16px;
+  }
+
+  .wave {
+    height: 200px;
   }
 }
 
-/* With reduced motion the light only changes brightness; the hold fill still shows time. */
+/* With reduced motion the wave only changes brightness; the hold fill still shows time. */
 @media (prefers-reduced-motion: reduce) {
   .vh .vh-words,
   .vh .vh-choices,
   .vh .vh-approval,
   .vh .vh-type,
-  .vh .flame-body,
-  .vh .flame-outer,
-  .vh .flame-ring,
   .vh .hold-lit {
     animation: none;
   }
 
-  .vh .flame-body,
-  .vh .flame-halo,
+  .vh::before,
   .vh .vh-option,
   .vh .vh-reply span {
     transition: none;
-  }
-
-  .vh .flame-body {
-    transform: translateY(-6px) scale(0.92);
   }
 }

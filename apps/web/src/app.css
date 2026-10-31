@@ -4,61 +4,215 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+/* The shell (docs/product/design-system.md): a header with the avatar, the four
+   destinations as a bottom bar on a phone and a left rail from 960px, and the page. */
+.shell {
+  --shell-bar: 64px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "top" "main" "nav";
+  min-height: 100dvh;
   background: var(--ps-bg);
-  border-bottom: 1px solid var(--ps-border);
-}
-
-.app-header-inner {
-  max-width: 720px;
-  min-height: 52px;
-  margin: 0 auto;
-  padding: var(--ps-space-sm) var(--ps-space-lg);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ps-space-sm) var(--ps-space-lg);
-}
-
-.app-brand {
-  font-size: var(--ps-font-lg);
-  font-weight: 650;
-  color: var(--ps-accent);
-}
-
-.app-nav {
-  display: flex;
-  gap: var(--ps-space-xs);
-}
-
-.app-nav a {
-  color: var(--ps-text-muted);
-  text-decoration: none;
-  padding: var(--ps-space-xs) var(--ps-space-md);
-  border-radius: var(--ps-radius-pill);
-}
-
-.app-nav a:hover {
   color: var(--ps-text);
 }
 
-.app-nav a[aria-current="page"] {
+.shell-talk {
+  height: 100dvh;
+}
+
+.shell-top {
+  grid-area: top;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ps-space-md);
+  min-height: 56px;
+  padding: env(safe-area-inset-top, 0px) max(var(--ps-space-lg), env(safe-area-inset-right, 0px)) 0
+    max(var(--ps-space-lg), env(safe-area-inset-left, 0px));
+  background: var(--ps-bg);
+}
+
+.shell-brand {
+  font-size: var(--ps-font-lg);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.shell-me {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ps-surface-muted);
+  color: var(--ps-text-muted);
+}
+
+.shell-me[aria-current="page"] {
   background: var(--ps-accent-soft);
   color: var(--ps-accent);
 }
 
-.app-main {
+.shell-me svg,
+.shell-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.shell-nav {
+  grid-area: nav;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  min-height: var(--shell-bar);
+  padding: 6px max(var(--ps-space-sm), env(safe-area-inset-right, 0px))
+    max(6px, env(safe-area-inset-bottom, 0px))
+    max(var(--ps-space-sm), env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--ps-border);
+  background: var(--ps-surface);
+}
+
+.shell-dest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  border-radius: var(--ps-radius-md);
+  color: var(--ps-text-muted);
+  font-size: 12px;
+  text-decoration: none;
+  transition: color var(--ps-motion-fast);
+}
+
+.shell-dest:hover {
+  color: var(--ps-text);
+}
+
+.shell-dest[aria-current="page"] {
+  color: var(--ps-accent);
+}
+
+.shell-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 28px;
+  border-radius: var(--ps-radius-pill);
+}
+
+/* Talk is the marigold one. */
+.shell-talk-dest .shell-icon {
+  background: var(--ps-accent-fill);
+  color: var(--ps-accent-text);
+}
+
+.shell-dest:not(.shell-talk-dest)[aria-current="page"] .shell-icon {
+  background: var(--ps-accent-soft);
+}
+
+.shell-key {
+  display: none;
+}
+
+.shell-main {
+  grid-area: main;
+  width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: var(--ps-space-xl) var(--ps-space-lg) var(--ps-space-xxl);
+  padding: var(--ps-space-lg) max(var(--ps-space-lg), env(safe-area-inset-right, 0px))
+    var(--ps-space-xxl) max(var(--ps-space-lg), env(safe-area-inset-left, 0px));
+}
+
+.shell-main-talk {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
 }
 
 /* Focus is moved here when the page changes, for screen readers; it is not a control. */
-.app-main:focus {
+.shell-main:focus {
   outline: none;
+}
+
+@media (min-width: 960px) {
+  .shell-ready {
+    --shell-bar: 0px;
+    grid-template-columns: 232px 1fr;
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "top main" "nav main";
+  }
+
+  .shell-ready .shell-top {
+    height: 64px;
+    padding-block: 0;
+    border-right: 1px solid var(--ps-border);
+  }
+
+  .shell-ready .shell-nav {
+    position: sticky;
+    top: 64px;
+    bottom: auto;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    height: calc(100dvh - 64px);
+    padding: var(--ps-space-sm);
+    border-top: 0;
+    border-right: 1px solid var(--ps-border);
+    background: var(--ps-bg);
+  }
+
+  .shell-ready .shell-dest {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--ps-space-md);
+    min-height: 44px;
+    padding-inline: var(--ps-space-sm);
+    font-size: var(--ps-font-md);
+  }
+
+  .shell-ready .shell-dest[aria-current="page"] {
+    background: var(--ps-surface-muted);
+  }
+
+  .shell-ready .shell-icon {
+    width: 32px;
+  }
+
+  .shell-ready .shell-dest:not(.shell-talk-dest)[aria-current="page"] .shell-icon {
+    background: transparent;
+  }
+
+  .shell-key {
+    display: inline-block;
+    margin-left: auto;
+    color: var(--ps-text-muted);
+    font-family: var(--ps-font-mono);
+    font-size: 11px;
+  }
+
+  .shell-ready .shell-main {
+    padding-top: var(--ps-space-xl);
+  }
+
+  .shell-ready .shell-main-talk {
+    padding: 0;
+  }
 }
 
 .app-title {
@@ -233,7 +387,7 @@ button.chat-report-action {
 
 .chat-user {
   align-self: flex-end;
-  background: var(--ps-accent);
+  background: var(--ps-accent-fill);
   color: var(--ps-accent-text);
   border-bottom-right-radius: var(--ps-radius-sm);
 }
@@ -254,22 +408,7 @@ button.chat-report-action {
 
 .chat-composer {
   position: sticky;
-  bottom: var(--ps-space-lg);
-}
-
-/* Brand and all four pages on one row down to 320px wide. */
-@media (max-width: 480px) {
-  .app-header-inner {
-    column-gap: var(--ps-space-sm);
-  }
-
-  .app-nav {
-    gap: 0;
-  }
-
-  .app-nav a {
-    padding: var(--ps-space-xs) var(--ps-space-sm);
-  }
+  bottom: calc(var(--shell-bar) + var(--ps-space-lg));
 }
 
 .app-page {
@@ -283,7 +422,7 @@ button.chat-report-action {
 
 .app-page summary {
   cursor: pointer;
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-family: var(--ps-font-mono);
   font-size: var(--ps-font-sm);
   padding: var(--ps-space-xs) 0;
 }
@@ -331,38 +470,4 @@ button.chat-report-action {
 .app-upload label.ps-button:focus-within {
   outline: 2px solid var(--ps-accent);
   outline-offset: 2px;
-}
-
-.app-voice-fab {
-  position: fixed;
-  right: max(var(--ps-space-lg), env(safe-area-inset-right));
-  bottom: max(var(--ps-space-lg), env(safe-area-inset-bottom));
-  z-index: 9;
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  border: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 70%, #3a2416, #14110f 70%);
-  box-shadow:
-    0 8px 24px -6px rgb(20 17 15 / 55%),
-    0 0 0 1px rgb(255 196 130 / 25%);
-  cursor: pointer;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.app-voice-fab:hover {
-  transform: translateY(-2px);
-}
-
-/* The same lamp as the voice home, small. */
-.app-voice-fab-flame {
-  width: 20px;
-  height: 20px;
-  margin-top: 6px;
-  border-radius: 50% 0 50% 50%;
-  transform: rotate(-45deg);
-  background: radial-gradient(circle at 70% 30%, #fff1c9, #ffb547 45%, #ff7a2f 80%);
-  box-shadow: 0 0 16px 3px rgb(255 140 50 / 45%);
 }

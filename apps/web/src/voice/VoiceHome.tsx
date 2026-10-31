@@ -9,10 +9,10 @@ import {
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { Link } from '../router'
-import { Flame, type FlameHandle, type LightState } from './Flame'
 import { HoldButton } from './Hold'
 import { type Clip, microphoneAllowed, type Recording, record } from './listen'
 import { type Speaking, speak, warmVoices } from './speak'
+import { type LightState, Wave, type WaveHandle } from './Wave'
 import './voice.css'
 
 type Card = Schemas['ActionCard']
@@ -26,13 +26,6 @@ export const VOICE_UPDATED = 'pa-sakha:voice-updated'
 export const CHOICE_SHOWN_MS = 800
 /** A tapped card needs less: the finger already said which (report 35). */
 export const CHOICE_TAPPED_MS = 240
-
-const NAV = [
-  { to: '/today', label: 'Today' },
-  { to: '/chat', label: 'Chat' },
-  { to: '/memory', label: 'Memory' },
-  { to: '/settings', label: 'Settings' },
-] as const
 
 const DEVANAGARI = /[ऀ-ॿ]/
 const NUMERALS = ['१', '२', '३', '४', '५', '६', '७', '८', '९']
@@ -67,7 +60,7 @@ function maySpeak(): boolean {
   return activation ? activation.hasBeenActive : true
 }
 
-/** The voice home (ADR 0035, docs/product/voice-home-design.md): Sakha's light, the words of
+/** The voice home (ADR 0035, docs/product/design-system.md): the listening wave, the words of
  * the current exchange, and any choice or approval, answered by voice, tap or typing. */
 export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   const [light, setLight] = useState<LightState>('resting')
@@ -86,7 +79,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   // "Something else": what is typed next answers the question in the person's own words.
   const [otherFor, setOtherFor] = useState<Asked | null>(null)
 
-  const flame = useRef<FlameHandle>(null)
+  const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef(0)
@@ -138,7 +131,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       const voice = readout.trim() && maySpeak() ? speak(readout, setWordWithBeat, done) : null
       function setWordWithBeat(at: number) {
         if (at < text.length) setWordAt(at)
-        flame.current?.beat()
+        wave.current?.beat()
       }
       setQuiet(!voice && readout.trim() !== '')
       if (!voice) {
@@ -296,7 +289,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     try {
       setLight('listening')
       recording.current = await record(
-        (value) => flame.current?.level(value),
+        (value) => wave.current?.level(value),
         (clip) => void onClip(clip),
       )
     } catch {
@@ -365,18 +358,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
 
   return (
     <div className="vh" data-light={light}>
-      <header className="vh-top">
-        <span className="vh-brand">Sakha</span>
-        <nav className="vh-nav" aria-label="Main">
-          {NAV.map((n) => (
-            <Link key={n.to} to={n.to}>
-              {n.label}
-            </Link>
-          ))}
-        </nav>
-      </header>
-
-      <main className="vh-stage">
+      <div className="vh-stage">
         <h1 className="app-visually-hidden">Talk to Sakha</h1>
         <section className="vh-words" aria-live="polite">
           {heard ? (
@@ -412,7 +394,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
             <p className="vh-aside">
               {maySpeak()
                 ? 'Not read aloud: this device has no voice for this language.'
-                : 'Tap the light once so Sakha can speak.'}
+                : 'Tap the wave once so Sakha can speak.'}
             </p>
           ) : null}
         </section>
@@ -508,9 +490,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
             </div>
           </section>
         ) : null}
-      </main>
+      </div>
 
-      <footer className="vh-dock">
+      <div className="vh-dock">
         <button
           type="button"
           className="vh-side"
@@ -524,7 +506,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
           </svg>
         </button>
         <div className="vh-center">
-          <Flame ref={flame} state={light} label={PRESS[light]} onPress={press} />
+          <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
           <p className="vh-state" role="status">
             {light === 'trouble' ? note : LABELS[light]}
           </p>
@@ -535,7 +517,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
             <path d="M8 9.5h8M8 12.5h5" />
           </svg>
         </Link>
-      </footer>
+      </div>
 
       {typing ? (
         <form className="vh-type" onSubmit={send}>

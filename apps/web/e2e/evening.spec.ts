@@ -25,7 +25,7 @@ test('a fact tapped on the evening card is kept, the other still waits', async (
   await card.getByRole('button', { name: 'Answer' }).click()
   await expect(card).toHaveCount(0)
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: 'Knowledge' }).click()
   const unsure = page.getByRole('region', { name: 'To confirm' })
   await expect(unsure.getByText('Nepa Wholesale')).toBeVisible()
   await expect(unsure.getByText('Kartik 4')).toHaveCount(0)

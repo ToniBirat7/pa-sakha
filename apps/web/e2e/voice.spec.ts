@@ -140,13 +140,13 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await page.getByLabel('Capture').press('Enter')
   await expect(page.getByRole('region', { name: 'Last capture' })).toBeVisible()
 
-  // The lamp on every page opens the voice home, listening at once.
-  for (const name of ['Chat', 'Memory', 'Settings', 'Today']) {
+  // Talk is in the bar on every page and opens the voice home, listening at once.
+  for (const name of ['Chat', 'Knowledge', 'Settings', 'Today']) {
     await page.getByRole('link', { name, exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Talk to Sakha' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Talk', exact: true })).toBeVisible()
   }
   await holdSpeech(page, true)
-  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
   const state = page.getByRole('status')
   await expect(state).toHaveText('Listening')
@@ -236,7 +236,7 @@ test('silence alone is not sent', async ({ page }) => {
   await installFakeVoice(page)
   await newUser(page)
   await level(page, 0)
-  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('I did not hear anything. Tap to try again.', {
     timeout: 12_000,
   })

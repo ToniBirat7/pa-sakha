@@ -108,7 +108,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
 
   // 6. Export
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()
@@ -225,7 +225,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
 
   // 6. Export
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()

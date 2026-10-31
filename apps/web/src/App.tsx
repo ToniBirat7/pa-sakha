@@ -1,6 +1,6 @@
 import { BUSY, UNREACHABLE } from '@pa-sakha/ts-core'
 import { Button } from '@pa-sakha/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { api, SIGNED_OUT } from './api'
 import { AdultGate } from './pages/AdultGate'
 import { Chat } from './pages/Chat'
@@ -14,13 +14,38 @@ import { VoiceHome } from './voice/VoiceHome'
 
 type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready' | 'unreachable'
 
-const PAGES = [
-  { path: '/', label: 'Talk' },
-  { path: '/today', label: 'Today' },
-  { path: '/chat', label: 'Chat' },
-  { path: '/memory', label: 'Memory' },
-  { path: '/settings', label: 'Settings' },
+// The four destinations in the bar's order, Talk among them (docs/product/design-system.md);
+// Settings sits behind the avatar.
+const DESTINATIONS = [
+  { path: '/today', label: 'Today', key: '1' },
+  { path: '/', label: 'Talk', key: '2' },
+  { path: '/chat', label: 'Chat', key: '3' },
+  { path: '/knowledge', label: 'Knowledge', key: '4' },
 ] as const
+const PAGES = [...DESTINATIONS, { path: '/settings', label: 'Settings' }] as const
+
+const ICONS: Record<string, ReactNode> = {
+  Today: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
+    </>
+  ),
+  Talk: <path d="M3 12c2-5 3-5 4.5 0s2.5 5 4.5 0 3-5 4.5 0 2 4 4.5 0" />,
+  Chat: <path d="M4 5.5h16v10H9l-5 4z" />,
+  Knowledge: (
+    <>
+      <path d="M4 5.5C6.5 4 9.5 4 12 5.5v13C9.5 17 6.5 17 4 18.5z" />
+      <path d="M20 5.5C17.5 4 14.5 4 12 5.5v13c2.5-1.5 5.5-1.5 8 0z" />
+    </>
+  ),
+}
+
+/** Whether a key press belongs to a field, so it is not a shortcut. */
+function typing(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+}
 
 export function App() {
   const [stage, setStage] = useState<Stage>('loading')
@@ -61,8 +86,21 @@ export function App() {
   }, [refresh])
 
   useEffect(() => {
-    if (stage === 'ready' && !PAGES.some((p) => p.path === path)) navigate('/')
+    if (stage !== 'ready' || PAGES.some((p) => p.path === path)) return
+    navigate(path === '/memory' ? '/knowledge' : '/')
   }, [stage, path])
+
+  // Keys 1 to 4 move between the destinations, unless a field has them.
+  useEffect(() => {
+    if (stage !== 'ready') return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return
+      const to = DESTINATIONS.find((d) => d.key === e.key)
+      if (to) navigate(to.path)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [stage])
 
   // A page changed without a load: say which page it is, and move focus to it, or a screen
   // reader stays on the link that was pressed and the tab keeps the old name (report 29, C8).
@@ -80,31 +118,53 @@ export function App() {
     setStage('signed-out')
   }
 
-  const talk = () => {
-    setByTap(true)
-    navigate('/')
-  }
-
-  if (stage === 'ready' && path === '/')
-    return <VoiceHome key={String(byTap)} listenAtOnce={byTap} />
+  const ready = stage === 'ready'
+  const talking = ready && path === '/'
 
   return (
-    <>
-      <header className="app-header">
-        <div className="app-header-inner">
-          <span className="app-brand">Sakha</span>
-          {stage === 'ready' ? (
-            <nav className="app-nav" aria-label="Main">
-              {PAGES.filter((p) => p.path !== '/').map((p) => (
-                <Link key={p.path} to={p.path}>
-                  {p.label}
-                </Link>
-              ))}
-            </nav>
-          ) : null}
-        </div>
+    <div
+      className={`shell${ready ? ' shell-ready' : ''}${talking ? ' shell-talk' : ''}`}
+      data-night={talking ? '' : undefined}
+    >
+      <header className="shell-top">
+        <span className="shell-brand">Sakha</span>
+        {ready ? (
+          <Link to="/settings" className="shell-me" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="9" r="3.5" />
+              <path d="M5 19.5c1.4-3.2 4-4.8 7-4.8s5.6 1.6 7 4.8" />
+            </svg>
+          </Link>
+        ) : null}
       </header>
-      <main className="app-main" ref={main} tabIndex={-1}>
+      {ready ? (
+        <nav className="shell-nav" aria-label="Main">
+          {DESTINATIONS.map((d) => (
+            <Link
+              key={d.path}
+              to={d.path}
+              className={d.path === '/' ? 'shell-dest shell-talk-dest' : 'shell-dest'}
+              onClick={d.path === '/' ? () => setByTap(true) : undefined}
+              aria-label={d.label}
+              aria-keyshortcuts={d.key}
+            >
+              <span className="shell-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {ICONS[d.label]}
+                </svg>
+              </span>
+              <span className="shell-label">{d.label}</span>
+              <kbd className="shell-key">{d.key}</kbd>
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+      <main
+        className={talking ? 'shell-main shell-main-talk' : 'shell-main'}
+        ref={main}
+        tabIndex={-1}
+      >
+        {talking ? <VoiceHome key={String(byTap)} listenAtOnce={byTap} /> : null}
         {stage === 'loading' ? <p className="ps-muted">Loading</p> : null}
         {stage === 'unreachable' ? (
           <div role="alert">
@@ -124,14 +184,9 @@ export function App() {
         ) : null}
         {stage === 'ready' && path === '/today' ? <Today /> : null}
         {stage === 'ready' && path === '/chat' ? <Chat /> : null}
-        {stage === 'ready' && path === '/memory' ? <Memory /> : null}
+        {stage === 'ready' && path === '/knowledge' ? <Memory /> : null}
         {stage === 'ready' && path === '/settings' ? <Settings onLeave={leave} /> : null}
       </main>
-      {stage === 'ready' ? (
-        <button type="button" className="app-voice-fab" onClick={talk} aria-label="Talk to Sakha">
-          <span className="app-voice-fab-flame" aria-hidden="true" />
-        </button>
-      ) : null}
-    </>
+    </div>
   )
 }

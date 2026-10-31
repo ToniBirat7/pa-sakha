@@ -1,3 +1,6 @@
+import '@fontsource-variable/anek-latin'
+import '@fontsource-variable/anek-devanagari'
+import '@fontsource-variable/jetbrains-mono'
 import '@pa-sakha/ui/styles.css'
 import './app.css'
 import { themeCss } from '@pa-sakha/ui'

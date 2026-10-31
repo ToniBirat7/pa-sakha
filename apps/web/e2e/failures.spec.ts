@@ -286,7 +286,7 @@ test('an action Sakha was refused says why', async ({ page }) => {
     reason: 'rejected by you',
   }
   await page.route('**/v1/audit*', (route) => route.fulfill({ json: [row] }))
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   const did = page.getByRole('region', { name: 'What Sakha did' })
   await expect(did.getByText('add task')).toBeVisible()
   await expect(did.getByText(/^denied, .+: rejected by you$/)).toBeVisible()

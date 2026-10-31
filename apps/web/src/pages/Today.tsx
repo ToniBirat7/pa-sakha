@@ -264,8 +264,8 @@ export function Today() {
           {waits.memory ? (
             <p>
               {waits.memory}{' '}
-              <Link className="app-link" to="/memory">
-                Check in Memory
+              <Link className="app-link" to="/knowledge">
+                Check in Knowledge
               </Link>
             </p>
           ) : null}

@@ -2,7 +2,7 @@ import { colors } from '@pa-sakha/ui'
 import type { Page } from '@playwright/test'
 import { DUMP, expect, newUser, test } from './helpers'
 
-const PAGES = ['Today', 'Chat', 'Memory', 'Settings']
+const PAGES = ['Today', 'Chat', 'Knowledge', 'Settings']
 
 function rgb(hex: string): string {
   const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
@@ -24,6 +24,10 @@ test('no page scrolls sideways, at any width', async ({ page }) => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
     expect(overflow, `${name} overflows by ${overflow}px`).toBeLessThanOrEqual(0)
+    if (process.env.PA_SAKHA_SHOTS) {
+      const shot = `${process.env.PA_SAKHA_SHOTS}/${test.info().project.name}-${name}.png`
+      await page.screenshot({ path: shot, fullPage: true })
+    }
   }
 })
 

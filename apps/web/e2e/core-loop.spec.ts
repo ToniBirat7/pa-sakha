@@ -28,7 +28,7 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
   // Each message says when it was sent (report 29, C9).
   await expect(log.locator('time').first()).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/)
 
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   // The coverage map (ADR 0029): what was told, and what Sakha does not look at.
   const seen = page.getByRole('region', { name: 'What Sakha can see' })
@@ -65,7 +65,7 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
     page.getByRole('region', { name: 'Open items' }).getByText('Call Sita didi'),
   ).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   await page.getByRole('button', { name: 'Correct you, goal this month' }).click()
   await page.getByRole('textbox', { name: 'Correct you, goal this month' }).fill('Ship the pilot')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -75,7 +75,7 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
 
 test('compiled pages show what Sakha knows, and a delete leaves them at once', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Memory' }).click()
+  await page.getByRole('link', { name: 'Knowledge' }).click()
   const pages = page.getByRole('region', { name: 'Your pages' })
   await pages.getByText('core.md', { exact: true }).click()
   await expect(pages.getByText(/- name: Asha/)).toBeVisible()

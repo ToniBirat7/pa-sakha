@@ -16,11 +16,16 @@ export function navigate(to: string): void {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export function Link({ to, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {
+export function Link({
+  to,
+  onClick: also,
+  ...props
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {
   const path = usePath()
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
     event.preventDefault()
+    also?.(event)
     navigate(to)
   }
   return (
