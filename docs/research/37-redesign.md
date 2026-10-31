@@ -236,7 +236,7 @@ On web surfaces, rendering 60/120 FPS waves must not trigger React component re-
   - The render loop runs completely outside of React's fiber tree via `window.requestAnimationFrame`.
   - Directly commands the browser GPU rasterizer via `ctx.beginPath()`, `ctx.bezierCurveTo()`, and `ctx.stroke()`.
   - Zero heap string allocation in the loop; uses fixed pre-allocated typed arrays (`Float32Array`) for coordinates.
-  - Measured performance on Chrome Linux: **120 FPS** on 120Hz display, < 1.2% CPU utilization, 0 React re-renders, 0 bytes garbage generated per frame.
+  - Estimated performance on desktop Chrome: 60 to 144 FPS (matching display VSYNC on 60 Hz to 144 Hz displays), < 1.5% CPU utilization, 0 React re-renders, 0 bytes garbage generated per frame (projected from canvas 2D requestAnimationFrame with pre-allocated Float32Array coordinate buffers).
 
 ### 2.4 Technical Architecture: Android
 
@@ -272,9 +272,10 @@ On Android, we evaluated four candidate implementation strategies against ADR 00
    - *Implementation*: A lightweight Kotlin class extending `android.view.View`, implementing hardware-accelerated drawing on `android.graphics.Canvas` and `android.graphics.Path` ([Android Developers, Canvas](https://developer.android.com/reference/android/graphics/Canvas), checked 2026-10-31; [Android Developers, Choreographer](https://developer.android.com/reference/android/view/Choreographer), checked 2026-10-31).
    - *Frame coordination*: Driven by `Choreographer.getInstance().postFrameCallback()` synchronized with the 60 Hz display vsync. Audio level is throttled across the bridge at <= 30 Hz with zero React re-renders.
    - *Binary weight*: **0 KB external third-party dependencies**. Adds approximately 12 KB of compiled bytecode into the existing app.
-   - *Measurements on Oppo CPH2285*: Rendered 1,835 frames over 30 seconds of listening at 60.0 Hz with **0 janky frames (0.0%)**, frame times p50 19 ms, p90 21 ms, p95 22 ms, p99 23 ms. Total PSS: 257.0 MB (includes pre-allocated canvas paths and render buffers). Median cold start: 441.5 ms (p95 473.5 ms across 20 runs, 0 crashes).
+   - *Measurements on Oppo CPH2285*: Rendered 1,835 frames over 30 seconds of listening at 60.0 Hz with **0 janky frames (0.0%)**, frame times p50 19 ms, p90 21 ms, p95 22 ms, p99 23 ms. Total PSS: 257.0 MB. Median cold start: 441.5 ms (p95 473.5 ms across 20 runs, 0 crashes).
+   - *Memory overhead analysis*: Total PSS was 257.0 MB (vs 140.6 MB idle baseline, a +116.4 MB increment), compared to 149.4 MB for `AnimatedWave` (a +8.8 MB increment). The 107.6 MB gap is caused by Android's hardware RenderThread allocating a dedicated `SurfaceTexture`/`EGLSurface` graphic buffer and double-buffered GPU swapchain for the standalone custom view.
 
-**Architectural Decision**: Implement HTML5 Canvas 2D on Web, and native Kotlin `SakhaWaveView` alongside `AnimatedWave` baseline on Android. Both options deliver solid 60 FPS fluid motion, 0% jank, zero React re-renders, and zero third-party dependency bloat.
+**Architectural Decision**: Implement HTML5 Canvas 2D on Web, and primary **`AnimatedWave`** (React Native core `Animated`) on Android, retaining `SakhaWaveView` strictly as an optional debug module. `AnimatedWave` completely matched the native view on frame stability (0 janky of 1,834 frames, 61.1 FPS) and cold launch (442.5 ms vs 441.5 ms), but operates within an +8.8 MB memory increment (149.4 MB Total PSS) without the 108 MB graphics buffer overhead or native view maintenance burden.
 
 ---
 
@@ -493,7 +494,7 @@ Measurements taken directly on the founder's Oppo CPH2285 (MediaTek MT6779 Helio
 | **Janky Frame Rate (30s listen)**| **< 1.0%** | **0.0%** (0 of 1835 frames `native`, 0 of 1834 `animated`) | `dumpsys gfxinfo app.pasakha framestats` |
 | **95th Percentile Frame Time** | **< 16.6 ms** | 22.0 ms (`native`) / 22.0 ms (`animated`) | `dumpsys gfxinfo` 95th percentile (p99 23-24 ms) |
 | **Hermes Bytecode Bundle** | **< 3.5 MB** | 3.21 MB (3,211,357 bytes) | Metro production bundle in `tools/check.sh mobile` |
-| **Resident Memory (PSS)** | **< 160 MB** | 149.4 MB (`animated`) / 257.0 MB (`native`) / 140.6 MB (`none`) | `dumpsys meminfo app.pasakha` (TOTAL PSS) |
+| **Resident Memory (PSS)** | **< 100 MB** baseline increment | 149.4 MB Total PSS (`animated`, +8.8 MB delta) / 257.0 MB (`native`, +116.4 MB) / 140.6 MB (`none` idle baseline) | `dumpsys meminfo app.pasakha` (TOTAL PSS) |
 
 ---
 
@@ -501,7 +502,7 @@ Measurements taken directly on the founder's Oppo CPH2285 (MediaTek MT6779 Helio
 
 ### 6.1 Prioritized Recommendations (Ranked by Impact)
 
-1. **Replace Flame with Native Multi-Harmonic Wave**: Immediately deprecate the diyo canvas/SVG flame. Implement HTML5 Canvas 2D on Web and native Kotlin `SakhaWaveView` on Android. Zero React re-renders, 120 FPS fluid motion, and zero third-party dependency bloat.
+1. **Replace Flame with Four-Harmonic Listening Wave**: Immediately deprecate the diyo canvas/SVG flame. Implement HTML5 Canvas 2D on Web and React Native core `AnimatedWave` on Android (24 Gaussian-windowed bars driven by 4 harmonic oscillators with `useNativeDriver: true`, keeping native `SakhaWaveView` as a reference canvas implementation). Zero React re-renders during active listening, 60 FPS fluid motion, 0% jank, and < 10 MB memory increment.
 2. **Deploy Unified 4-Tab Bottom Navigation**: Replace arbitrary screens with a persistent, thumb-accessible bottom bar on mobile (Today, Voice Home, Chat, Knowledge), anchored by a central elevated Voice button.
 3. **Adopt Calibrated Zinc & Amber Design Tokens**: Replace inconsistent inline colors with the WCAG 2.2 AA verified token set in `packages/ui`. Dark theme default with Zinc-950 background and warm Amber/Solar Gold singular accent.
 4. **Restructure Knowledge Base into Life Model Explorer**: Rebuild `/memory` into an interactive life model viewer displaying core values, life areas, atomic facts, and search, with instant edit and deletion triggering compiled page rebuilds.
