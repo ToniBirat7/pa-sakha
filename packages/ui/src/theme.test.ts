@@ -15,4 +15,8 @@ describe('themeCss', () => {
     expect(css).toContain(':root:not([data-theme="light"])')
     expect(css).toContain(':root[data-theme="dark"]')
   })
+  it('keeps a data-night subtree dark in either theme', () => {
+    const night = css.slice(css.indexOf('[data-night] {'))
+    for (const value of Object.values(colors.dark)) expect(night).toContain(value)
+  })
 })

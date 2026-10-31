@@ -54,7 +54,7 @@ function Bubble(props: { mine: boolean; text: string; crisis?: boolean; children
       style={{
         alignSelf: mine ? 'flex-end' : 'flex-start',
         maxWidth: '88%',
-        backgroundColor: mine ? color.accent : color.surface,
+        backgroundColor: mine ? color.accentFill : color.surface,
         borderColor: props.crisis ? color.danger : color.border,
         borderWidth: 1,
         borderRadius: radius.lg,

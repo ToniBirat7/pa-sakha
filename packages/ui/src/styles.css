@@ -44,7 +44,7 @@ body {
 }
 
 .ps-button-primary {
-  background: var(--ps-accent);
+  background: var(--ps-accent-fill);
   color: var(--ps-accent-text);
 }
 

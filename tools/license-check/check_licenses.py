@@ -56,6 +56,8 @@ EXCEPTIONS: dict[str, str] = {
     "caniuse-lite": "CC-BY-4.0 browser data read by Babel's preset at build time, not shipped",
 }
 OWN_PACKAGES = re.compile(r"^(pa-sakha(-.+)?|@pa-sakha/.+)$")
+# OFL-1.1 is allowed for fonts only (founder, A-88): a package of font files and their CSS.
+FONTS = re.compile(r"^@fontsource(-variable)?/.+$")
 
 
 def allowed(expression: str) -> bool:
@@ -167,7 +169,10 @@ def main() -> int:
     failures = [
         f"{name}: {license}"
         for name, license in sorted(licenses.items())
-        if not OWN_PACKAGES.match(name) and name not in EXCEPTIONS and not allowed(license)
+        if not OWN_PACKAGES.match(name)
+        and name not in EXCEPTIONS
+        and not allowed(license)
+        and not (FONTS.match(name) and license == "OFL-1.1")
     ]
     for failure in failures:
         print(f"license not allowed (ADR 0014): {failure}")

@@ -1,0 +1,71 @@
+# Design system: Dusk
+
+Accepted by the founder on 2026-10-31 (A-90 in [open-questions](../plan/open-questions.md)), from the page shown to them (Q-69), with the structure and the wave of report 37 (on `ag/redesign-research-a22` while it is corrected).
+The values live in one place, [packages/ui/src/tokens.ts](../../packages/ui/src/tokens.ts): the web reads them as CSS variables (`themeCss()`), the Android app as values.
+A component never uses a raw colour, size or duration; this page says what the tokens are for.
+
+## Colour
+
+A calm ground, one marigold accent, and the semantic colours for done, careful and destructive.
+Both themes are designed, not inverted; the web follows the system theme unless the person chose one in Settings.
+
+| Token | Light | Dark | For |
+|---|---|---|---|
+| `bg` | #F4F5F8 | #0E1320 | The page |
+| `surface` | #FFFFFF | #161C2B | Cards, sheets, the composer |
+| `surfaceMuted` | #E9ECF2 | #1E2638 | Quiet chips, a card inside a card |
+| `text` | #131A27 | #EDEFF4 | Everything read |
+| `textMuted` | #535C6E | #9AA3B5 | Dates, hints, secondary lines |
+| `border` | #D3D8E2 | #2A3346 | Hairlines between rows and around cards |
+| `accent` | #8F5300 | #F4B23E | The accent as text, icons, the current destination, a selected border |
+| `accentFill` | #F4B23E | #F4B23E | Marigold surfaces: the primary button, your own chat bubble |
+| `accentText` | #1A1205 | #1A1205 | Text on `accentFill` |
+| `accentSoft` | #FBEBCB | #2E2614 | A tinted chip or highlighted row |
+| `success`, `warning`, `danger` | #1F6B45, #7A4F00, #A8322A | #7FD1A4, #F2C66D, #F4978A | Done, needs care, forget or delete |
+| `focus` | #8F5300 | #F4B23E | The keyboard focus ring |
+
+Every text pair in `contrastPairs` meets WCAG AA (4.5:1), and the ui package's test fails when one does not.
+The marigold is never text on a light ground (2.0:1); that is why light `accent` is the darker #8F5300.
+
+The voice home is night in both themes: the dark palette's ground and text, so the wave reads the same in a bright room and a dark one.
+
+## The listening wave
+
+Four sine harmonics under a Gaussian window across the width (report 37 section 3), drawn on a canvas each animation frame, never by a React render per frame.
+
+| Harmonic | Amplitude | Frequency | Phase speed | Colour |
+|---|---|---|---|---|
+| Foundation | 1.00 | 1.2 | 1.5 rad/s | `wave.marigold` |
+| Body | 0.70 | 2.4 | -2.1 rad/s | `wave.rose` |
+| Detail | 0.45 | 3.8 | 3.2 rad/s | `wave.sky` |
+| Sibilance | 0.25 | 5.6 | -4.0 rad/s | `wave.marigold` |
+
+The level follows the microphone (or the voice being played) with a fast attack (20 ms) and a slow release (120 ms).
+
+| State | What the wave does |
+|---|---|
+| Resting | A slow breath at a quarter of a hertz: Sakha is there and ready |
+| Listening | Follows your voice, up to its full height |
+| Thinking | Draws in to the centre and travels faster, the marigold harmonics turned sky |
+| Speaking | Follows Sakha's voice; talking over it stops the voice |
+
+With reduced motion the wave stands still and only its brightness follows the level.
+
+## Type
+
+Anek Latin and Anek Devanagari, one design for both scripts (OFL-1.1, A-88), self-hosted from the `@fontsource-variable` packages so a page asks no font server for anything; JetBrains Mono for small labels and figures.
+Sizes: 13, 15 (body), 18, 24, 30 and 40 (the voice home's words).
+Line height 1.6 everywhere, because Devanagari's marks above and below the line need it.
+Lines of running text stay under about 70 characters.
+
+## Space, shape and motion
+
+Space steps of 4, 8, 12, 16, 24 and 32; radii of 6, 10, 16 and a pill.
+Durations of 120 ms (a press), 240 ms (a sheet or a change of page), 600 ms (a state of the wave) and 800 ms (the wave's slowest change), all on one easing, `cubic-bezier(0.22, 1, 0.36, 1)`.
+Only `transform` and `opacity` animate; under `prefers-reduced-motion` a change is instant.
+
+## Structure
+
+Four destinations: Today, Talk (the voice home), Chat and Knowledge, with Talk in the middle; Settings sits behind the avatar.
+On a phone they are a bottom bar; on a screen 960 px or wider, a left rail, with the keys 1 to 4 to move between them.
+Every journey is tested at 400 px and on a desktop before it ships.

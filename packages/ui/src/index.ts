@@ -14,4 +14,4 @@ export {
 } from './components'
 export { contrast } from './contrast'
 export { cssVar, themeCss } from './theme'
-export { type ColorToken, colors, font, radius, space, type Theme } from './tokens'
+export { type ColorToken, colors, font, motion, radius, space, type Theme, wave } from './tokens'

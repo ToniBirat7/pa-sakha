@@ -29,7 +29,7 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       style={{
-        backgroundColor: filled ? color.accent : 'transparent',
+        backgroundColor: filled ? color.accentFill : 'transparent',
         borderColor: variant === 'secondary' ? color.border : 'transparent',
         borderWidth: 1,
         borderRadius: radius.md,
