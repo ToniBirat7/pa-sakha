@@ -10,13 +10,14 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
-| A14 | ag/voice-research-a14 | pending | Done |
+| A14 | ag/voice-research-a14 | f07af89 | Done |
 
 ## Reports
 
 ### Report: A14 report 34, the voice assistant (V0, research)
 
 - Branch: `ag/voice-research-a14`
+- Commit: `f07af89`
 - Scope:
   - Wrote [docs/research/34-voice-assistant.md](../docs/research/34-voice-assistant.md) with sourced facts, URLs, and `2026-10-31` check dates across all five questions in [ADR 0035](../docs/adr/0035-voice-first-assistant.md):
     1. **Calling Sakha on Android**: Recommendation is a three-tier Android invocation design: (a) in-app microphone button and foreground wake word on every screen, (b) an Expo 57 config plugin (`withVoiceAssistant`) registering `VoiceInteractionService`, `VoiceInteractionSessionService`, and `RoleManager.ROLE_ASSISTANT` plus a static app shortcut so the system hardware trigger (long-press power or corner swipe) launches `MainActivity` directly into the listening sheet (`pasakha://listen`) without a duplicate React Native root view, and (c) an opt-in Settings toggle for any background `foregroundServiceType="microphone"` service (since `HotwordDetectionService` is `@SystemApi` privileged and Android 15/16 block `BOOT_COMPLETED` microphone services).
