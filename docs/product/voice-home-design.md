@@ -25,7 +25,7 @@ A lamp's flame is ours: warm, familiar in every Nepali home, calm rather than bu
 
 ```
 +----------------------------------+
-| [=]                    [Today 3] |  top bar: menu (Chat, Memory, Settings), Today with its count
+| Sakha    TODAY CHAT MEMORY SETTINGS |  top bar: the name, and the pages as quiet links
 |                                  |
 |  you: "bholi bihana Sita lai..." |  your words: small, muted, one or two lines
 |                                  |
@@ -44,7 +44,10 @@ A lamp's flame is ours: warm, familiar in every Nepali home, calm rather than bu
 ```
 
 The keyboard toggle slides a single-line field up from the bottom; sending from it takes the same path as speech.
-The top bar holds two things only; Today, Chat, Memory and Settings are the existing pages, reached from it, each with a small light in its corner that opens the voice home again.
+The top bar holds the name and the four pages as quiet links; Today, Chat, Memory and Settings are the existing pages, each with a small lamp in its corner that opens the voice home again, listening.
+The lamp sits in a clay diyo bowl.
+
+Built on web on 2026-10-31 (`apps/web/src/voice/`: `VoiceHome.tsx`, `Flame.tsx`, `Hold.tsx`, `listen.ts`, `speak.ts`, `voice.css`; the journey in `apps/web/e2e/voice.spec.ts`); Android mirrors these files' behaviour and look.
 
 ## The states of the light
 

@@ -56,6 +56,7 @@ After A20, on `ag/voice-home-mobile-a21` from current `main`, in `apps/mobile` o
 4. The recording upload goes through `Session.sendable` (fixed by the writer in fd7900c: Expo 57's fetch refused a part with only a `uri`, "Unsupported FormDataPart implementation"); keep it.
 5. Build the release APK, install it, and measure on the founder's phone: 20 cold starts to "Listening", 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice), frames per second while listening; screenshots of every state in light and dark in your report, not in the repository.
 Do not touch `services/`, `packages/core-py`, `packages/ui` or `apps/web`.
+The web home is built (see the spec's last paragraph): match its look and behaviour, including its constants (`SILENCE_MS` 1200, `NO_SPEECH_MS` 8000, `LONGEST_MS` 55,000, `CHOICE_SHOWN_MS` 800, `HOLD_MS` 600), its palette and the diyo; a clip with no speech is never sent.
 Done when `tools/check.sh docs typescript mobile` exits 0 and the numbers are in your report.
 
 ### A18: a server voice for screens with no Nepali voice (V2, second half)

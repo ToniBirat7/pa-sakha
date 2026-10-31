@@ -43,6 +43,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     the option "No" matched inside "not now" (whole words now);
     the web sheet could read a reply through Chrome's network voices, which send the text to Google (only voices on the device speak now).
 13. Next, split three ways: Antigravity A17 (the phone pass: the assistant role without taking over the phone's speech recogniser, 16 kHz mono recording, end of speech by silence, device voices on Android, cold starts and utterances measured), A18 (a self-hosted Nepali voice for screens without one) and A19 ("Hey Sakha" on web, off by default, false wakes measured); Codex K21 and K22 (several choices in one answer, choices read in Nepali); the writer reviews, merges and keeps the founder's stack and APK current.
+14. The founder's first try on the phone failed after "Done speaking" with "Unsupported FormDataPart implementation": Expo 57's global fetch sends a file part only from its `bytes()`, so every recording and phone document upload failed; reproduced on the phone over adb and fixed (fd7900c), the APK rebuilt.
+15. The founder's verdict on the design was that it was poor: the app should open listening, minimal and well made. The answer is the voice home ([spec](../product/voice-home-design.md)): a lamp's flame in a clay diyo as Sakha's presence, growing with the voice, swaying while thinking, beating on each word; your words small, Sakha's large and lit word by word; choices as big numbered cards that light before they are sent; approvals held for 600 ms; the end of speech found by 1.2 s of silence, and a clip with no speech not sent.
+    Built on web, where `/` is now the home and every page has a small lamp back to it; 78 Playwright tests pass. Antigravity researches it (A20, report 35) and builds it on Android (A21); fonts under the OFL wait on Q-67.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 

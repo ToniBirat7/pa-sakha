@@ -20,8 +20,8 @@ import {
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
-import { VOICE_UPDATED } from '../ListeningSheet'
 import { Link } from '../router'
+import { VOICE_UPDATED } from '../voice/VoiceHome'
 
 type Item = Schemas['ItemOut']
 type Ritual = Schemas['RitualOut']

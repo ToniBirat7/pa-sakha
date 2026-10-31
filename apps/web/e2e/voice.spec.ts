@@ -1,43 +1,43 @@
 import type { Page } from '@playwright/test'
 import { expect, newUser, test } from './helpers'
 
-/** Installs a fake MediaRecorder, getUserMedia, AudioContext level meter, and speechSynthesis
- * in the page so the listening sheet can record `SAID:<words>` clips and speak replies in CI. */
+type Win = {
+  __nextUtterance: string
+  __level: number
+  __holdSpeech: boolean
+  __spoken: { text: string; lang: string; voice: string }[]
+}
+
+/** A fake microphone, level, recorder and speech in the page: a clip is `SAID:<words>` (the
+ * e2e server hears those words), the level is `__level` (0 to 1), and what is spoken is kept
+ * in `__spoken`. Each utterance ends after 30 ms unless `__holdSpeech` keeps it going. */
 async function installFakeVoice(page: Page) {
   await page.addInitScript(() => {
-    const win = window as unknown as {
-      __nextUtterance: string
-      __spoken: { text: string; lang: string; voice: string }[]
-      __speaking: boolean
-    }
+    const win = window as unknown as Win
     win.__nextUtterance = 'What should I do first?'
+    win.__level = 0.5
+    win.__holdSpeech = false
     win.__spoken = []
-    win.__speaking = false
 
-    const fakeTrack = { stop() {} }
-    const fakeStream = {
-      getTracks: () => [fakeTrack],
-      getAudioTracks: () => [fakeTrack],
-    }
-
+    const track = { stop() {} }
+    const stream = { getTracks: () => [track], getAudioTracks: () => [track] }
     if (!navigator.mediaDevices) {
-      Object.defineProperty(navigator, 'mediaDevices', {
-        value: {},
-        configurable: true,
-      })
+      Object.defineProperty(navigator, 'mediaDevices', { value: {}, configurable: true })
     }
-    navigator.mediaDevices.getUserMedia = async () => fakeStream as unknown as MediaStream
+    navigator.mediaDevices.getUserMedia = async () => stream as unknown as MediaStream
 
     class FakeAnalyser {
-      fftSize = 32
-      frequencyBinCount = 16
-      getByteFrequencyData(arr: Uint8Array) {
-        for (let i = 0; i < arr.length; i += 1) {
-          arr[i] = 140
+      fftSize = 512
+      frequencyBinCount = 256
+      getByteTimeDomainData(samples: Uint8Array) {
+        for (let i = 0; i < samples.length; i += 1) {
+          samples[i] = 128 + Math.round((i % 2 ? 1 : -1) * win.__level * 127)
         }
       }
+      getByteFrequencyData(samples: Uint8Array) {
+        samples.fill(0)
+      }
     }
-
     class FakeAudioContext {
       state = 'running'
       createMediaStreamSource() {
@@ -50,40 +50,28 @@ async function installFakeVoice(page: Page) {
         this.state = 'closed'
       }
     }
-
-    Object.defineProperty(window, 'AudioContext', {
-      value: FakeAudioContext,
-      configurable: true,
-    })
+    Object.defineProperty(window, 'AudioContext', { value: FakeAudioContext, configurable: true })
 
     class FakeMediaRecorder {
       state: 'inactive' | 'recording' = 'inactive'
       mimeType = 'audio/webm'
       ondataavailable: ((e: { data: Blob }) => void) | null = null
       onstop: (() => void) | null = null
-
       static isTypeSupported() {
         return true
       }
-
       start() {
         this.state = 'recording'
       }
-
       stop() {
         if (this.state === 'inactive') return
         this.state = 'inactive'
         const payload = win.__nextUtterance ? `SAID:${win.__nextUtterance}` : 'SILENCE'
-        const blob = new Blob([payload], { type: 'audio/webm' })
-        this.ondataavailable?.({ data: blob })
+        this.ondataavailable?.({ data: new Blob([payload], { type: 'audio/webm' }) })
         this.onstop?.()
       }
     }
-
-    Object.defineProperty(window, 'MediaRecorder', {
-      value: FakeMediaRecorder,
-      configurable: true,
-    })
+    Object.defineProperty(window, 'MediaRecorder', { value: FakeMediaRecorder, configurable: true })
 
     class FakeUtterance {
       text: string
@@ -92,158 +80,165 @@ async function installFakeVoice(page: Page) {
       onstart: (() => void) | null = null
       onend: (() => void) | null = null
       onerror: (() => void) | null = null
+      onboundary: (() => void) | null = null
       constructor(text: string) {
         this.text = text
       }
     }
-
     Object.defineProperty(window, 'SpeechSynthesisUtterance', {
       value: FakeUtterance,
       configurable: true,
     })
-
-    let currentUtterance: FakeUtterance | null = null
-    const fakeSynth = {
-      // A network voice comes first, as Chrome lists them: it must never be used.
-      getVoices: () => [
-        { lang: 'en-US', name: 'Google US English', localService: false },
-        { lang: 'en-US', name: 'Fake English', localService: true },
-        { lang: 'ne-NP', name: 'Fake Nepali', localService: true },
-      ],
-      speak(u: FakeUtterance) {
-        currentUtterance = u
-        win.__speaking = true
-        const voice = (u.voice as { name?: string } | null)?.name ?? ''
-        win.__spoken.push({ text: u.text, lang: u.lang, voice })
-        u.onstart?.()
-      },
-      cancel() {
-        win.__speaking = false
-        currentUtterance = null
-      },
-      finishCurrent() {
-        win.__speaking = false
-        const u = currentUtterance
-        currentUtterance = null
-        u?.onend?.()
-      },
-    }
-
     Object.defineProperty(window, 'speechSynthesis', {
-      value: fakeSynth,
       configurable: true,
+      value: {
+        // A network voice comes first, as Chrome lists them: it must never be used.
+        getVoices: () => [
+          { lang: 'en-US', name: 'Google US English', localService: false },
+          { lang: 'en-US', name: 'Fake English', localService: true },
+          { lang: 'ne-NP', name: 'Fake Nepali', localService: true },
+        ],
+        speak(u: FakeUtterance) {
+          const voice = (u.voice as { name?: string } | null)?.name ?? ''
+          win.__spoken.push({ text: u.text, lang: u.lang, voice })
+          u.onstart?.()
+          if (!win.__holdSpeech) setTimeout(() => u.onend?.(), 30)
+        },
+        cancel() {},
+      },
     })
   })
 }
 
-async function setNextUtterance(page: Page, words: string) {
-  await page.evaluate((text) => {
-    ;(window as unknown as { __nextUtterance: string }).__nextUtterance = text
+const say = (page: Page, words: string) =>
+  page.evaluate((text) => {
+    ;(window as unknown as Win).__nextUtterance = text
   }, words)
-}
 
-test('listening sheet opens from any screen, records, speaks reply, answers questions by voice, and focuses Approve on approval', async ({
+const level = (page: Page, value: number) =>
+  page.evaluate((v) => {
+    ;(window as unknown as Win).__level = v
+  }, value)
+
+const holdSpeech = (page: Page, hold: boolean) =>
+  page.evaluate((h) => {
+    ;(window as unknown as Win).__holdSpeech = h
+  }, hold)
+
+const spoken = (page: Page) =>
+  page.evaluate(() => (window as unknown as Win).__spoken.map((s) => s.text).join(' '))
+
+test('the voice home listens, speaks, takes a spoken choice and only a held approval', async ({
   page,
 }) => {
   await installFakeVoice(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   await newUser(page)
 
-  // Seed one fact so the approval flow ("Forget what you know about Asha") has a fact to forget.
+  // A fact for the approval below ("Forget what you know about Asha") to forget.
   await page.getByLabel('Capture').fill('Fact: Asha, role: sister.')
   await page.getByLabel('Capture').press('Enter')
   await expect(page.getByRole('region', { name: 'Last capture' })).toBeVisible()
 
-  // The Talk button is visible on Today, Chat, Memory, and Settings.
-  for (const navName of ['Today', 'Chat', 'Memory', 'Settings']) {
-    await page.getByRole('link', { name: navName, exact: true }).click()
+  // The lamp on every page opens the voice home, listening at once.
+  for (const name of ['Chat', 'Memory', 'Settings', 'Today']) {
+    await page.getByRole('link', { name, exact: true }).click()
     await expect(page.getByRole('button', { name: 'Talk to Sakha' })).toBeVisible()
   }
-
-  // Open the listening sheet on Today.
-  await page.getByRole('link', { name: 'Today', exact: true }).click()
+  await holdSpeech(page, true)
   await page.getByRole('button', { name: 'Talk to Sakha' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Talk to Sakha' })
-  await expect(sheet).toBeVisible()
-  await expect(sheet.getByRole('status')).toHaveText('Listening')
-  await expect(sheet.getByRole('meter', { name: 'Audio level' })).toBeVisible()
+  await expect(page).toHaveURL(/\/$/)
+  const state = page.getByRole('status')
+  await expect(state).toHaveText('Listening')
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(await overflow()).toBeLessThanOrEqual(0)
 
-  // Verify no horizontal overflow in dark mode with the sheet open.
-  const overflowDark = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )
-  expect(overflowDark).toBeLessThanOrEqual(0)
+  // 1. A question asked aloud, answered and read out through a voice on the device only.
+  await page.getByRole('button', { name: 'Done speaking' }).click()
+  await expect(page.getByTestId('voice-transcript')).toHaveText('What should I do first?')
+  await expect(page.getByTestId('voice-reply')).toContainText('Start with the first thing')
+  await expect(state).toHaveText('Speaking')
+  expect(await spoken(page)).toContain('Start with the first thing')
+  const voices = await page.evaluate(() => (window as unknown as Win).__spoken.map((s) => s.voice))
+  expect(new Set(voices)).toEqual(new Set(['Fake English']))
 
-  // 1. Speak a normal query ("What should I do first?").
-  await setNextUtterance(page, 'What should I do first?')
-  await sheet.getByRole('button', { name: 'Done speaking' }).click()
-  await expect(sheet.getByTestId('voice-transcript')).toHaveText('What should I do first?')
-  await expect(sheet.getByTestId('voice-reply')).toContainText('Start with the first thing')
-  await expect(sheet.getByRole('status')).toHaveText('Speaking')
-
-  // Verify speechSynthesis received the reply text.
-  const spokenFirst = await page.evaluate(
-    () => (window as unknown as { __spoken: { text: string }[] }).__spoken.at(-1)?.text ?? '',
-  )
-  expect(spokenFirst).toContain('Start with the first thing')
-  const voiceUsed = await page.evaluate(
-    () => (window as unknown as { __spoken: { voice: string }[] }).__spoken.at(-1)?.voice ?? '',
-  )
-  expect(voiceUsed).toBe('Fake English')
-
-  // Stop speaking returns the sheet to Ready (idle).
-  await sheet.getByRole('button', { name: 'Stop speaking' }).click()
-  await expect(sheet.getByRole('status')).toHaveText('Ready')
-
-  // 2. Ask an unclear request ("Move my meeting") by typing inside the sheet to trigger a QuestionCard.
-  await sheet.getByLabel('Type to Sakha').fill('Move my meeting')
-  await sheet.getByRole('button', { name: 'Send' }).click()
-  await expect(sheet.getByRole('region', { name: 'Question: Which meeting' })).toBeVisible()
-
-  // Verify the question and numbered options were read aloud.
-  const spokenQuestion = await page.evaluate(
-    () => (window as unknown as { __spoken: { text: string }[] }).__spoken.at(-1)?.text ?? '',
-  )
-  expect(spokenQuestion).toContain('Option 1: The dentist on Tuesday.')
-  expect(spokenQuestion).toContain('Option 2: The review with Prakash.')
-
-  // Answer the question card by speaking "पहिलो" (Devanagari for "the first one").
-  await sheet.getByRole('button', { name: 'Listen again' }).click()
-  await expect(sheet.getByRole('status')).toHaveText('Listening')
-  await setNextUtterance(page, 'पहिलो')
-  await sheet.getByRole('button', { name: 'Done speaking' }).click()
-  await expect(sheet.getByTestId('voice-reply')).toContainText('Done: The dentist on Tuesday.')
-  await expect(sheet.getByRole('region', { name: 'Question: Which meeting' })).toHaveCount(0)
-  // The spoken choice answered the card and was not also sent as a chat message.
-  const said = (await (await page.request.get('/v1/chat')).json()) as { text: string }[]
-  expect(said.map((m) => m.text)).not.toContain('पहिलो')
-
-  // 3. Trigger an ApprovalCard ("Forget what you know about Asha") and verify spoken "yes" only focuses Approve.
-  await sheet.getByLabel('Type to Sakha').fill('Forget what you know about Asha')
-  await sheet.getByRole('button', { name: 'Send' }).click()
-  const approvalCard = sheet.getByRole('region', { name: 'Approve forget_fact' })
-  await expect(approvalCard).toBeVisible()
-
-  // Speak "हुन्छ" ("yes" in Nepali): it must NOT execute the approval; it focuses Approve and shows the hint.
-  await sheet.getByRole('button', { name: 'Listen again' }).click()
-  await setNextUtterance(page, 'हुन्छ')
-  await sheet.getByRole('button', { name: 'Done speaking' }).click()
-  await expect(approvalCard).toBeVisible()
-  await expect(sheet.getByText('Tap Approve to confirm this action.')).toBeVisible()
-  await expect(approvalCard.getByRole('button', { name: 'Approve' })).toBeFocused()
-
-  // Physical tap on Approve executes the action.
-  await approvalCard.getByRole('button', { name: 'Approve' }).click()
-  await expect(approvalCard).toHaveCount(0)
-  await expect(sheet.getByText('Done.')).toBeVisible()
-
-  // 4. Switch to light mode and verify Escape closes the sheet cleanly.
-  await page.emulateMedia({ colorScheme: 'light' })
-  const overflowLight = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )
-  expect(overflowLight).toBeLessThanOrEqual(0)
-
+  // Tapping the light while Sakha speaks stops it and listens (barge-in); Escape rests.
+  await page.getByRole('button', { name: 'Stop and talk' }).click()
+  await expect(state).toHaveText('Listening')
   await page.keyboard.press('Escape')
-  await expect(sheet).toHaveCount(0)
+  await expect(state).toHaveText('Tap to talk')
+  await holdSpeech(page, false)
+
+  // 2. A typed request that needs a choice: big numbered cards, read out with numbers.
+  await page.getByRole('button', { name: 'Type instead' }).click()
+  await page.getByLabel('Type to Sakha').fill('Move my meeting')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const choices = page.getByRole('region', { name: /^Question:/ })
+  await expect(choices).toBeVisible()
+  await expect.poll(() => spoken(page)).toContain('Option 2: The review with Prakash.')
+
+  // Once the choices are read out it listens for the answer, with no tap. A spoken choice lights
+  // its card first, then answers it; it is never also a chat message.
+  await expect(state).toHaveText('Listening')
+  await say(page, 'पहिलो')
+  await page.getByRole('button', { name: 'Done speaking' }).click()
+  await expect(choices.getByRole('button', { name: /The dentist on Tuesday/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByTestId('voice-reply')).toContainText('Done: The dentist on Tuesday.')
+  await expect(choices).toHaveCount(0)
+  const messages = (await (await page.request.get('/v1/chat')).json()) as { text: string }[]
+  expect(messages.map((m) => m.text)).not.toContain('पहिलो')
+
+  // 3. An approval: a spoken yes only lights the hold button; a tap does nothing; a hold does.
+  await page.getByLabel('Type to Sakha').fill('Forget what you know about Asha')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const approval = page.getByRole('region', { name: 'Approve forget_fact' })
+  await expect(approval).toBeVisible()
+  await expect(state).toHaveText('Tap to talk')
+  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  await say(page, 'हुन्छ')
+  await page.getByRole('button', { name: 'Done speaking' }).click()
+  const hold = approval.getByRole('button', { name: 'Approve (hold)' })
+  await expect(hold).toBeFocused()
+  await expect(hold).toHaveClass(/hold-lit/)
+  await expect(page.getByTestId('voice-reply')).toHaveText('Hold the button to approve.')
+  await hold.click()
+  await page.waitForTimeout(800)
+  await expect(approval).toBeVisible()
+  await hold.hover()
+  await page.mouse.down()
+  await page.waitForTimeout(800)
+  await page.mouse.up()
+  await expect(approval).toHaveCount(0)
+  await expect(page.getByTestId('voice-reply')).toHaveText('Done.')
+
+  // 4. The end of speech by silence: talk, then quiet, and the clip goes by itself.
+  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  await say(page, 'What should I do first?')
+  await level(page, 0.5)
+  await page.waitForTimeout(400)
+  await level(page, 0)
+  await expect(state).not.toHaveText('Listening', { timeout: 4000 })
+  await expect(page.getByTestId('voice-transcript')).toHaveText('What should I do first?')
+
+  // Light theme and reduced motion: the home keeps its own look and fits the width.
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  expect(await overflow()).toBeLessThanOrEqual(0)
+  if (process.env.PA_SAKHA_SHOTS) {
+    await page.screenshot({ path: `${process.env.PA_SAKHA_SHOTS}/${test.info().project.name}.png` })
+  }
+})
+
+test('silence alone is not sent', async ({ page }) => {
+  await installFakeVoice(page)
+  await newUser(page)
+  await level(page, 0)
+  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  await expect(page.getByRole('status')).toHaveText('I did not hear anything. Tap to try again.', {
+    timeout: 12_000,
+  })
+  await expect(page.getByTestId('voice-transcript')).toHaveCount(0)
 })

@@ -1,0 +1,558 @@
+import {
+  decisionText,
+  hearWords,
+  isSpokenApprovalYes,
+  parseSpokenChoice,
+  sendVoice,
+  spokenTurnText,
+} from '@pa-sakha/ts-core'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { Link } from '../router'
+import { Flame, type FlameHandle, type LightState } from './Flame'
+import { HoldButton } from './Hold'
+import { type Clip, microphoneAllowed, type Recording, record } from './listen'
+import { type Speaking, speak, warmVoices } from './speak'
+import './voice.css'
+
+type Card = Schemas['ActionCard']
+type Asked = Schemas['QuestionCard']
+type Turn = Schemas['TurnOut']
+
+/** Today and Chat load again when a voice turn has changed something. */
+export const VOICE_UPDATED = 'pa-sakha:voice-updated'
+
+/** A spoken or typed choice shows on its card this long before it is sent (the spec). */
+export const CHOICE_SHOWN_MS = 800
+
+const NAV = [
+  { to: '/today', label: 'Today' },
+  { to: '/chat', label: 'Chat' },
+  { to: '/memory', label: 'Memory' },
+  { to: '/settings', label: 'Settings' },
+] as const
+
+const DEVANAGARI = /[ऀ-ॿ]/
+const NUMERALS = ['१', '२', '३', '४', '५', '६', '७', '८', '९']
+
+const LABELS: Record<LightState, string> = {
+  resting: 'Tap to talk',
+  listening: 'Listening',
+  thinking: 'Thinking',
+  speaking: 'Speaking',
+  choosing: 'Your choice',
+  trouble: '',
+}
+
+const PRESS: Record<LightState, string> = {
+  resting: 'Talk to Sakha',
+  listening: 'Done speaking',
+  thinking: 'Thinking',
+  speaking: 'Stop and talk',
+  choosing: 'Answer by voice',
+  trouble: 'Try again',
+}
+
+/** The words of `text`, each with where it starts, for captions that follow the voice. */
+function words(text: string): { word: string; at: number }[] {
+  return [...text.matchAll(/\S+\s*/g)].map((m) => ({ word: m[0], at: m.index ?? 0 }))
+}
+
+/** Whether Chrome will let the page speak: it refuses until the person has tapped it once. */
+function maySpeak(): boolean {
+  const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
+    .userActivation
+  return activation ? activation.hasBeenActive : true
+}
+
+/** The voice home (ADR 0035, docs/product/voice-home-design.md): Sakha's light, the words of
+ * the current exchange, and any choice or approval, answered by voice, tap or typing. */
+export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
+  const [light, setLight] = useState<LightState>('resting')
+  const [note, setNote] = useState('')
+  const [heard, setHeard] = useState('')
+  const [reply, setReply] = useState('')
+  const [wordAt, setWordAt] = useState(Number.POSITIVE_INFINITY)
+  const [quiet, setQuiet] = useState(false)
+  const [asked, setAsked] = useState<Asked[]>([])
+  const [pending, setPending] = useState<Card[]>([])
+  const [picked, setPicked] = useState<string[]>([])
+  const [approveLit, setApproveLit] = useState(false)
+  const [deciding, setDeciding] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [typed, setTyped] = useState('')
+  // "Something else": what is typed next answers the question in the person's own words.
+  const [otherFor, setOtherFor] = useState<Asked | null>(null)
+
+  const flame = useRef<FlameHandle>(null)
+  const recording = useRef<Recording | null>(null)
+  const speaking = useRef<Speaking | null>(null)
+  const choiceTimer = useRef(0)
+  const holdRef = useRef<HTMLButtonElement>(null)
+  const askedRef = useRef<Asked[]>([])
+  const pendingRef = useRef<Card[]>([])
+  askedRef.current = asked
+  pendingRef.current = pending
+  // Set below; lets the end of speech start listening for a choice without a cycle of hooks.
+  const listenRef = useRef<() => void>(() => {})
+
+  const quietNow = useCallback(() => {
+    speaking.current?.stop()
+    speaking.current = null
+    setWordAt(Number.POSITIVE_INFINITY)
+  }, [])
+
+  const loadCards = useCallback(async () => {
+    try {
+      const [cards, questions] = await Promise.all([
+        must(api.GET('/v1/approvals')),
+        must(api.GET('/v1/questions')),
+      ])
+      setPending(cards)
+      setAsked(questions)
+      return { cards, questions }
+    } catch {
+      return { cards: pendingRef.current, questions: askedRef.current }
+    }
+  }, [])
+
+  const trouble = useCallback((message: string) => {
+    setNote(message)
+    setLight('trouble')
+  }, [])
+
+  /** Says `text` and shows it word by word; then waits for a choice, listening for it, or
+   * rests. */
+  const say = useCallback(
+    (text: string, readout: string, afterwards: 'listen' | 'rest') => {
+      setReply(text)
+      quietNow()
+      const done = () => {
+        speaking.current = null
+        setWordAt(Number.POSITIVE_INFINITY)
+        if (afterwards === 'listen') listenRef.current()
+        else setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+      }
+      const voice = readout.trim() && maySpeak() ? speak(readout, setWordWithBeat, done) : null
+      function setWordWithBeat(at: number) {
+        if (at < text.length) setWordAt(at)
+        flame.current?.beat()
+      }
+      setQuiet(!voice && readout.trim() !== '')
+      if (!voice) {
+        setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+        return
+      }
+      speaking.current = voice
+      setWordAt(0)
+      setLight('speaking')
+    },
+    [quietNow],
+  )
+
+  const present = useCallback(
+    async (turn: Turn | null | undefined) => {
+      const text = turn?.reply ?? ''
+      const { cards, questions } = await loadCards()
+      window.dispatchEvent(new Event(VOICE_UPDATED))
+      setPicked([])
+      setApproveLit(false)
+      // After a question is read out, listen for the answer: no tap needed.
+      const q = questions[0]
+      say(text, spokenTurnText(text, questions, cards), q && !q.multi ? 'listen' : 'rest')
+    },
+    [loadCards, say],
+  )
+
+  const answer = useCallback(
+    async (card: Asked, chosen: string[], other: string | null, skip = false) => {
+      quietNow()
+      setLight('thinking')
+      setNote('')
+      try {
+        const body = { answers: [{ id: card.id, chosen, other, skip }], timezone: zone }
+        const res = await must(api.POST('/v1/questions/answers', { body }))
+        await present(res.turn)
+      } catch (e) {
+        trouble(errorText(e))
+      }
+    },
+    [present, quietNow, trouble],
+  )
+
+  /** Lights the chosen card, then sends it; a tap on another card in that time changes it. */
+  const choose = useCallback(
+    (card: Asked, option: string) => {
+      if (card.multi) {
+        setPicked((now) =>
+          now.includes(option) ? now.filter((o) => o !== option) : [...now, option],
+        )
+        return
+      }
+      window.clearTimeout(choiceTimer.current)
+      setPicked([option])
+      choiceTimer.current = window.setTimeout(
+        () => void answer(card, [option], null),
+        CHOICE_SHOWN_MS,
+      )
+    },
+    [answer],
+  )
+
+  const decide = useCallback(
+    async (card: Card, approve: boolean) => {
+      if (deciding) return
+      quietNow()
+      setDeciding(true)
+      setNote('')
+      try {
+        const params = { path: { approval_id: card.id } }
+        const outcome = await must(
+          api.POST('/v1/approvals/{approval_id}', { params, body: { approve, timezone: zone } }),
+        )
+        setApproveLit(false)
+        await loadCards()
+        window.dispatchEvent(new Event(VOICE_UPDATED))
+        const said = decisionText(outcome.status, approve)
+        say(said, said, 'rest')
+      } catch (e) {
+        trouble(errorText(e))
+      } finally {
+        setDeciding(false)
+      }
+    },
+    [deciding, loadCards, quietNow, say, trouble],
+  )
+
+  const chat = useCallback(
+    async (text: string) => {
+      setLight('thinking')
+      try {
+        const turn = await sendOnce(
+          (id) => must(api.POST('/v1/chat', { body: { text, timezone: zone, id } })),
+          800,
+          clientId(),
+        )
+        await present(turn)
+      } catch (e) {
+        setTyped((now) => now || text)
+        trouble(errorText(e))
+      }
+    },
+    [present, trouble],
+  )
+
+  /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
+   * the hold button, ADR 0010), or a new message. */
+  const take = useCallback(
+    async (text: string) => {
+      setHeard(text)
+      setNote('')
+      const question = askedRef.current[0]
+      const option = question ? parseSpokenChoice(text, question.options) : null
+      if (question && option) {
+        choose(question, option)
+        setLight('choosing')
+        return
+      }
+      if (pendingRef.current[0] && isSpokenApprovalYes(text)) {
+        setApproveLit(true)
+        holdRef.current?.focus()
+        say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
+        return
+      }
+      await chat(text)
+    },
+    [chat, choose, say],
+  )
+
+  // With a card open only the words come back, so a spoken choice is not also a chat message.
+  const onClip = useCallback(
+    async ({ blob, heardSpeech }: Clip) => {
+      recording.current = null
+      if (!heardSpeech) return trouble('I did not hear anything. Tap to try again.')
+      setLight('thinking')
+      try {
+        if (askedRef.current.length > 0 || pendingRef.current.length > 0) {
+          const out = await must(hearWords(api, blob))
+          await take(out.transcript)
+        } else {
+          const out = await must(sendVoice(api, blob, zone, clientId()))
+          setHeard(out.transcript)
+          await present(out.turn)
+        }
+      } catch (e) {
+        trouble(errorText(e))
+      }
+    },
+    [present, take, trouble],
+  )
+
+  const listen = useCallback(async () => {
+    quietNow()
+    recording.current?.cancel()
+    window.clearTimeout(choiceTimer.current)
+    setNote('')
+    setQuiet(false)
+    try {
+      setLight('listening')
+      recording.current = await record(
+        (value) => flame.current?.level(value),
+        (clip) => void onClip(clip),
+      )
+    } catch {
+      recording.current = null
+      trouble('The microphone is not available. Allow it for this site, or type instead.')
+    }
+  }, [onClip, quietNow, trouble])
+  listenRef.current = () => void listen()
+
+  const press = () => {
+    if (light === 'listening') recording.current?.finish()
+    else if (light !== 'thinking') void listen()
+  }
+
+  const send = (event: FormEvent) => {
+    event.preventDefault()
+    const text = typed.trim()
+    if (!text || light === 'thinking') return
+    recording.current?.cancel()
+    recording.current = null
+    quietNow()
+    setTyped('')
+    if (otherFor) {
+      setOtherFor(null)
+      setHeard(text)
+      void answer(otherFor, [], text)
+    } else void take(text)
+  }
+
+  // Once, on arrival: the voices warmed, the cards loaded, and listening started if it may.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listening starts on arrival only
+  useEffect(() => {
+    warmVoices()
+    void loadCards()
+    let current = true
+    void (async () => {
+      if (listenAtOnce || (await microphoneAllowed())) {
+        if (current) void listen()
+      }
+    })()
+    return () => {
+      current = false
+      recording.current?.cancel()
+      speaking.current?.stop()
+      window.clearTimeout(choiceTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      recording.current?.cancel()
+      recording.current = null
+      quietNow()
+      setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [quietNow])
+
+  const question = asked[0]
+  const approval = pending[0]
+  const deva = question ? DEVANAGARI.test(question.question) : false
+  const shown = words(reply)
+  const current = shown.findLastIndex((w) => w.at <= wordAt)
+
+  return (
+    <div className="vh" data-light={light}>
+      <header className="vh-top">
+        <span className="vh-brand">Sakha</span>
+        <nav className="vh-nav" aria-label="Main">
+          {NAV.map((n) => (
+            <Link key={n.to} to={n.to}>
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+
+      <main className="vh-stage">
+        <h1 className="app-visually-hidden">Talk to Sakha</h1>
+        <section className="vh-words" aria-live="polite">
+          {heard ? (
+            <p className="vh-heard" data-testid="voice-transcript">
+              {heard}
+            </p>
+          ) : null}
+          {reply ? (
+            <p
+              className="vh-reply"
+              lang={DEVANAGARI.test(reply) ? 'ne' : undefined}
+              data-testid="voice-reply"
+            >
+              {shown.map((w, i) => (
+                <span
+                  key={w.at}
+                  className={
+                    light !== 'speaking' || i < current
+                      ? 'vh-said'
+                      : i === current
+                        ? 'vh-now'
+                        : 'vh-ahead'
+                  }
+                >
+                  {w.word}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className="vh-hello">What's on your mind?</p>
+          )}
+          {quiet ? (
+            <p className="vh-aside">
+              {maySpeak()
+                ? 'Not read aloud: this device has no voice for this language.'
+                : 'Tap the light once so Sakha can speak.'}
+            </p>
+          ) : null}
+        </section>
+
+        {question ? (
+          <section className="vh-choices" aria-label={`Question: ${question.header}`}>
+            <p className="vh-ask">{question.question}</p>
+            <ol className="vh-options">
+              {question.options.map((option, i) => (
+                <li key={option}>
+                  <button
+                    type="button"
+                    className={`vh-option${picked.includes(option) ? ' vh-picked' : ''}`}
+                    aria-pressed={picked.includes(option)}
+                    onClick={() => choose(question, option)}
+                  >
+                    <span className="vh-num" aria-hidden="true">
+                      {deva ? NUMERALS[i] : i + 1}
+                    </span>
+                    <span>{option}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="vh-quiet-actions">
+              {question.multi && picked.length > 0 ? (
+                <button
+                  type="button"
+                  className="vh-text-btn vh-strong"
+                  onClick={() => void answer(question, picked, null)}
+                >
+                  Send these
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="vh-text-btn"
+                onClick={() => {
+                  setOtherFor(question)
+                  setTyping(true)
+                }}
+              >
+                Something else
+              </button>
+              <button
+                type="button"
+                className="vh-text-btn"
+                onClick={() => void answer(question, [], null, true)}
+              >
+                Skip
+              </button>
+            </div>
+          </section>
+        ) : null}
+
+        {approval && !question ? (
+          <section
+            className={`vh-approval${approval.tainted ? ' vh-tainted' : ''}`}
+            aria-label={`Approve ${approval.tool}`}
+          >
+            <p className="vh-kicker">This needs your OK</p>
+            <p className="vh-what">{approval.reason}</p>
+            <dl className="vh-args">
+              {Object.entries(approval.args).map(([key, value]) => (
+                <div key={key}>
+                  <dt>{key.replaceAll('_', ' ')}</dt>
+                  <dd>
+                    {approval.names?.[String(value)] ??
+                      (typeof value === 'string' ? value : JSON.stringify(value))}
+                    {approval.provenance[key] === 'untrusted' ? (
+                      <span className="vh-flag">from words you did not write</span>
+                    ) : null}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="vh-decide">
+              <HoldButton
+                ref={holdRef}
+                label="Approve"
+                lit={approveLit}
+                disabled={deciding}
+                onHeld={() => void decide(approval, true)}
+              />
+              <button
+                type="button"
+                className="vh-text-btn"
+                disabled={deciding}
+                onClick={() => void decide(approval, false)}
+              >
+                No
+              </button>
+            </div>
+          </section>
+        ) : null}
+      </main>
+
+      <footer className="vh-dock">
+        <button
+          type="button"
+          className="vh-side"
+          aria-label={typing ? 'Hide the keyboard' : 'Type instead'}
+          aria-expanded={typing}
+          onClick={() => setTyping((t) => !t)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+            <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9" />
+          </svg>
+        </button>
+        <div className="vh-center">
+          <Flame ref={flame} state={light} label={PRESS[light]} onPress={press} />
+          <p className="vh-state" role="status">
+            {light === 'trouble' ? note : LABELS[light]}
+          </p>
+        </div>
+        <Link to="/chat" className="vh-side" aria-label="Conversation so far">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 5.5h16v10H9l-5 4z" />
+            <path d="M8 9.5h8M8 12.5h5" />
+          </svg>
+        </Link>
+      </footer>
+
+      {typing ? (
+        <form className="vh-type" onSubmit={send}>
+          <input
+            // biome-ignore lint/a11y/noAutofocus: the person asked for the keyboard
+            autoFocus
+            aria-label="Type to Sakha"
+            placeholder={question ? 'Type your answer or anything else' : 'Type to Sakha'}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <button type="submit" disabled={!typed.trim() || light === 'thinking'}>
+            Send
+          </button>
+        </form>
+      ) : null}
+    </div>
+  )
+}

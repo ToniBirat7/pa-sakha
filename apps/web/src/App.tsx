@@ -2,7 +2,6 @@ import { BUSY, UNREACHABLE } from '@pa-sakha/ts-core'
 import { Button } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, SIGNED_OUT } from './api'
-import { ListeningSheet } from './ListeningSheet'
 import { AdultGate } from './pages/AdultGate'
 import { Chat } from './pages/Chat'
 import { Memory } from './pages/Memory'
@@ -11,10 +10,12 @@ import { Settings } from './pages/Settings'
 import { SignIn } from './pages/SignIn'
 import { Today } from './pages/Today'
 import { Link, navigate, usePath } from './router'
+import { VoiceHome } from './voice/VoiceHome'
 
 type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready' | 'unreachable'
 
 const PAGES = [
+  { path: '/', label: 'Talk' },
   { path: '/today', label: 'Today' },
   { path: '/chat', label: 'Chat' },
   { path: '/memory', label: 'Memory' },
@@ -25,7 +26,8 @@ export function App() {
   const [stage, setStage] = useState<Stage>('loading')
   const [notice, setNotice] = useState('')
   const [why, setWhy] = useState('')
-  const [listening, setListening] = useState(false)
+  // Arrived at the voice home by a tap: listen at once (a tap also lets the page speak).
+  const [byTap, setByTap] = useState(false)
   const path = usePath()
 
   // Only a 401 means signed out. A busy API (503, 429) or no answer at all is neither that
@@ -59,7 +61,7 @@ export function App() {
   }, [refresh])
 
   useEffect(() => {
-    if (stage === 'ready' && !PAGES.some((p) => p.path === path)) navigate('/today')
+    if (stage === 'ready' && !PAGES.some((p) => p.path === path)) navigate('/')
   }, [stage, path])
 
   // A page changed without a load: say which page it is, and move focus to it, or a screen
@@ -78,6 +80,14 @@ export function App() {
     setStage('signed-out')
   }
 
+  const talk = () => {
+    setByTap(true)
+    navigate('/')
+  }
+
+  if (stage === 'ready' && path === '/')
+    return <VoiceHome key={String(byTap)} listenAtOnce={byTap} />
+
   return (
     <>
       <header className="app-header">
@@ -85,7 +95,7 @@ export function App() {
           <span className="app-brand">Sakha</span>
           {stage === 'ready' ? (
             <nav className="app-nav" aria-label="Main">
-              {PAGES.map((p) => (
+              {PAGES.filter((p) => p.path !== '/').map((p) => (
                 <Link key={p.path} to={p.path}>
                   {p.label}
                 </Link>
@@ -104,23 +114,23 @@ export function App() {
         ) : null}
         {stage === 'signed-out' ? <SignIn notice={notice} /> : null}
         {stage === 'adult' ? <AdultGate onDone={refresh} /> : null}
-        {stage === 'onboarding' ? <Onboarding onDone={refresh} /> : null}
+        {stage === 'onboarding' ? (
+          <Onboarding
+            onDone={() => {
+              navigate('/today')
+              return refresh()
+            }}
+          />
+        ) : null}
         {stage === 'ready' && path === '/today' ? <Today /> : null}
         {stage === 'ready' && path === '/chat' ? <Chat /> : null}
         {stage === 'ready' && path === '/memory' ? <Memory /> : null}
         {stage === 'ready' && path === '/settings' ? <Settings onLeave={leave} /> : null}
       </main>
       {stage === 'ready' ? (
-        <>
-          <Button
-            className="app-voice-fab"
-            onClick={() => setListening(true)}
-            aria-label="Talk to Sakha"
-          >
-            Talk
-          </Button>
-          <ListeningSheet open={listening} onClose={() => setListening(false)} />
-        </>
+        <button type="button" className="app-voice-fab" onClick={talk} aria-label="Talk to Sakha">
+          <span className="app-voice-fab-flame" aria-hidden="true" />
+        </button>
       ) : null}
     </>
   )

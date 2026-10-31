@@ -14,7 +14,7 @@ import {
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
-import { VOICE_UPDATED } from '../ListeningSheet'
+import { VOICE_UPDATED } from '../voice/VoiceHome'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']

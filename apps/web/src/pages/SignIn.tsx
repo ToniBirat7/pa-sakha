@@ -2,7 +2,7 @@ import { Card } from '@pa-sakha/ui'
 
 export function SignIn({ notice }: { notice: string }) {
   const here = window.location.pathname
-  const next = here === '/' ? '/today' : here
+  const next = here
   return (
     <Card title="Welcome to Sakha" tone="accent" label="Sign in">
       {notice ? <p role="status">{notice}</p> : null}
