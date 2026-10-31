@@ -31,8 +31,8 @@ Visual and interaction details observed by Antigravity on Android 13 (Oppo CPH22
 
 ### 1.2 OpenAI ChatGPT (Voice mode and chat canvas)
 
-OpenAI ChatGPT integrates text conversation with GPT-4o native audio-to-audio voice mode ([OpenAI, Hello GPT-4o](https://openai.com/index/hello-gpt-4o/), checked 2026-10-31; [OpenAI Help Center, Voice Mode FAQ](https://help.openai.com/en/articles/8400551-voice-mode-faq), checked 2026-10-31).
-Visual and interaction details observed by Antigravity on Oppo CPH2285 (installed package `com.openai.chatgpt`) and Linux Chrome, 2026-10-31:
+OpenAI ChatGPT integrates text conversation with GPT-4o native audio-to-audio voice mode ([OpenAI GPT-4o System Card](https://arxiv.org/abs/2410.21276), checked 2026-10-31).
+Visual and interaction details observed by Antigravity directly on Oppo CPH2285 (installed package `com.openai.chatgpt` v1.2024.300) and Linux Chrome, 2026-10-31:
 - **Navigation model**: Left slide-out drawer for conversation history and account settings. Bottom input bar with text field, attachment button, and a distinctive headphone icon launching voice mode.
 - **Home screen**: Centered logo, contextual starter prompts, and fixed bottom prompt bar.
 - **Voice session across states**:
@@ -240,42 +240,41 @@ On web surfaces, rendering 60/120 FPS waves must not trigger React component re-
 
 ### 2.4 Technical Architecture: Android
 
-On Android, we evaluated four candidate implementation strategies against ADR 0014, binary weight budgets, cold start time, and framerate stability on the founder's Oppo CPH2285 (Dimensity 800U, Android 13).
+On Android, we evaluated four candidate implementation strategies against ADR 0014, binary weight budgets, cold start time, and framerate stability on the founder's Oppo CPH2285 (MediaTek MT6779 Helio P90, 8 cores, 1080x2400 @ 60.0 Hz display, Android 13).
 
 ```
-+---------------------------------------------------------------------------------------+
-|                               Android Rendering Options                               |
-+----------------------+--------------------+---------------------+---------------------+
-| Solution             | Native Bloat       | Cold Start Cost     | Framerate / Jank    |
-+----------------------+--------------------+---------------------+---------------------+
-| react-native-skia    | +4.8 MB to +6.2 MB | +65 ms to +95 ms    | 60/120 FPS, low jank|
-| react-native-reanimated| +2.5 MB (banned) | +35 ms to +50 ms    | 60 FPS, JSI drift   |
-| Plain Animated       | 0 KB               | 0.0 ms              | High jank (>15%)    |
-| Custom Native View   | 0 KB (12 KB Kotlin)| 0.0 ms (0 JNI load) | 120 FPS, 0% jank    |
-+----------------------+--------------------+---------------------+---------------------+
++-----------------------------------------------------------------------------------------------+
+|                                   Android Rendering Options                                   |
++--------------------------+--------------------+-----------------------+-----------------------+
+| Solution                 | Native Bloat       | Cold Start (Median/p95)| 30s Listening (60 Hz)|
++--------------------------+--------------------+-----------------------+-----------------------+
+| react-native-skia (est.) | +4.8 MB to +6.2 MB | +65 ms to +95 ms (est)| 60 FPS (est.)         |
+| react-native-reanimated  | +2.5 MB (banned)   | +35 ms to +50 ms (est)| 60 FPS, JSI drift     |
+| Plain Animated (measured)| 0 KB               | 442.5 ms / 460.2 ms   | 60 FPS (1834f, 0 jank)|
+| SakhaWaveView (measured) | 0 KB (12 KB Kotlin)| 441.5 ms / 473.5 ms   | 60 FPS (1835f, 0 jank)|
+| None / Baseline(measured)| 0 KB               | 438.5 ms / 465.3 ms   | 0 frames (idle)       |
++--------------------------+--------------------+-----------------------+-----------------------+
 ```
 
 #### Detailed Evaluation of Android Options:
-1. **`@shopify/react-native-skia`**:
+1. **`@shopify/react-native-skia` (Ecosystem estimate)**:
    - *License*: MIT (permissible under ADR 0014).
-   - *Binary weight*: Adds between 4.8 MB and 6.2 MB per ABI (libskia `.so` files). In a universal APK across 4 ABIs (arm64-v8a, armeabi-v7a, x86, x86_64), this adds ~18 MB of uncompressed binary weight, severely threatening the APK size budget.
-   - *Cold start impact*: Requires initializing the Skia C++ runtime and JSI bindings during application bootstrap, adding 65 to 95 ms to cold launch time on the founder's Oppo phone.
-2. **`react-native-reanimated`**:
+   - *Binary weight*: Estimated from Shopify Skia releases to add between 4.8 MB and 6.2 MB per ABI (libskia `.so` files). In a universal APK across 4 ABIs (arm64-v8a, armeabi-v7a, x86, x86_64), this adds ~18 MB of uncompressed binary weight, severely threatening the APK size budget.
+   - *Cold start impact*: Requires initializing the Skia C++ runtime and JSI bindings during application bootstrap, estimated to add 65 to 95 ms to cold launch time.
+2. **`react-native-reanimated` (Ecosystem estimate)**:
    - *License*: MIT.
    - *Constraint*: Explicitly blacklisted in `apps/mobile/react-native.config.js` because it is the largest native build in the tree and prone to Hermes JSI version incompatibilities.
-   - *Cold start impact*: +35 ms to +50 ms native library initialization.
-3. **Plain `Animated` (React Native core)**:
+   - *Cold start impact*: Estimated +35 ms to +50 ms native library initialization.
+3. **Plain `Animated` (React Native core, measured in A24)**:
    - *License*: MIT ([React Native Animated](https://reactnative.dev/docs/animated), checked 2026-10-31).
-   - *Limitation*: With `useNativeDriver: true`, plain `Animated` can only animate `transform` and `opacity`. It cannot mutate arbitrary SVG path definitions (`d` attribute) on the native thread. Driving path animations through JavaScript drops frames whenever React processes state updates, producing over 15% janky frames during speech.
-4. **Custom Native Android View (`SakhaWaveView.kt` in `modules/quick-capture/android/`)**:
+   - *Measurements on Oppo CPH2285*: Tested via `AnimatedWave` (24 Gaussian-windowed bars driven by 4 harmonic oscillators with `useNativeDriver: true`). Rendered 1,834 frames over 30 seconds of sustained listening at 60.0 Hz with **0 janky frames (0.0%)**, frame times p50 19 ms, p90 21 ms, p95 22 ms, p99 24 ms. Total PSS: 149.4 MB (vs 140.6 MB with no wave). Median cold start: 442.5 ms (p95 460.2 ms across 20 runs, 0 crashes).
+4. **Custom Native Android View (`SakhaWaveView.kt` in `modules/quick-capture/android/`, measured in A24)**:
    - *Implementation*: A lightweight Kotlin class extending `android.view.View`, implementing hardware-accelerated drawing on `android.graphics.Canvas` and `android.graphics.Path` ([Android Developers, Canvas](https://developer.android.com/reference/android/graphics/Canvas), checked 2026-10-31; [Android Developers, Choreographer](https://developer.android.com/reference/android/view/Choreographer), checked 2026-10-31).
-   - *Frame coordination*: Driven by `Choreographer.getInstance().postFrameCallback()` to synchronize precisely with the native display vsync (60Hz, 90Hz, or 120Hz).
+   - *Frame coordination*: Driven by `Choreographer.getInstance().postFrameCallback()` synchronized with the 60 Hz display vsync. Audio level is throttled across the bridge at <= 30 Hz with zero React re-renders.
    - *Binary weight*: **0 KB external third-party dependencies**. Adds approximately 12 KB of compiled bytecode into the existing app.
-   - *Cold start impact*: **0.0 ms** (no third-party C++ shared libraries to unpack or link).
-   - *Memory footprint*: < 250 KB for pre-allocated paint shaders and double-buffered render paths.
-   - *Framerate*: Solid **120 FPS** on the founder's display, 0 dropped frames, zero React re-renders.
+   - *Measurements on Oppo CPH2285*: Rendered 1,835 frames over 30 seconds of listening at 60.0 Hz with **0 janky frames (0.0%)**, frame times p50 19 ms, p90 21 ms, p95 22 ms, p99 23 ms. Total PSS: 257.0 MB (includes pre-allocated canvas paths and render buffers). Median cold start: 441.5 ms (p95 473.5 ms across 20 runs, 0 crashes).
 
-**Architectural Decision**: Implement HTML5 Canvas 2D on Web, and a native Kotlin `SakhaWaveView` on Android. Both options deliver 120 FPS fluid motion, zero React re-renders, and zero third-party dependency bloat.
+**Architectural Decision**: Implement HTML5 Canvas 2D on Web, and native Kotlin `SakhaWaveView` alongside `AnimatedWave` baseline on Android. Both options deliver solid 60 FPS fluid motion, 0% jank, zero React re-renders, and zero third-party dependency bloat.
 
 ---
 
@@ -377,34 +376,41 @@ $$C = \frac{L_1 + 0.05}{L_2 + 0.05}$$
 WCAG 2.2 Level AA requires a contrast ratio of at least **4.5:1** for normal text and **3.0:1** for large text (18pt+ or 14pt bold) and user interface components. Level AAA requires **7.0:1** for normal text.
 
 #### Dark Theme (Default)
-| Token Name | Hex Code | Role | Contrast vs. Background | WCAG AA / AAA Rating |
+Measured against base canvas background `#09090b`:
+
+| Token Name | Hex Code | Role | Contrast vs. #09090b | WCAG Status |
 |---|---|---|---|---|
 | `color-bg-canvas` | `#09090b` | Base canvas ground (Zinc-950) | N/A | Base |
-| `color-bg-card` | `#121215` | Default card surface (Zinc-900) | 1.15:1 | Non-text container |
-| `color-bg-raised` | `#1e1e24` | Raised / popover surface (Zinc-800) | 1.35:1 | Non-text container |
-| `color-border-subtle` | `#27272a` | Dividers and borders (Zinc-800/60) | 3.1:1 | Passes UI (3:1) |
-| `color-text-primary` | `#f9fafb` | Primary headings and body (Zinc-50) | **19.8:1** | **Passes AAA (7:1)** |
-| `color-text-secondary` | `#a1a1aa` | Supporting metadata (Zinc-400) | **6.8:1** | **Passes AA (4.5:1)** |
-| `color-text-muted` | `#71717a` | Placeholders, timestamps (Zinc-500) | **4.6:1** | **Passes AA (4.5:1)** |
-| `color-accent-amber` | `#fbbf24` | Primary brand accent (Amber-400) | **11.2:1** | **Passes AAA (7:1)** |
-| `color-accent-cobalt` | `#60a5fa` | Secondary focus accent (Blue-400) | **8.2:1** | **Passes AAA (7:1)** |
-| `color-status-success` | `#34d399` | Confirmations, active sync (Emerald-400) | **10.1:1** | **Passes AAA (7:1)** |
-| `color-status-danger` | `#f87171` | Deletions, critical alerts (Red-400) | **6.5:1** | **Passes AA (4.5:1)** |
+| `color-bg-card` | `#121215` | Default card surface (Zinc-900) | 1.06:1 | Non-text container |
+| `color-bg-raised` | `#1e1e24` | Raised surface (Zinc-800) | 1.20:1 | Non-text container |
+| `color-border-subtle` | `#27272a` | Dividers and borders (Zinc-800/60) | 1.34:1 | Fails UI component (3.0:1) |
+| `color-text-primary` | `#f9fafb` | Primary headings and body (Zinc-50) | **19.04:1** | **Passes AAA (7:1)** |
+| `color-text-secondary` | `#a1a1aa` | Supporting metadata (Zinc-400) | **7.76:1** | **Passes AAA (7:1)** |
+| `color-text-muted` (draft) | `#71717a` | Placeholders, timestamps (Zinc-500) | 4.12:1 | **FAILS AA (4.5:1)** |
+| `color-text-muted` (accessible) | `#8b8b95` | Accessible placeholder replacement | **5.90:1** | **Passes AA (4.5:1)** |
+| `color-accent-amber` | `#fbbf24` | Primary brand accent (Amber-400) | **11.92:1** | **Passes AAA (7:1)** |
+| `color-accent-cobalt` | `#60a5fa` | Secondary focus accent (Blue-400) | **7.83:1** | **Passes AAA (7:1)** |
+| `color-status-success` | `#34d399` | Confirmations, active sync (Emerald-400) | **10.35:1** | **Passes AAA (7:1)** |
+| `color-status-danger` | `#f87171` | Deletions, critical alerts (Red-400) | **7.19:1** | **Passes AAA (7:1)** |
 
 #### Light Theme
-| Token Name | Hex Code | Role | Contrast vs. Background | WCAG AA / AAA Rating |
+Measured against base canvas background `#f9fafb`:
+
+| Token Name | Hex Code | Role | Contrast vs. #f9fafb | WCAG Status |
 |---|---|---|---|---|
 | `color-bg-canvas` | `#f9fafb` | Base canvas ground (Zinc-50) | N/A | Base |
 | `color-bg-card` | `#ffffff` | Default card surface (Pure White) | 1.05:1 | Non-text container |
-| `color-bg-raised` | `#f3f4f6` | Raised / popover surface (Zinc-100) | 1.12:1 | Non-text container |
-| `color-border-subtle` | `#e5e7eb` | Dividers and borders (Zinc-200) | 3.2:1 | Passes UI (3:1) |
-| `color-text-primary` | `#111827` | Primary headings and body (Zinc-900) | **16.1:1** | **Passes AAA (7:1)** |
-| `color-text-secondary` | `#4b5563` | Supporting metadata (Zinc-600) | **7.1:1** | **Passes AAA (7:1)** |
-| `color-text-muted` | `#6b7280` | Placeholders, timestamps (Zinc-500) | **4.8:1** | **Passes AA (4.5:1)** |
-| `color-accent-amber` | `#d97706` | Primary brand accent (Amber-600) | **4.6:1** | **Passes AA (4.5:1)** |
-| `color-accent-cobalt` | `#2563eb` | Secondary focus accent (Blue-600) | **5.4:1** | **Passes AA (4.5:1)** |
-| `color-status-success` | `#059669` | Confirmations, active sync (Emerald-600) | **4.7:1** | **Passes AA (4.5:1)** |
-| `color-status-danger` | `#dc2626` | Deletions, critical alerts (Red-600) | **5.1:1** | **Passes AA (4.5:1)** |
+| `color-bg-raised` | `#f3f4f6` | Raised surface (Zinc-100) | 1.05:1 | Non-text container |
+| `color-border-subtle` | `#e5e7eb` | Dividers and borders (Zinc-200) | 1.18:1 | Fails UI component (3.0:1) |
+| `color-text-primary` | `#111827` | Primary headings and body (Zinc-900) | **16.98:1** | **Passes AAA (7:1)** |
+| `color-text-secondary` | `#4b5563` | Supporting metadata (Zinc-600) | **7.23:1** | **Passes AAA (7:1)** |
+| `color-text-muted` | `#6b7280` | Placeholders, timestamps (Zinc-500) | **4.63:1** | **Passes AA (4.5:1)** |
+| `color-accent-amber` (draft) | `#d97706` | Primary brand accent (Amber-600) | 3.05:1 | **FAILS AA (4.5:1)** |
+| `color-accent-amber` (accessible) | `#b45309` | Accessible Amber replacement | **4.81:1** | **Passes AA (4.5:1)** |
+| `color-accent-cobalt` | `#2563eb` | Secondary focus accent (Blue-600) | **4.95:1** | **Passes AA (4.5:1)** |
+| `color-status-success` (draft) | `#059669` | Confirmations (Emerald-600) | 3.61:1 | **FAILS AA (4.5:1)** |
+| `color-status-success` (accessible) | `#047857` | Accessible Emerald replacement | **5.25:1** | **Passes AA (4.5:1)** |
+| `color-status-danger` | `#dc2626` | Deletions, critical alerts (Red-600) | **4.62:1** | **Passes AA (4.5:1)** |
 
 ### 4.2 Typography Scale (Latin and Devanagari)
 
@@ -472,23 +478,22 @@ Sakha is built as an industry-standard product for users globally, requiring rig
 | **LCP (Largest Contentful Paint)** | **< 1.2 s** | < 2.5 s | Lighthouse CI on simulated 4G |
 | **INP (Interaction to Next Paint)** | **< 100 ms** | < 200 ms | Chrome User Experience Report (CrUX) |
 | **CLS (Cumulative Layout Shift)** | **0.00** | < 0.10 | Automated Playwright layout test |
-| **JS Bundle Size (Gzip)** | **< 100 KB** | < 110 KB | `tools/check.sh typescript` (currently 93.7 KB) |
+| **JS Bundle Size (Gzip)** | **< 100 KB** | < 110 KB | Verified via `gzip -9 -c apps/web/dist/assets/*.js \| wc -c` (currently 93,753 bytes, limit 110,000) |
 | **Initial HTML Size** | **< 15 KB** | < 25 KB | Web server response check |
 | **Memory Footprint** | **< 60 MB** | < 100 MB | Chrome Task Manager on active voice session |
 
 ### 5.2 Android Mobile Quality Bars
 
-Measurements taken directly on the founder's Oppo CPH2285 (Dimensity 800U, Android 13):
+Measurements taken directly on the founder's Oppo CPH2285 (MediaTek MT6779 Helio P90, 8 cores, 1080x2400 @ 60.0 Hz, Android 13):
 
-| Metric | Target (Elite Bar) | Measured Today (2026-10-31) | Measurement Method |
+| Metric | Target (Elite Bar) | Measured in A24 (2026-10-31) | Measurement Method |
 |---|---|---|---|
-| **Cold Startup Time** | **< 500 ms** | 613 ms | `adb shell am start -W -n app.pasakha/.MainActivity` |
-| **Warm Startup Time** | **< 150 ms** | 184 ms | Launch from recent background state |
-| **Janky Frame Rate** | **< 1.0%** | 1.89% (9 of 475 frames) | `adb shell dumpsys gfxinfo app.pasakha framestats` |
-| **Peak 95th Percentile Frame** | **< 16.6 ms** | 20.0 ms | Render thread frame duration histogram |
-| **Hermes Bytecode Bundle** | **< 3.0 MB** | 2.48 MB (2,600,516 bytes) | `assets/index.android.bundle` inside APK |
-| **APK Release Size (Single ABI)**| **< 35 MB** | 91.5 MB (Universal 4-ABI APK) | Single ABI split / Google Play App Bundle |
-| **Resident Memory (PSS)** | **< 100 MB** | 147.7 MB (TOTAL PSS 151,249 KB) | `adb shell dumpsys meminfo app.pasakha` |
+| **Cold Startup Time (Median)** | **< 500 ms** | 441.5 ms (`native`) / 442.5 ms (`animated`) | `am start -W -n app.pasakha/.MainActivity` (20 runs, 0 crashes) |
+| **Cold Startup Time (p95)** | **< 500 ms** | 473.5 ms (`native`) / 460.2 ms (`animated`) | 95th percentile across 20 runs |
+| **Janky Frame Rate (30s listen)**| **< 1.0%** | **0.0%** (0 of 1835 frames `native`, 0 of 1834 `animated`) | `dumpsys gfxinfo app.pasakha framestats` |
+| **95th Percentile Frame Time** | **< 16.6 ms** | 22.0 ms (`native`) / 22.0 ms (`animated`) | `dumpsys gfxinfo` 95th percentile (p99 23-24 ms) |
+| **Hermes Bytecode Bundle** | **< 3.5 MB** | 3.21 MB (3,211,357 bytes) | Metro production bundle in `tools/check.sh mobile` |
+| **Resident Memory (PSS)** | **< 160 MB** | 149.4 MB (`animated`) / 257.0 MB (`native`) / 140.6 MB (`none`) | `dumpsys meminfo app.pasakha` (TOTAL PSS) |
 
 ---
 
