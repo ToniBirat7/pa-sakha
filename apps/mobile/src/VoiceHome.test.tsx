@@ -1,0 +1,451 @@
+import type { Schemas } from '@pa-sakha/ts-core'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
+import * as ExpoAudio from 'expo-audio'
+import * as Speech from 'expo-speech'
+import { Home, type Inbox, type SessionLike } from './Home'
+import type { Incoming } from './incoming'
+import { HOLD_MS } from './voice/Hold'
+import { LONGEST_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
+import { pickDeviceVoice } from './voice/speak'
+import { CHOICE_SHOWN_MS, CHOICE_TAPPED_MS, VoiceHome, type VoiceSession } from './voice/VoiceHome'
+
+function makeTurn(reply: string, overrides: Partial<Schemas['TurnOut']> = {}): Schemas['TurnOut'] {
+  return {
+    reply,
+    citations: [],
+    approvals: [],
+    disclosure: null,
+    crisis: false,
+    held: false,
+    ...overrides,
+  }
+}
+
+function makeVoiceSession(overrides: Partial<VoiceSession> = {}): VoiceSession {
+  let questions: Schemas['QuestionCard'][] = []
+  let approvals: Schemas['ActionCard'][] = []
+  return {
+    approvals: jest.fn(async () => approvals),
+    questions: jest.fn(async () => questions),
+    decide: jest.fn(async () => {
+      approvals = []
+      return 'executed'
+    }),
+    answer: jest.fn(async (_id, chosen) => {
+      questions = []
+      return makeTurn(`Done: ${chosen[0] ?? ''}.`)
+    }),
+    say: jest.fn(async (text: string) => {
+      if (text.includes('Move my meeting')) {
+        questions = [
+          {
+            id: 'q1',
+            header: 'Which meeting',
+            question: 'Which meeting should I move?',
+            options: ['The dentist on Tuesday', 'The review with Prakash'],
+            multi: false,
+            tainted: false,
+            expires_at: '2026-10-04T00:00:00Z',
+          },
+        ]
+        return makeTurn('Which meeting should I move?')
+      }
+      if (text.includes('Forget Asha')) {
+        approvals = [
+          {
+            id: 'ap1',
+            tool: 'forget_fact',
+            args: { fact_id: 'f1' },
+            provenance: { fact_id: 'user' },
+            names: { f1: 'Asha, sister' },
+            reason: 'Forget fact about Asha',
+            tainted: false,
+            expires_at: '2026-10-04T00:00:00Z',
+          },
+        ]
+        return makeTurn('I asked for your approval.', { approvals })
+      }
+      return makeTurn('Start with the first thing on your list.')
+    }),
+    voice: jest.fn(async () => ({
+      transcript: 'What should I do first?',
+      language: 'english',
+      turn: makeTurn('Start with the first thing on your list.'),
+    })),
+    words: jest.fn(async () => ({
+      transcript: 'पहिलो',
+      language: 'nepali',
+    })),
+    ...overrides,
+  }
+}
+
+describe('VoiceHome on Android', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('shows the first-run microphone prompt when permission is not yet granted, then listens on allow', async () => {
+    jest
+      .mocked(ExpoAudio.getRecordingPermissionsAsync)
+      .mockResolvedValueOnce({ granted: false, status: 'undetermined' } as never)
+    const session = makeVoiceSession()
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+
+    await waitFor(() => {
+      expect(screen.getByText('Talk to Sakha right away')).toBeTruthy()
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Tap to talk')
+    })
+    expect(ExpoAudio.requestRecordingPermissionsAsync).not.toHaveBeenCalled()
+
+    fireEvent.press(screen.getByLabelText('Allow microphone'))
+    await waitFor(() => {
+      expect(ExpoAudio.requestRecordingPermissionsAsync).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+  })
+
+  it('starts listening on arrival when microphone permission is already granted, speaks via local device voice only, and supports barge-in', async () => {
+    const session = makeVoiceSession()
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+
+    await waitFor(() => {
+      expect(session.voice).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
+      expect(screen.getByTestId('voice-reply')).toHaveTextContent(
+        'Start with the first thing on your list.',
+      )
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Speaking')
+    })
+
+    // Must use the local voice (`en-us-x-sfg-local`), never the network voice (`en-us-x-sfg-network`).
+    expect(Speech.speak).toHaveBeenCalledWith(
+      expect.stringContaining('Start with the first thing on your list.'),
+      expect.objectContaining({
+        voice: 'en-us-x-sfg-local',
+        language: 'en-US',
+      }),
+    )
+
+    // Barge-in: tapping the flame while Sakha speaks stops TTS and starts listening immediately.
+    fireEvent.press(screen.getByLabelText('Stop and talk'))
+    await waitFor(() => {
+      expect(Speech.stop).toHaveBeenCalled()
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+  })
+
+  it('lights the chosen card for 800 ms on a spoken choice, 240 ms on a tapped choice, and requires a 600 ms hold for approvals', async () => {
+    jest.useFakeTimers()
+    try {
+      let nextSpoken = 'पहिलो'
+      const session = makeVoiceSession({
+        words: jest.fn(async () => ({ transcript: nextSpoken, language: 'nepali' })),
+      })
+
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Open keyboard and type "Move my meeting" to bring up a QuestionCard.
+      fireEvent.press(screen.getByLabelText('Type instead'))
+      fireEvent.changeText(screen.getByLabelText('Type to Sakha'), 'Move my meeting')
+      fireEvent.press(screen.getByLabelText('Send'))
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Question: Which meeting')).toBeTruthy()
+        expect(screen.getByLabelText('1 The dentist on Tuesday')).toBeTruthy()
+      })
+
+      // Speak "पहिलो" ("the first one"): lights the card for 800 ms before sending.
+      fireEvent.press(screen.getByLabelText('Stop and talk'))
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+      fireEvent.press(screen.getByLabelText('Done speaking'))
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('1 The dentist on Tuesday').props.accessibilityState).toEqual({
+          selected: true,
+        })
+      })
+      // Not sent before 800 ms:
+      expect(session.answer).not.toHaveBeenCalled()
+      await act(async () => {
+        jest.advanceTimersByTime(CHOICE_SHOWN_MS)
+      })
+      await waitFor(() => {
+        expect(session.answer).toHaveBeenCalledWith('q1', ['The dentist on Tuesday'], null, false)
+        expect(screen.getByTestId('voice-reply')).toHaveTextContent('Done: The dentist on Tuesday.')
+      })
+      // With a card open only `words` was called, never `voice`.
+      expect(session.voice).not.toHaveBeenCalled()
+
+      // Bring up the QuestionCard again and tap option 2: sends after 240 ms (`CHOICE_TAPPED_MS`).
+      fireEvent.changeText(screen.getByLabelText('Type to Sakha'), 'Move my meeting')
+      fireEvent.press(screen.getByLabelText('Send'))
+      await waitFor(() => expect(screen.getByLabelText('2 The review with Prakash')).toBeTruthy())
+
+      fireEvent.press(screen.getByLabelText('2 The review with Prakash'))
+      expect(session.answer).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        jest.advanceTimersByTime(CHOICE_TAPPED_MS)
+      })
+      await waitFor(() => {
+        expect(session.answer).toHaveBeenLastCalledWith(
+          'q1',
+          ['The review with Prakash'],
+          null,
+          false,
+        )
+      })
+
+      // Trigger an ApprovalCard ("Forget Asha") and speak "हुन्छ" ("yes").
+      fireEvent.changeText(screen.getByLabelText('Type to Sakha'), 'Forget Asha')
+      fireEvent.press(screen.getByLabelText('Send'))
+
+      await waitFor(() => {
+        expect(screen.getByText('This needs your OK')).toBeTruthy()
+        expect(screen.getByText('Forget fact about Asha')).toBeTruthy()
+      })
+
+      nextSpoken = 'हुन्छ'
+      fireEvent.press(screen.getByLabelText('Stop and talk'))
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+      fireEvent.press(screen.getByLabelText('Done speaking'))
+
+      await waitFor(() => {
+        expect(screen.getByTestId('voice-reply')).toHaveTextContent('Hold the button to approve.')
+      })
+      // Must not have decided the approval by voice!
+      expect(session.decide).not.toHaveBeenCalled()
+
+      // A quick tap (release before HOLD_MS) must not approve!
+      const holdBtn = screen.getByLabelText('Approve (hold)')
+      fireEvent(holdBtn, 'pressIn')
+      await act(async () => {
+        jest.advanceTimersByTime(200)
+      })
+      fireEvent(holdBtn, 'pressOut')
+      await act(async () => {
+        jest.advanceTimersByTime(HOLD_MS)
+      })
+      expect(session.decide).not.toHaveBeenCalled()
+
+      // Holding for HOLD_MS (600 ms) approves the action.
+      fireEvent(holdBtn, 'pressIn')
+      await act(async () => {
+        jest.advanceTimersByTime(HOLD_MS + 20)
+      })
+      await waitFor(() => {
+        expect(session.decide).toHaveBeenCalledWith('ap1', true)
+        expect(screen.getByTestId('voice-reply')).toHaveTextContent('Done.')
+      })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('never sends a clip when no speech was heard before NO_SPEECH_MS, and auto-stops after SILENCE_MS of silence', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-60) // silence
+
+      const session = makeVoiceSession()
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Advance past NO_SPEECH_MS (8000 ms) of silence:
+      await act(async () => {
+        jest.advanceTimersByTime(NO_SPEECH_MS + 200)
+      })
+      await waitFor(() => {
+        expect(screen.getByTestId('voice-state')).toHaveTextContent(
+          'I did not hear anything. Tap to try again.',
+        )
+      })
+      expect(session.voice).not.toHaveBeenCalled()
+
+      // Now tap to try again, speak for 300 ms, then go silent for SILENCE_MS (1200 ms):
+      Ctor.setMockMetering(-10) // loud speech
+      fireEvent.press(screen.getByLabelText('Try again'))
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      await act(async () => {
+        jest.advanceTimersByTime(300)
+      })
+      Ctor.setMockMetering(-60) // silence after speech
+      await act(async () => {
+        jest.advanceTimersByTime(SILENCE_MS + 200)
+      })
+
+      await waitFor(() => {
+        expect(session.voice).toHaveBeenCalledTimes(1)
+        expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
+      })
+      expect(LONGEST_MS).toBe(55_000)
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('filters out network voices in pickDeviceVoice', () => {
+    const voices: Speech.Voice[] = [
+      {
+        identifier: 'en-us-x-sfg-network',
+        name: 'Network Voice',
+        quality: Speech.VoiceQuality.Default,
+        language: 'en-US',
+      },
+      {
+        identifier: 'ne-np-x-nep-network',
+        name: 'Nepali Network',
+        quality: Speech.VoiceQuality.Default,
+        language: 'ne-NP',
+      },
+    ]
+    expect(pickDeviceVoice(voices, 'en-US')).toBeNull()
+    expect(pickDeviceVoice(voices, 'ne-NP')).toBeNull()
+  })
+
+  it('opens the voice home by default, navigates to other screens, and returns listening via the lamp button or assistant intent', async () => {
+    let pendingIncoming: Incoming | null = null
+    let notifyArrival: (() => void) | null = null
+    const inbox: Inbox = {
+      take: () => {
+        const next = pendingIncoming
+        pendingIncoming = null
+        return next
+      },
+      listen: (cb) => {
+        notifyArrival = cb
+        return () => {}
+      },
+    }
+    const voiceSession = makeVoiceSession()
+    const fullSession: SessionLike = {
+      ...voiceSession,
+      restore: async () => ({ signedIn: true, adult: true }),
+      signIn: async () => ({ signedIn: true, adult: true }),
+      confirmAdult: async () => ({ signedIn: true, adult: true }),
+      signOut: async () => ({ signedIn: false, adult: false }),
+      deleteAccount: async () => ({ signedIn: false, adult: false }),
+      onSignedOut: null,
+      interview: async () => ({ done: true, questions: [] }),
+      onboard: async () => ({
+        crisis: false,
+        facts: 0,
+        first_plan: 'r1',
+        message: 'Ready.',
+      }),
+      today: async () => ({ rituals: [], items: [], events: [] }),
+      act: async () => {},
+      accept: async () => {},
+      capture: async () => null,
+      flush: async () => ({ waiting: 0, refused: [] }),
+      settle: async (d) => d,
+      forget: async () => ({ items: 0, facts: 0, facts_kept: 0, people: 0 }),
+      settings: async () => null,
+      pick: async () => null,
+      keep: async () => ({
+        id: 'd1',
+        pages: 1,
+        status: 'extracted',
+        hidden_chars: 0,
+        queued: false,
+        event_id: null,
+      }),
+      keepLink: async () => ({
+        id: 'd2',
+        pages: 1,
+        status: 'extracted',
+        hidden_chars: 0,
+        queued: false,
+        event_id: null,
+      }),
+      documents: async () => [],
+      deleteDocument: async () => {},
+      shareDownload: async () => {},
+      inbox: async () => ({ questions: [], approvals: [], to_confirm: [] }),
+      later: async () => 'evening',
+      conversation: async () => [],
+      reportReply: async () => 'r1',
+      withdrawReplyReport: async () => {},
+      debugSharing: async () => ({
+        sharing_until: null,
+        captures: 0,
+        reads: [],
+        reports: [],
+        report_reads: [],
+      }),
+      knowledge: async () => ({ groups: [], to_confirm: [] }),
+      factsIn: async () => [],
+      episodes: async () => [],
+      correctEpisode: async () => {},
+      deleteEpisode: async () => {},
+      coverage: async () => [],
+      pages: async () => [],
+      audit: async () => [],
+      why: async () => ({
+        fact: {} as Schemas['FactView'],
+        sources: [],
+        history: [],
+      }),
+      correct: async () => {},
+      confirm: async () => {},
+      deleteFact: async () => {},
+      saveSettings: async (s) => s,
+      connectCalendar: async () => {},
+      calendarStatus: async () => null,
+      disconnectCalendar: async () => {},
+      securityLog: async () => ({ rotations: [] }),
+      shareForDebugging: async () => ({
+        sharing_until: null,
+        captures: 0,
+        reads: [],
+        reports: [],
+        report_reads: [],
+      }),
+      stopDebugSharing: async () => ({
+        sharing_until: null,
+        captures: 0,
+        reads: [],
+        reports: [],
+        report_reads: [],
+      }),
+    }
+
+    render(<Home session={fullSession} inbox={inbox} />)
+
+    // App opens directly to VoiceHome, listening!
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+
+    // Navigate to Today from the top bar, then use the lamp button to return to VoiceHome.
+    fireEvent.press(screen.getByRole('tab', { name: 'Today' }))
+    expect(await screen.findByLabelText('Capture')).toBeTruthy()
+    fireEvent.press(screen.getByLabelText('Talk to Sakha'))
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+
+    // Navigate to Memory, then trigger an incoming assistant intent `{ listen: true }`.
+    fireEvent.press(screen.getByRole('tab', { name: 'Memory' }))
+    expect(await screen.findByText('What Sakha knows')).toBeTruthy()
+    act(() => {
+      pendingIncoming = { listen: true }
+      notifyArrival?.()
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+  })
+})

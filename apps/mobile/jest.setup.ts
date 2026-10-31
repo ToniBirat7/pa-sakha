@@ -4,6 +4,7 @@ import { AppState } from 'react-native'
 jest.mocked(AppState.addEventListener).mockImplementation(() => ({ remove: jest.fn() }))
 
 jest.mock('expo-audio', () => {
+  let mockMetering = -10
   class MockAudioRecorder {
     uri = 'file:///cache/voice.m4a'
     isRecording = false
@@ -16,9 +17,12 @@ jest.mock('expo-audio', () => {
     })
     getStatus = jest.fn(() => ({
       isRecording: this.isRecording,
-      metering: -20,
+      metering: mockMetering,
       url: this.uri,
     }))
+    static setMockMetering(db: number) {
+      mockMetering = db
+    }
   }
   return {
     AudioModule: {
@@ -28,14 +32,50 @@ jest.mock('expo-audio', () => {
       HIGH_QUALITY: {},
       LOW_QUALITY: {},
     },
+    getRecordingPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
     requestRecordingPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
     setAudioModeAsync: jest.fn(async () => {}),
   }
 })
 
 jest.mock('expo-speech', () => ({
-  speak: jest.fn((_text: string, options?: { onStart?: () => void; onDone?: () => void }) => {
-    options?.onStart?.()
-  }),
+  VoiceQuality: {
+    Default: 'Default',
+    Enhanced: 'Enhanced',
+  },
+  getAvailableVoicesAsync: jest.fn(async () => [
+    {
+      identifier: 'en-us-x-sfg-network',
+      name: 'English Network',
+      quality: 'Default',
+      language: 'en-US',
+    },
+    {
+      identifier: 'en-us-x-sfg-local',
+      name: 'English Local',
+      quality: 'Default',
+      language: 'en-US',
+    },
+    {
+      identifier: 'ne-np-x-nep-local',
+      name: 'Nepali Local',
+      quality: 'Default',
+      language: 'ne-NP',
+    },
+  ]),
+  speak: jest.fn(
+    (
+      text: string,
+      options?: {
+        onStart?: () => void
+        onBoundary?: (ev: { charIndex: number; charLength: number }) => void
+        onDone?: () => void
+      },
+    ) => {
+      options?.onStart?.()
+      const space = text.indexOf(' ')
+      options?.onBoundary?.({ charIndex: 0, charLength: space > 0 ? space : text.length })
+    },
+  ),
   stop: jest.fn(async () => {}),
 }))

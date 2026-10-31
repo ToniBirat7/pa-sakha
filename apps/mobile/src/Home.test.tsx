@@ -518,8 +518,17 @@ const QUESTIONS: Schemas['QuestionOut'][] = [
   { id: 'style', prompt: 'How should I help?', kind: 'choice', choices: ['brief', 'detailed'] },
 ]
 
+async function openToday(
+  session: ReturnType<typeof fakeSession> = fakeSession(signedIn),
+  props: Omit<Parameters<typeof Home>[0], 'session'> = {},
+) {
+  const rendered = render(<Home session={session} {...props} />)
+  fireEvent.press(await screen.findByRole('tab', { name: 'Today' }))
+  return { session, ...rendered }
+}
+
 describe('Home', () => {
-  it('walks a new person through sign-in and 18+ to Today', async () => {
+  it('walks a new person through sign-in and 18+ to the voice home and Today', async () => {
     const session = fakeSession({ signedIn: false, adult: false })
     render(<Home session={session} />)
     fireEvent.press(await screen.findByRole('button', { name: 'Sign in' }))
@@ -527,12 +536,13 @@ describe('Home', () => {
     expect(next).toBeDisabled()
     fireEvent(screen.getByLabelText('I am 18 or older'), 'valueChange', true)
     fireEvent.press(next)
+    fireEvent.press(await screen.findByRole('tab', { name: 'Today' }))
     expect(await screen.findByLabelText('Capture')).toBeOnTheScreen()
     expect(session.confirmAdult).toHaveBeenCalledTimes(1)
   })
 
   it('signs out back to the sign-in step', async () => {
-    render(<Home session={fakeSession(signedIn)} />)
+    await openToday()
     fireEvent.press(await screen.findByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen())
   })
@@ -540,8 +550,7 @@ describe('Home', () => {
 
 describe('Today', () => {
   it('shows the morning plan and the open items, and accepts the plan', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
     expect(screen.getByText('Task')).toBeOnTheScreen()
     // A note can be done or dropped, not put off.
@@ -553,8 +562,7 @@ describe('Today', () => {
   })
 
   it('sends a capture, waits for it to be sorted and reloads', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     fireEvent.changeText(await screen.findByLabelText('Capture'), '  call Sita about rent ')
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Sorted 1 item.')).toBeOnTheScreen()
@@ -568,7 +576,7 @@ describe('Today', () => {
     jest
       .mocked(session.settle)
       .mockResolvedValueOnce({ id: 'd1', status: 'queued', message: 'Got it.', items: [] })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.changeText(await screen.findByLabelText('Capture'), 'call Sita about rent')
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText(UNSORTED)).toBeOnTheScreen()
@@ -578,8 +586,7 @@ describe('Today', () => {
   })
 
   it('keeps a file someone else wrote without sorting it', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
     expect(await screen.findByText('plan.pdf')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Keep' }))
@@ -592,8 +599,7 @@ describe('Today', () => {
   })
 
   it('keeps a page from a pasted link, never sorted', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     const keep = await screen.findByRole('button', { name: 'Keep the page' })
     expect(keep).toBeDisabled()
     fireEvent.changeText(screen.getByLabelText('A link to keep'), ' https://www.example.com/a ')
@@ -610,7 +616,7 @@ describe('Today', () => {
   it('lists kept files with their metadata and reloads them on refresh', async () => {
     const session = fakeSession(signedIn)
     session.showDocuments([document])
-    render(<Home session={session} />)
+    await openToday(session)
     expect(await screen.findByText('plan.pdf')).toBeOnTheScreen()
     expect(screen.getByText('2 pages, from someone else')).toBeOnTheScreen()
     expect(screen.getByRole('button', { name: 'Delete plan.pdf' })).toBeOnTheScreen()
@@ -622,7 +628,7 @@ describe('Today', () => {
   it('downloads a kept file with its name and content type', async () => {
     const session = fakeSession(signedIn)
     session.showDocuments([document])
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Download plan.pdf' }))
     await waitFor(() =>
       expect(session.shareDownload).toHaveBeenCalledWith(
@@ -637,7 +643,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       documents: jest.fn(() => Promise.reject(new Error('Files could not be loaded.'))),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     expect(await screen.findByText('Pay rent')).toBeOnTheScreen()
     expect(await screen.findByText('Files could not be loaded.')).toBeOnTheScreen()
   })
@@ -645,7 +651,7 @@ describe('Today', () => {
   it('deletes a kept file and says which one left', async () => {
     const session = fakeSession(signedIn)
     session.showDocuments([document])
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Delete plan.pdf' }))
     expect(await screen.findByText('Deleted plan.pdf.')).toBeOnTheScreen()
     expect(session.deleteDocument).toHaveBeenCalledWith('a1')
@@ -656,7 +662,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn)
     session.showDocuments([document])
     session.refuseDocumentDelete()
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Delete plan.pdf' }))
     expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
     expect(screen.getByText('plan.pdf')).toBeOnTheScreen()
@@ -666,7 +672,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       keepLink: jest.fn(() => Promise.reject(new Error('That page could not be reached.'))),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.changeText(await screen.findByLabelText('A link to keep'), 'https://x.test')
     fireEvent.press(screen.getByRole('button', { name: 'Keep the page' }))
     expect(await screen.findByText('That page could not be reached.')).toBeOnTheScreen()
@@ -674,8 +680,7 @@ describe('Today', () => {
   })
 
   it('sorts a file the person wrote like a capture', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
     fireEvent(await screen.findByLabelText('I wrote this'), 'valueChange', true)
     fireEvent.press(screen.getByRole('button', { name: 'Keep' }))
@@ -688,7 +693,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       keep: jest.fn(() => Promise.reject(new Error('Files up to 10 MB for now.'))),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Add a file' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Keep' }))
     expect(await screen.findByText('Files up to 10 MB for now.')).toBeOnTheScreen()
@@ -701,7 +706,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       capture: jest.fn(() => Promise.reject(new Error('Sakha is unreachable. Try again.'))),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.changeText(await screen.findByLabelText('Capture'), 'buy milk')
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Sakha is unreachable. Try again.')).toBeOnTheScreen()
@@ -710,7 +715,7 @@ describe('Today', () => {
 
   it('says a capture is kept on the phone when Sakha cannot be reached', async () => {
     const session = fakeSession(signedIn, { capture: jest.fn(() => Promise.resolve(null)) })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.changeText(await screen.findByLabelText('Capture'), 'buy milk')
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(
@@ -725,7 +730,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       flush: jest.fn(() => Promise.resolve({ waiting: 0, refused: ['too much'] })),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     await waitFor(() => expect(screen.getByLabelText('Capture').props.value).toBe('too much'))
     expect(
       screen.getByText('Sakha could not take something you wrote earlier. It is back in the box.'),
@@ -741,7 +746,7 @@ describe('Today', () => {
         }),
     )
     const session = fakeSession(signedIn, { act: slow })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Done: Pay rent' }))
     // Gone before the API has answered.
     expect(screen.queryByRole('button', { name: 'Done: Pay rent' })).toBeNull()
@@ -753,7 +758,7 @@ describe('Today', () => {
     const session = fakeSession(signedIn, {
       act: jest.fn(() => Promise.reject(new Error('Sakha refused that (404).'))),
     })
-    render(<Home session={session} />)
+    await openToday(session)
     fireEvent.press(await screen.findByRole('button', { name: 'Drop: Pay rent' }))
     expect(await screen.findByText('Sakha refused that (404).')).toBeOnTheScreen()
     const rows = screen.getAllByRole('button', { name: /^Done: / })
@@ -766,8 +771,7 @@ describe('Today', () => {
 
 describe('the last capture and the calendar', () => {
   it('shows what a capture became, and deletes it with what came from it', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     fireEvent.changeText(await screen.findByLabelText('Capture'), 'call Sita about rent')
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Last capture')).toBeOnTheScreen()
@@ -783,7 +787,7 @@ describe('the last capture and the calendar', () => {
 
   it('shows the calendar only when the day has events', async () => {
     const empty = fakeSession(signedIn)
-    const { unmount } = render(<Home session={empty} />)
+    const { unmount } = await openToday(empty)
     await screen.findByText('Morning plan')
     expect(screen.queryByText('Calendar')).toBeNull()
     unmount()
@@ -798,7 +802,7 @@ describe('the last capture and the calendar', () => {
       },
       { title: 'Dashain', location: '', start: '', end: '', all_day: true },
     ])
-    render(<Home session={busy} />)
+    await openToday(busy)
     expect(await screen.findByText('Calendar')).toBeOnTheScreen()
     expect(screen.getByText(/Supervisor meeting/)).toBeOnTheScreen()
     expect(screen.getByText(/\(Room 4\)/)).toBeOnTheScreen()
@@ -1070,7 +1074,7 @@ describe('Questions', () => {
   it('points from Today to what waits, and stops once it is answered', async () => {
     const session = fakeSession(signedIn)
     session.ask()
-    render(<Home session={session} />)
+    await openToday(session)
     expect(await screen.findByText('1 question.')).toBeOnTheScreen()
     expect(
       screen.getByText('1 thing Sakha read from what you said and is not sure of.'),
@@ -1088,8 +1092,7 @@ describe('Questions', () => {
   })
 
   it('puts a card off with Not now, until it comes back', async () => {
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     const notNow = await screen.findByRole('button', { name: 'Not now: you, runs on: Saturdays' })
     expect(screen.getByText(/^Confirmed, Sakha holds it as true\./)).toBeOnTheScreen()
     fireEvent.press(notNow)
@@ -1697,7 +1700,7 @@ describe('Settings', () => {
       clear: jest.fn(() => Promise.resolve()),
     }
     const session = fakeSession(signedIn)
-    render(<Home session={session} notifier={notifier} />)
+    await openToday(session, { notifier })
     await waitFor(() => expect(notifier.sync).toHaveBeenCalledTimes(1))
     fireEvent.press(screen.getByRole('tab', { name: 'Settings' }))
     await screen.findByRole('button', { name: 'Morning plan 06:30' })
@@ -1770,7 +1773,7 @@ describe('notifications', () => {
       clear: jest.fn(() => Promise.resolve()),
     }
     const session = fakeSession(signedIn)
-    render(<Home session={session} notifier={notifier} />)
+    await openToday(session, { notifier })
     await waitFor(() => expect(notifier.sync).toHaveBeenCalled())
     const [settings, items] = notifier.sync.mock.calls[0] as unknown as [
       { rituals_on: boolean },
@@ -1788,7 +1791,7 @@ describe('notifications', () => {
       sync: jest.fn(() => Promise.reject(new Error('permission refused'))),
       clear: jest.fn(() => Promise.resolve()),
     }
-    render(<Home session={fakeSession(signedIn)} notifier={notifier} />)
+    await openToday(fakeSession(signedIn), { notifier })
     expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
     await waitFor(() => expect(notifier.sync).toHaveBeenCalled())
     expect(screen.queryByText('permission refused')).toBeNull()
@@ -1802,8 +1805,7 @@ describe('coming back to the app', () => {
       listeners.push(listener as (state: AppStateStatus) => void)
       return { remove: jest.fn() }
     })
-    const session = fakeSession(signedIn)
-    render(<Home session={session} />)
+    const { session } = await openToday()
     expect(await screen.findByRole('button', { name: 'Done: Pay rent' })).toBeOnTheScreen()
     await session.act('i1', 'done') // what the notification's Done button does
     await act(async () => {
@@ -1839,8 +1841,7 @@ function fakeInbox() {
 describe('quick capture from outside the app', () => {
   it('puts shared text in the box for the person to check, and sends nothing', async () => {
     const { inbox, arrive } = fakeInbox()
-    const session = fakeSession(signedIn)
-    render(<Home session={session} inbox={inbox} />)
+    const { session } = await openToday(fakeSession(signedIn), { inbox })
     const box = await screen.findByLabelText('Capture')
     fireEvent.changeText(box, 'buy milk')
     await arrive({ text: 'Dentist on Friday at 10' })
@@ -1856,7 +1857,7 @@ describe('quick capture from outside the app', () => {
 
   it('goes back to Today when a share arrives on the Memory tab', async () => {
     const { inbox, arrive } = fakeInbox()
-    render(<Home session={fakeSession(signedIn)} inbox={inbox} />)
+    await openToday(fakeSession(signedIn), { inbox })
     await screen.findByText('Morning plan')
     fireEvent.press(screen.getByRole('tab', { name: 'Memory' }))
     await screen.findByText('calendar for')
@@ -1882,7 +1883,7 @@ describe('quick capture from outside the app', () => {
 
   it('opens Today from the quick settings tile with the box empty', async () => {
     const { inbox, arrive } = fakeInbox()
-    render(<Home session={fakeSession(signedIn)} inbox={inbox} />)
+    await openToday(fakeSession(signedIn), { inbox })
     await screen.findByLabelText('Capture')
     await arrive({ capture: true })
     expect(screen.getByLabelText('Capture').props.value).toBe('')
