@@ -2,7 +2,14 @@
 
 import pytest
 
-from pa_sakha_core.memory.text import fold, tokens, unjoined, with_relations
+from pa_sakha_core.memory.text import (
+    fold,
+    indexed_tokens,
+    phonetic_key,
+    tokens,
+    unjoined,
+    with_relations,
+)
 
 WORDS = (
     "सीता",
@@ -82,3 +89,36 @@ def test_elder_and_younger_terms_stay_apart(elder: str, younger: str) -> None:
     assert younger_words.isdisjoint(set(tokens(elder)))
     assert (elder_words & younger_words) in ({"brother"}, {"sister"})
     assert (elder_words | younger_words) - {"chhota"} <= with_relations(elder_words & younger_words)
+
+
+def test_phonetic_key_cross_script() -> None:
+    # Aspiration, vowel length and script fold to one canonical key.
+    assert phonetic_key("माया") == phonetic_key("maya") == phonetic_key("maayaa") == "my"
+    assert phonetic_key("मिटिङ") == phonetic_key("meeting") == "miting"
+    assert phonetic_key("पोखरा") == phonetic_key("Pokhara") == "pokr"
+
+
+def test_compound_case_markers_and_stemming() -> None:
+    # Compound postpositions unjoin to a marker that is dropped through stopwords.
+    assert tokens("सँगको") == []
+    assert tokens("हरूमा") == []
+    assert tokens("बाटको") == []
+    assert tokens("पोखराबाटको") == ["पोखरा"]
+
+    # Romanised Nepali words with pronounced -e are not stripped by English stemmer.
+    assert tokens("baje") == ["baje"]
+    assert tokens("gate") == ["gate"]
+    assert tokens("bhare") == ["bhare"]
+    assert tokens("garne") == ["garne"]
+
+
+def test_indexed_tokens_contains_surface_and_phonetic_keys() -> None:
+    maya_latin = indexed_tokens("Maya")
+    maya_deva = indexed_tokens("माया")
+    assert "maya" in maya_latin and "~my" in maya_latin
+    assert "माया" in maya_deva and "~my" in maya_deva
+    assert maya_latin & maya_deva == {"~my"}
+
+    meet_latin = indexed_tokens("meeting")
+    meet_deva = indexed_tokens("मिटिङ")
+    assert meet_latin & meet_deva == {"~miting"}
