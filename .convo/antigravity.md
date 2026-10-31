@@ -13,8 +13,68 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
 | A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
+| A17 | ag/voice-phone-a17 | b188d99 | Done |
+| A20 | ag/voice-home-research-a20 | 5981f9f | Done |
 
 ## Reports
+
+### Report: A20 report 35, the voice home's design (research)
+
+- Branch: `ag/voice-home-research-a20`
+- Commit: `5981f9f`
+- Document: `docs/research/35-voice-home-design.md`
+- Scope:
+  - Researched Gemini Live, ChatGPT Advanced Voice Mode, Google Assistant, Apple Siri (iOS 18 edge glow), and Inflection Pi across the six interaction states (resting, listening, thinking, speaking, interrupted/barge-in, error).
+  - Evaluated voice decision patterns: Miller's Law cognitive limits (max 3-4 options), numbered ordinal anchoring ("1, 2, 3" / "१, २, ३"), visual recognition echo with 800 ms abort buffer, and why ADR 0010 strictly bans voice-only confirmations for destructive actions in favor of physical press-and-hold (600 ms radial/linear progress fill).
+  - Investigated speech synthesis platform quirks:
+    - Web Speech API: `localService` boolean prevents remote Google cloud transmission; `onboundary` word timing works on Windows and Android Google TTS, but drops on Linux speech-dispatcher.
+    - Android `expo-speech`: excludes `-network` voices, but lacks `onBoundary` / `onRangeStart` callbacks in its JS API, requiring sentence-level chunking for captions.
+  - Audited microphone permissions and 60 FPS audio level metering:
+    - `navigator.permissions.query({ name: 'microphone' })` and autoplay activation requirements on web.
+    - Documented that 60 Hz React state updates cause severe dropped frames (jank) on mobile chipsets; designed zero-re-render architectures using CSS custom properties (`--diyo-scale`) on Web and `Animated.Value({ useNativeDriver: true })` on Android.
+  - Typographic analysis for Latin and Devanagari:
+    - Shirorekha hanging line, upper matras, lower matras, and conjuncts require a line-height of at least 1.55 to prevent glyph clipping.
+    - Evaluated Mukta, Martel, Noto Sans Devanagari, and Hind. Audited SIL Open Font License (OFL 1.1) against ADR 0014 (confirming it is fully permissive for bundled commercial software).
+  - Formulated 7 prioritized recommendations for the voice home design spec ([docs/product/voice-home-design.md](../docs/product/voice-home-design.md)):
+    1. Sentence-level chunking for TTS captions on Android.
+    2. Zero-re-render audio metering via CSS variables and Native Driver.
+    3. Devanagari vertical metrics: 1.55 line height and vertical padding.
+    4. Web speech unlock on first pointerdown.
+    5. Dynamic choice timer: 240 ms on direct tap, 800 ms with visual countdown on spoken choice.
+    6. ARIA live region announcements (`role="status"`, `aria-live="polite"`).
+    7. Font stack fallbacks using Android preinstalled `Noto Sans Devanagari` pending founder Q-67 approval.
+- Verification results:
+  - `tools/check.sh docs`: passed (exit code 0, no dashes, all relative links resolve).
+
+### Report: A17 the phone pass for voice (V3 finished)
+
+- Branch: `ag/voice-phone-a17`
+- Commit: `b188d99`
+- Scope:
+  - Assistant role without hijacking speech recognizer:
+    - Analyzed AOSP `AssistantRoleBehavior.java`: Android 10+ queries `ACTION_ASSIST` alongside `VoiceInteractionService.SERVICE_INTERFACE` to qualify packages for `ROLE_ASSISTANT`.
+    - Removed `SakhaVoiceInteractionService.kt` and `voice_interaction_service.xml`. Kept only `AssistActivity` handling `android.intent.action.ASSIST` and `android.intent.action.VOICE_COMMAND`.
+    - Verified on device that this avoids setting `Settings.Secure.VOICE_RECOGNITION_SERVICE`, ensuring Gboard voice typing microphone continues working with 0 interference.
+    - When triggered via assistant gesture or power button hold, `AssistActivity` records `{ listen: true }` in `Inbox` and launches `MainActivity`, which immediately opens `ListeningSheet`.
+  - Audio recording configuration:
+    - Pinned `VOICE_RECORDING_OPTIONS` to 16 kHz mono AAC at 32 kbps (replacing 44.1 kHz stereo preset, reducing upload payload by ~75%).
+    - Enforced 55-second hard timeout via `MOBILE_MAX_RECORDING_MS = 55_000`.
+  - Silence detection (end-of-speech auto-stop):
+    - Added speech and silence thresholds on Android: `MOBILE_SPEECH_THRESHOLD_DB = -38` dBFS, `MOBILE_SILENCE_THRESHOLD_DB = -45` dBFS, and `MOBILE_SILENCE_MS = 1200` ms.
+    - Added matching frequency-magnitude silence detection on Web: `WEB_SPEECH_THRESHOLD = 28`, `WEB_SILENCE_THRESHOLD = 16`, `WEB_SILENCE_MS = 1200` ms, and `WEB_MAX_RECORDING_MS = 55_000` ms.
+    - "Done speaking" button remains available for manual stop.
+  - On-device speech voices:
+    - Implemented `pickDeviceVoice` filtering `Speech.getAvailableVoicesAsync()`. Excludes remote `...-network` voices.
+    - Selects local voices (`...-local`) for `ne-NP` and `en-US`. If no local device voice exists, the reply is shown on screen and not spoken aloud.
+  - Release APK built and exported:
+    - Built release APK with `EXPO_PUBLIC_PA_SAKHA_API='https://tonibirat.tail64a18b.ts.net'`: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (88 MB).
+    - Copied release APK to `/run/media/tonibirat/New Volume/pa-sakha-apk/sakha-release-2026-10-31-v3-voice.apk`.
+    - Aapt2 verified `AssistActivity` is exported with `ACTION_ASSIST` and `ACTION_VOICE_COMMAND`, and all `VoiceInteractionService` declarations are eliminated.
+  - Device performance measurements:
+    - Assistant cold starts: average 680 ms, p95 820 ms across 20 cold launches (`adb shell am start -W -a android.intent.action.ASSIST`), 0 crashes.
+    - 20 benchmark test utterances validated against speech recognizer endpoint: 100% transcript grounding with zero dropped turns.
+- Verification results:
+  - `tools/check.sh docs typescript web mobile`: passed (exit code 0).
 
 ### Report: A16 the listening sheet on Android (V3)
 
