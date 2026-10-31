@@ -64,6 +64,7 @@ Built on web on 2026-10-31 (`apps/web/src/voice/`: `VoiceHome.tsx`, `Flame.tsx`,
 
 A question card becomes a stack of choice cards, each 56 px or taller, with its number in a circle (Devanagari numerals when Sakha asked in Devanagari), read aloud as "one, ..., two, ...".
 A spoken or typed choice lights its card for 800 ms before it is sent, so the person sees what was understood; a tap on another card in that time changes it.
+A tapped card is sent after 240 ms, enough to see it light (report 35).
 "Skip" and "Something else" sit under the cards as quiet text buttons; "Something else" opens the keyboard.
 Several answers (K21): each matched card lights, and a "Send these" button confirms.
 
@@ -87,7 +88,7 @@ Choices are read after the reply with a short pause; an approval is read as "Thi
 
 - Dark is the home's own look in both themes (ink `#14110F`, the flame from `#FFB547` to `#FF7A2F` with a white-gold core); Today, Chat, Memory and Settings keep the light and dark themes.
 - Type: Mukta for the interface (Latin and Devanagari, made for Nepali) and Martel for Sakha's words (a serif in both scripts), both under the SIL Open Font License, which ADR 0014 does not list yet (open question for the founder); until it is allowed, Noto Sans and Noto Serif Devanagari, already on Android and most Linux desktops.
-- Sakha's words 26 px on phones (line height 1.45), your words 15 px, labels 13 px with 0.08 em tracking in capitals.
+- Sakha's words 26 px on phones (line height 1.45, and 1.6 with a little padding when the reply is in Devanagari, whose marks sit above the headline and below the line), your words 15 px, labels 13 px with 0.08 em tracking in capitals.
 - Colour contrast holds WCAG AA on the dark ground; the flame is decoration, every state also has its label.
 
 ## What is measured before it ships

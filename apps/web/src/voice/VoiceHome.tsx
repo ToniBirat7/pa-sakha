@@ -24,6 +24,8 @@ export const VOICE_UPDATED = 'pa-sakha:voice-updated'
 
 /** A spoken or typed choice shows on its card this long before it is sent (the spec). */
 export const CHOICE_SHOWN_MS = 800
+/** A tapped card needs less: the finger already said which (report 35). */
+export const CHOICE_TAPPED_MS = 240
 
 const NAV = [
   { to: '/today', label: 'Today' },
@@ -182,7 +184,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
 
   /** Lights the chosen card, then sends it; a tap on another card in that time changes it. */
   const choose = useCallback(
-    (card: Asked, option: string) => {
+    (card: Asked, option: string, shownMs = CHOICE_SHOWN_MS) => {
       if (card.multi) {
         setPicked((now) =>
           now.includes(option) ? now.filter((o) => o !== option) : [...now, option],
@@ -191,10 +193,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       }
       window.clearTimeout(choiceTimer.current)
       setPicked([option])
-      choiceTimer.current = window.setTimeout(
-        () => void answer(card, [option], null),
-        CHOICE_SHOWN_MS,
-      )
+      choiceTimer.current = window.setTimeout(() => void answer(card, [option], null), shownMs)
     },
     [answer],
   )
@@ -428,7 +427,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
                     type="button"
                     className={`vh-option${picked.includes(option) ? ' vh-picked' : ''}`}
                     aria-pressed={picked.includes(option)}
-                    onClick={() => choose(question, option)}
+                    onClick={() => choose(question, option, CHOICE_TAPPED_MS)}
                   >
                     <span className="vh-num" aria-hidden="true">
                       {deva ? NUMERALS[i] : i + 1}

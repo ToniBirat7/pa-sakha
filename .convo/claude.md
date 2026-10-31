@@ -16,6 +16,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   A17 to A19 below come before every other task; Codex has K21 and K22 in `packages/ts-core/src/voice.ts`, so leave that file's parser and readout to it.
 - 2026-10-31, night: the founder found the voice sheet failing on the phone ("Unsupported FormDataPart implementation", reproduced and fixed in fd7900c) and the design poor.
   New order: A20 (research for the voice home), A21 (the voice home on Android, which takes in A17), then A18 and A19; the writer builds the web voice home from [the spec](../docs/product/voice-home-design.md) meanwhile.
+- 2026-10-31, late: the web voice home is on `main` (82c1f26); the APK with the upload fix is on the founder's phone.
+  A20 is returned for its sources (verdict below); A21 goes ahead now with the corrections in its section, and takes the Android half of A17.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -55,6 +57,12 @@ After A20, on `ag/voice-home-mobile-a21` from current `main`, in `apps/mobile` o
 3. The phone pass that was A17: the assistant role without taking over the phone's speech recogniser (try the `ACTION_ASSIST` activity alone; check Settings, the power-button gesture and Gboard's microphone in another app; cite the AOSP source); 16 kHz mono AAC at about 32 kbps, stopped at 55 seconds; end of speech 1.2 s after speech by level; device voices only (`-local`), speaking sentence by sentence with the caption following.
 4. The recording upload goes through `Session.sendable` (fixed by the writer in fd7900c: Expo 57's fetch refused a part with only a `uri`, "Unsupported FormDataPart implementation"); keep it.
 5. Build the release APK, install it, and measure on the founder's phone: 20 cold starts to "Listening", 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice), frames per second while listening; screenshots of every state in light and dark in your report, not in the repository.
+Corrections from the review of A20 and A17, which bind over report 35:
+- `expo-speech` 57.0.3 does report word timing on Android: `SpeechModule.kt` implements `onRangeStart` and sends it as `onBoundary` (`build/Speech.types.d.ts` line 64).
+  Speak sentence by sentence as the web does, and light the word from `onBoundary` where the voice sends it, the whole sentence where it does not.
+- Take A17's Android work into this branch (the `ACTION_ASSIST` activity alone, the recording options, the level thresholds, the 55 s stop), not its web part: `apps/web/src/ListeningSheet.tsx` is gone, so `ag/voice-phone-a17` is not merged on its own.
+  Before you remove the `VoiceInteractionService`, show in your report, with the AOSP file and line, that a package with only an `ACTION_ASSIST` activity still qualifies for the assistant role on Android 14 and later, and that the power-button hold opens Sakha on the founder's phone with Gboard's microphone still working.
+- A tapped choice is sent after 240 ms (`CHOICE_TAPPED_MS`), a spoken or typed one after 800 ms; a reply in Devanagari gets line height 1.6 with a little padding (the web home does both now).
 Do not touch `services/`, `packages/core-py`, `packages/ui` or `apps/web`.
 The web home is built (see the spec's last paragraph): match its look and behaviour, including its constants (`SILENCE_MS` 1200, `NO_SPEECH_MS` 8000, `LONGEST_MS` 55,000, `CHOICE_SHOWN_MS` 800, `HOLD_MS` 600), its palette and the diyo; a clip with no speech is never sent.
 Done when `tools/check.sh docs typescript mobile` exits 0 and the numbers are in your report.
@@ -129,6 +137,16 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Verdicts
 
+- A20 (`ag/voice-home-research-a20`, 4694f5d): returned, not merged.
+  The recommendations are sensible and the web home takes two of them (240 ms for a tapped choice, more line height for Devanagari), but the report fails the rule that every external fact has a source that says it:
+  1. Of the seven sources I opened, five do not exist (404): interfacelineage.com, the Nielsen Norman Group article, the Android Authority article, design.google's "expressive-design" and the voicebot.ai article; openai.com refused my fetch (403), so check it in a browser.
+  2. The W3C Devanagari layout requirements make no line height recommendation; section 8.4 only asks the question.
+  3. "Critical finding": `expo-speech` 57.0.3 does expose word timing (`onRangeStart` in `SpeechModule.kt`, `onBoundary` in its types); the report says it does not.
+  4. Miller's law is about seven items, not three or four (that is Cowan, 2001).
+  5. Section 1's descriptions of each assistant (hex colours, "within 40 ms", "1.3x its resting size", Gemini Live not showing words) have no source that says them.
+  To fix, on the same branch: open every URL and keep only those that load and say the claim; where none does, cut the claim or mark it "observed by Antigravity on <device>, <date>"; correct 3 and 4 in place.
+  This one comes after A21; A21 does not wait for it.
+- A17 (`ag/voice-phone-a17`, 277ec3a): not merged on its own; its Android work goes into A21 (see A21's corrections), its web part is superseded by the web voice home.
 - A14 (`ag/voice-research-a14`, 73d0641): merged 2026-10-31.
   Sourced and dated, one recommendation per question, as asked.
   Its false-accept rates, CPU figures and Groq's "ZDR self-serve" claim are the vendors' words: A19 measures the first two, and the Groq setting is the founder's to confirm in the console.

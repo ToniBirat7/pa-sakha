@@ -154,6 +154,12 @@
   color: var(--vh-ahead);
 }
 
+/* Devanagari's marks above the headline and below the line need more room between lines. */
+.vh-reply:lang(ne) {
+  line-height: 1.6;
+  padding-block: 4px;
+}
+
 /* Nothing said yet: the greeting stands centred over the lamp. */
 .vh-stage:has(.vh-hello) {
   justify-content: center;
