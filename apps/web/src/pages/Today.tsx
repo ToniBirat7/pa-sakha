@@ -20,6 +20,7 @@ import {
 import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { VOICE_UPDATED } from '../ListeningSheet'
 import { Link } from '../router'
 
 type Item = Schemas['ItemOut']
@@ -77,6 +78,9 @@ export function Today() {
 
   useEffect(() => {
     void load()
+    const refreshFromVoice = () => void load()
+    window.addEventListener(VOICE_UPDATED, refreshFromVoice)
+    return () => window.removeEventListener(VOICE_UPDATED, refreshFromVoice)
   }, [load])
 
   /** Shows a capture and waits while it is sorted, up to a minute. However the watch ends,

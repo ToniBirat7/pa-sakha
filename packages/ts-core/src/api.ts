@@ -19,7 +19,14 @@ export type ApiOptions = {
 export const ANSWER_WITHIN_MS = 30_000
 // A turn has three minutes on the server, and a file or a link is read before the answer.
 export const SLOW_ANSWER_WITHIN_MS = 200_000
-const SLOW = ['/v1/chat', '/v1/questions/answers', '/v1/documents', '/v1/links', '/v1/onboarding']
+const SLOW = [
+  '/v1/chat',
+  '/v1/voice',
+  '/v1/questions/answers',
+  '/v1/documents',
+  '/v1/links',
+  '/v1/onboarding',
+]
 // A streamed turn sends a line every 15 seconds: `watchTurn` holds it to that instead.
 const STREAMED = '/v1/chat/stream'
 

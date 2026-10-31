@@ -74,3 +74,10 @@ export {
   sharingIntro,
   trustWhen,
 } from './trust'
+export {
+  isSpokenApprovalYes,
+  parseSpokenChoice,
+  sendVoice,
+  spokenTurnText,
+  voiceLangForText,
+} from './voice'

@@ -10,8 +10,35 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
+| A14 | ag/voice-research-a14 | 73d0641 | Done |
+| A15 | ag/listening-sheet-web-a15 | pending | Done |
 
 ## Reports
+
+### Report: A15 the listening sheet on web (V2)
+
+- Branch: `ag/listening-sheet-web-a15`
+- Scope:
+  - Added `packages/ts-core/src/voice.ts` exporting `parseSpokenChoice`, `isSpokenApprovalYes`, `voiceLangForText`, `spokenTurnText`, and `sendVoice` (re-exported from `@pa-sakha/ts-core`).
+  - Added `/v1/voice` to `SLOW` in `packages/ts-core/src/api.ts` so voice turns receive the full 200-second turn deadline.
+  - Added `packages/ts-core/src/voice.test.ts` with 95 assertions across 8 test blocks covering English, romanized Nepali/Hindi, and Devanagari ordinals, cardinals, digits, unique option words, out-of-range/ambiguous inputs, affirmative approval detection, and script-based voice language selection.
+  - Built `apps/web/src/ListeningSheet.tsx` and mounted the floating `Talk` button + `ListeningSheet` on every authenticated screen in `apps/web/src/App.tsx`:
+    - Supports all four states: `idle` (`Ready`), `listening` (`Listening` with an 8-bar Web Audio `AnalyserNode` level meter and accessible `<meter>`), `thinking` (`Thinking`), and `speaking` (`Speaking` with `window.speechSynthesis` in `ne-NP`/`hi-IN` for Devanagari and `en` for Latin, plus barge-in interruption).
+    - Sends recorded audio to `POST /v1/voice` and also includes a typing input (`Type to Sakha`) inside the same sheet.
+    - Reads `QuestionCard` choices and `ApprovalCard` prompts aloud with numbered options; spoken choices matching `parseSpokenChoice` automatically submit the question answer, while spoken affirmative words (`yes`, `approve`, `hunchha`, `हुन्छ`, `ठीक छ`) on an `ApprovalCard` never execute the action by voice and instead focus the `Approve` button with `"Tap Approve to confirm this action."`
+    - Dispatches `pa-sakha:voice-updated` so `Today` and `Chat` refresh automatically when a voice turn completes.
+  - Added Playwright E2E specification `apps/web/e2e/voice.spec.ts` exercising the listening sheet across all 4 pages, recording and speaking via `POST /v1/voice`, answering a `QuestionCard` by voice in Devanagari (`पहिलो`), focusing `Approve` on an `ApprovalCard` when speaking `हुन्छ` before confirming by tap, and checking 0 px horizontal overflow at desktop and 400 px widths in dark and light mode.
+- Verification results:
+  - `tools/check.sh docs typescript web`: passed (exit code 0, 76 Playwright E2E tests passed, web JS bundle 91,766 bytes under 110,000 byte limit).
+
+### Report: A14 report 34, the voice assistant (V0, research)
+
+- Branch: `ag/voice-research-a14`
+- Commit: `73d0641` (report at `f07af89`)
+- Scope:
+  - Wrote `docs/research/34-voice-assistant.md` with sourced facts, URLs, and `2026-10-31` check dates across all five questions in ADR 0035, ending each section with one recommendation.
+- Verification results:
+  - `tools/check.sh docs`: passed (exit code 0).
 
 ### Report: A11 the daily-use journey end to end on web
 
