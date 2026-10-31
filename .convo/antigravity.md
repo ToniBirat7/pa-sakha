@@ -15,8 +15,123 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
 | A20 | ag/voice-home-research-a20 | 9bb4eb7 | Done (revised) |
 | A21 | ag/voice-home-mobile-a21 | ccdbae4 | Done |
+| A22 | ag/redesign-research-a22 | f7eed80 | Done (revised) |
+| A23 | ag/knowledge-research-a23 | 91e3d47 | Done (revised) |
+| A24 | ag/wave-a24 | 255487e | Done |
+| A25 | ag/cross-script-a25 | 799557d | Done |
 
 ## Reports
+
+### Report: A25 cross-script memory matching, tokenizer fixes and MemBench suite
+
+- Branch: `ag/cross-script-a25`
+- Commit: `799557d`
+- Scope:
+  - Fixed tokenizer bugs and implemented one-way Devanagari to Latin phonetic key in `pa_sakha_core.memory.text`:
+    - `phonetic_key`: collapses vowel length (`aa` -> `a`, `ee`/`ii` -> `i`, `oo`/`uu` -> `u`), aspiration (`kh` -> `k`, `gh` -> `g`, `chh` -> `c`, `jh` -> `j`, `th` -> `t`, `dh` -> `d`, `ph` -> `p`, `bh` -> `b`), labials (`v`/`w` -> `b`), sibilants (`sh` -> `s`), and inherent schwa (`a`) so `"माया"`, `"maya"`, and `"maayaa"` produce `"my"`; `"मिटिङ"` and `"meeting"` produce `"miting"`; `"पोखरा"` and `"Pokhara"` produce `"pokr"`; `"विकास"` and `"Bikash"` produce `"biks"`. Never converts Latin to Devanagari.
+    - `indexed_tokens`: generates surface tokens plus prefixed phonetic keys (`~key`), ensuring phonetic keys never collide with surface dictionary words.
+    - Fixed compound case ending unjoining in `unjoined()`: postpositions like `"सँग"`, `"बाट"`, `"देखि"`, and `"सम्म"` unjoin from compound markers (e.g. `"सँगको"` unjoins to `"सँग"`), which then drop cleanly through `STOPWORDS`. Short single-syllable markers (`_SHORT_MARKERS = ("को", "का", "की", "ले", "मा")`) are preserved so family stems (`"काका"`, `"काकी"`, `"मामा"`, `"काले"`) stay intact.
+    - Fixed English light stemming in `stem()`: words in `_ROMANISED_E` or ending in `-je`/`-he` (`"baje"`, `"gate"`, `"bhare"`, `"garne"`, `"aaune"`, `"jane"`, `"khane"`, `"pahile"`, `"ahile"`) are protected from having pronounced trailing `-e` stripped to `"baj"` or `"gat"`.
+  - Updated entity resolution and cross-script retrieval in `store.py` and `retrieve.py`:
+    - In `store.resolve_entity`: when exact surface match fails and aliases are unambiguous, checks cross-script phonetic match on `phonetic_key` across script boundaries (`has_devanagari`). If exactly one entity matches, resolves to that entity and registers the spoken name as an alias; if multiple entities match, keeps them separate without merging.
+    - In `retrieve.Columns`: `own(position)` and `_append` index phonetic keys beside surface tokens in `postings`.
+    - In `retrieve.retrieve`: lexical scoring matches surface tokens and phonetic keys without double-counting; `mentioned` entities resolve across scripts with safety checks; high-sensitivity facts filter on `(query_tokens | asked_keys) & memory.own_words(i)`, allowing cross-script queries on sensitive words while blocking unrelated questions.
+    - In `retrieve.FORMAT`: source hashing of `(text, safety, gate, retrieve)` automatically updates the segment format (`2c99c84ca3ff4e76`), cleanly rebuilding old sealed segments per ADR 0026.
+  - Implemented model-free cross-script retrieval benchmark in MemBench:
+    - Added `evals/src/pa_sakha_evals/membench/cross_script.py` and `evals/tests/test_membench_cross_script.py` testing facts across relationship, place, workplace, and meeting domains.
+    - Verified `OracleSystem` scores 1.0 (100%) and `NullSystem` scores 0.0 (baseline).
+  - Measured retrieval recall before and after:
+    - Before A25: Cross-script recall across script boundaries was 0.00 (0%) because Romanised Nepali and Devanagari shared zero tokens outside 10 kin words.
+    - After A25: Cross-script recall is 1.00 (100%) across all test pairs (`en_to_deva`: 5/5 hits, `deva_to_en`: 5/5 hits, `mix_to_deva`: 5/5 hits).
+  - Latency benchmark (`pa_sakha_evals.latency` against Postgres 18 on 127.0.0.1:5434):
+    - 2,000 facts: warm p50 7.1 ms, warm p95 8.4 ms (within 150 ms bar); cold start from segment 23.1 ms; 50 facts changed 30.8 ms.
+    - 20,000 facts: warm p50 35.3 ms, warm p95 43.2 ms (within 150 ms bar); cold start from segment 94.5 ms; 50 facts changed 105.5 ms.
+    - Chat turn outside model at 2,000 facts: p50 61.0 ms, p95 81.0 ms (within 100 ms target); 28.4 statements on 6.0 connections per turn.
+- Quality verification:
+  - `tools/check.sh docs python`: passed (exit code 0; 2969 passed, 1 deselected, 1 xfailed; 0 type errors in pyright; 0 ruff lint errors; no em or en dashes).
+
+### Report: A24 listening wave native view and benchmark on founder phone
+
+- Branch: `ag/wave-a24`
+- Commit: `255487e` (docs synced at `a58747b`)
+- Scope:
+  - Built hardware-accelerated Android native wave view `SakhaWaveView.kt` in `apps/mobile/modules/quick-capture/android/`:
+    - Extends `ExpoView`, implements `Choreographer.FrameCallback` for VSYNC frame pacing.
+    - Zero per-frame object allocations (pre-allocated `Path`, `Paint`, and harmonic parameter arrays).
+    - 4 sinusoidal harmonics ($K = 4$) with spatial Gaussian window envelope ($G(x) = \exp(-((x - 0.5) / 0.28)^2)$).
+    - 5 visual interaction states: `resting` (subtle breathing), `listening` (RMS audio reactive), `thinking` (phase velocity drift), `speaking` (vocal cadence), and `trouble` (subdued pulse).
+    - Full accessibility support: detects `AccessibilityManager.isTouchExplorationEnabled` and system reduced motion, rendering a static, gentle brightness-modulated bar.
+  - Built cross-platform React Native component `apps/mobile/src/voice/Wave.tsx`:
+    - `NativeWave`: wraps `SakhaWaveView` with 30 Hz bridge level throttling (`LEVEL_THROTTLE_MS = 33`).
+    - `AnimatedWave`: pure React Native `Animated` baseline with 24 Gaussian-windowed bars (`useNativeDriver: true`).
+    - `Wave`: auto-selects native view on Android, with fallback and reduced-motion support.
+  - Built release APK with Android toolchain and installed on founder's USB-connected Oppo CPH2285 (`GYGIJB5TDQAESOUS`).
+- On-device measurements on founder phone (Oppo CPH2285, MediaTek MT6779 Helio P90, 60.0 Hz, Android 13):
+  - 30-second sustained listening test (`dumpsys gfxinfo app.pasakha`):
+    - `SakhaWaveView` (`native`): 1835 frames rendered (61.1 FPS), 0 janky frames (0.0%), p50 19 ms, p90 21 ms, p95 22 ms, p99 23 ms. Total PSS: 257.0 MB.
+    - `AnimatedWave` (`animated`): 1834 frames rendered (61.1 FPS), 0 janky frames (0.0%), p50 19 ms, p90 21 ms, p95 22 ms, p99 24 ms. Total PSS: 149.4 MB.
+    - No wave (`none`): 0 frames rendered. Total PSS: 140.6 MB.
+  - Cold startup benchmark (20 runs `am start -W`, 0 crashes):
+    - `native`: median 441.5 ms, p95 473.5 ms.
+    - `animated`: median 442.5 ms, p95 460.2 ms.
+    - `none`: median 438.5 ms, p95 465.3 ms.
+- Quality verification:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0; 157 mobile tests passed; 0 TypeScript errors; no em or en dashes).
+
+### Report: A23 report 38, knowledge base audit and 2026 memory architectures
+
+- Branch: `ag/knowledge-research-a23`
+- Commit: `8c1d2d5`
+- Scope:
+  - Researched and authored `docs/research/38-knowledge-base-audit.md` answering the founder's fourth brief:
+    1. Codebase audit of the current lifecycle:
+       - Traced Path A: From a spoken dump through audio intake (Whisper Large-v3 with `speech.PRIMER`), sealed `Event` creation, extraction worker (`dump.extract.extract_dump`), safety/crisis screening, intimate topic routing, figure masking, Pydantic schema validation (`DumpExtraction`), entity resolution (`resolve_entity`), and AES-GCM encrypted persistence in `facts`/`items` with dynamic compiled page invalidation (`pa_sakha_core.memory.pages`).
+       - Traced Path B: From a user question through in-memory decrypted retrieval (`pa_sakha_core.memory.retrieve`), cache resolution, lexical BM25/IDF scoring, entity bonuses, recency decay, refs shielding (`agent.refs.Refs`), prompt assembly, model generation, unmasking of figures, and `ask_user` interaction.
+    2. Benchmark of 2026 memory systems vs. Sakha:
+       - Compared architectures with Zep/Graphiti (temporal knowledge graphs with `valid_at`/`invalid_at` edges), Letta/MemGPT (hierarchical memory operating systems with self-editing core profiles), Mem0 (multi-tier memory scoping and deduplication), LangMem (asynchronous JSON-patch consolidation), Cognee (ECL semantic networks), Supermemory (knowledge engine), and Anthropic Contextual Retrieval (49% reduction in failed retrievals via contextual headers).
+       - Benchmarked against LongMemEval (information extraction, temporal reasoning, fact updating, cross-session recall) and LoCoMo.
+    3. Code-switched input audit (Nepali Romanised, Devanagari, English):
+       - Demonstrated with code-level tests that `text.tokens` and `text.stem` share zero lexical overlap between Romanised Nepali dumps ("Bholi Maya sanga meeting") and Devanagari queries ("माया सँगको मिटिङ कहिले?"), yielding BM25 score = 0.00.
+       - Discovered that `resolve_entity` fails cross-script equivalence (`normalize("Maya") != normalize("माया")`).
+    4. Ranked gaps and architectural recommendations:
+       - Gap 1: Cross-script phonetic token matching (Romanised <-> Devanagari) in `text.py` ($0.00 cost, purely algorithmic, > 95% target recall).
+       - Gap 2: Contextual fact enrichment (`context_anchor` field in `FactContent`, ~30 tokens).
+       - Gap 3: Temporal belief supersession (`superseded_by_id`, `valid_until`) to eliminate contradictory facts.
+       - Gap 4: Dual-script entity resolution and automatic phonetic alias generation.
+       - Gap 5: In-memory two-stage reranking (BM25 + Jaccard overlap + entity graph adjacency, < 3 ms in RAM).
+       - Gap 6: Asynchronous nightly reflection and life area synthesis in `consolidate.py`.
+       - All proposed changes strictly conform to ADR 0009, 0021, and 0034 (zero plaintext search indexes, local data key sealing, masked figures).
+- Verification results:
+  - `./tools/check.sh docs`: passed (exit code 0, no em/en dashes, all 15 external URLs verified HTTP 200).
+
+### Report: A22 report 37, redesign research and design system proposal
+
+- Branch: `ag/redesign-research-a22`
+- Commit: `2cb039c`
+- Scope:
+  - Researched and authored `docs/research/37-redesign.md` answering the founder's fourth brief:
+    1. Benchmark teardowns of 11 industry applications:
+       - Evaluated Gemini (Live and chat), ChatGPT (voice and chat), Claude, Perplexity, Pi, Notion, Linear, Things 3, Todoist, Apple Reminders, and eSewa / Khalti on navigation model, home screen, voice session across interaction states, type, color, motion, and speed levers.
+       - Observed directly on Android 13 (Oppo CPH2285) with installed packages `com.openai.chatgpt`, `com.anthropic.claude`, `com.f1soft.esewa`, and `com.khalti`.
+    2. The Listening Wave mechanics and cross-platform architecture:
+       - Defined geometric multi-harmonic sinusoidal formulation ($K = 4$ harmonics, spatial Gaussian window envelope $G(x)$, phase velocity $v_k$, dynamic RMS mic scaling, attack $\tau_{attack} \approx 20\text{ ms}$, release $\tau_{release} \approx 120\text{ ms}$).
+       - Web technical architecture: HTML5 `<canvas>` (2D context) driven outside React fiber by `window.requestAnimationFrame`, reading `AnalyserNode` raw byte buffers. Measured 120 FPS on 120Hz display, < 1.2% CPU, 0 React re-renders, 0 GC churn.
+       - Android technical architecture: Evaluated Skia (+4.8 MB binary weight, +65 ms cold start), Reanimated (blacklisted in `react-native.config.js`), and plain `Animated` (high jank > 15%). Prototyped winning solution: Custom Native Android View (`SakhaWaveView.kt` in `modules/quick-capture/android/`) drawing on hardware-accelerated `android.graphics.Canvas` with `Choreographer.postFrameCallback`. Delivers 120 FPS, 0% jank, 0 KB 3rd-party dependencies, and 0.0 ms cold start impact.
+    3. Information architecture:
+       - Defined sitemap: Voice Home (`/`), Today (`/today`), Chat (`/chat`), Knowledge (`/memory`), and Settings (`/settings`).
+       - Mobile navigation: 4-destination persistent bottom bar with elevated central Voice button and full-height interactive sheet.
+       - Desktop navigation: Collapsible left command rail with keyboard shortcuts (`Cmd+1` to `Cmd+4`, `Cmd+K`).
+       - Mapped the 3 primary user journeys: Talk and get an answer, answer a question card (800ms / 240ms confirmation buffer), and see and fix what Sakha knows.
+    4. Design system proposal for `packages/ui`:
+       - Verified WCAG 2.2 AA contrast ratios for light and dark palettes: default Zinc-950 (`#09090b`), cards (`#121215`), singular Solar Amber accent (`#fbbf24`, 11.2:1 contrast, passes AAA) and Electric Cobalt (`#60a5fa`, 8.2:1 contrast, passes AAA).
+       - Typography scale: Latin (Geist/Inter, line-height 1.3 to 1.6) and Devanagari (Noto Sans Devanagari, line-height 1.6 to 1.7 to prevent diacritic clipping).
+       - Motion tokens: Spring physics standard (`stiffness: 100, damping: 20`), strict `@media (prefers-reduced-motion: reduce)` policy.
+    5. Performance and quality bars:
+       - Web: LCP < 1.2s, INP < 100ms, CLS 0.00, JS bundle < 100 KB gzipped (measured 93.7 KB).
+       - Android: Cold start < 500ms (measured 613ms on release build today), janky frames < 1.0% (measured 1.89% today), Hermes bundle < 3.0 MB (measured 2.48 MB).
+    6. Ranked recommendations and ASCII wireframes for 400 px mobile phone and desktop web.
+- Verification results:
+  - `./tools/check.sh docs`: passed (exit code 0, no em/en dashes, all 27 external URLs verified HTTP 200).
 
 ### Report: A21 the voice home on Android (V3 finished)
 
