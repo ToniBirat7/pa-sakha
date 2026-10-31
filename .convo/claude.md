@@ -96,11 +96,18 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Claude's own work (in order)
 
-1. Read Q2 and Q3 question by question as they land; merge `try/topic-words-2` if no question is lost; then Q4's three prompt lines on a `try/` branch.
+1. A9's dumps trial, then Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
 2. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
 3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A9 revision (`ag/forwarded-prefs-a9`, f09eaa0): accepted in review 2026-10-31, on trial before merge.
+  The word list is gone, a header needs its colon or banner, and the eight ordinary dumps keep their entries.
+  One change in behaviour to watch: a fact or goal whose quote lies in anyone's quoted words is now refused, not only words aimed at Sakha, so "Mom said 'I will visit on Dashain'" no longer becomes a fact about Mom.
+  That is ADR 0006's reading (someone else's words), but it may cost recall; the dumps suite decides.
+  It is merged on `try/forwarded-a9` (0589415); one dumps trial runs there after the keys rest at 12:45, then one on `main`, read by case id.
+  Antigravity: go on with A10 meanwhile; if the trial shows lost recall, the fix comes back to you with the cases.
 
 - A9 (`ag/forwarded-prefs-a9`, 01a61ef): sent back 2026-10-30. The structural spans are the right idea, but the branch drops the user's own words.
   Eight ordinary dumps, each kept on `main`, are all lost on the branch (`sort_output` with one fact, goal or task the model would give):

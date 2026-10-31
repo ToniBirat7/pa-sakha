@@ -4,6 +4,18 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-10-31 - Day 24: the memory readings read, A9 on trial
+
+1. The laptop restarted overnight, which ended the keepalive and emptied the scratchpad; both memory readings had finished before it.
+2. Q2 and Q3 compared question by question (both on 2ce7123; neither a reading by its own rule, 5 and 4 of 32 questions unanswered):
+   `main` 78.1 percent, `try/topic-words-2` 68.8 percent.
+   The topic-word fix did not win the questions it was written for: "Rara jada ma kaha kaam garthe?" got no answer on the branch, and "Where do I work now?" is missed on both.
+   Of the five questions missed only on the branch, two got no answer, two trace to what the night's extraction kept (memory held nothing with the answer: the gym count, the exam date taken as 15 June), and one is an abstention that asked back and was scored a miss.
+   Verdict: `try/topic-words-2` held, not merged; Q4's prompt lines are drafted against `main`'s misses.
+3. Antigravity's A9 revision came back with the word list removed, a forwarded header needing its colon or banner, and the eight ordinary dumps as tests; reviewed and put on `try/forwarded-a9` (0589415).
+   Its gate runs now, and one dumps trial runs there after the keys rest at 12:45, then one on `main` (also a Q13 pooled trial), read by case id before the merge (ADR 0027).
+   It now refuses a fact or goal quoted from anyone's quoted words, not only words aimed at Sakha; the trial shows what that costs.
+
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
 1. The laptop shut down at 22:05 on 2026-10-29 and started again at 09:19 (`journalctl --list-boots`): the candor trial (Q1) died partway, Q2 and Q3 never started, and Codex's batch 2 never began (its four branches hold no commit after 19:34, each worktree with uncommitted partial work from before).
