@@ -2,12 +2,14 @@ import type { Schemas } from '@pa-sakha/ts-core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
+import { createRef } from 'react'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import { HOLD_MS } from './voice/Hold'
-import { LONGEST_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
+import { LONGEST_MS, METER_INTERVAL_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
 import { pickDeviceVoice } from './voice/speak'
 import { CHOICE_SHOWN_MS, CHOICE_TAPPED_MS, VoiceHome, type VoiceSession } from './voice/VoiceHome'
+import { MIN_LEVEL_INTERVAL_MS, Wave, type WaveHandle } from './voice/Wave'
 
 function makeTurn(reply: string, overrides: Partial<Schemas['TurnOut']> = {}): Schemas['TurnOut'] {
   return {
@@ -447,5 +449,24 @@ describe('VoiceHome on Android', () => {
     await waitFor(() => {
       expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
     })
+  })
+
+  it('renders Wave in animated and none modes and enforces the 30 Hz level update cap', () => {
+    expect(MIN_LEVEL_INTERVAL_MS).toBeGreaterThanOrEqual(33)
+    expect(METER_INTERVAL_MS).toBeGreaterThanOrEqual(34)
+
+    const ref = createRef<WaveHandle>()
+    const onPress = jest.fn()
+    const { rerender } = render(
+      <Wave ref={ref} state="listening" label="Done speaking" mode="animated" onPress={onPress} />,
+    )
+    expect(screen.getByTestId('wave-animated')).toBeTruthy()
+    ref.current?.level(0.6)
+    ref.current?.beat()
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    expect(onPress).toHaveBeenCalledTimes(1)
+
+    rerender(<Wave ref={ref} state="trouble" label="Try again" mode="none" onPress={onPress} />)
+    expect(screen.getByTestId('wave-none')).toBeTruthy()
   })
 })
