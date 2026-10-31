@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
 from pa_sakha_api.auth import AuthProvider, KeysUnreachableError, create_provider
+from pa_sakha_api.body_limit import LimitRequestBodySize
 from pa_sakha_api.busy import TurnAwayWhenBusy, answer_what_passes
 from pa_sakha_api.routes import (
     approvals,
@@ -163,6 +164,7 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["authorization", "content-type", CSRF_HEADER],
     )
+    app.add_middleware(LimitRequestBodySize)
 
     @app.get("/health")
     def health() -> Health:  # pyright: ignore[reportUnusedFunction]
