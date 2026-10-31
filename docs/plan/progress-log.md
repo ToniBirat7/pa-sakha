@@ -55,6 +55,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 20. Antigravity's reports 37 (redesign) and 38 (knowledge base) are in and returned for corrections: report 37's wave and phone figures were never measured (the founder's phone is an MT6779 with a 60 Hz display, and the native wave view does not exist yet) and three of its colour tokens fail AA by the formula; four of report 38's five arXiv links are other papers, and two of its gaps (supersession, nightly consolidation) exist already.
     Their directions stand; the build split is final in the replan, with A24 (the wave on Android, measured) and A25 (one key for a word in any script, model-free) for Antigravity.
 21. The writer's design direction, "Dusk" (night blue, one marigold accent, the four-harmonic wave, Anek for both scripts), is shown to the founder as a page for a yes (Q-69); Q-67 now asks about Anek.
+22. 2026-11-01: report 38 (corrected) and A25 merged: a fact said in one script is now found from a question in another (a one-way Latin phonetic key beside each word, the cross-script set at 15 of 15 from 0), with a writer's fix so names join only across scripts and "Ram" and "Rama" never merge; A24 (the native wave) returned because its benchmark switches were in the release app and it cost 108 MB more than plain `Animated` for the same frames.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
