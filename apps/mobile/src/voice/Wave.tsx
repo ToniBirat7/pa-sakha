@@ -18,6 +18,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native'
+import { waveColors } from './palette'
 
 export type LightState = 'resting' | 'listening' | 'thinking' | 'speaking' | 'choosing' | 'trouble'
 
@@ -34,7 +35,6 @@ type QuickCaptureWaveModule = NativeModule & {
   setWaveLevel?: (level: number) => void
   pulseWave?: () => void
   waveMode?: () => string
-  sustainListen?: () => boolean
 }
 
 type NativeWaveProps = {
@@ -52,28 +52,20 @@ const NativeWaveCanvas: ComponentType<NativeWaveProps> | null = nativeModule
 /** Minimum interval between JS-to-native level updates (34 ms = 29.4 Hz, <= 30 Hz cap). */
 export const MIN_LEVEL_INTERVAL_MS = 34
 
-/** Returns the active wave mode from the Android launch intent (`native`, `animated`, or `none`). */
+/** Returns the active wave mode (`animated`, `native`, or `none`). Defaults to 'animated' (A24, Report 37). */
 export function currentWaveMode(): WaveMode {
-  try {
-    const raw = nativeModule?.waveMode?.()
-    if (raw === 'animated' || raw === 'none' || raw === 'native') return raw
-  } catch {
-    // Fall back to default mode when native module is absent.
+  if (__DEV__) {
+    try {
+      const raw = nativeModule?.waveMode?.()
+      if (raw === 'animated' || raw === 'none' || raw === 'native') return raw
+    } catch {
+      // Fall back to animated baseline.
+    }
   }
-  return NativeWaveCanvas ? 'native' : 'animated'
-}
-
-/** Whether the current launch intent requested sustained 30s listening for gfxinfo benchmarking. */
-export function isSustainedListen(): boolean {
-  try {
-    return Boolean(nativeModule?.sustainListen?.())
-  } catch {
-    return false
-  }
+  return 'animated'
 }
 
 const BAR_COUNT = 24
-const HARMONIC_COLORS = ['#fbbf24', '#60a5fa', '#34d399', '#a78bfa'] as const
 
 const BARS = Array.from({ length: BAR_COUNT }, (_, idx) => {
   const norm = (idx / (BAR_COUNT - 1)) * 2 - 1
@@ -89,7 +81,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, idx) => {
     h1,
     h2,
     h3,
-    color: HARMONIC_COLORS[idx % HARMONIC_COLORS.length] ?? '#fbbf24',
+    color: waveColors.harmonics[idx % waveColors.harmonics.length] ?? waveColors.primary,
   }
 })
 
@@ -212,7 +204,7 @@ export function AnimatedWave({
             )
         return {
           idx: b.idx,
-          color: state === 'trouble' ? '#f87171' : b.color,
+          color: state === 'trouble' ? waveColors.trouble : b.color,
           scaleY,
           opacity:
             state === 'trouble'

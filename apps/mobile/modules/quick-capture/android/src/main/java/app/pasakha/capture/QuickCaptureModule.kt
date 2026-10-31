@@ -25,11 +25,15 @@ class QuickCaptureModule : Module() {
     }
 
     Function("waveMode") {
-      appContext.currentActivity?.intent?.getStringExtra("wave_mode") ?: "native"
-    }
-
-    Function("sustainListen") {
-      appContext.currentActivity?.intent?.getBooleanExtra("sustain_listen", false) ?: false
+      val isDebug =
+        appContext.reactContext?.applicationInfo?.let {
+          (it.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        } ?: false
+      if (isDebug) {
+        appContext.currentActivity?.intent?.getStringExtra("wave_mode") ?: "animated"
+      } else {
+        "animated"
+      }
     }
 
     // The app was already open (singleTask): tell it something is waiting.

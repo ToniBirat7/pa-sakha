@@ -6,7 +6,6 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio'
-import { isSustainedListen } from './Wave'
 
 /** Silence this long after speech ends the clip, as assistants do (A17, A21, report 35). */
 export const SILENCE_MS = 1200
@@ -164,8 +163,6 @@ export async function record(
     onClip({ file, heardSpeech: heardSpeech || !sawMetering })
   }
 
-  const sustained = isSustainedListen()
-
   const poll = () => {
     if (ended) return
     try {
@@ -173,17 +170,7 @@ export async function record(
       if (!st.isRecording) return
       const m = st.metering
       const now = Date.now()
-      const rawLevel = dBToLevel(m, floorDb ?? -30)
-      if (sustained && rawLevel < 0.15) {
-        const synth = Math.max(
-          0.08,
-          Math.min(0.92, 0.38 + 0.3 * Math.sin(now / 170) + 0.18 * Math.cos(now / 95)),
-        )
-        level(synth)
-      } else {
-        level(rawLevel)
-      }
-      if (sustained) return
+      level(dBToLevel(m, floorDb ?? -30))
       if (m !== undefined && !Number.isNaN(m)) {
         sawMetering = true
         if (m <= -100) {
@@ -236,11 +223,9 @@ export async function record(
 
   poll()
   meterTimer = setInterval(poll, METER_INTERVAL_MS)
-  if (!sustained) {
-    noSpeechTimer = setTimeout(() => {
-      if (!heardSpeech) void end(false)
-    }, NO_SPEECH_MS)
-  }
+  noSpeechTimer = setTimeout(() => {
+    if (!heardSpeech) void end(false)
+  }, NO_SPEECH_MS)
   maxTimer = setTimeout(() => {
     void end(false)
   }, LONGEST_MS)
