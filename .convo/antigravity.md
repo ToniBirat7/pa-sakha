@@ -8,8 +8,31 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | Task | Branch | Commit | State |
 |---|---|---|---|
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
+| A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 
 ## Reports
+
+### Report: A10 every route refuses another person's ids and oversized bodies (security sweep)
+
+- Branch: `ag/route-auth-sweep-a10`
+- Commit: `c093a67`
+- Scope:
+  - Dynamically discovers all routes registered in the FastAPI application via `app.openapi()["paths"]` (currently 69 routes across all HTTP methods).
+  - Verifies that every non-public route refuses requests without an active session (returning 401 Unauthorized for both missing headers and stranger tokens).
+  - Verifies that Bob's authenticated session cannot access Alice's records across all parameterized routes, returning 404 Not Found (never 200 or 403 with her data).
+  - Tests real seeded records for all entities: items, messages, reply reports, uploaded documents, memory episodes, memory facts, nudges, rituals, life-area questions, and pending tool approvals.
+  - Verifies that both Alice's actual UUID and non-existent random UUIDs produce 404 responses.
+  - Verifies body-carried identifiers in `POST /v1/inbox/later` (questions, approvals, facts) and `POST /v1/questions/answers`.
+  - Added `LimitRequestBodySize` ASGI middleware in `services/api/src/pa_sakha_api/body_limit.py`, mounted as the outermost layer in `services/api/src/pa_sakha_api/app.py`.
+  - Rejects oversized payloads with 413 Content Too Large before the body stream is consumed by endpoints.
+  - Sets 1 MB maximum for standard JSON endpoints and 11 MB for `/v1/documents` (allowing for 10 MB file plus multipart envelope).
+  - Guards against unbounded streaming when Content-Length is missing or misleading by monitoring chunked streams and raising `BodyTooLargeError(HTTPException)`.
+- Verification results:
+  - `tools/check.sh docs python`: passed (exit code 0).
+  - Python tests: 2933 passed, 1 deselected, 6 xfailed in 173.41s.
+  - Pyright: 0 errors, 0 warnings, 0 informations.
+  - Docs check: passed with no dashes and all relative links resolving.
+  - No database migration was required.
 
 ### Report: A9 forwarded words never become a preference (security, #113, ADR 0006) - Revised
 
