@@ -17,6 +17,7 @@ from pa_sakha_evals.speech.engines import (
     EngineError,
     GeminiStt,
     GeminiTts,
+    GroqWhisperStt,
     SarvamStt,
     pcm_to_wav,
 )
@@ -47,6 +48,18 @@ async def test_deepgram_opts_out_of_model_improvement_on_every_request() -> None
     assert request.headers["authorization"] == "Token k"
     assert request.headers["content-type"] == "audio/wav"
     assert request.content == b"RIFF"
+
+
+async def test_groq_whisper_names_the_model_and_the_language() -> None:
+    seen: list[httpx2.Request] = []
+    engine = GroqWhisperStt(_client(_ok({"text": "भोलि"}), seen), "k", "whisper-large-v3-turbo")
+    assert engine.name == "groq-whisper-turbo"
+    assert await engine.transcribe(b"RIFF", "audio/wav", "ne") == "भोलि"
+    [request] = seen
+    assert request.url.path == "/openai/v1/audio/transcriptions"
+    assert request.headers["authorization"] == "Bearer k"
+    form = request.content.decode(errors="replace")
+    assert "whisper-large-v3-turbo" in form and 'name="language"\r\n\r\nne' in form
 
 
 async def test_elevenlabs_stt_uploads_multipart_with_the_scribe_model() -> None:

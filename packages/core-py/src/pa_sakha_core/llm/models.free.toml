@@ -11,7 +11,7 @@
 # project's AI Studio page), so the Gemini `limits` below are the 2026-09-29 reading. The free
 # tier has no context caching ("Not available" on the pricing page), which is why eval runs on
 # it report 0% of input tokens from cache.
-version = 2
+version = 3
 
 [budgets]  # tokens per user per UTC day: about 40 dumps and chat turns before the soft cap
 free = { soft_usd = "0.10", hard_usd = "0.20", soft_tokens = 150_000, hard_tokens = 300_000 }
@@ -380,3 +380,28 @@ batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cer
 # here is Groq's Qwen alone: 2,048 tokens a picture, so under a hundred a day per organization.
 # Flash-Lite, free or paid, reads only the synthetic pages of the evals.
 vision = { chain = ["flash_lite", "qwen", "paid_flash_lite", "flash_31_lite"] }
+
+# Speech to text (ADR 0035), tried in order: large-v3 first, the more accurate (10.3% WER against
+# turbo's 12%), turbo when it fails. Free on these keys; 20 RPM, 2K RPD and 28,800 audio seconds
+# a day per organization on the Developer plan, a clip under 10 seconds billed as 10.
+[listeners.whisper]
+provider = "groq"
+model = "whisper-large-v3"
+usd_per_hour = "0"
+min_seconds = 10
+timeout_s = 30
+zdr = true
+retention_days = 0
+checked = 2026-10-31
+source = "https://console.groq.com/docs/speech-to-text"
+
+[listeners.whisper_turbo]
+provider = "groq"
+model = "whisper-large-v3-turbo"
+usd_per_hour = "0"
+min_seconds = 10
+timeout_s = 30
+zdr = true
+retention_days = 0
+checked = 2026-10-31
+source = "https://console.groq.com/docs/speech-to-text"

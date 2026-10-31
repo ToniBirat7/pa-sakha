@@ -29,11 +29,20 @@ from pa_sakha_evals.speech.engines import (
     ElevenLabsTts,
     GeminiStt,
     GeminiTts,
+    GroqWhisperStt,
     SarvamStt,
 )
 from pa_sakha_evals.speech.prompts import reading_sheet
 
-STT = ("deepgram", "elevenlabs", "sarvam", "sarvam-codemix", "gemini")
+STT = (
+    "groq-whisper",
+    "groq-whisper-turbo",
+    "deepgram",
+    "elevenlabs",
+    "sarvam",
+    "sarvam-codemix",
+    "gemini",
+)
 TTS = ("gemini", "azure", "elevenlabs")
 
 
@@ -73,6 +82,12 @@ def stt_engines(names: list[str], client: httpx2.AsyncClient) -> list[SttEngine]
                 built.append(SarvamStt(client, key, mode))
             case "gemini":
                 built.append(GeminiStt(client, _need(gemini, "PA_SAKHA_GEMINI_API_KEY")))
+            case "groq-whisper" | "groq-whisper-turbo":
+                keys = Settings().eval_groq_api_keys
+                if not keys:
+                    raise SystemExit("PA_SAKHA_EVAL_GROQ_API_KEYS is not set")
+                model = "whisper-large-v3" + ("-turbo" if name.endswith("turbo") else "")
+                built.append(GroqWhisperStt(client, keys[0].get_secret_value(), model))
             case _:
                 raise SystemExit(f"unknown STT engine {name}; choose from {', '.join(STT)}")
     return built
