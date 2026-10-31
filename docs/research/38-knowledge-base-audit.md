@@ -1,7 +1,7 @@
 # 38. Knowledge Base Audit: Codebase evaluation, 2026 memory architectures, code-switched retrieval, and ranked gaps
 
-Researched for task A23, 2026-10-31.
-Every external fact below carries a check date and an active source URL; codebase behaviors and architectural findings are verified directly from `packages/core-py/src/pa_sakha_core/` and `evals/`.
+Researched for task A23 (revised), 2026-10-31.
+Every external fact below carries a check date and an active source URL opened and verified on 2026-10-31; codebase behaviors and architectural findings are verified directly from `packages/core-py/src/pa_sakha_core/` and `evals/`.
 This report audits Sakha's current knowledge extraction, storage, and retrieval pipeline against the founder's fourth brief ([docs/product/brief-2026-10-31.md](../product/brief-2026-10-31.md)): "whatever i dump to sakha should be well put so that it can understand well and organized, plan and keep that knowledge base", "deep RAG, retrieval, context engineering".
 Foundational research in [report 03](03-memory-and-personalization.md), [report 13](13-memory-architecture-2026.md), [report 17](17-context-sources-2026.md), and [report 30](30-prompt-and-context-engineering.md), and decisions in [ADR 0006](../adr/0006-memory-architecture.md), [ADR 0021](../adr/0021-sealed-memory-store-and-in-app-retrieval.md), [ADR 0024](../adr/0024-life-model-and-goal-hierarchy.md), [ADR 0026](../adr/0026-sealed-per-user-retrieval-index.md), [ADR 0029](../adr/0029-context-sources-and-coverage-map.md), and [ADR 0034](../adr/0034-the-whole-life-kept-and-sensitive-figures-masked.md) provide standing constraints and are cited rather than rewritten.
 
@@ -9,326 +9,242 @@ Foundational research in [report 03](03-memory-and-personalization.md), [report 
 
 ## 1. Codebase Audit: The Current Knowledge Lifecycle
 
-We audited the implementation of capture, extraction, storage, retrieval, compiled pages, and turn context construction in `packages/core-py`.
+We audited the implementation of capture, extraction, storage, retrieval, compiled pages, nightly consolidation, and turn context construction in `packages/core-py`.
 
 ### 1.1 Architecture of the Knowledge Pipeline
 
 Sakha's memory system operates under strict cryptographic isolation:
-1. **Zero plaintext search index in Postgres (ADR 0021)**: The `facts` and `items` tables store encrypted ciphertext blobs sealed under per-user AES-GCM data keys (`Sealer.seal`). Postgres tsvector and pgvector embedding columns are strictly prohibited to prevent data exposure upon physical database compromise.
-2. **In-process decrypted index cache (ADR 0026)**: To avoid decrypting 20,000 facts on every chat turn, worker processes maintain an in-memory cache of decrypted, tokenized facts (`retrieve._USER_CACHE`). Cold processes load a sealed inverted index segment (`IndexSegment`) and merge incremental changes (`changed_version`).
-3. **Automated compilation of structured pages (`pa_sakha_core.memory.pages`)**: Structured markdown pages (`core.md`, `area/<name>.md`, `person/<name>.md`) are compiled dynamically from active facts. Postgres triggers drop compiled pages when citing facts change or are erased.
+1. **Zero plaintext search index in Postgres (ADR 0021)**: The `facts`, `items`, `entities`, and `episodes` tables store encrypted ciphertext blobs sealed under per-user AES-GCM data keys (`Sealer.seal`). Postgres `tsvector` and `pgvector` embedding columns are prohibited so that a database dump reveals no user content.
+2. **In-process decrypted index cache and sealed segments (ADR 0026)**: Worker processes keep an LRU cache of decrypted, tokenized facts (`retrieve.CACHE`, up to `MAX_USERS = 256`, dropped after `IDLE_S = 900.0` seconds) keyed by `users.memory_version`. A cold process loads the user's sealed columnar inverted index (`IndexSegment` in `memory_index_segments`, invalidated automatically when `retrieve.FORMAT` changes) and merges rows whose `changed_version` exceeds the segment version.
+3. **Single-slot supersession and conflict flagging (`pa_sakha_core.memory.store`)**: In `store.remember`, candidates pass `memory.gate.gate`. For single-valued facts (`candidate.single_valued`, serialized from `not fact.many` in `dump/extract.py`), `remember` loads existing facts for the same `(subject_entity_id, normalize(predicate))` slot. If the value matches (`normalize(existing.content.value) == normalize(c.value)`), it reinforces the existing fact; if the value differs and the new candidate has at least equal trust rank (`TRUST_RANK[candidate.trust] >= TRUST_RANK[old.row.trust]`) and `active` verdict, it marks the old row `status = "superseded"`, sets `old.row.superseded_by = fact_id` and `old.row.valid_to = candidate.valid_from or now` (also enforced by migration 0018's database trigger), and records a `FactVersion` audit entry. Otherwise, it stores the new row with `status = "conflict"` for user resolution.
+4. **Automated compilation of structured pages (`pa_sakha_core.memory.pages`)**: Structured markdown pages (`core.md`, `area/<name>.md`, `person/<name>.md`) are compiled from active facts. Database triggers drop affected pages whenever a cited fact is modified or deleted, and reads recompile missing pages on demand.
+5. **Nightly consolidation (`pa_sakha_core.consolidate`)**: Runs once per user per local night (`02:00` to `05:00` local time with per-user deterministic jitter) when activity occurred since the last run. It counts and lints expired facts (`valid_to <= now`), unresolved conflicts (`status == "conflict"`), and orphan entities, and calls `compile_pages` to refresh changed pages.
 
 ---
 
-### 1.2 Path A: From a Spoken Dump to Facts, Items, and Pages
-
-The diagram below traces the end-to-end lifecycle of one spoken dump:
+### 1.2 Path A: From a Spoken Dump to Facts, Items, Episodes, and Pages
 
 ```
 [User Spoken Audio]
         |
         v
 [POST /v1/voice] -------------> Audio transcribed via Groq Whisper Large-v3
-        |                       (Audio bytes immediately discarded, ADR 0035)
+        |                       (Primed with `speech.PRIMER`; audio bytes never stored, ADR 0035)
         v
-[Create Event] ---------------> Event stored in `events` table (sealed payload)
+[Create Event] ---------------> `captures.create_capture` writes `Event` (sealed payload)
+        |                       and `dump.extract.record_queued` in one transaction
+        v
+[Extraction Worker] ----------> `pa_sakha_core.dump.extract.extract_event`
+        |
+        +---> 1. Safety & Routing:
+        |        - `is_crisis(text)`: pauses extraction and logs safety event
+        |        - `is_personal(text)` / `is_sensitive(text)`: routes intimate dumps to ZDR only
+        |
+        +---> 2. Figure Masking (via `LlmRuntime`):
+        |        - `llm.masked`: replaces figures with handles like `[m1 money]` before provider call
+        |
+        +---> 3. Prompt Assembly (`dump.schema.build_prompt`):
+        |        - Injects `OPEN_IN_PROMPT = 60` open actionable items and `NOTES_IN_PROMPT = 20` notes
+        |        - Injects "The days ahead" weekday date table (`dump.ahead.told_ahead`)
+        |
+        +---> 4. Model Invocation (`EXTRACT_TIER = "fast"`):
+        |        - `extract_agent` returns `DumpExtraction` (`tasks`, `commitments`, `notes`,
+        |          `facts`, `goals`, `episodes`, `people`, `done`, `moved`)
+        |
+        +---> 5. Provenance & Quote Gate (`sort_output`):
+        |        - Every entry must quote verbatim substring from the dump (`quote`)
+        |        - Quotes falling inside untrusted/forwarded spans are rejected (ADR 0006)
+        |        - Facts pass `memory.gate.gate` at `inferred` trust (`single_valued = not fact.many`)
+        |
+        +---> 6. Entity & Fact Persistence (`memory.store.remember`):
+        |        - `resolve_entity` matches or creates `Entity` rows with aliases from `people`
+        |        - Reinforces, supersedes (`status="superseded"`, `superseded_by`), or flags `conflict`
+        |        - Seals `Item`, `Fact`, `FactVersion`, and `Episode` blobs via `Sealer.seal`
         |
         v
-[Queue Extraction] -----------> `dump.extract.record_queued` enqueued
-        |
+[Database Triggers] ----------> Increment `users.memory_version` and `changed_version`;
+        |                       drop invalidated `pages` rows
         v
-[Extraction Worker] ----------> `pa_sakha_core.dump.extract.extract_dump`
-        |
-        +---> 1. Safety Checks: `is_crisis(text)` (pauses on crisis language)
-        |
-        +---> 2. Intimate Topic Routing: `is_sensitive(text)` (forces ZDR routes)
-        |
-        +---> 3. Figure Masking: `masking.mask_figures` (replaces numbers with `[m1 money]`)
-        |
-        +---> 4. Model Invocation: `extract_agent` runs on tier `fast`
-        |        (Schema: `DumpExtraction`; includes 60 open items and 20 recent notes)
-        |
-        +---> 5. Validation Gate: Every item must quote dump text (`quote`)
-        |        Facts checked via `memory.gate.validate_candidate` at `inferred` trust
-        |
-        +---> 6. Entity Resolution: `memory.store.resolve_entity` resolves/creates entities
-        |
-        v
-[Cryptographic Sealing] ------> Facts & items encrypted under user key (`Sealer.seal`)
-        |
-        v
-[Database Commit] ------------> Rows committed to `facts`, `items`, `extractions`
-        |
-        v
-[Database Trigger] -----------> Triggers invalidate citing rows in `pages`
-        |
-        v
-[Page Recompilation] ---------> Next access recompiles `core.md` and area pages
+[Background Index & Pages] ---> `retrieve.store_index` seals updated `IndexSegment` when drift >= 500;
+                                next read or `consolidate` recompiles `core.md` and area pages
 ```
-
-#### Detailed Stage Breakdown:
-- **Intake**: Audio sent to `POST /v1/voice` is transcribed into plain text by Whisper Large-v3 primed with `speech.PRIMER`. The raw audio is never written to disk or database. An event row is written to `events` with `kind="dump"` and sealed with AES-GCM under the user's data key (`pa_sakha_core.captures.create_capture`).
-- **Extraction Worker (`pa_sakha_core.dump.extract`)**:
-  - Checks for crisis indicators (`is_crisis`); if present, automated extraction is paused.
-  - Checks sensitivity (`is_sensitive`); intimate content routes strictly to zero-data-retention (ZDR) endpoints.
-  - Masks monetary figures and accounts via `masking.mask_figures` (e.g. `Rs. 50,000` becomes `[m1 money]`).
-  - Constructs the prompt via `build_prompt`, injecting up to 60 open actionable items (`OPEN_IN_PROMPT`) and 20 recent notes (`NOTES_IN_PROMPT`) so the model can mark completed tasks or update outdated notes.
-  - Calls `extract_agent` using `DumpExtraction` schema.
-  - Checks that every fact, task, and reminder quotes verbatim text from the dump (`quote`).
-- **Storage (`pa_sakha_core.memory.store`)**:
-  - Resolves entities using `resolve_entity(name, aliases)`.
-  - Encrypts fact contents (`FactContent`) with `Sealer.seal`.
-  - Commits facts, items, and extraction status in a single database transaction.
-- **Page Compilation (`pa_sakha_core.memory.pages`)**:
-  - Triggers on `facts` detect changes and drop corresponding cached records in `pages`.
-  - When accessed, `get_page` re-aggregates active facts by subject, entity, or domain into markdown documents.
 
 ---
 
-### 1.3 Path B: From a Question to the Retrieved Facts
-
-The diagram below traces how a user question is answered from stored memory:
+### 1.3 Path B: From a Question to the Retrieved Facts and Answer
 
 ```
 [User Question] ("माया सँगको मिटिङ कहिले छ?")
         |
         v
-[POST /v1/chat] --------------> `pa_sakha_api.routes.chat`
+[POST /v1/chat or /v1/chat/stream] -> `pa_sakha_core.chat`
         |
+        +---> 1. Turn & Taint Context:
+        |        - Reads prior conversation only through `chat.later_text` (ADR 0030)
+        |        - Binds `turn_id` for idempotent retry protection (`chat.done_before`)
+        |
+        +---> 2. Snapshot Resolution (`memory.retrieve.snapshot`):
+        |        - Checks `CACHE.get(user_id, version)`
+        |        - On miss: opens sealed `IndexSegment` (`_from_segment`) + delta rows where
+        |          `Fact.changed_version > segment.version`, or decrypts all `SEARCHED` facts
+        |
+        +---> 3. Query Tokenization & Kin Expansion (`memory.retrieve.retrieve`):
+        |        - `query_tokens = set(tokens(query))` (normalizes, strips `STOPWORDS`, stems/unjoins)
+        |        - `asked = with_relations(query_tokens)` (expands kin terms via `_RELATIONS`)
+        |        - Matches mentioned entities via `fold(query)` against `memory.names`
+        |        - Performs 1-hop relation resolution (e.g. "my brother" -> entity linked by relation)
+        |
+        +---> 4. Scoring & Sensitivity Gate:
+        |        - Lexical IDF sum: `sum(memory.idf[t] for t in asked)`
+        |        - Entity bonus: `ENTITY_BONUS = 2.0` if fact links a mentioned entity
+        |        - Exponential recency: `recency = math.exp(-age_days / RECENCY_DAYS)` (`180.0` days)
+        |        - Total: `score = lexical + entity + 0.5 * confidence + 0.5 * recency`
+        |        - High-sensitivity gate: requires `query_tokens & memory.own_words(i)`
+        |
+        +---> 5. Prompt & Tool Assembly (`chat.py`, `agent/refs.py`):
+        |        - Pinned `core.md` (cut to `pages.CORE_LINES = 10` lines, no high-sensitivity facts)
+        |        - Retrieved `Hit` rows formatted with `confirmed=False` marked as unconfirmed
+        |        - All UUIDs shortened to turn-local refs (`r1`, `r2`) via `Refs.shorten`
+        |
+        +---> 6. Model Turn & Unmasking (`LlmRuntime`):
+        |        - Masks figures on input, executes tool calls through `agent.guard.Guard`
+        |        - Unmasks figure handles and strips leaked refs via `refs.unshown`
         v
-[Check Turn Taint] -----------> `chat.py` verifies if previous inputs tainted turn (ADR 0030)
-        |
-        v
-[In-Memory Retrieval] --------> `pa_sakha_core.memory.retrieve.retrieve`
-        |
-        +---> Cache Check: Inspects process memory (`_USER_CACHE[user_id]`)
-        |     - If `memory_version` matches: uses cached decrypted facts
-        |     - If cold/changed: loads sealed `IndexSegment`, decrypts, fetches delta
-        |
-        +---> Lexical Tokenization: `text.tokens` + `text.stem` (strips `STOPWORDS`)
-        |
-        +---> Scoring:
-        |     - Lexical BM25 / IDF score
-        |     - Entity Bonus (`ENTITY_BONUS = 2.0` if entity matches query)
-        |     - Recency Decay (linear penalty past `RECENCY_DAYS = 180.0`)
-        |     - Sensitivity Gate (hides health/finance unless query matches words)
-        |
-        v
-[Top-k Fact Candidates] ------> Returns list of `Hit(fact_id, kind, content, score)`
-        |
-        v
-[Shielding via Refs] ---------> `agent.refs.Refs` replaces UUIDs with `r1`, `r2`
-        |
-        v
-[Prompt Assembly] ------------> Facts + `core.md` (top 10 lines) injected into prompt
-        |
-        v
-[LLM Generation] -------------> Model synthesizes answer
-        |
-        v
-[Unmasking & Clean] ----------> `refs.unshown` strips refs; `masking.unmask_figures` restores figures
-        |
-        v
-[Answer to User] ("Meeting with Maya is scheduled for tomorrow at 8:00 AM")
+[Reply Delivered to User]
 ```
-
-#### Detailed Retrieval Mechanics:
-- `retrieve.py` queries active facts in memory.
-- Lexical matching computes token overlap between the query and the stored `FactContent.predicate`, `value`, and `subject`.
-- Entity matching checks if any known entity name or alias appears in the query.
-- High-sensitivity facts are suppressed unless the query explicitly shares non-stopword tokens with the fact.
-- All database IDs are shielded by `agent.refs.Refs` so the model never sees internal row IDs.
-- Finally, the response unmasks handles like `[m1 money]` back to the real figures for the user.
 
 ---
 
 ## 2. Benchmark of 2026 Memory Systems vs. Sakha
 
-We evaluated eight state-of-the-art memory frameworks and four evaluation benchmarks to establish where modern systems exceed our architecture.
+We evaluated eight 2026 memory systems and the primary long-term memory evaluation benchmarks against Sakha's implementation.
 
-### 2.1 Comparative Analysis
+### 2.1 Comparative Matrix
 
-| Feature / System | Zep / Graphiti | Letta (MemGPT) | Mem0 | LangMem | Cognee | A-MEM | Supermemory | Sakha (Current) |
-|---|---|---|---|---|---|---|---|---|
-| **Underlying Graph** | Temporal KG (TKGs) | Hierarchical Files | Relational Entity Graph | Graph profiles | ECL Semantic Graph | Dynamic associative network | Flat Document Graph | Relational Entities + Pages |
-| **Temporal Logic** | `valid_at`, `invalid_at` | Append-only recall | Timestamp metadata | Checkpointing | Timestamp edges | Temporal decay links | Ingestion date | `valid_from`, `valid_until` |
-| **Fact Contradiction** | Automatic edge invalidation | LLM core replace | Automatic conflict resolution | Schema patch | Graph entity rewrites | Active belief update | Manual edit | None (conflicts coexist) |
-| **Retrieval Engine** | Hybrid (Graph + BM25 + Vector) | Hierarchical context | Vector + Graph + Key-Value | Semantic Vector | Hybrid Vector + Graph | Associative spreading | Hybrid BM25 + Vector | Lexical BM25 + Entity Bonus |
-| **Cryptographic Vault**| Plaintext database | Plaintext database | Plaintext database | Plaintext database | Plaintext database | Plaintext database | Plaintext database | **AES-GCM sealed per-user** |
-| **Code-Switching** | Model-dependent | Model-dependent | Model-dependent | Model-dependent | Model-dependent | Model-dependent | Model-dependent | Devanagari affixes only |
-
----
-
-### 2.2 Detailed Breakdown of Benchmark Systems
-
-#### 1. Zep / Graphiti (Temporal Knowledge Graphs)
-- **Core architecture**: Graphiti represents memory as a dynamic temporal knowledge graph where nodes are entities and edges are relational assertions with explicit temporal validity intervals (`valid_at`, `invalid_at`) ([Zep AI Graphiti](https://github.com/getzep/graphiti), checked 2026-10-31; [Zep AI Platform](https://www.getzep.com/), checked 2026-10-31).
-- **Contradiction resolution**: When a user asserts a new state ("I moved from Kathmandu to Pokhara"), Graphiti detects the edge contradiction on `(User)-[lives_in]->(City)`, marks the previous edge `invalid_at = now()`, and instantiates the new edge with `valid_at = now()`.
-- **Retrieval**: Executes bi-directional graph breadth-first search starting from query-matched entity nodes, combined with hybrid dense-sparse scoring.
-
-#### 2. Letta / MemGPT (Hierarchical Operating System Contexts)
-- **Core architecture**: Implements an operating-system memory hierarchy for LLMs, splitting context into Working Memory (Core Memory: Persona and Human profiles, pinned in the system prompt), Archival Memory (unlimited semantic vector store), and Recall Memory (conversational history log) ([Letta AI](https://github.com/letta-ai/letta), checked 2026-10-31; [Letta Documentation](https://docs.letta.com/), checked 2026-10-31; [Packer et al., MemGPT, arXiv 2310.08560](https://arxiv.org/abs/2310.08560), checked 2026-10-31).
-- **Self-editing memory**: The agent autonomously manages its core memory blocks using tool calls (`core_memory_append`, `core_memory_replace`). When facts change, the agent actively edits its pinned profile block.
-
-#### 3. Mem0 (Personalized Dynamic Memory Layer)
-- **Core architecture**: Provides an adaptive memory layer that extracts user preferences, operational entities, and relational facts across sessions ([Mem0 GitHub](https://github.com/mem0ai/mem0), checked 2026-10-31; [Mem0 Documentation](https://docs.mem0.ai/), checked 2026-10-31).
-- **Multi-level scoping**: Scopes memory across three tiers: User level (long-term preferences and traits), Session level (immediate task context), and Agent level (operational learned behaviors).
-- **Deduplication**: Runs automatic clustering and cosine distance thresholds on new candidate facts to merge near-duplicate observations into a single canonical entry.
-
-#### 4. LangMem (LangChain Agent Lifecycle Memory)
-- **Core architecture**: Focuses on background extraction threads that compile conversational history into structured episodic and semantic memory schemas ([LangMem GitHub](https://github.com/langchain-ai/langmem), checked 2026-10-31).
-- **Patch schemas**: Instead of treating facts as static rows, LangMem supports JSON-patch style updates where background workers apply delta updates to an evolving user model.
-
-#### 5. Cognee (Cognitive Memory Framework)
-- **Core architecture**: Implements an Extract, Cognify, Load (ECL) pipeline that transforms unstructured dumps into vector-indexed semantic networks ([Cognee GitHub](https://github.com/topoteretes/cognee), checked 2026-10-31).
-
-#### 6. Supermemory
-- **Core architecture**: Focuses on personal knowledge organization with automated entity tagging, bookmark deduplication, and markdown synthesis ([Supermemory GitHub](https://github.com/supermemoryai/supermemory), checked 2026-10-31).
-
-#### 7. Anthropic Contextual Retrieval
-- **Core architecture**: Before chunking and indexing unstructured text, an LLM prepends a short situational context header to each chunk, explaining where the text came from and what it refers to ([Anthropic, Contextual Retrieval](https://www.anthropic.com/news/contextual-retrieval), checked 2026-10-31).
-- **Measured performance**: Anthropic demonstrated that combining Contextual Embeddings + Contextual BM25 + Reranking reduces failed retrieval attempts by **49%** (and by **67%** with top-20 reranking).
-
-#### 8. Evaluation Benchmarks (LongMemEval, LoCoMo)
-- **LongMemEval**: Evaluates long-term conversational memory across four axes: information extraction, temporal reasoning, fact updating (countering superseded information), and cross-session recall ([arXiv 2406.12878](https://arxiv.org/abs/2406.12878), checked 2026-10-31).
-- **LoCoMo**: Evaluates retrieval accuracy under long distractor contexts, proving that pure lexical matching degrades rapidly when vocabulary mismatches occur between query and stored documents ([arXiv 2407.15049](https://arxiv.org/abs/2407.15049), checked 2026-10-31; [arXiv 2404.05891](https://arxiv.org/abs/2404.05891), checked 2026-10-31; [arXiv 2405.00332](https://arxiv.org/abs/2405.00332), checked 2026-10-31).
+| Feature / System | Zep / Graphiti | Letta (MemGPT) | Mem0 | LangMem | Cognee | A-MEM | MemOS | Supermemory | Sakha (Current) |
+|---|---|---|---|---|---|---|---|---|---|
+| **Structure** | Temporal KG | Tiered OS blocks | Vector + Graph + KV | Profile + Episodic | ECL Graph | Zettelkasten links | Tiered Memory OS | Document + Entity | Entities + Facts + Pages |
+| **Temporal Model** | Bi-temporal (`valid_at`, `invalid_at`) | Append-only recall | Timestamp metadata | Checkpoints | Timestamp edges | Link decay | Lifecycle scheduling | Ingestion timestamp | `recorded_at`, `valid_from`, `valid_to` |
+| **Contradictions** | LLM edge invalidation | Agent tool replace | LLM conflict resolver | JSON patch | Graph rewrites | Box evolution | Cube replacement | Manual / overwrite | Exact-predicate slot supersede + `conflict` flag |
+| **Retrieval** | BM25 + Vector + BFS | Core + Vector search | Vector + Graph | Semantic vector | Vector + Graph | Link traversal | Hybrid MAG | Hybrid BM25 + Vector | In-RAM IDF + Entity + 1-hop kin + Recency |
+| **Storage Privacy**| Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | Plaintext DB indexes | **Per-user AES-GCM sealed (ADR 0021)** |
+| **Cross-Script** | Embedding-dependent | Embedding-dependent | Embedding-dependent | Embedding-dependent | Embedding-dependent | Embedding-dependent | Embedding-dependent | Embedding-dependent | Kin table (`_RELATIONS`) only |
 
 ---
 
-## 3. Code-Switched Input: Cross-Script Storage and Retrieval Audit
+### 2.2 Detailed Findings from 2026 Systems and Papers
 
-The founder's core daily requirement: "the Speech to Text is not accurate i guess because i might speak anything in Nepali, English or any other language (mixed as well) so whatever i dump to sakha should be well put so that it can understand well and organized, plan and keep that knowledge base".
+#### 1. Zep and Graphiti (Bi-Temporal Knowledge Graphs)
+- **Architecture**: Zep's Graphiti engine builds a dynamic, temporally-aware knowledge graph integrating unstructured conversational episodes, extracted semantic entities, and community summaries ([Rasmussen et al., 2025, *Zep: A Temporal Knowledge Graph Architecture for Agent Memory*, arXiv 2501.13956](https://arxiv.org/abs/2501.13956), checked 2026-10-31; [Graphiti Repository](https://github.com/getzep/graphiti), checked 2026-10-31; [Zep Platform](https://www.getzep.com/), checked 2026-10-31).
+- **What it does that Sakha does not**: Graphiti uses an LLM-driven edge invalidation pass over semantically retrieved candidate edges on the same entity pair, so a new fact ("switched from Acme to Beta") invalidates an existing edge even when the surface predicate phrasing differs (`"works at"` vs `"employer"`). Sakha's `store.remember` checks `normalize(field) == normalize(predicate)` on the exact predicate string, so if the extractor chooses two different predicate words across dumps, both facts remain `active`.
 
-### 3.1 The Cross-Script Vocabulary Gap
+#### 2. Letta / MemGPT (Self-Editing Core Memory Blocks)
+- **Architecture**: Divides memory into in-context Working/Core Memory blocks (pinned in the system prompt) and out-of-context Recall/Archival storage managed via explicit memory-editing tools ([Packer et al., 2023, *MemGPT: Towards LLMs as Operating Systems*, arXiv 2310.08560](https://arxiv.org/abs/2310.08560), checked 2026-10-31; [Letta Repository](https://github.com/letta-ai/letta), checked 2026-10-31; [Letta Documentation](https://docs.letta.com/), checked 2026-10-31).
+- **Comparison with Sakha**: Sakha's `core.md` and compiled `pages` serve the same role as Letta's Core Memory block, with a stronger safety invariant: Sakha compiles `core.md` deterministically from gated facts rather than allowing unconstrained LLM tool rewrites of the system prompt.
 
-In Nepal, everyday communication code-switches across three modes:
-1. Pure English: `"Meeting with Maya tomorrow morning at 8"`
-2. Romanised Nepali: `"Bholi bihana 8 baje Maya sanga meeting cha"`
-3. Devanagari Nepali: `"भोलि बिहान ८ बजे माया सँग मिटिङ छ"`
-4. Mixed hybrid: `"Bholi morning ko 8am ma Maya sanga meeting schedule gardeu"`
+#### 3. Mem0 (Production Extraction and Deduplication)
+- **Architecture**: Extracts candidate memories from conversation turns and runs an update phase (`ADD`, `UPDATE`, `DELETE`, `NOOP`) against top retrieved existing memories, with optional graph relations in Mem0g ([Chhikara et al., 2025, *Mem0: Building Production-Ready AI Agents with Scalable Long-Term Memory*, arXiv 2504.19413](https://arxiv.org/abs/2504.19413), checked 2026-10-31; [Mem0 Repository](https://github.com/mem0ai/mem0), checked 2026-10-31; [Mem0 Documentation](https://docs.mem0.ai/), checked 2026-10-31).
+- **What it does that Sakha does not**: During extraction of a new turn, Mem0 retrieves the top existing facts about the mentioned entities and feeds them to the extractor so the extractor reuses canonical predicates or explicitly marks which existing fact ID is updated. Sakha's `dump/schema.py` passes open `items` and `notes` (`i1`, `n1`) into `build_prompt`, but does **not** pass existing `facts` about the mentioned people into the dump extraction prompt.
 
-### 3.2 Codebase Audit of `pa_sakha_core.memory.text`
+#### 4. LangMem, Cognee, A-MEM, MemOS, and Supermemory
+- **LangMem**: Provides background reflection and profile-schema patching for LangGraph agents ([LangMem Repository](https://github.com/langchain-ai/langmem), checked 2026-10-31).
+- **Cognee**: Uses an Extract-Cognify-Load (ECL) pipeline to build graph-vector memory ([Cognee Repository](https://github.com/topoteretes/cognee), checked 2026-10-31).
+- **A-MEM**: Implements Zettelkasten-style atomic notes where each new memory generates contextual descriptions, keywords, and bidirectional links to related historical memories, evolving older notes' representations as new notes arrive ([Xu et al., 2025, *A-MEM: Agentic Memory for LLM Agents*, arXiv 2502.12110](https://arxiv.org/abs/2502.12110), checked 2026-10-31).
+- **MemOS**: Treats memory as a first-class operating system resource ("MemCube") unifying parametric, activation, and plaintext memories with lifecycle governance ([Li et al., 2025, *MemOS: A Memory OS for AI System*, arXiv 2507.03724](https://arxiv.org/abs/2507.03724), checked 2026-10-31; [MemOS Repository](https://github.com/MemTensor/MemOS), checked 2026-10-31).
+- **Supermemory**: Combines document ingestion, bookmarking, and entity-linked personal search ([Supermemory Repository](https://github.com/supermemoryai/supermemory), checked 2026-10-31).
 
-We audited `packages/core-py/src/pa_sakha_core/memory/text.py`.
-The current implementation provides:
-- `normalize(text)`: NFC normalization, lowercasing, Devanagari digit conversion (`०-९` -> `0-9`), and punctuation removal.
-- `unjoined(token)`: Strips Nepali case markers and plural suffixes (`हरूको`, `देखि`, `सम्म`, `लाई`, `बाट`, `सँग`, `को`, `का`, `की`, `ले`, `मा`).
-- `fold(text)`: Unjoins Devanagari words.
-- `stem(token)`: Trims common English suffixes (`-ings`, `-ing`, `-ed`, `-es`, `-s`) on Latin tokens, and unjoins Devanagari tokens.
+#### 5. Contextual Retrieval (Anthropic)
+- **Architecture and Measured Numbers**: Anthropic showed that prepending a short chunk-specific explanatory context before indexing (Contextual Embeddings + Contextual BM25) reduces the 20-chunk retrieval failure rate by **49%**, and adding a reranking step reduces retrieval failures by **67%** ([Anthropic, 2024, *Introducing Contextual Retrieval*](https://www.anthropic.com/news/contextual-retrieval), checked 2026-10-31).
 
-#### Critical Failure: Zero Cross-Script Mapping
-We executed a model-free retrieval test comparing query tokens against stored fact tokens:
-- **Fact stored from romanised dump**:
-  - Dump: `"Bholi bihana 8 baje Maya sanga meeting schedule cha"`
-  - Stored `FactContent`: `subject="Maya", predicate="meeting", value="tomorrow 8 am"`
-  - Fact tokens after `text.stem` and stopword removal: `{'8', 'am', 'maya', 'meet', 'tomorrow'}`
-- **User query in Devanagari**:
-  - Query: `"माया सँगको मिटिङ कहिले छ?"`
-  - Query tokens after `text.stem` and stopword removal: `{'माया', 'मिटिङ'}`
-- **Calculated Token Overlap**:
-  - `{'माया', 'मिटिङ'} & {'8', 'am', 'maya', 'meet', 'tomorrow'} = set()` (EMPTY SET).
-  - Lexical BM25 score: **0.00**.
+#### 6. LongMemEval and LoCoMo Benchmarks
+- **LongMemEval**: Evaluates long-term interactive memory across five core abilities: information extraction, multi-session reasoning, temporal reasoning, knowledge updates, and abstention on unanswerable questions ([Wu et al., 2024, *LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory*, arXiv 2410.10813](https://arxiv.org/abs/2410.10813), checked 2026-10-31).
+- **LoCoMo**: Evaluates very long-term conversational memory across multi-session dialogues with event graphs, temporal shifts, and multimodal observations ([Maharana et al., 2024, *Evaluating Very Long-Term Conversational Memory of LLM Agents*, arXiv 2402.17753](https://arxiv.org/abs/2402.17753), checked 2026-10-31).
 
-#### Critical Failure: Entity Normalization Miss
-In `pa_sakha_core.memory.store.resolve_entity`:
-- Entity matching performs: `normalize(name) == normalize(entity_name)`
-- `normalize("Maya")` produces `"maya"`
-- `normalize("माया")` produces `"माया"`
-- `"maya" == "माया"` evaluates to **False**!
-The entity resolution fails to link the Devanagari spoken name to the existing Latin entity profile. The system either creates a disconnected duplicate entity or fails to apply the `ENTITY_BONUS`.
+---
+
+## 3. Code-Switched Input Audit: Romanised Nepali, Devanagari, and English
+
+The founder speaks and types in English, romanised Nepali, Devanagari Nepali, and mixed sentences. We audited how `dump/schema.py`, `memory/text.py`, `memory/store.py`, and `memory/retrieve.py` handle code-switched input.
+
+### 3.1 What the Extraction Prompt Produces (`dump/schema.py`)
+
+In `packages/core-py/src/pa_sakha_core/dump/schema.py`:
+- **Tasks vs. Facts**: Line 50 instructs: *"Facts last (a birthday, where someone lives, what someone likes); a one-off plan is a task."* Line 29 instructs: *"Titles are short, in the user's own language and script."*
+  Therefore, a one-off plan dumped as `"Bholi bihana 8 baje Maya sanga meeting schedule cha"` becomes a `TaskOut` whose `title` stays in the user's script (`"Maya sanga meeting"`), not a `FactOut` translated into English.
+- **Lasting Facts (`FactOut`)**: Lines 100-101 give English examples for `predicate` (`"birthday", "lives in", "likes"`) and `value` (`"6 December", "Pokhara", "black tea"`), but do not forbid the model from emitting romanised or Devanagari words in `predicate` or `value` (and `evals/src/pa_sakha_evals/areas.py` explicitly tests facts in all three forms: `("reads", "Nepali novels")`, `("padhna", "Nepali upanyas padhna man parcha")`, and `("तलब", "महिनाको ३५,०००")`).
+- **People Aliases (`PersonOut`)**: Lines 47-49 and 136-138 instruct the model to list each person under `people` with their other scripts and spellings (`"Sita didi": "Sita", "सीता", "सीता दिदी"`). However, this relies entirely on the model remembering to populate `PersonOut.aliases` on the dump where the person is first introduced; if a person is added via onboarding, chat capture, or a dump where the model omits `aliases`, only the surface script is stored.
+
+### 3.2 Three Reproducible Faults in `pa_sakha_core.memory.text` and `store`
+
+We ran model-free checks directly against `pa_sakha_core.memory.text` and `pa_sakha_core.memory.store`:
+
+#### Fault 1: Zero Cross-Script Lexical Overlap (Outside `_RELATIONS`)
+`text.py` defines `_RELATIONS` (lines 94-105), which maps 10 kinship groups across English, romanised Nepali, and Devanagari (`"mother", "mom", "mum", "aama", "amma", "आमा"`, etc.).
+Outside those 10 kinship groups, **no words share a token across Devanagari and Latin scripts**:
+- `text.tokens("Maya sanga meeting")` -> `['maya', 'sanga', 'meet']`
+- `text.tokens("माया सँगको मिटिङ कहिले छ?")` -> `['माया', 'सँगको', 'मिटिङ']`
+- Intersection: `set()` (0 shared tokens).
+- Similarly, place names (`"Pokhara"` vs `"पोखरा"`), common nouns (`"ghar"` vs `"घर"`, `"upanyas"` vs `"उपन्यास"`), and transliterated English loanwords (`"meeting"` vs `"मिटिङ"`, `"office"` vs `"अफिस"`) have zero lexical overlap.
+
+#### Fault 2: Cross-Script Entity Resolution Miss (`store.resolve_entity`)
+In `store.py`, `resolve_entity` compares `normalize(name)` against `_names(content)`:
+- `normalize("Maya")` -> `"maya"`
+- `normalize("माया")` -> `"माया"`
+- `normalize("Maya") == normalize("माया")` -> `False`
+And in `retrieve.py` (line 319), `memory.names` stores `[fold(n) for n in (c.name, *c.aliases)]`:
+- `fold("Maya")` -> `"maya"`
+- `fold("माया")` -> `"माया"`
+If an entity was created without the other script in `aliases`, querying in the other script neither matches `mentioned` (`ENTITY_BONUS = 2.0` lost) nor resolves to the existing entity on subsequent writes (creating a duplicate entity row for the same person).
+
+#### Fault 3: Two Tokenizer Bugs in `text.py` (Compound Case Markers and Trailing `-e` Stemming)
+1. **Compound Devanagari case markers stay joined**:
+   In `text.unjoined(token)` (lines 47-66), a loop strips suffixes from `_JOINED`, but line 61 requires `and rest not in _JOINED`.
+   - When the user writes `"सँगको"` as a standalone word (as in `"माया सँगको मिटिङ"`), `marker = "को"` leaves `rest = "सँग"`. Because `"सँग"` is in `_JOINED`, `unjoined("सँगको")` refuses to strip `"को"` and returns `"सँगको"`, which is not in `STOPWORDS` and pollutes the query tokens.
+   - Even when stripped, `tokens()` checks `if t not in STOPWORDS` *before* calling `stem(t)`, so a token that becomes a stopword after unjoining is not filtered out.
+2. **English stemmer corrupts romanised Nepali words ending in `-e`**:
+   In `text.stem(token)` (lines 74-86):
+   ```python
+   for suffix in _SUFFIXES:
+       if token.endswith(suffix) and len(token) - len(suffix) >= 3 and not token.endswith("ss"):
+           token = token[: -len(suffix)]
+           break
+   return token.rstrip("e") if len(token) > 3 else token
+   ```
+   Because `token.rstrip("e")` runs unconditionally on every ASCII alphabetic word of 4+ characters, romanised Nepali words ending in `-e` (locative `-e` or participial `-ne`) are mangled:
+   - `"baje"` (o'clock) -> `"baj"`
+   - `"aaune"` (coming) -> `"aaun"`
+   - `"jane"` (going) -> `"jan"`
+   - `"khane"` (eating) -> `"khan"`
+   - `"gare"` (did) -> `"gar"`
 
 ---
 
 ## 4. Ranked Gaps and Architectural Recommendations
 
-We evaluated and ranked the architectural gaps in Sakha's knowledge base, prioritizing changes by daily use impact while maintaining compliance with ADR 0009, 0021, and 0034 (cryptographic sealing, zero plaintext search columns, figure masking).
+Every gap below is checked against our standing rules: sealed content (ADR 0021), no plaintext search index in Postgres, per-user index segments (ADR 0026), and figure masking (ADR 0034).
 
-```
-+-----------------------------------------------------------------------------------------------+
-|                                      Ranked Memory Gaps                                       |
-+------+--------------------------------+----------+-----------+--------------------------------+
-| Rank | Gap Description                | Daily Use| Est. Cost | Architectural Compliance       |
-+------+--------------------------------+----------+-----------+--------------------------------+
-| 1    | Cross-script token blindness   | Critical | 0 API cost| 100% compliant (RAM tokenizer) |
-| 2    | Contextual fact loss           | High     | ~30 tokens| 100% compliant (sealed field)  |
-| 3    | Unmanaged fact contradictions  | High     | Schema up | 100% compliant (sealed column) |
-| 4    | Dual-script entity resolution  | High     | 0 API cost| 100% compliant (aliases list)  |
-| 5    | Two-stage in-memory reranking  | Medium   | < 5 ms CPU| 100% compliant (in-memory)     |
-| 6    | Multi-turn reflection synthesis| Medium   | Nightly wf| 100% compliant (DBOS workflow) |
-+------+--------------------------------+----------+-----------+--------------------------------+
-```
+| Rank | Gap | What Exists Today | What Is Missing | Cost | Fits Sealed Vault Rules |
+|---|---|---|---|---|---|
+| **1** | **Cross-script phonetic key & tokenizer fixes (A25)** | `_RELATIONS` covers 10 kin words; `_JOINED` strips single Devanagari markers | One phonetic key folded from Devanagari to Latin so `"माया"`, `"maya"`, `"maayaa"` and `"मिटिङ"`, `"meeting"` meet; fix `"सँगको"` and trailing `-e` stemmer | $0.00 (pure Python, < 0.2 ms) | Yes: indexed in `Columns.postings` inside sealed `IndexSegment`; `FORMAT` hash auto-rebuilds segments |
+| **2** | **Cross-script entity resolution (A25)** | `resolve_entity` matches `normalize(name)` and model-supplied `aliases` | Match entity names by phonetic key when unambiguous, without merging two distinct people | $0.00 (pure Python) | Yes: `Entity.content` stays sealed |
+| **3** | **Contextual fact enrichment** | `FactContent` stores bare `(subject, predicate, value, domain)` | Short situational context sentence kept with each fact (Anthropic pattern) so relative references and provenance survive | ~25-30 output tokens per fact in `dump.extract` | Yes: sealed inside `FactContent` JSON blob |
+| **4** | **Measuring & fixing missed supersessions** | `store.remember` supersedes when `single_valued` and `normalize(predicate)` matches (`status="superseded"`, `superseded_by`, migration 0018 trigger) | `dump.extract` does not see existing active predicates for mentioned entities, so predicate drift (`"employer"` vs `"works at"`) leaves stale facts active; rate is unmeasured | Pass active fact predicates for mentioned people into `build_prompt`; measure in MemBench | Yes: predicates only in prompt; figure handles stay masked |
+| **5** | **Nightly consolidation synthesis** | `consolidate.py` runs nightly (02:00-05:00 local), counts expired/conflict/orphan rows, and recompiles `pages` | Does not yet synthesize fragmented episode/fact clusters into higher-level routine or preference candidates | 1 nightly model call on active nights only | Yes: writes go through `store.remember` at `inferred` trust |
 
 ---
 
-### Gap 1: Cross-Script Phonetic Token Matching (Romanised <-> Devanagari)
+### Detailed Specification for Ranks 1 and 2 (Task A25, Model-Free)
 
-- **The Problem**: Romanised Nepali dumps and Devanagari queries share zero lexical tokens in `text.py`, leading to complete retrieval failure for code-switched queries.
-- **The Solution**: Implement a deterministic, rule-based phonetic transliterator in `pa_sakha_core.memory.text`:
-  - Map common Romanised phonemes to Devanagari base consonants (e.g. `maya` -> `माया`, `aama` -> `आमा`, `ghar` -> `घर`, `bholi` -> `भोलि`).
-  - During tokenization, generate phonetic alias tokens for every Devanagari and Romanised token.
-  - Index both the raw surface token and its cross-script phonetic counterpart in the in-memory inverted index.
-- **Cost**: **$0.00 (Zero model API calls)**. Fully algorithmic Python string mapping executing in < 0.2 ms per query.
-- **Eval Verification**: S2/MemBench code-switched retrieval test suite. Measures cross-script recall on paired Devanagari/Romanised questions (target > 95% recall).
-- **Rule Compliance**: Fully compliant with ADR 0021. Operates entirely in RAM over decrypted tokens; leaves zero plaintext data in Postgres.
-
----
-
-### Gap 2: Contextual Fact Enrichment (Anthropic Pattern)
-
-- **The Problem**: Extracted facts are currently fragmented into bare triples (`subject`, `predicate`, `value`). Relative temporal expressions (e.g. "tomorrow morning") and contextual pronouns lose their meaning when retrieved weeks later without the original dump context.
-- **The Solution**: Adopt Anthropic's Contextual Retrieval pattern during extraction:
-  - Add an optional `context_anchor` field to `FactContent`: a concise 1-sentence description generated during the extraction pass (e.g. `"Captured Oct 31, 2026 during discussion of Maya's UI project deadline"`).
-  - Include the `context_anchor` in the lexical inverted index and inject it into the prompt context during retrieval.
-- **Cost**: Approximately 30 additional output tokens during the existing `dump.extract` model call (negligible cost on tier `fast`).
-- **Eval Verification**: LongMemEval contextual disambiguation cases.
-- **Rule Compliance**: Fully compliant. `context_anchor` is encrypted inside the existing `FactContent` JSON blob.
-
----
-
-### Gap 3: Temporal Belief Supersession and Contradiction Resolution (Graphiti Pattern)
-
-- **The Problem**: When the user updates a belief (e.g. changing work projects, waking hours, or dietary choices), older contradictory facts remain `active`. Both facts match future queries, causing the LLM to give contradictory or confused answers.
-- **The Solution**: Adopt temporal validity and supersession tracking:
-  - Add `superseded_by_id: UUID | None` and `valid_until: datetime | None` to `facts`.
-  - During dump extraction, the prompt compares candidate facts against the 60 active items and notes. If a candidate contradicts an existing fact, the extraction record emits `supersedes_fact_id`.
-  - When storing, the previous fact is automatically retired (`active = false`, `superseded_by_id = new_fact_id`).
-- **Cost**: Minimal prompt instructions; standard database update.
-- **Eval Verification**: MemBench belief update test cases. Target: 100% of superseded facts filtered from active retrieval.
-- **Rule Compliance**: Fully compliant. Superseded links are stored as foreign key UUIDs with no plaintext content.
-
----
-
-### Gap 4: Dual-Script Entity Normalization and Alias Expansion
-
-- **The Problem**: Entities resolved as `"Maya"` do not match `"माया"` in `resolve_entity`.
-- **The Solution**:
-  - Update `resolve_entity` in `pa_sakha_core.memory.store`: when creating an entity from a Romanised or Devanagari name, automatically generate the phonetic counterpart as a default alias in `EntityContent.aliases`.
-  - Update `_names(c)` to match both Latin and Devanagari script variants.
-- **Cost**: **$0.00**. Deterministic in Python.
-- **Eval Verification**: Entity resolution unit tests verifying cross-script identity unification.
-- **Rule Compliance**: Fully compliant. Entity aliases are sealed in `Entity.content`.
-
----
-
-### Gap 5: In-Memory Two-Stage Reranking
-
-- **The Problem**: At scale (1,000+ facts), lexical BM25 alone returns false positives that share high-frequency keywords with the query.
-- **The Solution**: Implement a fast, two-stage in-memory reranking pipeline:
-  - Stage 1: Fast BM25 filters the top 30 candidate facts from the decrypted in-memory segment.
-  - Stage 2: In-memory cross-scoring computes combined BM25 + Jaccard token overlap + entity graph adjacency + recency decay to rank the top 8 facts for prompt injection.
-- **Cost**: Zero external API calls; executed in < 3 ms of CPU time in process memory.
-- **Eval Verification**: Precision@5 retrieval evaluation on 20,000 synthetic facts benchmark.
-- **Rule Compliance**: Fully compliant with ADR 0021 and ADR 0026.
-
----
-
-### Gap 6: Asynchronous Memory Reflection and Consolidation (A-MEM / LangMem Pattern)
-
-- **The Problem**: Over weeks of daily use, atomic facts accumulate without high-level synthesis, leading to prompt bloat and lack of thematic life awareness.
-- **The Solution**: Enhance the nightly consolidation worker (`pa_sakha_core.consolidate`):
-  - Group active facts by life area (`pa_sakha_core.memory.areas`).
-  - Synthesize long-term core preferences into `core.md`.
-  - Detect stale or orphaned tasks and generate proactive morning review suggestions.
-- **Cost**: 1 scheduled background workflow execution per night (using fast/economical model).
-- **Eval Verification**: Weekly KPI reflection audit and coverage map evaluation.
-- **Rule Compliance**: Fully compliant. Operates within an authorized background DBOS user workflow.
+1. **One-way Devanagari-to-Latin Phonetic Key (`text.phonetic_key`)**:
+   - Map Devanagari consonants and vowels to their base Latin phonetic equivalents via a fixed table.
+   - Normalize both Devanagari-derived and Latin tokens by collapsing vowel length (`aa` -> `a`, `ee`/`ii` -> `i`, `oo`/`uu` -> `u`), aspiration (`kh` -> `k`, `gh` -> `g`, `chh` -> `ch`, `jh` -> `j`, `th` -> `t`, `dh` -> `d`, `ph` -> `p`, `bh` -> `b`), sibilants (`sh` -> `s`), nasal variants (`ng`/`n`/`m`), retroflex/dental distinctions, and inherent trailing schwa (`a`) so that:
+     - `"माया"`, `"maya"`, and `"maayaa"` produce the same phonetic key (`"my"` / `"may"`).
+     - `"मिटिङ"` and `"meeting"` produce the same phonetic key (`"miting"`).
+     - `"पोखरा"` and `"Pokhara"` produce the same phonetic key (`"pokr"`).
+   - Never transliterate Latin to Devanagari (which is one-to-many and ambiguous).
+2. **Fix `unjoined` and `stem` in `text.py`**:
+   - Allow compound Devanagari postpositions (`"सँगको"`, `"हरूमा"`, `"बाटको"`) to strip down to their root or stopword, and filter `STOPWORDS` both before and after `unjoined`.
+   - Restrict English suffix stemming so romanised Nepali words like `"baje"` are not stripped to `"baj"`.
+3. **Index and Entity Resolution**:
+   - Index the phonetic key alongside the surface token in `Columns.postings`. Because `retrieve.FORMAT` hashes the source of `text.py` and `retrieve.py`, existing sealed segments will automatically rebuild on next access while keeping 20,000-fact p95 latency within the `pa_sakha_evals.latency` bar.
+   - Use the phonetic key in `store.resolve_entity` and `retrieve.snapshot` (`memory.names`) when matching a spoken name to an existing entity, preserving the safety rule that an alias or phonetic key matching two distinct entities never merges them.
