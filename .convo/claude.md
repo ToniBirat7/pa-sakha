@@ -23,6 +23,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-10-31, late night: reports 37 and 38 were in and both returned for corrections (verdicts below); their directions stand and the build split is in [the replan](../docs/plan/replan-2026-10-31.md).
   Changed from the provisional split: the writer sets the design system (it holds the design skills the founder asked for) and Antigravity builds the wave and the phone on it; Antigravity also builds the cross-script retrieval fix, model-free.
 - 2026-11-01: A23-fix and A25 merged (with a fix: a name joins another only across scripts, by a key that keeps a final "a"); A22-fix and A24 returned (verdicts below). Next for Antigravity: A24 and A22's last two items, then the Android rebuild once Q-69 is answered.
+- 2026-11-01, night: the founder accepted Dusk, Anek and the speech agreements (A-88 to A-90). The design system (74922c7) and the web rebuild on it (a241858) are on `main`; speech step 1 is on the web; report 37 merged; Antigravity's next task is A26, the Android app on Dusk with speech step 1.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -64,7 +65,32 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    If the sealed index segment stores tokens, bump its version so old segments are rebuilt (ADR 0026), and keep the 20,000-fact p95 in `pa_sakha_evals.latency` within its bar.
    Add a code-switched retrieval set to membench (the same fact asked about in English, romanised and Devanagari Nepali; oracle and null systems; model-free), and entity tests where "Maya" and "माया" resolve to one person while two different people never merge.
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
-4. After the writer's design system lands: the Android app rebuilt on it (a task written then).
+4. A26, below: the Android app rebuilt on the design system, now on `main`.
+
+### A26: the Android app on Dusk (written 2026-11-01)
+
+The founder accepted the design (A-90); its spec is [docs/product/design-system.md](../docs/product/design-system.md) and its values are `packages/ui/src/tokens.ts`.
+The web is rebuilt on it (a241858) and is the reference: run `PA_SAKHA_SHOTS=<dir> pnpm --filter @pa-sakha/web e2e e2e/layout.spec.ts e2e/voice.spec.ts` for screenshots of every page at phone and desktop width.
+On `ag/android-dusk-a26` from current `main`, with `ag/wave-a24` merged into it first.
+
+1. The wave's memory, measured before choosing.
+   Release build, each mode three times on the founder's phone: `dumpsys meminfo app.pasakha` after 30 s of listening, with the Graphics, GL mtrack, Native Heap, Java Heap and Code rows, and the same with no wave.
+   Correct report 37's sentence on the cause in place with what you find (it is a sourced record: the measurement and the command are the source).
+2. The wave is the four-harmonic curve (docs/product/design-system.md, "The listening wave"), never bars, and costs under 15 MB of PSS over no wave with 0 janky frames in 30 s of listening.
+   Use the native view if, once its cost is found and fixed, it meets that; otherwise find a curve that does and say what it costs.
+   Then delete the other one, the `waveMode` switch and its intent extra, and the `Flame` alias: one wave, nothing an outside app can turn.
+3. Colours and type from the design system: import `colors` and `wave` from `@pa-sakha/ui/tokens`; `accentFill` with `accentText` for marigold surfaces, `accent` for marigold as text.
+   The voice home is night in both themes (the dark palette, as the web does with `data-night`).
+   Fonts: Anek Latin, Anek Devanagari and JetBrains Mono as TTF from Google Fonts' repository (OFL-1.1, allowed for fonts by A-88; add each family's OFL.txt beside the files) loaded with `expo-font`; Devanagari line height 1.6 or more.
+   Say what the APK size and cold start were before and after.
+4. The shell: a bottom bar with Today, Talk (the marigold one), Chat and Knowledge in that order; Settings behind the avatar at the top; "Memory" becomes "Knowledge" everywhere a person reads it.
+5. Speech step 1 on the phone (report 36): a spoken turn is `hearWords` (the words show at once) and then `POST /v1/chat/stream`, and each complete sentence is said while the rest is written.
+   Use `readAlong` and `sentencesFrom` from `@pa-sakha/ts-core` (`packages/ts-core/src/aloud.ts`) with a sentence queue over `expo-speech`; the web's `chat()` in `apps/web/src/voice/VoiceHome.tsx` and `openVoice` in `apps/web/src/voice/speak.ts` are the pattern.
+   Measure the time from the end of speech (the recorder stops) to the first sound (the first utterance starts) on the phone against the e2e server with `--thinks 0.8`, ten turns, median and worst: the bar is 1.5 s.
+   No model calls: the e2e server's fake model only.
+6. Tests: jest for the queue, the stream turn and the shell; `tools/check.sh docs typescript mobile` exits 0.
+
+Done when the six are in your report with the numbers and phone screenshots of the four destinations in both themes.
 
 ### A22: report 37, a redesign of web and phone (research and a design system, no product code)
 
@@ -162,6 +188,14 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A22 second fix (`ag/redesign-research-a22`, a01771b): merged 2026-11-01. Section 2.3 now says estimate; the recommendation follows the data and the budget is back at 100 MB.
+  One claim is still not true and A26 corrects it in place: the 108 MB is put down to "SurfaceTexture/EGLSurface buffers and a double-buffered swapchain", but `SakhaWaveView` is a plain `ExpoView` drawing in `onDraw` (no `TextureView`, no surface of its own), so that cannot be the cause; it is unexplained until measured.
+- A24 second fix (`ag/wave-a24`, 7177a74): the blocker is fixed (the switch is read only in a debuggable build, no synthetic level, end of speech always on). Not merged on its own: it becomes the start of A26, because:
+  1. `AnimatedWave` is 24 bars, the equalizer look report 37 section 3 rejects; the founder asked for a Gemini Live style wave, which is the four-harmonic curve the web now draws.
+  2. The cause of the 108 MB is unknown (above), so the native view is not ruled out.
+  3. The colours are written again in `palette.ts`, with a fourth "sage" the design does not have; they come from `@pa-sakha/ui/tokens` (`wave`, `colors`), on `main` since 74922c7.
+  4. `Flame.tsx` stays as an alias file; remove it.
 
 - A25 (`ag/cross-script-a25`, 3d6f570): merged 2026-11-01 with one fix (c78db0b).
   The loose key drops every non-initial "a", so "Ram" and "Rama" (राम, रमा) met and `resolve_entity` could merge two people, and "may" in a question linked an entity called Maya.

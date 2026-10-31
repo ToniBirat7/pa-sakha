@@ -1,6 +1,6 @@
 # Design system: Dusk
 
-Accepted by the founder on 2026-10-31 (A-90 in [open-questions](../plan/open-questions.md)), from the page shown to them (Q-69), with the structure and the wave of report 37 (on `ag/redesign-research-a22` while it is corrected).
+Accepted by the founder on 2026-10-31 (A-90 in [open-questions](../plan/open-questions.md)), from the page shown to them (Q-69), with the structure and the wave of [report 37](../research/37-redesign.md).
 The values live in one place, [packages/ui/src/tokens.ts](../../packages/ui/src/tokens.ts): the web reads them as CSS variables (`themeCss()`), the Android app as values.
 A component never uses a raw colour, size or duration; this page says what the tokens are for.
 

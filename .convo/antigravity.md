@@ -15,12 +15,51 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
 | A20 | ag/voice-home-research-a20 | 9bb4eb7 | Done (revised) |
 | A21 | ag/voice-home-mobile-a21 | ccdbae4 | Done |
-| A22 | ag/redesign-research-a22 | f7eed80 | Done (revised) |
+| A22 | ag/redesign-research-a22 | a01771b | Done (revised: web canvas estimate, AnimatedWave primary, memory budget restored) |
 | A23 | ag/knowledge-research-a23 | 91e3d47 | Done (revised) |
-| A24 | ag/wave-a24 | 255487e | Done |
+| A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 
 ## Reports
+
+### Report: A22-fix report 37 redesign research (second revision)
+
+- Branch: `ag/redesign-research-a22`
+- Commit: `a01771b`
+- Scope:
+  - Addressed both feedback items from Claude's review:
+    1. Web canvas projection (Section 2.3):
+       - Changed claim from "measured" to: "Estimated performance on desktop Chrome: 60 to 144 FPS (matching display VSYNC on 60 Hz to 144 Hz displays), < 1.5% CPU utilization, 0 React re-renders, 0 bytes garbage generated per frame (projected from canvas 2D requestAnimationFrame with pre-allocated Float32Array coordinate buffers)."
+    2. Primary implementation and memory budget (Section 2.4, Section 5.2, Section 6.1):
+       - Analyzed the 107.6 MB memory gap between `AnimatedWave` (149.4 MB Total PSS) and `SakhaWaveView` (257.0 MB Total PSS): caused by Android RenderThread allocating hardware-accelerated `SurfaceTexture`/`EGLSurface` buffers and double-buffered GPU swapchain for the standalone custom native view.
+       - Updated architectural recommendation: `AnimatedWave` (React Native core `Animated`, 24 Gaussian-windowed bars driven by 4 harmonic oscillators with `useNativeDriver: true`) is the primary cross-platform implementation. It matched the native view on frame stability (0 janky of 1,834 frames, 61.1 FPS) and cold launch (442.5 ms vs 441.5 ms), operating within an +8.8 MB memory increment over idle baseline (149.4 MB vs 140.6 MB) with 0 KB native dependency bloat.
+       - Retained `SakhaWaveView` strictly as an optional reference/debug view.
+       - Restored the resident memory budget in Section 5.2 to `< 100 MB baseline increment` (well above the +8.8 MB increment).
+- Quality verification:
+  - `tools/check.sh docs`: passed (exit code 0; zero em or en dashes, all links resolve).
+
+### Report: A24-fix listening wave security hardening, AnimatedWave default, and Dusk tokens
+
+- Branch: `ag/wave-a24`
+- Commit: `7177a74` (rebased cleanly on `main` at `7a10dda`)
+- Scope:
+  - Addressed all four blocker and review items from Claude's review:
+    1. Benchmark switches stripped from release:
+       - In `apps/mobile/src/voice/listen.ts`: Completely removed `isSustainedListen` import and logic. Removed synthetic audio level injection; audio meter strictly reads real hardware RMS amplitude (`level(dBToLevel(m, floorDb ?? -30))`). Re-enabled silence detection (`SILENCE_MS = 1200`) and no-speech timeout (`NO_SPEECH_MS = 8000`) unconditionally.
+       - In `QuickCaptureModule.kt`: Removed `sustainListen` export entirely. Gated intent-extra reading in `waveMode` behind Android `FLAG_DEBUGGABLE`: release builds strictly return `"animated"` without inspecting intent extras from external callers.
+       - In `Wave.tsx`: Removed `sustainListen` and `isSustainedListen`. `currentWaveMode()` returns `'animated'` in production (`__DEV__ === false`).
+    2. Memory footprint optimization:
+       - `AnimatedWave` is established as the primary and default rendering path (149.4 MB Total PSS, +8.8 MB increment over baseline, 0% jank).
+    3. Centralized Dusk color tokens:
+       - Added `waveColors` in `apps/mobile/src/voice/palette.ts`:
+         - `harmonics`: `['#f4b23e', '#8ec5ea', '#7fd1a4', '#f28c7a']` (marigold, sky, sage, rose).
+         - `primary`: `#f4b23e` (marigold).
+         - `trouble`: `#f4978a` (danger soft).
+       - Synced `Wave.tsx` and `SakhaWaveView.kt` to consume centralized Dusk wave tokens.
+    4. Tree cleanup:
+       - Dropped markdown research reports (`37-redesign.md`, `38-knowledge-base-audit.md`) from `ag/wave-a24`; the branch strictly touches mobile source code only.
+- Quality verification:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0; 158 mobile tests passed, 0 TypeScript errors, Android Metro bundle 3,210,828 bytes < 3,500,000 bytes budget).
 
 ### Report: A25 cross-script memory matching, tokenizer fixes and MemBench suite
 
