@@ -10,8 +10,22 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
+| A14 | ag/voice-research-a14 | pending | Done |
 
 ## Reports
+
+### Report: A14 report 34, the voice assistant (V0, research)
+
+- Branch: `ag/voice-research-a14`
+- Scope:
+  - Wrote [docs/research/34-voice-assistant.md](../docs/research/34-voice-assistant.md) with sourced facts, URLs, and `2026-10-31` check dates across all five questions in [ADR 0035](../docs/adr/0035-voice-first-assistant.md):
+    1. **Calling Sakha on Android**: Recommendation is a three-tier Android invocation design: (a) in-app microphone button and foreground wake word on every screen, (b) an Expo 57 config plugin (`withVoiceAssistant`) registering `VoiceInteractionService`, `VoiceInteractionSessionService`, and `RoleManager.ROLE_ASSISTANT` plus a static app shortcut so the system hardware trigger (long-press power or corner swipe) launches `MainActivity` directly into the listening sheet (`pasakha://listen`) without a duplicate React Native root view, and (c) an opt-in Settings toggle for any background `foregroundServiceType="microphone"` service (since `HotwordDetectionService` is `@SystemApi` privileged and Android 15/16 block `BOOT_COMPLETED` microphone services).
+    2. **Wake word engines on phone and browser**: Recommendation is **Sherpa-ONNX Keyword Spotting (`sherpa-onnx-kws-zipformer-gigaspeech-3.3M`, Apache-2.0 code and weights)** for V4 on both web (WASM) and Android (ONNX Runtime Mobile), configured for the three-syllable phrase **"Hey Sakha"** (never bare "Sakha"), with threshold calibration against **OpenSLR SLR54 (Nepali, CC-BY-4.0)** and **AI4Bharat IndicVoices (Hindi, CC-BY-4.0)** hard-negative clips containing *sakchha* and *shakha* (resolving Q-13). Porcupine is rejected (proprietary, 3-user free limit) and `openWakeWord`'s bundled CC-BY-NC-SA models are excluded per [ADR 0014](../docs/adr/0014-dependency-license-policy.md).
+    3. **Speech to text for Nepali, Hindi, English, and code-mixed speech**: Recommendation is to keep **Groq Whisper (`whisper-large-v3` primary, `whisper-large-v3-turbo` fallback, self-serve ZDR enabled)** as the primary STT engine behind `POST /v1/voice`, never use Chrome's Web Speech API or Android's online `SpeechRecognizer` for user speech (both send raw audio to Google consumer servers without ZDR, and Android lacks an offline `ne-NP` pack), and add **Azure AI Speech (`centralindia`, ~40 ms RTT from Kathmandu, ZDR by default)** as the secondary failover listener.
+    4. **Text to speech with a Nepali voice**: Recommendation for V2 (web) and V3 (Android) is on-device speech synthesis first (`window.speechSynthesis` on web and `expo-speech` on Android, selecting `ne-NP` -> `hi-IN` for Devanagari and `en-IN` -> `en-US` for Latin so zero data leaves the device); when a server-side neural voice is added for desktop browsers lacking a local Devanagari voice, use **Azure AI Speech Neural TTS (`ne-NP-HemkalaNeural`, `centralindia`, ZDR by default)** or self-hosted **Piper `ne_NP-google-medium`** (MIT code, CC-BY-SA-4.0 weights from OpenSLR SLR43).
+    5. **Listening UI design brief for A15 and A16**: Defined the compact bottom-sheet overlay with four states (`idle`, `listening` with a live Web Audio / `expo-audio` level meter, `thinking`, `speaking` with barge-in and a typing input in the same sheet), numbered spoken readout of `QuestionCard` and `ApprovalCard`, and the exact contract for `parseSpokenChoice(text, options)` in `@pa-sakha/ts-core` (matching English, romanized Nepali/Hindi, and Devanagari ordinals/cardinals plus unique option text, while keeping approvals tap-only by focusing the `Approve` button on affirmative speech per [ADR 0010](../docs/adr/0010-agent-safety.md)).
+- Verification results:
+  - `tools/check.sh docs`: passed (exit code 0, no dashes, all relative links resolve).
 
 ### Report: A11 the daily-use journey end to end on web
 
