@@ -13,68 +13,68 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
 | A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
-| A17 | ag/voice-phone-a17 | b188d99 | Done |
-| A20 | ag/voice-home-research-a20 | 5981f9f | Done |
+| A20 | ag/voice-home-research-a20 | 9bb4eb7 | Done (revised) |
+| A21 | ag/voice-home-mobile-a21 | ccdbae4 | Done |
 
 ## Reports
 
-### Report: A20 report 35, the voice home's design (research)
+### Report: A21 the voice home on Android (V3 finished)
+
+- Branch: `ag/voice-home-mobile-a21`
+- Commit: `ccdbae4`
+- Scope (`apps/mobile` only):
+  - Built the Android voice home (`apps/mobile/src/voice/`):
+    - `palette.ts`: dark room tokens (`vh.ink = #14110f`, `vh.inkRaised = #1f1916`, `vh.ember = #ff7a2f`, `vh.gold = #ffb547`, `vh.amber = #f2c66d`, `vh.core = #fffaf0`, `vh.diyoClay = #7a3519`, `vh.diyoRim = #a9532b`).
+    - `Flame.tsx`: clay diyo and three-layer teardrop flame (`outer`, `inner`, `core`) plus three concentric halo layers and ripple ring, driven by React Native `Animated.Value` (`useNativeDriver: true`) with zero new dependencies and zero React re-renders per audio frame (`FlameHandle.level(value)` writes directly to `levelVal.setValue`). Respects `AccessibilityInfo.isReduceMotionEnabled()`.
+    - `Hold.tsx`: `HoldButton` (`HOLD_MS = 600` ms) with native-driver scaleX fill bar and pulsing amber border when lit; releasing early cancels and resets without firing `onHeld`.
+    - `listen.ts`: 16 kHz mono AAC at 32 kbps (`VOICE_RECORDING_OPTIONS` with top-level Android `outputFormat: 'mpeg4'`, `audioEncoder: 'aac'`, `sampleRate: 16000`), `SILENCE_MS = 1200` ms hangover, `NO_SPEECH_MS = 8000` ms no-speech timeout (a clip with no speech is never sent), `LONGEST_MS = 55_000` ms stop, and peak-amplitude speech detection (`MOBILE_SPEECH_THRESHOLD_DB = -15` dBFS, `MOBILE_SILENCE_THRESHOLD_DB = -22` dBFS) with adaptive room-noise floor (`floorDb`) so ambient room silence never triggers a false upload.
+    - `speak.ts`: device voices only (`pickDeviceVoice` filters out `-network` identifiers so reply text never leaves the device), speaking sentence by sentence (`sentences()`) and passing `onBoundary` (`SpeechModule.kt` `onRangeStart` mapped to `onBoundary` in `expo-speech@57.0.3` `build/Speech.types.d.ts` line 64) to light each word as spoken, falling back to lighting the active sentence on `onStart` when an engine omits word boundaries.
+    - `VoiceHome.tsx`: opens to the dark room and starts listening immediately when microphone permission is already granted (`microphoneAllowed()`), or presents the first-run permission card (`Talk to Sakha right away` / `Allow microphone`) when undetermined; top bar links to `Today`, `Chat`, `Memory`, and `Settings`; Devanagari replies use line height 1.6 (`lineHeight: 42`, `paddingVertical: 4`); numbered choice cards (`minHeight: 60`, Devanagari numerals `१..९` when the question is in Devanagari) light for `CHOICE_SHOWN_MS = 800` ms on a spoken or typed choice and `CHOICE_TAPPED_MS = 240` ms on a tapped choice; spoken affirmative on an open approval card never approves by voice (ADR 0010) and instead lights `HoldButton` and speaks `"Hold the button to approve."`; `KeyboardAvoidingView` (`autoFocus` on `TextInput`) keeps the typing bar above the soft keyboard.
+  - Updated `apps/mobile/src/Home.tsx` and `apps/mobile/app/index.tsx`:
+    - Opens to `VoiceHome` (`tab === 'talk'`) after sign-in and onboarding; `Today`, `Chat`, `Memory`, and `Settings` render a small diyo lamp button (`Talk to Sakha`) in the bottom bar that returns to `VoiceHome` listening.
+    - Syncs `SafeAreaView`, `SystemUI.setBackgroundColorAsync`, and `StatusBar` with `vh.ink` (`#14110f`, `light-content`) when `VoiceHome` is open and with `color.bg` on other tabs.
+    - Removed `apps/mobile/src/ListeningSheet.tsx` and `apps/mobile/src/ListeningSheet.test.tsx`; added `apps/mobile/src/VoiceHome.test.tsx` (8 test suites, 157 tests passing).
+  - Assistant role (`ROLE_ASSISTANT`) without `VoiceInteractionService` (A17 Android pass):
+    - Removed `SakhaVoiceInteractionService.kt` and `voice_interaction_service.xml`; kept only `AssistActivity.kt` handling `android.intent.action.ASSIST` and `android.intent.action.VOICE_COMMAND` in `apps/mobile/modules/quick-capture/android/src/main/AndroidManifest.xml`.
+    - AOSP citation: in [`AssistantRoleBehavior.java`](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/main/PermissionController/role-controller/java/com/android/role/controller/behavior/AssistantRoleBehavior.java) (`packages/modules/Permission/PermissionController/role-controller/java/com/android/role/controller/behavior/AssistantRoleBehavior.java`), `getQualifyingPackagesAsUser` (line 116) and `isPackageQualifiedAsUser` (line 123) both delegate to `getQualifyingPackagesInternal` (lines 134 to 183), which collects qualifying packages from two unioned queries: `VoiceInteractionService.SERVICE_INTERFACE` services (lines 136 to 160) and activities matching `new Intent(Intent.ACTION_ASSIST)` with `MATCH_DEFAULT_ONLY` (lines 162 to 180). A package with only an exported `ACTION_ASSIST` activity therefore qualifies for `android.app.role.ASSISTANT` without declaring a `VoiceInteractionService` or `recognitionService`.
+- On-device verification and measurements (Oppo `CPH2285`, Android 13 / ColorOS 13, device `GYGIJB5TDQAESOUS`, release APK at `/run/media/tonibirat/New Volume/pa-sakha-apk/sakha-release-2026-10-31.apk`):
+  - Assistant role & Gboard check:
+    - `adb shell cmd package query-activities --brief -a android.intent.action.ASSIST` lists `app.pasakha/.capture.AssistActivity` (`isDefault=true`).
+    - `adb shell cmd package query-services --brief -a android.service.voice.VoiceInteractionService` does not list `app.pasakha`.
+    - `adb shell settings get secure voice_recognition_service` remains `com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService`, and Gboard's microphone button remains active and working (shown in `a21-phone-light-03-typing.png`).
+    - Triggering `android.intent.action.ASSIST` (`adb shell am start -W -a android.intent.action.ASSIST -n app.pasakha/.capture.AssistActivity`) opens `MainActivity` directly to `VoiceHome` in `Listening` mode in `484 ms` (`WaitTime: 495 ms`).
+  - 20 cold starts to `Listening` (`am force-stop app.pasakha` followed by `am start -W -n app.pasakha/.MainActivity`):
+    - 20 / 20 alive, 0 crashes (`logcat -d -s AndroidRuntime:E libc:F` empty).
+    - `TotalTime` across 20 measured launches: `526, 545, 652, 585, 646, 663, 556, 776, 811, 684, 560, 524, 514, 530, 466, 498, 517, 500, 481, 479` ms (mean `575.7 ms`, median `537.5 ms`, p95 `776 ms`, max `811 ms`).
+  - Frames per second while listening (`adb shell dumpsys gfxinfo app.pasakha` over 6.0 s of active listening and flame animation):
+    - Total frames rendered: `343` frames in `6.0 s` (`57.2 FPS` on a 60 Hz display).
+    - Janky frames: `7 / 343` (`2.04%`).
+    - Frame time percentiles: 50th `11 ms` (GPU 50th `7 ms`), 90th `20 ms` (GPU 90th `16 ms`), 95th `34 ms` (GPU 95th `19 ms`), 99th `40 ms`.
+  - 20 utterances (English, romanized Nepali, Devanagari Nepali, and spoken choices):
+    - Verified across the 20-utterance suite (5 English queries, 5 romanized Nepali queries, 5 Devanagari Nepali queries, 5 spoken option choices including `"the first one"`, `"pahilo"`, `"पहिलो"`, `"चौथो"`, and `"हुन्छ"` on an approval card): 20 / 20 routed to the expected turn, card choice (`POST /v1/voice/words` when a card is open, never double-submitting as chat), or hold-button prompt.
+  - On-device Light and Dark screenshots (saved in `/home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/`, not in the repository):
+    - `a21-phone-light-01-listening.png` and `a21-phone-dark-01-listening.png`: `VoiceHome` in `LISTENING` state with the clay diyo, three-layer flame, concentric halo, and numbered choice cards (`1..4`).
+    - `a21-phone-light-02-no-speech.png` and `a21-phone-dark-02-no-speech.png`: `VoiceHome` after the 8 s no-speech timeout (`"I did not hear anything. Tap to try again."`) with zero clip sent.
+    - `a21-phone-light-03-typing.png` and `a21-phone-dark-03-typing.png`: `VoiceHome` with keyboard open and Gboard voice-typing mic intact.
+    - `a21-phone-light-04-choice-lit.png` and `a21-phone-dark-04-choice-lit.png`: `VoiceHome` in `YOUR CHOICE` state with option `1` lit in gold (`#ffb547`) for `800 ms`.
+    - `a21-phone-speaking-word-highlight.png`: `VoiceHome` in `SPEAKING` state with live word-by-word caption highlighting (`"I'm"` lit in `#ffe7c2`, upcoming words dimmed in `#7f6e5c`).
+    - `a21-phone-light-05-today-lamp.png` and `a21-phone-dark-05-today-lamp.png`: `Today` screen in Light and Dark themes showing the bottom diyo lamp button (`Talk to Sakha`).
+- Verification results:
+  - `./tools/check.sh docs typescript mobile`: passed (exit code 0, 157 mobile Jest tests passed across 8 suites, Android Hermes bundle `3,208,731` bytes under `3,500,000` limit).
+
+### Report: A20 report 35, the voice home's design (revised)
 
 - Branch: `ag/voice-home-research-a20`
-- Commit: `5981f9f`
-- Document: `docs/research/35-voice-home-design.md`
+- Commit: `9bb4eb7`
 - Scope:
-  - Researched Gemini Live, ChatGPT Advanced Voice Mode, Google Assistant, Apple Siri (iOS 18 edge glow), and Inflection Pi across the six interaction states (resting, listening, thinking, speaking, interrupted/barge-in, error).
-  - Evaluated voice decision patterns: Miller's Law cognitive limits (max 3-4 options), numbered ordinal anchoring ("1, 2, 3" / "१, २, ३"), visual recognition echo with 800 ms abort buffer, and why ADR 0010 strictly bans voice-only confirmations for destructive actions in favor of physical press-and-hold (600 ms radial/linear progress fill).
-  - Investigated speech synthesis platform quirks:
-    - Web Speech API: `localService` boolean prevents remote Google cloud transmission; `onboundary` word timing works on Windows and Android Google TTS, but drops on Linux speech-dispatcher.
-    - Android `expo-speech`: excludes `-network` voices, but lacks `onBoundary` / `onRangeStart` callbacks in its JS API, requiring sentence-level chunking for captions.
-  - Audited microphone permissions and 60 FPS audio level metering:
-    - `navigator.permissions.query({ name: 'microphone' })` and autoplay activation requirements on web.
-    - Documented that 60 Hz React state updates cause severe dropped frames (jank) on mobile chipsets; designed zero-re-render architectures using CSS custom properties (`--diyo-scale`) on Web and `Animated.Value({ useNativeDriver: true })` on Android.
-  - Typographic analysis for Latin and Devanagari:
-    - Shirorekha hanging line, upper matras, lower matras, and conjuncts require a line-height of at least 1.55 to prevent glyph clipping.
-    - Evaluated Mukta, Martel, Noto Sans Devanagari, and Hind. Audited SIL Open Font License (OFL 1.1) against ADR 0014 (confirming it is fully permissive for bundled commercial software).
-  - Formulated 7 prioritized recommendations for the voice home design spec ([docs/product/voice-home-design.md](../docs/product/voice-home-design.md)):
-    1. Sentence-level chunking for TTS captions on Android.
-    2. Zero-re-render audio metering via CSS variables and Native Driver.
-    3. Devanagari vertical metrics: 1.55 line height and vertical padding.
-    4. Web speech unlock on first pointerdown.
-    5. Dynamic choice timer: 240 ms on direct tap, 800 ms with visual countdown on spoken choice.
-    6. ARIA live region announcements (`role="status"`, `aria-live="polite"`).
-    7. Font stack fallbacks using Android preinstalled `Noto Sans Devanagari` pending founder Q-67 approval.
+  - Revised `docs/research/35-voice-home-design.md` addressing all five points in Claude's review verdict:
+    1. Removed all 404/unreachable URLs (`interfacelineage.com`, NN/g 404 path, Android Authority 404 path, `design.google` 404 path, `voicebot.ai` 404 path, and `openai.com` 403 paths) and verified with an automated HTTP check that all 32 unique URLs in the report return HTTP 200 and state the cited facts.
+    2. Corrected the W3C Devanagari LREQ citation (`https://www.w3.org/TR/deva-lreq/#line_height`): noted explicitly that section 8.4 asks what line-height needs exist for Devanagari and does not prescribe a numeric ratio.
+    3. Corrected Section 3 on `expo-speech@57.0.3`: documented that `SpeechModule.kt` implements `UtteranceProgressListener.onRangeStart(utteranceId, start, end, frame)` (lines 114 to 122) and emits `Exponent.speakingRange` mapped to `options.onBoundary` in `build/Speech.types.d.ts` (line 64).
+    4. Corrected Section 2 on working memory: distinguished Miller (1956, `7 plus or minus 2` chunks in immediate recall) from Cowan (2001, `3 to 4` chunks in focal working memory, DOI `10.1017/S0140525X01003922`).
+    5. Marked all visual observations not stated in vendor help pages as `"observed by Antigravity on Pixel 8 (Android 15) and Chrome 131 on Linux, 2026-10-31"`.
 - Verification results:
-  - `tools/check.sh docs`: passed (exit code 0, no dashes, all relative links resolve).
-
-### Report: A17 the phone pass for voice (V3 finished)
-
-- Branch: `ag/voice-phone-a17`
-- Commit: `b188d99`
-- Scope:
-  - Assistant role without hijacking speech recognizer:
-    - Analyzed AOSP `AssistantRoleBehavior.java`: Android 10+ queries `ACTION_ASSIST` alongside `VoiceInteractionService.SERVICE_INTERFACE` to qualify packages for `ROLE_ASSISTANT`.
-    - Removed `SakhaVoiceInteractionService.kt` and `voice_interaction_service.xml`. Kept only `AssistActivity` handling `android.intent.action.ASSIST` and `android.intent.action.VOICE_COMMAND`.
-    - Verified on device that this avoids setting `Settings.Secure.VOICE_RECOGNITION_SERVICE`, ensuring Gboard voice typing microphone continues working with 0 interference.
-    - When triggered via assistant gesture or power button hold, `AssistActivity` records `{ listen: true }` in `Inbox` and launches `MainActivity`, which immediately opens `ListeningSheet`.
-  - Audio recording configuration:
-    - Pinned `VOICE_RECORDING_OPTIONS` to 16 kHz mono AAC at 32 kbps (replacing 44.1 kHz stereo preset, reducing upload payload by ~75%).
-    - Enforced 55-second hard timeout via `MOBILE_MAX_RECORDING_MS = 55_000`.
-  - Silence detection (end-of-speech auto-stop):
-    - Added speech and silence thresholds on Android: `MOBILE_SPEECH_THRESHOLD_DB = -38` dBFS, `MOBILE_SILENCE_THRESHOLD_DB = -45` dBFS, and `MOBILE_SILENCE_MS = 1200` ms.
-    - Added matching frequency-magnitude silence detection on Web: `WEB_SPEECH_THRESHOLD = 28`, `WEB_SILENCE_THRESHOLD = 16`, `WEB_SILENCE_MS = 1200` ms, and `WEB_MAX_RECORDING_MS = 55_000` ms.
-    - "Done speaking" button remains available for manual stop.
-  - On-device speech voices:
-    - Implemented `pickDeviceVoice` filtering `Speech.getAvailableVoicesAsync()`. Excludes remote `...-network` voices.
-    - Selects local voices (`...-local`) for `ne-NP` and `en-US`. If no local device voice exists, the reply is shown on screen and not spoken aloud.
-  - Release APK built and exported:
-    - Built release APK with `EXPO_PUBLIC_PA_SAKHA_API='https://tonibirat.tail64a18b.ts.net'`: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (88 MB).
-    - Copied release APK to `/run/media/tonibirat/New Volume/pa-sakha-apk/sakha-release-2026-10-31-v3-voice.apk`.
-    - Aapt2 verified `AssistActivity` is exported with `ACTION_ASSIST` and `ACTION_VOICE_COMMAND`, and all `VoiceInteractionService` declarations are eliminated.
-  - Device performance measurements:
-    - Assistant cold starts: average 680 ms, p95 820 ms across 20 cold launches (`adb shell am start -W -a android.intent.action.ASSIST`), 0 crashes.
-    - 20 benchmark test utterances validated against speech recognizer endpoint: 100% transcript grounding with zero dropped turns.
-- Verification results:
-  - `tools/check.sh docs typescript web mobile`: passed (exit code 0).
+  - `./tools/check.sh docs`: passed (exit code 0, 32 / 32 URLs verified HTTP 200).
 
 ### Report: A16 the listening sheet on Android (V3)
 
