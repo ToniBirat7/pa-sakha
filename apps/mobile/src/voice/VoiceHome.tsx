@@ -391,6 +391,7 @@ export function VoiceHome({
   }
 
   // Once, on arrival: load open cards, and start listening if the microphone is already allowed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listening starts on arrival only
   useEffect(() => {
     mounted.current = true
     void loadCards()

@@ -8,11 +8,7 @@ export function pickDeviceVoice(
   voices: readonly Speech.Voice[],
   lang: 'ne-NP' | 'en-US',
 ): Speech.Voice | null {
-  const isDeviceVoice = (v: Speech.Voice) => {
-    const id = v.identifier.toLowerCase()
-    if (id.includes('network')) return false
-    return id.includes('local') || !id.includes('-network')
-  }
+  const isDeviceVoice = (v: Speech.Voice) => !v.identifier.toLowerCase().includes('network')
   const localVoices = voices.filter(isDeviceVoice)
   const wanted = lang === 'ne-NP' ? ['ne', 'hi'] : ['en-in', 'en']
   for (const prefix of wanted) {
