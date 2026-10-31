@@ -325,6 +325,39 @@
         "title": "Body_upload_v1_documents_post",
         "type": "object"
       },
+      "Body_voice_v1_voice_post": {
+        "properties": {
+          "audio": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Audio",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Made by the client for this message",
+            "title": "Id"
+          },
+          "timezone": {
+            "description": "IANA time zone of the device",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audio",
+          "timezone"
+        ],
+        "title": "Body_voice_v1_voice_post",
+        "type": "object"
+      },
       "CalendarEventOut": {
         "properties": {
           "all_day": {
@@ -2390,6 +2423,35 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceOut": {
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "transcript": {
+            "title": "Transcript",
+            "type": "string"
+          },
+          "turn": {
+            "$ref": "#/components/schemas/TurnOut"
+          }
+        },
+        "required": [
+          "transcript",
+          "language",
+          "turn"
+        ],
+        "title": "VoiceOut",
         "type": "object"
       },
       "WelcomeOut": {
@@ -6149,6 +6211,70 @@
         "summary": "Accept Ritual",
         "tags": [
           "rituals"
+        ]
+      }
+    },
+    "/v1/voice": {
+      "post": {
+        "operationId": "voice_v1_voice_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_voice_v1_voice_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "The clip is over 2 MB"
+          },
+          "415": {
+            "description": "Not a recording this route takes"
+          },
+          "422": {
+            "description": "Nothing was heard in the clip"
+          },
+          "429": {
+            "description": "Today's spend cap is reached"
+          },
+          "503": {
+            "description": "No listener could be reached, or none is set up"
+          }
+        },
+        "summary": "Voice",
+        "tags": [
+          "voice"
         ]
       }
     },

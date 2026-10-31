@@ -1043,6 +1043,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Voice */
+        post: operations["voice_v1_voice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webhooks/google-calendar": {
         parameters: {
             query?: never;
@@ -1249,6 +1266,21 @@ export interface components {
              */
             mine?: boolean;
             /** Timezone */
+            timezone: string;
+        };
+        /** Body_voice_v1_voice_post */
+        Body_voice_v1_voice_post: {
+            /** Audio */
+            audio: string;
+            /**
+             * Id
+             * @description Made by the client for this message
+             */
+            id?: string | null;
+            /**
+             * Timezone
+             * @description IANA time zone of the device
+             */
             timezone: string;
         };
         /** CalendarEventOut */
@@ -2115,6 +2147,14 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VoiceOut */
+        VoiceOut: {
+            /** Language */
+            language: string | null;
+            /** Transcript */
+            transcript: string;
+            turn: components["schemas"]["TurnOut"];
         };
         /** WelcomeOut */
         WelcomeOut: {
@@ -4327,6 +4367,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    voice_v1_voice_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_voice_v1_voice_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceOut"];
+                };
+            };
+            /** @description The clip is over 2 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a recording this route takes */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing was heard in the clip */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Today's spend cap is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No listener could be reached, or none is set up */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
