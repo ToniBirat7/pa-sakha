@@ -5,6 +5,7 @@ import {
   type DeviceFile,
   keepLink,
   type Schemas,
+  sendVoice,
   tomorrowMorning,
   uploadDocument,
   watchTurn,
@@ -373,6 +374,19 @@ export class Session {
     }
     await this.wait(AGAIN_MS)
     return need(await this.authed(() => this.api.POST('/v1/chat', { body })))
+  }
+
+  /** Sends one recorded audio clip to `POST /v1/voice` and returns the recognized transcript
+   * and chat turn. The audio is never stored by the server (ADR 0035). */
+  async voice(file: DeviceFile, id: string = clientId()): Promise<Schemas['VoiceOut']> {
+    const result = await this.authed(() => sendVoice(this.api, file, this.platform.timezone(), id))
+    if (result.response.status === 413) throw new Error('The recording is over 2 MB.')
+    if (result.response.status === 415) throw new Error('That recording could not be read.')
+    if (result.response.status === 422) throw new Error('Nothing was heard. Try speaking again.')
+    if (result.response.status === 429) throw new Error('Sakha is busy. Try again in a moment.')
+    if (result.response.status === 503)
+      throw new Error('Voice is not available right now. Type below instead.')
+    return need(result)
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */

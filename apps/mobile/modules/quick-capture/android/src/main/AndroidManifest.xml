@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <application>
     <activity
       android:name="app.pasakha.capture.ShareActivity"
@@ -14,6 +15,36 @@
         <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
+    <activity
+      android:name="app.pasakha.capture.AssistActivity"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:label="Talk to Sakha"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST" />
+        <action android:name="android.intent.action.VOICE_COMMAND" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+    <service
+      android:name="app.pasakha.capture.SakhaVoiceInteractionService"
+      android:exported="true"
+      android:label="Sakha"
+      android:permission="android.permission.BIND_VOICE_INTERACTION">
+      <meta-data
+        android:name="android.voice_interaction"
+        android:resource="@xml/voice_interaction_service" />
+      <intent-filter>
+        <action android:name="android.service.voice.VoiceInteractionService" />
+      </intent-filter>
+    </service>
+    <service
+      android:name="app.pasakha.capture.SakhaVoiceSessionService"
+      android:exported="true"
+      android:permission="android.permission.BIND_VOICE_INTERACTION" />
     <service
       android:name="app.pasakha.capture.CaptureTileService"
       android:exported="true"

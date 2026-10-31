@@ -14,6 +14,7 @@ import {
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
+import { VOICE_UPDATED } from '../ListeningSheet'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
@@ -90,11 +91,17 @@ export function Chat() {
     }
   }, [])
 
-  // On arrival, and again whenever the page comes back in front.
+  // On arrival, and again whenever the page comes back in front or a voice turn finishes.
   const inFront = useShowing()
   useEffect(() => {
     if (inFront) void load()
   }, [inFront, load])
+
+  useEffect(() => {
+    const refreshFromVoice = () => void load()
+    window.addEventListener(VOICE_UPDATED, refreshFromVoice)
+    return () => window.removeEventListener(VOICE_UPDATED, refreshFromVoice)
+  }, [load])
 
   useEffect(() => {
     let current = true

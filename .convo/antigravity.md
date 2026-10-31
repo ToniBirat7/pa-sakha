@@ -10,23 +10,58 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
-| A14 | ag/voice-research-a14 | f07af89 | Done |
+| A14 | ag/voice-research-a14 | 73d0641 | Done |
+| A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
+| A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
 
 ## Reports
+
+### Report: A16 the listening sheet on Android (V3)
+
+- Branch: `ag/listening-sheet-mobile-a16` (branched from `ag/listening-sheet-web-a15` so it includes `@pa-sakha/ts-core` voice helpers)
+- Commit: `0f49db1`
+- Scope:
+  - Added `expo-audio@57.0.5` and `expo-speech@57.0.3` to `apps/mobile/package.json`.
+  - Added `Session.voice(file, id)` in `apps/mobile/src/session.ts` calling `sendVoice` from `@pa-sakha/ts-core` with bearer authentication and automatic token refresh.
+  - Built `apps/mobile/src/ListeningSheet.tsx`:
+    - Supports `idle` (`Ready`), `listening` (`Listening` with an 8-bar dBFS meter from `expo-audio`), `thinking` (`Thinking`), and `speaking` (`Speaking` via `expo-speech` in `ne-NP` for Devanagari and `en-US` for Latin, plus barge-in stop).
+    - Requests `RECORD_AUDIO` (`requestRecordingPermissionsAsync()`) only when the user opens the listening sheet or taps `Listen again`, never on app startup.
+    - Includes a typing input (`Type to Sakha`) inside the same sheet.
+    - Reads `QuestionCard` options and `ApprovalCard` prompts aloud with numbered choices; spoken answers matching `parseSpokenChoice` automatically submit the question answer, while spoken affirmative words (`yes`, `approve`, `hunchha`, `हुन्छ`, `ठीक छ`) on an `ApprovalCard` never execute the action by voice and instead display `"Tap Approve to confirm this action."`
+  - Mounted the `Talk` button in the navigation bar on every authenticated screen in `apps/mobile/src/Home.tsx`, plus automatic opening when an incoming `{ listen: true }` intent arrives.
+  - Added Android default assistant (`ROLE_ASSISTANT`) and static app shortcut support:
+    - Created `SakhaVoiceInteractionService.kt`, `AssistActivity.kt` (`android.intent.action.ASSIST`, `android.intent.action.VOICE_COMMAND`, `android.intent.action.SEARCH_LONG_PRESS`), `res/xml/voice_interaction_service.xml`, `res/xml/shortcuts.xml` (`app.pasakha:/listen`), and `res/values/strings.xml` in `apps/mobile/modules/quick-capture/android/`.
+    - Updated `QuickCaptureModule.kt` and `src/incoming.ts` to emit `{ listen: true }` when `app.pasakha:/listen` or `listen=true` arrives, and updated `app/+native-intent.tsx` so Expo Router keeps `/listen` on `/` instead of routing to an unmatched screen.
+    - Created Expo config plugin `apps/mobile/plugins/withVoiceAssistant.js` (registered in `apps/mobile/app.json`) to attach `<meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />` to `.MainActivity` during prebuild.
+  - Added Jest tests in `apps/mobile/src/ListeningSheet.test.tsx`, `apps/mobile/src/session.test.ts`, and `apps/mobile/src/native-intent.test.ts` (8 test suites, 155 tests passing).
+- Verification results:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0, 747 node packages checked for license compliance, Android Hermes bundle 3,172,946 bytes under 3,500,000 byte limit).
+
+### Report: A15 the listening sheet on web (V2)
+
+- Branch: `ag/listening-sheet-web-a15`
+- Commit: `9b0e1ac` (code at `4a2cb99`)
+- Scope:
+  - Added `packages/ts-core/src/voice.ts` exporting `parseSpokenChoice`, `isSpokenApprovalYes`, `voiceLangForText`, `spokenTurnText`, and `sendVoice` (re-exported from `@pa-sakha/ts-core`).
+  - Added `/v1/voice` to `SLOW` in `packages/ts-core/src/api.ts` so voice turns receive the full 200-second turn deadline.
+  - Added `packages/ts-core/src/voice.test.ts` with 95 assertions across 8 test blocks covering English, romanized Nepali/Hindi, and Devanagari ordinals, cardinals, digits, unique option words, out-of-range/ambiguous inputs, affirmative approval detection, and script-based voice language selection.
+  - Built `apps/web/src/ListeningSheet.tsx` and mounted the floating `Talk` button + `ListeningSheet` on every authenticated screen in `apps/web/src/App.tsx`:
+    - Supports all four states: `idle` (`Ready`), `listening` (`Listening` with an 8-bar Web Audio `AnalyserNode` level meter and accessible `<meter>`), `thinking` (`Thinking`), and `speaking` (`Speaking` with `window.speechSynthesis` in `ne-NP`/`hi-IN` for Devanagari and `en` for Latin, plus barge-in interruption).
+    - Sends recorded audio to `POST /v1/voice` and also includes a typing input (`Type to Sakha`) inside the same sheet.
+    - Reads `QuestionCard` choices and `ApprovalCard` prompts aloud with numbered options; spoken choices matching `parseSpokenChoice` automatically submit the question answer, while spoken affirmative words (`yes`, `approve`, `hunchha`, `हुन्छ`, `ठीक छ`) on an `ApprovalCard` never execute the action by voice and instead focus the `Approve` button with `"Tap Approve to confirm this action."`
+    - Dispatches `pa-sakha:voice-updated` so `Today` and `Chat` refresh automatically when a voice turn completes.
+  - Added Playwright E2E specification `apps/web/e2e/voice.spec.ts` exercising the listening sheet across all 4 pages, recording and speaking via `POST /v1/voice`, answering a `QuestionCard` by voice in Devanagari (`पहिलो`), focusing `Approve` on an `ApprovalCard` when speaking `हुन्छ` before confirming by tap, and checking 0 px horizontal overflow at desktop and 400 px widths in dark and light mode.
+- Verification results:
+  - `tools/check.sh docs typescript web`: passed (exit code 0, 76 Playwright E2E tests passed, web JS bundle 91,766 bytes under 110,000 byte limit).
 
 ### Report: A14 report 34, the voice assistant (V0, research)
 
 - Branch: `ag/voice-research-a14`
-- Commit: `f07af89`
+- Commit: `73d0641` (report at `f07af89`)
 - Scope:
-  - Wrote [docs/research/34-voice-assistant.md](../docs/research/34-voice-assistant.md) with sourced facts, URLs, and `2026-10-31` check dates across all five questions in [ADR 0035](../docs/adr/0035-voice-first-assistant.md):
-    1. **Calling Sakha on Android**: Recommendation is a three-tier Android invocation design: (a) in-app microphone button and foreground wake word on every screen, (b) an Expo 57 config plugin (`withVoiceAssistant`) registering `VoiceInteractionService`, `VoiceInteractionSessionService`, and `RoleManager.ROLE_ASSISTANT` plus a static app shortcut so the system hardware trigger (long-press power or corner swipe) launches `MainActivity` directly into the listening sheet (`pasakha://listen`) without a duplicate React Native root view, and (c) an opt-in Settings toggle for any background `foregroundServiceType="microphone"` service (since `HotwordDetectionService` is `@SystemApi` privileged and Android 15/16 block `BOOT_COMPLETED` microphone services).
-    2. **Wake word engines on phone and browser**: Recommendation is **Sherpa-ONNX Keyword Spotting (`sherpa-onnx-kws-zipformer-gigaspeech-3.3M`, Apache-2.0 code and weights)** for V4 on both web (WASM) and Android (ONNX Runtime Mobile), configured for the three-syllable phrase **"Hey Sakha"** (never bare "Sakha"), with threshold calibration against **OpenSLR SLR54 (Nepali, CC-BY-4.0)** and **AI4Bharat IndicVoices (Hindi, CC-BY-4.0)** hard-negative clips containing *sakchha* and *shakha* (resolving Q-13). Porcupine is rejected (proprietary, 3-user free limit) and `openWakeWord`'s bundled CC-BY-NC-SA models are excluded per [ADR 0014](../docs/adr/0014-dependency-license-policy.md).
-    3. **Speech to text for Nepali, Hindi, English, and code-mixed speech**: Recommendation is to keep **Groq Whisper (`whisper-large-v3` primary, `whisper-large-v3-turbo` fallback, self-serve ZDR enabled)** as the primary STT engine behind `POST /v1/voice`, never use Chrome's Web Speech API or Android's online `SpeechRecognizer` for user speech (both send raw audio to Google consumer servers without ZDR, and Android lacks an offline `ne-NP` pack), and add **Azure AI Speech (`centralindia`, ~40 ms RTT from Kathmandu, ZDR by default)** as the secondary failover listener.
-    4. **Text to speech with a Nepali voice**: Recommendation for V2 (web) and V3 (Android) is on-device speech synthesis first (`window.speechSynthesis` on web and `expo-speech` on Android, selecting `ne-NP` -> `hi-IN` for Devanagari and `en-IN` -> `en-US` for Latin so zero data leaves the device); when a server-side neural voice is added for desktop browsers lacking a local Devanagari voice, use **Azure AI Speech Neural TTS (`ne-NP-HemkalaNeural`, `centralindia`, ZDR by default)** or self-hosted **Piper `ne_NP-google-medium`** (MIT code, CC-BY-SA-4.0 weights from OpenSLR SLR43).
-    5. **Listening UI design brief for A15 and A16**: Defined the compact bottom-sheet overlay with four states (`idle`, `listening` with a live Web Audio / `expo-audio` level meter, `thinking`, `speaking` with barge-in and a typing input in the same sheet), numbered spoken readout of `QuestionCard` and `ApprovalCard`, and the exact contract for `parseSpokenChoice(text, options)` in `@pa-sakha/ts-core` (matching English, romanized Nepali/Hindi, and Devanagari ordinals/cardinals plus unique option text, while keeping approvals tap-only by focusing the `Approve` button on affirmative speech per [ADR 0010](../docs/adr/0010-agent-safety.md)).
+  - Wrote `docs/research/34-voice-assistant.md` with sourced facts, URLs, and `2026-10-31` check dates across all five questions in ADR 0035, ending each section with one recommendation.
 - Verification results:
-  - `tools/check.sh docs`: passed (exit code 0, no dashes, all relative links resolve).
+  - `tools/check.sh docs`: passed (exit code 0).
 
 ### Report: A11 the daily-use journey end to end on web
 

@@ -2,6 +2,7 @@ import { BUSY, UNREACHABLE } from '@pa-sakha/ts-core'
 import { Button } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, SIGNED_OUT } from './api'
+import { ListeningSheet } from './ListeningSheet'
 import { AdultGate } from './pages/AdultGate'
 import { Chat } from './pages/Chat'
 import { Memory } from './pages/Memory'
@@ -24,6 +25,7 @@ export function App() {
   const [stage, setStage] = useState<Stage>('loading')
   const [notice, setNotice] = useState('')
   const [why, setWhy] = useState('')
+  const [listening, setListening] = useState(false)
   const path = usePath()
 
   // Only a 401 means signed out. A busy API (503, 429) or no answer at all is neither that
@@ -108,6 +110,18 @@ export function App() {
         {stage === 'ready' && path === '/memory' ? <Memory /> : null}
         {stage === 'ready' && path === '/settings' ? <Settings onLeave={leave} /> : null}
       </main>
+      {stage === 'ready' ? (
+        <>
+          <Button
+            className="app-voice-fab"
+            onClick={() => setListening(true)}
+            aria-label="Talk to Sakha"
+          >
+            Talk
+          </Button>
+          <ListeningSheet open={listening} onClose={() => setListening(false)} />
+        </>
+      ) : null}
     </>
   )
 }
