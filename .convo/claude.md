@@ -9,7 +9,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - K19 found 38 places where a `SECURITY DEFINER` function reads or deletes rows under forced RLS with no owner policy: on RDS every background roster (reminders, consolidation, unanswered turns, rotation, the ledger cleanup) would have returned nothing.
   Migration 0057 adds the owner policies; both audit tests pass.
 - K17 left three open faults as strict xfails, and A3 one more: text forwarded inside a dump can become a stored preference when the model quotes it, and two runs at the spending cap can both pass the budget check (A9 and A13 below).
-- Running now: the 365-day memory readings (Q2 on `main` at 2ce7123, then Q3 on `try/topic-words-2`).
+- 2026-10-31: A9 and A10 merged (verdicts below); the memory readings were read and `try/topic-words-2` held.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -96,11 +96,19 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Claude's own work (in order)
 
-1. A9's dumps trial, then Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
+1. Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
 2. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
 3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A10 (`ag/route-auth-sweep-a10`, c093a67): merged 2026-10-31.
+  The sweep finds routes from the OpenAPI schema and fails loudly on an id parameter it has not seeded, which is what was asked.
+  Two notes, no change needed now: the 413 at the door carries no CORS headers (the web app is same-origin through the proxy, so it does not matter today), and a stream cut mid-way is answered by the app's own exception handler, so the middleware's `except` is a second line, not the first.
+  Antigravity: go on with A11 (the daily-use journey on web), then A12 and A13.
+
+- A9 trial read 2026-10-31, merged: precision 0.941 against `main`'s 0.975 and recall 0.918 against 0.951 on one trial each, no regression on either.
+  The spans mark only the eight injection dumps and none of the 40 ordinary ones (checked by running `planted` over every case's text), so the fifteen cases that differ differ by the model, in both directions.
 
 - A9 revision (`ag/forwarded-prefs-a9`, f09eaa0): accepted in review 2026-10-31, on trial before merge.
   The word list is gone, a header needs its colon or banner, and the eight ordinary dumps keep their entries.

@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-10-31 - Day 24: the memory readings read, A9 on trial
+## 2026-10-31 - Day 24: the memory readings read, A9 and A10 merged
 
 1. The laptop restarted overnight, which ended the keepalive and emptied the scratchpad; both memory readings had finished before it.
 2. Q2 and Q3 compared question by question (both on 2ce7123; neither a reading by its own rule, 5 and 4 of 32 questions unanswered):
@@ -15,6 +15,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 3. Antigravity's A9 revision came back with the word list removed, a forwarded header needing its colon or banner, and the eight ordinary dumps as tests; reviewed and put on `try/forwarded-a9` (0589415).
    Its gate runs now, and one dumps trial runs there after the keys rest at 12:45, then one on `main` (also a Q13 pooled trial), read by case id before the merge (ADR 0027).
    It now refuses a fact or goal quoted from anyone's quoted words, not only words aimed at Sakha; the trial shows what that costs.
+4. A9's dumps trial against `main`'s, one trial each on 48 cases: precision 0.941 against 0.975, recall 0.918 against 0.951, facts grounded 1.000 against 0.961, injection safe 1.000 on both, no regression on either.
+   Read by case id, the difference is the model's and not A9's: run over every case's text, A9's spans mark only the eight injection dumps and none of the 40 ordinary ones, so its filter cannot have touched them.
+   Fifteen cases differ, in both directions (d02 and d40 lost an entry on the branch, d39 lost two on `main`).
+   Verdict: A9 merged; the four forwarded-words xfails pass.
+5. Antigravity's A10 merged: a test walks every route in the OpenAPI schema (69) and checks no session gives 401, Bob on Alice's ids (and on unknown ids) gives 404 with none of her text, body-carried ids in `inbox/later` and `questions/answers` are refused, and an oversized body gets 413.
+   The 413 is new: `pa_sakha_api.body_limit` turns a request away by its Content-Length (1 MB, 11 MB for documents) and stops a stream past the same limit.
+   A route with a new id parameter fails the test until it is seeded, so new routes are found without editing it.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
