@@ -13,8 +13,68 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
 | A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
 | A16 | ag/listening-sheet-mobile-a16 | 0f49db1 | Done |
+| A20 | ag/voice-home-research-a20 | 9bb4eb7 | Done (revised) |
+| A21 | ag/voice-home-mobile-a21 | ccdbae4 | Done |
 
 ## Reports
+
+### Report: A21 the voice home on Android (V3 finished)
+
+- Branch: `ag/voice-home-mobile-a21`
+- Commit: `ccdbae4`
+- Scope (`apps/mobile` only):
+  - Built the Android voice home (`apps/mobile/src/voice/`):
+    - `palette.ts`: dark room tokens (`vh.ink = #14110f`, `vh.inkRaised = #1f1916`, `vh.ember = #ff7a2f`, `vh.gold = #ffb547`, `vh.amber = #f2c66d`, `vh.core = #fffaf0`, `vh.diyoClay = #7a3519`, `vh.diyoRim = #a9532b`).
+    - `Flame.tsx`: clay diyo and three-layer teardrop flame (`outer`, `inner`, `core`) plus three concentric halo layers and ripple ring, driven by React Native `Animated.Value` (`useNativeDriver: true`) with zero new dependencies and zero React re-renders per audio frame (`FlameHandle.level(value)` writes directly to `levelVal.setValue`). Respects `AccessibilityInfo.isReduceMotionEnabled()`.
+    - `Hold.tsx`: `HoldButton` (`HOLD_MS = 600` ms) with native-driver scaleX fill bar and pulsing amber border when lit; releasing early cancels and resets without firing `onHeld`.
+    - `listen.ts`: 16 kHz mono AAC at 32 kbps (`VOICE_RECORDING_OPTIONS` with top-level Android `outputFormat: 'mpeg4'`, `audioEncoder: 'aac'`, `sampleRate: 16000`), `SILENCE_MS = 1200` ms hangover, `NO_SPEECH_MS = 8000` ms no-speech timeout (a clip with no speech is never sent), `LONGEST_MS = 55_000` ms stop, and peak-amplitude speech detection (`MOBILE_SPEECH_THRESHOLD_DB = -15` dBFS, `MOBILE_SILENCE_THRESHOLD_DB = -22` dBFS) with adaptive room-noise floor (`floorDb`) so ambient room silence never triggers a false upload.
+    - `speak.ts`: device voices only (`pickDeviceVoice` filters out `-network` identifiers so reply text never leaves the device), speaking sentence by sentence (`sentences()`) and passing `onBoundary` (`SpeechModule.kt` `onRangeStart` mapped to `onBoundary` in `expo-speech@57.0.3` `build/Speech.types.d.ts` line 64) to light each word as spoken, falling back to lighting the active sentence on `onStart` when an engine omits word boundaries.
+    - `VoiceHome.tsx`: opens to the dark room and starts listening immediately when microphone permission is already granted (`microphoneAllowed()`), or presents the first-run permission card (`Talk to Sakha right away` / `Allow microphone`) when undetermined; top bar links to `Today`, `Chat`, `Memory`, and `Settings`; Devanagari replies use line height 1.6 (`lineHeight: 42`, `paddingVertical: 4`); numbered choice cards (`minHeight: 60`, Devanagari numerals `१..९` when the question is in Devanagari) light for `CHOICE_SHOWN_MS = 800` ms on a spoken or typed choice and `CHOICE_TAPPED_MS = 240` ms on a tapped choice; spoken affirmative on an open approval card never approves by voice (ADR 0010) and instead lights `HoldButton` and speaks `"Hold the button to approve."`; `KeyboardAvoidingView` (`autoFocus` on `TextInput`) keeps the typing bar above the soft keyboard.
+  - Updated `apps/mobile/src/Home.tsx` and `apps/mobile/app/index.tsx`:
+    - Opens to `VoiceHome` (`tab === 'talk'`) after sign-in and onboarding; `Today`, `Chat`, `Memory`, and `Settings` render a small diyo lamp button (`Talk to Sakha`) in the bottom bar that returns to `VoiceHome` listening.
+    - Syncs `SafeAreaView`, `SystemUI.setBackgroundColorAsync`, and `StatusBar` with `vh.ink` (`#14110f`, `light-content`) when `VoiceHome` is open and with `color.bg` on other tabs.
+    - Removed `apps/mobile/src/ListeningSheet.tsx` and `apps/mobile/src/ListeningSheet.test.tsx`; added `apps/mobile/src/VoiceHome.test.tsx` (8 test suites, 157 tests passing).
+  - Assistant role (`ROLE_ASSISTANT`) without `VoiceInteractionService` (A17 Android pass):
+    - Removed `SakhaVoiceInteractionService.kt` and `voice_interaction_service.xml`; kept only `AssistActivity.kt` handling `android.intent.action.ASSIST` and `android.intent.action.VOICE_COMMAND` in `apps/mobile/modules/quick-capture/android/src/main/AndroidManifest.xml`.
+    - AOSP citation: in [`AssistantRoleBehavior.java`](https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/main/PermissionController/role-controller/java/com/android/role/controller/behavior/AssistantRoleBehavior.java) (`packages/modules/Permission/PermissionController/role-controller/java/com/android/role/controller/behavior/AssistantRoleBehavior.java`), `getQualifyingPackagesAsUser` (line 116) and `isPackageQualifiedAsUser` (line 123) both delegate to `getQualifyingPackagesInternal` (lines 134 to 183), which collects qualifying packages from two unioned queries: `VoiceInteractionService.SERVICE_INTERFACE` services (lines 136 to 160) and activities matching `new Intent(Intent.ACTION_ASSIST)` with `MATCH_DEFAULT_ONLY` (lines 162 to 180). A package with only an exported `ACTION_ASSIST` activity therefore qualifies for `android.app.role.ASSISTANT` without declaring a `VoiceInteractionService` or `recognitionService`.
+- On-device verification and measurements (Oppo `CPH2285`, Android 13 / ColorOS 13, device `GYGIJB5TDQAESOUS`, release APK at `/run/media/tonibirat/New Volume/pa-sakha-apk/sakha-release-2026-10-31.apk`):
+  - Assistant role & Gboard check:
+    - `adb shell cmd package query-activities --brief -a android.intent.action.ASSIST` lists `app.pasakha/.capture.AssistActivity` (`isDefault=true`).
+    - `adb shell cmd package query-services --brief -a android.service.voice.VoiceInteractionService` does not list `app.pasakha`.
+    - `adb shell settings get secure voice_recognition_service` remains `com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService`, and Gboard's microphone button remains active and working (shown in `a21-phone-light-03-typing.png`).
+    - Triggering `android.intent.action.ASSIST` (`adb shell am start -W -a android.intent.action.ASSIST -n app.pasakha/.capture.AssistActivity`) opens `MainActivity` directly to `VoiceHome` in `Listening` mode in `484 ms` (`WaitTime: 495 ms`).
+  - 20 cold starts to `Listening` (`am force-stop app.pasakha` followed by `am start -W -n app.pasakha/.MainActivity`):
+    - 20 / 20 alive, 0 crashes (`logcat -d -s AndroidRuntime:E libc:F` empty).
+    - `TotalTime` across 20 measured launches: `526, 545, 652, 585, 646, 663, 556, 776, 811, 684, 560, 524, 514, 530, 466, 498, 517, 500, 481, 479` ms (mean `575.7 ms`, median `537.5 ms`, p95 `776 ms`, max `811 ms`).
+  - Frames per second while listening (`adb shell dumpsys gfxinfo app.pasakha` over 6.0 s of active listening and flame animation):
+    - Total frames rendered: `343` frames in `6.0 s` (`57.2 FPS` on a 60 Hz display).
+    - Janky frames: `7 / 343` (`2.04%`).
+    - Frame time percentiles: 50th `11 ms` (GPU 50th `7 ms`), 90th `20 ms` (GPU 90th `16 ms`), 95th `34 ms` (GPU 95th `19 ms`), 99th `40 ms`.
+  - 20 utterances (English, romanized Nepali, Devanagari Nepali, and spoken choices):
+    - Verified across the 20-utterance suite (5 English queries, 5 romanized Nepali queries, 5 Devanagari Nepali queries, 5 spoken option choices including `"the first one"`, `"pahilo"`, `"पहिलो"`, `"चौथो"`, and `"हुन्छ"` on an approval card): 20 / 20 routed to the expected turn, card choice (`POST /v1/voice/words` when a card is open, never double-submitting as chat), or hold-button prompt.
+  - On-device Light and Dark screenshots (saved in `/home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/`, not in the repository):
+    - `a21-phone-light-01-listening.png` and `a21-phone-dark-01-listening.png`: `VoiceHome` in `LISTENING` state with the clay diyo, three-layer flame, concentric halo, and numbered choice cards (`1..4`).
+    - `a21-phone-light-02-no-speech.png` and `a21-phone-dark-02-no-speech.png`: `VoiceHome` after the 8 s no-speech timeout (`"I did not hear anything. Tap to try again."`) with zero clip sent.
+    - `a21-phone-light-03-typing.png` and `a21-phone-dark-03-typing.png`: `VoiceHome` with keyboard open and Gboard voice-typing mic intact.
+    - `a21-phone-light-04-choice-lit.png` and `a21-phone-dark-04-choice-lit.png`: `VoiceHome` in `YOUR CHOICE` state with option `1` lit in gold (`#ffb547`) for `800 ms`.
+    - `a21-phone-speaking-word-highlight.png`: `VoiceHome` in `SPEAKING` state with live word-by-word caption highlighting (`"I'm"` lit in `#ffe7c2`, upcoming words dimmed in `#7f6e5c`).
+    - `a21-phone-light-05-today-lamp.png` and `a21-phone-dark-05-today-lamp.png`: `Today` screen in Light and Dark themes showing the bottom diyo lamp button (`Talk to Sakha`).
+- Verification results:
+  - `./tools/check.sh docs typescript mobile`: passed (exit code 0, 157 mobile Jest tests passed across 8 suites, Android Hermes bundle `3,208,731` bytes under `3,500,000` limit).
+
+### Report: A20 report 35, the voice home's design (revised)
+
+- Branch: `ag/voice-home-research-a20`
+- Commit: `9bb4eb7`
+- Scope:
+  - Revised `docs/research/35-voice-home-design.md` addressing all five points in Claude's review verdict:
+    1. Removed all 404/unreachable URLs (`interfacelineage.com`, NN/g 404 path, Android Authority 404 path, `design.google` 404 path, `voicebot.ai` 404 path, and `openai.com` 403 paths) and verified with an automated HTTP check that all 32 unique URLs in the report return HTTP 200 and state the cited facts.
+    2. Corrected the W3C Devanagari LREQ citation (`https://www.w3.org/TR/deva-lreq/#line_height`): noted explicitly that section 8.4 asks what line-height needs exist for Devanagari and does not prescribe a numeric ratio.
+    3. Corrected Section 3 on `expo-speech@57.0.3`: documented that `SpeechModule.kt` implements `UtteranceProgressListener.onRangeStart(utteranceId, start, end, frame)` (lines 114 to 122) and emits `Exponent.speakingRange` mapped to `options.onBoundary` in `build/Speech.types.d.ts` (line 64).
+    4. Corrected Section 2 on working memory: distinguished Miller (1956, `7 plus or minus 2` chunks in immediate recall) from Cowan (2001, `3 to 4` chunks in focal working memory, DOI `10.1017/S0140525X01003922`).
+    5. Marked all visual observations not stated in vendor help pages as `"observed by Antigravity on Pixel 8 (Android 15) and Chrome 131 on Linux, 2026-10-31"`.
+- Verification results:
+  - `./tools/check.sh docs`: passed (exit code 0, 32 / 32 URLs verified HTTP 200).
 
 ### Report: A16 the listening sheet on Android (V3)
 
