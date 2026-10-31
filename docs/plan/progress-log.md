@@ -22,6 +22,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 5. Antigravity's A10 merged: a test walks every route in the OpenAPI schema (69) and checks no session gives 401, Bob on Alice's ids (and on unknown ids) gives 404 with none of her text, body-carried ids in `inbox/later` and `questions/answers` are refused, and an oversized body gets 413.
    The 413 is new: `pa_sakha_api.body_limit` turns a request away by its Content-Length (1 MB, 11 MB for documents) and stops a stream past the same limit.
    A route with a new id parameter fails the test until it is seeded, so new routes are found without editing it.
+6. Daily use unblocked: the founder put the root key and cookie secret in `.env` (both load, checked by setting name) and turned on Tailscale HTTPS.
+   The stack runs as transient units (`pa-sakha-api`, `pa-sakha-tsserve`, `pa-sakha-web`); `https://<machine>.<tailnet>.ts.net/health` answers with a Let's Encrypt certificate.
+   The release APK is built with that address bundled (`assembleRelease`, 7.5 minutes) and waits for the phone on USB to be installed.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
