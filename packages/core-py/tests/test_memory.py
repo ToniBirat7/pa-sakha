@@ -329,6 +329,63 @@ async def test_aliases_resolve_one_entity_across_scripts(
     assert latin == devanagari and place != latin
 
 
+async def test_phonetic_resolution_joins_scripts_without_aliases(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        from pa_sakha_core.memory.store import resolve_entity
+
+        sealer = Sealer(session, keyring, user)
+        maya = await resolve_entity(sealer, session, "Maya", "person")
+        deva = await resolve_entity(sealer, session, "माया", "person")
+        place = await resolve_entity(sealer, session, "Maya", "place")
+    assert maya == deva and place != maya
+
+
+async def test_phonetic_resolution_never_merges_two_distinct_people(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        from pa_sakha_core.memory.store import resolve_entity
+
+        sealer = Sealer(session, keyring, user)
+        p1 = await resolve_entity(sealer, session, "Maya", "person")
+        p2 = await resolve_entity(sealer, session, "May", "person")
+        assert p1 != p2
+        ambiguous = await resolve_entity(sealer, session, "माया", "person")
+        assert ambiguous not in (p1, p2)
+
+
+async def test_cross_script_retrieval_model_free(sessions: Sessions, keyring: Keyring) -> None:
+    user = await _user(sessions, keyring)
+    async with user_session(sessions, user) as session:
+        from pa_sakha_core.memory.store import resolve_entity
+
+        await resolve_entity(Sealer(session, keyring, user), session, "Maya", "person")
+    await _remember(
+        sessions, keyring, user, _c("Maya", "birthday", "14 March", kind="relationship")
+    )
+    await _remember(sessions, keyring, user, _c("पोखरा", "मौसम", "घमाइलो छ"))
+    await _remember(
+        sessions,
+        keyring,
+        user,
+        _c("Maya", "meeting", "tomorrow at 3", sensitivity="high", domain="work"),
+    )
+
+    deva_hits = await _ask(sessions, keyring, user, "मायाको जन्मदिन कहिले हो?")
+    assert "14 March" in deva_hits
+
+    eng_hits = await _ask(sessions, keyring, user, "Pokhara weather")
+    assert "घमाइलो छ" in eng_hits
+
+    assert "tomorrow at 3" not in deva_hits
+    meeting_hits = await _ask(sessions, keyring, user, "मायाको मिटिङ")
+    assert "tomorrow at 3" in meeting_hits
+
+
 # Retrieval
 
 

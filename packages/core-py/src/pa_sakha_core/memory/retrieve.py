@@ -49,7 +49,15 @@ from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
-from pa_sakha_core.memory.text import fold, is_relation, tokens, with_relations
+from pa_sakha_core.memory.text import (
+    STOPWORDS,
+    fold,
+    indexed_tokens,
+    is_relation,
+    phonetic_key,
+    tokens,
+    with_relations,
+)
 
 ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
@@ -114,7 +122,7 @@ class Columns(BaseModel):
     def own(self, position: int) -> frozenset[str]:
         """The words of the fact itself: its predicate, value and domain."""
         content = self.contents[position]
-        return frozenset(tokens(f"{content[_PREDICATE]} {content[_VALUE]} {content[_DOMAIN]}"))
+        return indexed_tokens(f"{content[_PREDICATE]} {content[_VALUE]} {content[_DOMAIN]}")
 
     def _append(
         self, fact_id: str, kind: str, confidence: float, recorded: float,
@@ -132,7 +140,7 @@ class Columns(BaseModel):
         self.contents.append(content)
         # A fact is found by its own words, its subject and the names of the people it links.
         people = " ".join([str(content[_SUBJECT]), *(n for e in linked for n in names.get(e, []))])
-        for token in self.own(position) | frozenset(tokens(people)):
+        for token in self.own(position) | indexed_tokens(people):
             self.postings.setdefault(token, []).append(position)
         for entity_id in linked:
             self.by_entity.setdefault(entity_id, []).append(position)
@@ -426,15 +434,40 @@ async def retrieve(
     query_tokens = set(tokens(query))
     asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
+    query_pkeys = {
+        key for t in query.split() if len(key := phonetic_key(t)) >= 2 and t not in STOPWORDS
+    }
+    entity_pkeys = {
+        entity_id: {phonetic_key(n) for n in entity_names if len(phonetic_key(n)) >= 2}
+        for entity_id, entity_names in memory.names.items()
+    }
+    phonetic_mentioned = {
+        matches[0]
+        for key in query_pkeys
+        if len(matches := [e for e, keys in entity_pkeys.items() if key in keys]) == 1
+    }
     mentioned = {
         entity_id
         for entity_id, entity_names in memory.names.items()
         if any(f" {n} " in padded_query for n in entity_names)
-    }
+    } | phonetic_mentioned
     lexical: dict[int, float] = {}
+    matched_by_token: dict[int, set[str]] = {}
     for token in asked:
+        idf = memory.idf.get(token, 0.0)
         for i in facts.postings.get(token, ()):
-            lexical[i] = lexical.get(i, 0.0) + memory.idf[token]
+            lexical[i] = lexical.get(i, 0.0) + idf
+            matched_by_token.setdefault(i, set()).add(token)
+    for token in asked:
+        pkey = phonetic_key(token)
+        if len(pkey) < 2:
+            continue
+        key = f"~{pkey}"
+        idf = memory.idf.get(key, 0.0)
+        for i in facts.postings.get(key, ()):
+            if token not in matched_by_token.get(i, ()):
+                lexical[i] = lexical.get(i, 0.0) + idf
+                matched_by_token.setdefault(i, set()).add(token)
     # One hop through the person's own relations: "my brother" names nobody, but a fact about
     # the person whose predicate is in the question ("brother") and whose whole value is
     # someone's name says who is meant. What is known of that person is then found as if they
@@ -466,6 +499,12 @@ async def retrieve(
             if not is_relation(relation) or tokens(str(content[_PREDICATE])):
                 continue
         related = by_name.get(fold(str(name)))
+        if related is None:
+            pkey = phonetic_key(str(name))
+            if len(pkey) >= 2:
+                matching = [e for e, keys in entity_pkeys.items() if pkey in keys]
+                if len(matching) == 1:
+                    related = matching[0]
         if related is not None and hop_asked & relation:
             mentioned.add(related)
     # A shared verb like "live" must not return another person's facts once a kin query
@@ -489,7 +528,8 @@ async def retrieve(
         if facts.pending[i] and not include_pending:
             continue
         if facts.contents[i][_SENSITIVITY] == "high" and not include_sensitive:
-            if hide_sensitive or not query_tokens & memory.own_words(i):
+            asked_keys = {f"~{phonetic_key(t)}" for t in query_tokens if len(phonetic_key(t)) >= 2}
+            if hide_sensitive or not (query_tokens | asked_keys) & memory.own_words(i):
                 continue  # asked about the person or topic, not about this sensitive detail
         entity = ENTITY_BONUS if i in linked else 0.0
         age_days = max((at - facts.recorded[i]) / 86_400, 0.0)

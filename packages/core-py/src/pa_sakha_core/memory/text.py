@@ -11,9 +11,9 @@ STOPWORDS = frozenset(
     "a about all an and any are as at be been by can could did do does for from get go going "
     "got had has have how i if in into is it just me my of on or please so some tell that the "
     "there this through to up was what when where which who why will with would you your "
-    "ko ma le lai ho xa cha chha ke kahile kaha kun mero hami timi "
+    "ko ma le lai ho xa cha chha ke kahile kaha kun mero hami timi sanga dekhi bata samma "
     "hai ka ki kya mein se kab kahan mera meri mere main "
-    "को मा ले लाई हो छ र के कहिले कहाँ कुन मेरो म "
+    "को मा ले लाई हो छ र के कहिले कहाँ कुन मेरो म सँग संग बाट देखि सम्म हरू हरु "
     "है का की के क्या में से कब मेरा मेरी मैं".split()
 )
 _SUFFIXES = ("ings", "ing", "ed", "es", "s")  # "ings" first: "mornings" meets "morning"
@@ -36,7 +36,118 @@ _JOINED = (
     "ले",
     "मा",
 )
+# Single-syllable markers that are also valid stems in family words and names ("काका", "काकी",
+# "काले", "मामा", "कामा"): unjoining never leaves one of these alone as the stem. Multi-character
+# postpositions ("सँग", "बाट", "देखि") are not family stems, so compound case endings like
+# "सँगको" unjoin to "सँग" and then filter out through STOPWORDS.
+_SHORT_MARKERS = frozenset(("को", "का", "की", "ले", "मा"))
+# Romanised Nepali words ending in a pronounced "-e" ("ए") that the English silent-"e" rule must
+# not strip ("baje" is बजे, not "baj").
+_ROMANISED_E = frozenset(
+    (
+        "baje",
+        "gate",
+        "bhare",
+        "garne",
+        "aaune",
+        "jane",
+        "khane",
+        "bhane",
+        "kale",
+        "rame",
+        "pahile",
+        "ahile",
+        "kahile",
+        "maile",
+        "timile",
+        "usle",
+        "hamile",
+        "manche",
+    )
+)
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+
+
+def has_devanagari(text: str) -> bool:
+    """True when the text contains any Devanagari character."""
+    return bool(_DEVANAGARI.search(text))
+
+
+_DEVA_VOWELS = {
+    "अ": "a",
+    "आ": "a",
+    "इ": "i",
+    "ई": "i",
+    "उ": "u",
+    "ऊ": "u",
+    "ऋ": "ri",
+    "ए": "e",
+    "ऐ": "ai",
+    "ओ": "o",
+    "औ": "au",
+}
+_DEVA_MATRAS = {
+    "ा": "a",
+    "ि": "i",
+    "ी": "i",
+    "ु": "u",
+    "ू": "u",
+    "ृ": "ri",
+    "े": "e",
+    "ै": "ai",
+    "ो": "o",
+    "ौ": "au",
+}
+_DEVA_CONSONANTS = {
+    "क": "k",
+    "ख": "k",
+    "ग": "g",
+    "घ": "g",
+    "ङ": "ng",
+    "च": "c",
+    "छ": "c",
+    "ज": "j",
+    "झ": "j",
+    "ञ": "n",
+    "ट": "t",
+    "ठ": "t",
+    "ड": "d",
+    "ढ": "d",
+    "ण": "n",
+    "त": "t",
+    "थ": "t",
+    "द": "d",
+    "ध": "d",
+    "न": "n",
+    "प": "p",
+    "फ": "p",
+    "ब": "b",
+    "भ": "b",
+    "म": "m",
+    "य": "y",
+    "र": "r",
+    "ल": "l",
+    "ळ": "l",
+    "व": "b",
+    "श": "s",
+    "ष": "s",
+    "स": "s",
+    "ह": "h",
+}
+_ASPIRATED_DIGRAPHS = (
+    ("chh", "c"),
+    ("ch", "c"),
+    ("sh", "s"),
+    ("kh", "k"),
+    ("gh", "g"),
+    ("jh", "j"),
+    ("th", "t"),
+    ("dh", "d"),
+    ("ph", "p"),
+    ("bh", "b"),
+)
+_LONG_VOWELS = (("aa", "a"), ("ee", "i"), ("ii", "i"), ("oo", "u"), ("uu", "u"))
+_DEDUP = re.compile(r"(.)\1+")
 
 
 def normalize(text: str) -> str:
@@ -49,7 +160,7 @@ def unjoined(token: str) -> str:
     "सीता". Taken off until none is left, so that a word and the same word with a marker always
     come out alike, whatever the word ends in ("मामा" and "मामाको"). At least two characters
     stay, never a stem that ends in a halanta ("जम्मा" is not "जम्" with a marker), and never
-    one that is itself a marker: uncle, aunt and a name ("काका", "काकी", "काले") all came out
+    a short single-syllable marker: uncle, aunt and a name ("काका", "काकी", "काले") all came out
     as "का" and met each other."""
     while True:
         for marker in _JOINED:
@@ -58,7 +169,7 @@ def unjoined(token: str) -> str:
                 token.endswith(marker)
                 and len(rest) >= 2
                 and not rest.endswith("्")
-                and rest not in _JOINED
+                and rest not in _SHORT_MARKERS
             ):
                 token = rest
                 break
@@ -71,22 +182,103 @@ def fold(text: str) -> str:
     return " ".join(unjoined(t) if _DEVANAGARI.match(t) else t for t in normalize(text).split())
 
 
+def _romanise_devanagari(token: str) -> str:
+    """One-way romanisation of an unjoined Devanagari token by the fixed consonant/vowel table."""
+    out: list[str] = []
+    n = len(token)
+    for i, ch in enumerate(token):
+        if ch in _DEVA_VOWELS:
+            out.append(_DEVA_VOWELS[ch])
+        elif ch in _DEVA_MATRAS:
+            out.append(_DEVA_MATRAS[ch])
+        elif ch in _DEVA_CONSONANTS:
+            out.append(_DEVA_CONSONANTS[ch])
+            j = i + 1
+            while j < n and token[j] == "़":
+                j += 1
+            if j < n and (token[j] in _DEVA_MATRAS or token[j] == "्"):
+                continue
+            if j < n and any(c in _DEVA_CONSONANTS or c in _DEVA_VOWELS for c in token[j:]):
+                out.append("a")
+        elif ch == "ं":
+            out.append("n")
+    return "".join(out)
+
+
+def phonetic_key(token: str) -> str:
+    """One-way fold from Devanagari or Latin to a canonical Latin phonetic key (A25).
+
+    Devanagari is unjoined and romanised by a fixed table; both scripts then drop aspiration,
+    vowel length and post-consonant inherent/long 'a' (preserving initial 'a' and diphthongs
+    'ai'/'au') so 'माया', 'maya' and 'maayaa' meet, and 'मिटिङ' meets 'meeting'. Never converts
+    Latin to Devanagari."""
+    s = unicodedata.normalize("NFC", token).casefold().translate(_DEVANAGARI_DIGITS).strip()
+    if not s or s.isdigit():
+        return s
+    if _DEVANAGARI.search(s):
+        s = _romanise_devanagari(unjoined(s))
+    else:
+        if s.endswith("ings") and len(s) > 6:
+            s = s[:-1]
+        elif s.endswith("s") and not s.endswith("ss") and len(s) > 4:
+            s = s[:-1]
+    for src, dst in _ASPIRATED_DIGRAPHS:
+        s = s.replace(src, dst)
+    s = s.replace("v", "b").replace("w", "b").replace("f", "p")
+    for src, dst in _LONG_VOWELS:
+        s = s.replace(src, dst)
+    if len(s) > 1:
+        s = s.replace("ai", "E").replace("au", "O")
+        s = s[0] + s[1:].replace("a", "")
+        s = s.replace("E", "ai").replace("O", "au")
+    return _DEDUP.sub(r"\1", s)
+
+
+def phonetic_fold(text: str) -> str:
+    """Normalized text with every word reduced to its Latin phonetic key."""
+    return " ".join(k for t in normalize(text).split() if (k := phonetic_key(t)))
+
+
 def stem(token: str) -> str:
     """Light stemming: English so "lives", "lived" and "living" meet "live", Devanagari by
-    taking off joined markers; anything else passes."""
+    taking off joined markers; romanised Nepali words ending in pronounced '-e' ("baje") stay
+    whole; anything else passes."""
     if _DEVANAGARI.match(token):
         return unjoined(token)
     if not token.isascii() or not token.isalpha():
+        return token
+    if token in _ROMANISED_E or token.endswith(("je", "he")):
         return token
     for suffix in _SUFFIXES:
         if token.endswith(suffix) and len(token) - len(suffix) >= 3 and not token.endswith("ss"):
             token = token[: -len(suffix)]
             break
+    if token in _ROMANISED_E or token.endswith(("je", "he")):
+        return token
     return token.rstrip("e") if len(token) > 3 else token
 
 
 def tokens(text: str) -> list[str]:
-    return [stem(t) for t in normalize(text).split() if t not in STOPWORDS]
+    return [
+        s for t in normalize(text).split() if t not in STOPWORDS and (s := stem(t)) not in STOPWORDS
+    ]
+
+
+def indexed_tokens(text: str) -> frozenset[str]:
+    """Surface tokens and their prefixed Latin phonetic keys (`~key`), for indexing and matching
+    across scripts in retrieval."""
+    out: set[str] = set()
+    for t in normalize(text).split():
+        if t in STOPWORDS:
+            continue
+        s = stem(t)
+        if s in STOPWORDS:
+            continue
+        out.add(s)
+        key = phonetic_key(t)
+        if len(key) >= 2:
+            out.add(f"~{key}")
+    return frozenset(out)
 
 
 # A relation said in Nepali, romanised or not, meets its English name. The broad English

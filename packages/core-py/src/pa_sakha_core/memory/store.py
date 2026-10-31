@@ -40,7 +40,7 @@ from pa_sakha_core.memory.gate import (
     gate,
     status_for,
 )
-from pa_sakha_core.memory.text import normalize
+from pa_sakha_core.memory.text import has_devanagari, normalize, phonetic_key
 
 Action = Literal["added", "reinforced", "superseded", "conflict", "rejected"]
 LIVE: tuple[FactStatus, ...] = ("active", "pending", "conflict")
@@ -183,6 +183,17 @@ async def resolve_entity(
     matches = [(e, c) for e, c in entities if wanted & _names(c)]
     by_name = [(e, c) for e, c in matches if spoken in _names(c)]
     found = by_name[0] if by_name else matches[0] if len(matches) == 1 else None
+    if found is None and not matches:
+        key = phonetic_key(spoken)
+        if len(key) >= 2:
+            phonetic_matches = [
+                (e, c)
+                for e, c in entities
+                if (has_devanagari(spoken) or any(has_devanagari(n) for n in _names(c)))
+                and key in {phonetic_key(n) for n in _names(c) if len(phonetic_key(n)) >= 2}
+            ]
+            if len(phonetic_matches) == 1:
+                found = phonetic_matches[0]
     if found is not None:
         entity, content = found
         taken = {n for e, c in entities if e.id != entity.id for n in _names(c)}
