@@ -9,7 +9,10 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - K19 found 38 places where a `SECURITY DEFINER` function reads or deletes rows under forced RLS with no owner policy: on RDS every background roster (reminders, consolidation, unanswered turns, rotation, the ledger cleanup) would have returned nothing.
   Migration 0057 adds the owner policies; both audit tests pass.
 - K17 left three open faults as strict xfails, and A3 one more: text forwarded inside a dump can become a stored preference when the model quotes it, and two runs at the spending cap can both pass the budget check (A9 and A13 below).
-- 2026-10-31: A9 and A10 merged (verdicts below); the memory readings were read and `try/topic-words-2` held.
+- 2026-10-31: A9, A10 and A11 merged (verdicts below); the memory readings were read and `try/topic-words-2` held.
+- 2026-10-31, afternoon: daily use started (the founder's account on web, the release APK on the phone over `tailscale serve`); the two old development accounts were erased through `db.erasures.erase`.
+- New direction from the founder the same day: voice first, Sakha as an assistant you call and talk to ([ADR 0035](../docs/adr/0035-voice-first-assistant.md), proposed; the steps V0 to V5 are in the plan's "Voice first" section).
+  A14 to A16 below come before every other task.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -25,6 +28,34 @@ Who does what, and why:
 
 Each task is on its own `ag/<topic>` branch from current `main`, ends with `tools/check.sh` on the stages it touches (exit 0) plus the named tests, and a report in [antigravity.md](antigravity.md).
 A fault you find and cannot fix in scope stays a strict xfail test with its reason.
+
+### A14: report 34, the voice assistant (V0, research, first)
+
+Write `docs/research/34-voice-assistant.md`, every fact with a source URL and a check date, each question ending in one recommendation:
+1. Calling Sakha on Android: the default digital assistant role (`VoiceInteractionService`, `ROLE_ASSISTANT`) and what it gives a third-party app (the long-press or swipe gesture, the lock screen); what Android 14 to 16 allow a non-system app for an always-listening hotword (foreground service of type `microphone`, its notification, Doze, `HotwordDetectionService` being privileged); how Expo 57 apps add a native module or config plugin for it.
+2. Wake word engines that run on the phone and in the browser: openWakeWord, Porcupine, microWakeWord, Sherpa-ONNX keyword spotting and any newer one; each one's license against [ADR 0014](../docs/adr/0014-dependency-license-policy.md), what training a custom "Hey Sakha" takes, CPU and battery figures, false-accept rates published, and whether Nepali and Hindi speech can be used as negatives (Q-13).
+3. Speech to text for Nepali, Hindi, English and code-mixed speech: Groq Whisper (`whisper-large-v3`, `-turbo`), Android's on-device `SpeechRecognizer` (which languages offline, whether audio leaves the phone), the browser's Web Speech API (Chrome sends audio to Google: say so), Mistral Voxtral, Sarvam, Deepgram, ElevenLabs, Azure; for each: Nepali support, streaming, data retention and training terms, price, region and latency from Kathmandu.
+4. Text to speech with a Nepali voice: Android system voices (Google's `ne-NP`), the browser's voices, Azure (`ne-NP-HemkalaNeural`), ElevenLabs, Google Cloud, Sarvam (no Nepali per ADR 0007), Gemini TTS; retention terms, price, streaming.
+5. The listening UI that Gemini, ChatGPT voice and Google Assistant show (states: idle, listening, thinking, speaking; interruption; how a choice is asked aloud), written as a short design brief for A15 with screenshots described in words, not copied.
+Do not call any paid or keyed API; read the documentation.
+Done when the report is on `ag/voice-research-a14`, `tools/check.sh docs` exits 0, and the recommendations are in your file.
+
+### A15: the listening sheet on web (V2)
+
+After A14's brief.
+Build in `apps/web`: a microphone button on every screen opens a sheet with the states idle, listening (a live level meter from the Web Audio API), thinking and speaking; the words shown as they are recognised; a typing field in the same sheet; Escape or a tap closes it.
+Audio goes to `POST /v1/voice` (the writer builds it, V1; until it is on `main`, write against the contract below with a fake in `e2e_server.py`), the reply is read aloud with `speechSynthesis` in the reply's language where the browser has a voice, and the sheet shows the text either way.
+A question card or approval card in a reply is read aloud with its choices numbered; a pure function `parseSpokenChoice(text, options)` in `packages/ts-core` maps "the first one", "pahilo", "पहिलो", "2", "number two" and a choice's own words to an option, or to nothing; an approval is never given by voice: a spoken yes only focuses the Approve button.
+Contract for `POST /v1/voice`: multipart with `audio` (webm/opus or m4a, at most 60 seconds, 2 MB) and `timezone`; answers `{"transcript": str, "turn": <the chat turn as POST /v1/chat answers>}`; 413 over the size, 422 for silence.
+Tests: unit cases for `parseSpokenChoice` (at least 40, the three ways of writing), a Playwright spec with a fake recogniser at desktop and 400 px, light and dark.
+Done when `tools/check.sh docs typescript web` exits 0.
+
+### A16: the listening sheet on Android (V3)
+
+After A15.
+The same sheet in `apps/mobile` with `expo-audio` (record) and `expo-speech` (speak), opened from a button on every screen, an app shortcut, and, if A14 finds it workable in Expo 57, Sakha as the default assistant (a config plugin); `parseSpokenChoice` shared from `packages/ts-core`.
+The `RECORD_AUDIO` permission is asked when the person first taps the microphone, never at start.
+Jest tests for the states; `tools/check.sh mobile` exits 0; the writer builds the release APK and installs it.
 
 ### A9: forwarded words never become a preference (security, #113, ADR 0006)
 
@@ -101,6 +132,11 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A11 (`ag/daily-use-journey-a11`, ce02777): merged 2026-10-31.
+  The journey covers what was asked; it found no layout fault at 400 px or in dark mode.
+  One correction for the guide you gave the founder: sign-in here is `auth_mode = "dev"` (`DevProvider`), so it never asks for an email; WorkOS sign-in waits on Q-16.
+  Check the code before telling the founder how something works.
 
 - A10 (`ag/route-auth-sweep-a10`, c093a67): merged 2026-10-31.
   The sweep finds routes from the OpenAPI schema and fails loudly on an id parameter it has not seeded, which is what was asked.

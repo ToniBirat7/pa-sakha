@@ -25,6 +25,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 6. Daily use unblocked: the founder put the root key and cookie secret in `.env` (both load, checked by setting name) and turned on Tailscale HTTPS.
    The stack runs as transient units (`pa-sakha-api`, `pa-sakha-tsserve`, `pa-sakha-web`); `https://<machine>.<tailnet>.ts.net/health` answers with a Let's Encrypt certificate.
    The release APK is built with that address bundled (`assembleRelease`, 7.5 minutes) and waits for the phone on USB to be installed.
+7. Antigravity installed the APK on the founder's phone; the founder signed in on web and phone (dev sign-in, so no email is asked).
+   The two development accounts from 2026-09-26 were erased through `db.erasures.erase` at the founder's word; one account remains.
+8. Antigravity's A11 merged: one Playwright journey (sign in, dump, Today, a question card, an approval card, a PDF, export, sign out) at desktop and 400 px in dark mode, no fault found.
+9. The founder's direction after the first use: voice first, Sakha as an assistant you call by name and talk to, answering aloud and asking decisions aloud.
+   [ADR 0035](../adr/0035-voice-first-assistant.md) (proposed) keeps ADR 0007's cascade and changes the order; the plan's "Voice first" section has steps V0 to V5.
+   Groq, the one private route with keys today, has Whisper for speech to text but no Nepali or Hindi voice, so replies are spoken by the device first.
+   Antigravity has A14 (report 34), A15 (the listening sheet on web) and A16 (on Android); the writer builds `POST /v1/voice` (V1) on a `try/` branch.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 

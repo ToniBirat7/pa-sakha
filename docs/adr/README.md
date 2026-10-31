@@ -41,3 +41,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0032](0032-key-rotation.md) | Key rotation: three kinds, a role of its own, old versions destroyed after 30 days (refines 0017, 0026) | Accepted |
 | [0033](0033-reading-the-persons-own-past-captures.md) | What happened on a past day: a read tool over the person's own captures (refines 0021, 0030) | Accepted |
 | [0034](0034-the-whole-life-kept-and-sensitive-figures-masked.md) | The whole of a life kept: episodes, a listening reply, sensitive figures masked before a provider sees them | Accepted |
+| [0035](0035-voice-first-assistant.md) | Voice first: Sakha is an assistant you call and talk to | Proposed |

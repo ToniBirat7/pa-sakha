@@ -13,6 +13,20 @@ The founder is user zero and uses it daily; the thin shells that exist (web, And
 Then finish the surfaces (voice on Android and desktop, widget, installer), then the private beta.
 The hard gates are unchanged: evals, retention, safety, and cost per user, not feature count.
 
+## Voice first (2026-10-31)
+
+On the first day of daily use the founder set the direction: Sakha is an assistant you call and talk to, as Google Assistant, Gemini and ChatGPT's voice mode are, not a text app ([ADR 0035](../adr/0035-voice-first-assistant.md), proposed).
+Voice moves ahead of the remaining surface work and is built beside the brain gate; the gate itself is unchanged.
+
+| Step | What | Who | Bar |
+|---|---|---|---|
+| V0 | Report 34: wake word, Android assistant role, speech to text and text to speech with Zero Data Retention and Nepali, latency from Kathmandu, prices, licenses | Antigravity (A14) | Sourced and dated; one recommendation per question |
+| V1 | `POST /v1/voice` takes one utterance's audio, transcribes it through the `stt` tier (Groq Whisper first), never stores the audio, and hands the words to the chat turn | Writer, on a `try/` branch | Transcripts of the founder's recordings (#25) and synthetic clips; the chat suites unchanged |
+| V2 | The listening sheet on web: live level meter, words as recognised, typing beside, the reply spoken by the browser, question and approval cards read aloud and answered by voice, tap or typing | Antigravity (A15) | A Playwright spec with a fake recogniser; the spoken-choice parser's cases in three ways of writing |
+| V3 | The same sheet on Android (`expo-audio` to record, `expo-speech` to speak), opened from a button, a home-screen shortcut and the assistant gesture (Sakha as default assistant) | Antigravity (A16), the writer builds and installs the APK | 20 cold starts and 20 utterances on the founder's phone |
+| V4 | "Hey Sakha" on the device, if report 34 finds a wake word inside ADR 0014's licenses | After V3 | Q-13: false wakes on an hour of Nepali and Hindi speech, battery per day |
+| V5 | Talk mode (streaming, barge-in, ADR 0007) and a server voice once Q-9 and Q-14 are answered | After V4 | ADR 0007's latency targets |
+
 ## The replan (2026-09-29)
 
 The founder stopped the build for a research-led replan and cleanup after a second brief ([brief-2026-09-29.md](../product/brief-2026-09-29.md)).
