@@ -14,6 +14,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - New direction from the founder the same day: voice first, Sakha as an assistant you call and talk to ([ADR 0035](../docs/adr/0035-voice-first-assistant.md), proposed; the steps V0 to V5 are in the plan's "Voice first" section).
 - 2026-10-31, evening: A14, A15 and A16 merged with two review fixes (verdicts below); `POST /v1/voice/words` is on `main`.
   A17 to A19 below come before every other task; Codex has K21 and K22 in `packages/ts-core/src/voice.ts`, so leave that file's parser and readout to it.
+- 2026-10-31, night: the founder found the voice sheet failing on the phone ("Unsupported FormDataPart implementation", reproduced and fixed in fd7900c) and the design poor.
+  New order: A20 (research for the voice home), A21 (the voice home on Android, which takes in A17), then A18 and A19; the writer builds the web voice home from [the spec](../docs/product/voice-home-design.md) meanwhile.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -30,24 +32,35 @@ Who does what, and why:
 Each task is on its own `ag/<topic>` branch from current `main`, ends with `tools/check.sh` on the stages it touches (exit 0) plus the named tests, and a report in [antigravity.md](antigravity.md).
 A fault you find and cannot fix in scope stays a strict xfail test with its reason.
 
-### A17: the phone pass for voice (V3 finished)
+### A20: report 35, the voice home's design (research, first)
 
-On `ag/voice-phone-a17` from current `main` (A14 to A16 are merged, with the review fixes below).
-1. The assistant role without taking over the phone's speech recogniser.
-   `voice_interaction_service.xml` names `android.speech.RecognitionService`, an abstract class, as the recogniser; when an app holding a `VoiceInteractionService` becomes the assistant, Android may make that recogniser the system's, which can break voice typing in other apps (Gboard's microphone).
-   Try first an assistant made of the `ACTION_ASSIST` activity alone (no `VoiceInteractionService`, no session service, no XML): Android's `AssistantRoleBehavior` may accept an app with an `ACTION_ASSIST` activity as a holder.
-   On the founder's phone: does Sakha appear under Settings, Default apps, Digital assistant app; does holding the power button (or the corner swipe) open the sheet; does Gboard's microphone still work in another app.
-   Keep the smallest variant that passes all three; if only the service variant is offered, say so with what Settings showed and what happened to Gboard, and do not ship a recogniser that hears nothing.
-   Cite the AOSP source you rely on.
-2. Recording: 16 kHz mono AAC at about 32 kbps instead of `RecordingPresets.HIGH_QUALITY` (44.1 kHz stereo, four times the upload on mobile data), stopped at 55 seconds (the server takes 60).
-3. End of speech on web and Android: once speech has been heard, the clip ends after about 1.2 seconds below a level threshold (one named constant per app, tuned on the founder's phone and laptop), as Assistant and Gemini do; "Done speaking" stays.
-4. Device voices only on Android: `Speech.getAvailableVoicesAsync()` and a voice whose identifier marks it as on the phone (Google's engine names them `...-local`; `...-network` voices send the text away); none for the reply's script means the text is shown and not spoken.
-   The web sheet already does this (`deviceVoice` in `ListeningSheet.tsx`, `localService`).
-5. Build the release APK (`apps/mobile/README.md`, the toolchain's `env.sh`, `EXPO_PUBLIC_PA_SAKHA_API` the founder's `tailscale serve` address), install it, and measure on the founder's phone: 20 cold starts from the assistant gesture (time until "Listening"), 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice on a question card), each transcript against what was said.
-Do not touch `services/` or `packages/core-py`.
-Done when `tools/check.sh docs typescript web mobile` exits 0 and the numbers are in your report.
+The founder's verdict after using A15 and A16 on 2026-10-31: the interface is poor, and the app should open listening, minimal and well designed, with a proper experience for hearing, for decisions and for Sakha speaking.
+The writer's answer is the spec [docs/product/voice-home-design.md](../docs/product/voice-home-design.md) (a warm lamp's flame as Sakha's presence; open listening; big numbered choice cards; hold to approve; captions word by word).
+Write `docs/research/35-voice-home-design.md`, every fact with a source URL and a check date, on `ag/voice-home-research-a20`:
+1. How Gemini Live, ChatGPT's voice mode, Google Assistant, Siri and Pi look and behave in each state (resting, listening, thinking, speaking, interrupted, error), described in words with sources, not copied images.
+2. Patterns for choices and confirmations by voice: how they ask, how a spoken answer is shown before it is acted on, how a risky action is confirmed (press and hold, slide, a second step), and what accessibility guidance says (WCAG 2.2 target size, `prefers-reduced-motion`, screen readers announcing state changes).
+3. Speaking: what Chrome on Linux, Android and Windows offer through `speechSynthesis` (`localService`, `boundary` events with word timing, whether `speak()` needs a user tap first, voices for `ne`, `hi`, `en-IN`), and the same for `expo-speech` on Android (`onBoundary`, voice identifiers, `-local` versus `-network`).
+4. Listening: `navigator.permissions.query({name: 'microphone'})` support, starting the microphone without a tap, end of speech by level (what thresholds and hangover times assistants use), and the cost of a level meter that does not re-render React each frame.
+5. Typography for Latin and Devanagari together: Mukta, Martel, Noto, Hind and others, their licenses, sizes and line heights for Devanagari readability.
+6. Then read the spec against 1 to 5 and list the changes you recommend, most important first, each with its reason.
+No code; do not call keyed APIs.
+Done when `tools/check.sh docs` exits 0 and the recommendations are in your file.
+
+### A21: the voice home on Android (V3 finished)
+
+After A20, on `ag/voice-home-mobile-a21` from current `main`, in `apps/mobile` only (the writer builds the web home and owns `packages/ui` tokens; ask in your file for a token you need).
+1. The voice home from the spec, revised by your A20 findings once the writer has answered them in this file: the app opens to it and starts listening once the microphone is allowed (a first-run screen explains and asks); Today, Chat, Memory and Settings are reached from its top bar.
+   The flame is drawn without a new dependency if it can be (React Native `Animated` driving scale and opacity of layered views); if it needs one, propose it in your file first.
+2. Decisions as in the spec: choice cards that light for 800 ms before they are sent, and "Hold to approve" (600 ms) for approvals; a spoken yes only lights the hold control.
+3. The phone pass that was A17: the assistant role without taking over the phone's speech recogniser (try the `ACTION_ASSIST` activity alone; check Settings, the power-button gesture and Gboard's microphone in another app; cite the AOSP source); 16 kHz mono AAC at about 32 kbps, stopped at 55 seconds; end of speech 1.2 s after speech by level; device voices only (`-local`), speaking sentence by sentence with the caption following.
+4. The recording upload goes through `Session.sendable` (fixed by the writer in fd7900c: Expo 57's fetch refused a part with only a `uri`, "Unsupported FormDataPart implementation"); keep it.
+5. Build the release APK, install it, and measure on the founder's phone: 20 cold starts to "Listening", 20 utterances (English, romanised Nepali, Devanagari Nepali, a spoken choice), frames per second while listening; screenshots of every state in light and dark in your report, not in the repository.
+Do not touch `services/`, `packages/core-py`, `packages/ui` or `apps/web`.
+Done when `tools/check.sh docs typescript mobile` exits 0 and the numbers are in your report.
 
 ### A18: a server voice for screens with no Nepali voice (V2, second half)
+
+After A21.
 
 The founder's laptop runs Chrome on Linux, where a device voice for Devanagari is usually missing, so a Nepali reply is shown and not spoken.
 Build `POST /v1/voice/speech` (text in, audio out) on `ag/server-voice-a18`, synthesising on the API host with Sherpa-ONNX's offline TTS (Apache-2.0) and a Piper voice for Nepali (`ne_NP-google-medium`) and one for English, in a limited child process as `wordtext.read_safely` does, the text and audio never stored or logged and the route limited to replies the person's own turns produced (at most 1,000 characters).
@@ -59,7 +72,7 @@ Done when `tools/check.sh docs python typescript web` exits 0.
 
 ### A19: "Hey Sakha" on web, off by default (V4, first step)
 
-After A17.
+After A21.
 On `ag/hey-sakha-web-a19`: Sherpa-ONNX keyword spotting in WebAssembly (report 34's pick), loaded only when the person turns it on in Settings, listening only while the tab is visible, opening the listening sheet on "Hey Sakha" (never bare "Sakha").
 Measure before asking anyone to use it: false wakes on at least an hour of Nepali and Hindi speech (OpenSLR 54 and an open Hindi set, downloaded to the data drive, never committed; Q-13), hits on 20 synthetic and later the founder's own "Hey Sakha" clips, CPU use in Chrome, and the bundle it adds (loaded lazily, never in the first page).
 Report 34's false-accept and CPU figures are the vendors'; yours are the ones the plan will use.
