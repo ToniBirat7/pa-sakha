@@ -122,3 +122,23 @@ def test_indexed_tokens_contains_surface_and_phonetic_keys() -> None:
     meet_latin = indexed_tokens("meeting")
     meet_deva = indexed_tokens("मिटिङ")
     assert meet_latin & meet_deva == {"~miting"}
+
+
+def test_strict_phonetic_key_keeps_a_final_a_and_scripts_must_differ() -> None:
+    from pa_sakha_core.memory.text import across_scripts
+
+    assert phonetic_key("राम") == phonetic_key("Rama")  # loose, for finding words
+    assert phonetic_key("राम", strict=True) != phonetic_key("रमा", strict=True)
+    assert phonetic_key("माया", strict=True) == phonetic_key("Maya", strict=True)
+    assert phonetic_key("May", strict=True) != phonetic_key("Maya", strict=True)
+    assert across_scripts("माया", "Maya") and not across_scripts("may", "Maya")
+
+
+def test_a_name_is_found_across_scripts_only() -> None:
+    from pa_sakha_core.memory.retrieve import named_across_scripts
+
+    names = {"m": ["maya"], "r": ["ram"], "a": ["रमा"]}
+    assert named_across_scripts("माया", names) == "m"
+    assert named_across_scripts("may", names) is None  # a Latin word never matches by sound
+    assert named_across_scripts("राम", names) == "r"
+    assert named_across_scripts("rama", names) == "a"

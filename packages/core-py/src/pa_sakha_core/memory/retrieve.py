@@ -51,6 +51,7 @@ from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
 from pa_sakha_core.memory.text import (
     STOPWORDS,
+    across_scripts,
     fold,
     indexed_tokens,
     is_relation,
@@ -412,6 +413,21 @@ async def told(
     return counts
 
 
+def named_across_scripts(word: str, names: Names) -> str | None:
+    """The one entity whose name is `word` written in the other script ("माया" for "Maya"),
+    by strict phonetic key; None when no entity or several answer."""
+    key = phonetic_key(word, strict=True)
+    if len(key) < 2:
+        return None
+    found = {
+        entity_id
+        for entity_id, entity_names in names.items()
+        for n in entity_names
+        if across_scripts(word, n) and phonetic_key(n, strict=True) == key
+    }
+    return next(iter(found)) if len(found) == 1 else None
+
+
 async def retrieve(
     session: AsyncSession,
     keyring: Keyring,
@@ -434,17 +450,9 @@ async def retrieve(
     query_tokens = set(tokens(query))
     asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
-    query_pkeys = {
-        key for t in query.split() if len(key := phonetic_key(t)) >= 2 and t not in STOPWORDS
-    }
-    entity_pkeys = {
-        entity_id: {phonetic_key(n) for n in entity_names if len(phonetic_key(n)) >= 2}
-        for entity_id, entity_names in memory.names.items()
-    }
+    query_words = [t for t in text.normalize(query).split() if t not in STOPWORDS]
     phonetic_mentioned = {
-        matches[0]
-        for key in query_pkeys
-        if len(matches := [e for e, keys in entity_pkeys.items() if key in keys]) == 1
+        e for t in query_words if (e := named_across_scripts(t, memory.names)) is not None
     }
     mentioned = {
         entity_id
@@ -500,11 +508,7 @@ async def retrieve(
                 continue
         related = by_name.get(fold(str(name)))
         if related is None:
-            pkey = phonetic_key(str(name))
-            if len(pkey) >= 2:
-                matching = [e for e, keys in entity_pkeys.items() if pkey in keys]
-                if len(matching) == 1:
-                    related = matching[0]
+            related = named_across_scripts(str(name), memory.names)
         if related is not None and hop_asked & relation:
             mentioned.add(related)
     # A shared verb like "live" must not return another person's facts once a kin query

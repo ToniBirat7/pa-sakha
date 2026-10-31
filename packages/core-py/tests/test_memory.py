@@ -354,8 +354,16 @@ async def test_phonetic_resolution_never_merges_two_distinct_people(
         p1 = await resolve_entity(sealer, session, "Maya", "person")
         p2 = await resolve_entity(sealer, session, "May", "person")
         assert p1 != p2
-        ambiguous = await resolve_entity(sealer, session, "माया", "person")
-        assert ambiguous not in (p1, p2)
+        # The strict key keeps a final "a": "माया" is Maya, never May.
+        assert await resolve_entity(sealer, session, "माया", "person") == p1
+        # Ram and Rama are two people, in either script.
+        ram = await resolve_entity(sealer, session, "Ram", "person")
+        rama = await resolve_entity(sealer, session, "रमा", "person")
+        assert rama != ram
+        assert await resolve_entity(sealer, session, "राम", "person") == ram
+        # Two Latin names that fold alike stay apart.
+        sita = await resolve_entity(sealer, session, "Sita", "person")
+        assert await resolve_entity(sealer, session, "Seeta", "person") != sita
 
 
 async def test_cross_script_retrieval_model_free(sessions: Sessions, keyring: Keyring) -> None:

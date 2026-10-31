@@ -73,6 +73,13 @@ def has_devanagari(text: str) -> bool:
     return bool(_DEVANAGARI.search(text))
 
 
+def across_scripts(a: str, b: str) -> bool:
+    """True when one word is Devanagari and the other is not: a phonetic key only joins words
+    written in different scripts, because two Latin words that fold alike ("may", "Maya") are
+    different words."""
+    return has_devanagari(a) != has_devanagari(b)
+
+
 _DEVA_VOWELS = {
     "अ": "a",
     "आ": "a",
@@ -205,13 +212,14 @@ def _romanise_devanagari(token: str) -> str:
     return "".join(out)
 
 
-def phonetic_key(token: str) -> str:
+def phonetic_key(token: str, *, strict: bool = False) -> str:
     """One-way fold from Devanagari or Latin to a canonical Latin phonetic key (A25).
 
     Devanagari is unjoined and romanised by a fixed table; both scripts then drop aspiration,
     vowel length and post-consonant inherent/long 'a' (preserving initial 'a' and diphthongs
     'ai'/'au') so 'माया', 'maya' and 'maayaa' meet, and 'मिटिङ' meets 'meeting'. Never converts
-    Latin to Devanagari."""
+    Latin to Devanagari. `strict` keeps a word-final 'a', for deciding that two names are one
+    person: "Ram" and "Rama" (राम, रमा) are two people, so only `strict` keys may merge them."""
     s = unicodedata.normalize("NFC", token).casefold().translate(_DEVANAGARI_DIGITS).strip()
     if not s or s.isdigit():
         return s
@@ -229,7 +237,8 @@ def phonetic_key(token: str) -> str:
         s = s.replace(src, dst)
     if len(s) > 1:
         s = s.replace("ai", "E").replace("au", "O")
-        s = s[0] + s[1:].replace("a", "")
+        tail = "a" if strict and s.endswith("a") else ""
+        s = s[0] + s[1 : len(s) - len(tail)].replace("a", "") + tail
         s = s.replace("E", "ai").replace("O", "au")
     return _DEDUP.sub(r"\1", s)
 
