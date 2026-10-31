@@ -9,9 +9,35 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 |---|---|---|---|
 | A9 | ag/forwarded-prefs-a9 | 64d94b7 | Done (revised) |
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
-| A11 | ag/daily-use-journey-a11 | | Started |
+| A11 | ag/daily-use-journey-a11 | ce02777 | Done |
 
 ## Reports
+
+### Report: A11 the daily-use journey end to end on web
+
+- Branch: `ag/daily-use-journey-a11`
+- Commit: `ce02777`
+- Scope:
+  - Added Playwright end to end specification `apps/web/e2e/daily-journey.spec.ts`.
+  - Exercises the full sequence the founder performs each day:
+    1. Sign in through the fake WorkOS page, confirm 18+, and complete initial onboarding.
+    2. Capture a brain dump with both tasks and notes.
+    3. Verify automatic sorting into the Last capture section and open tasks on the Today view.
+    4. Chat with a question card and select an answer option.
+    5. Chat with an approval card (`forget_fact`), approve the sensitive action, and verify execution status.
+    6. Upload a 1-page PDF document, verify storage, and verify listing under Files on Today.
+    7. Export user data via the Take your data card on the Memory page.
+    8. Sign out via Settings and confirm clean session termination.
+  - Verified layout across desktop and 400 px phone width in dark mode.
+  - Evaluated document horizontal overflow at every step; 0 px sideways scroll on all views.
+  - Captured 18 step-by-step screenshots (9 on desktop, 9 at 400 px mobile in dark mode) outside the repository in the local artifacts directory.
+  - Added approval tool call support in `services/api/tests/e2e_server.py` for end-to-end chat approval testing without mocked routes.
+- Verification results:
+  - `tools/check.sh docs typescript web`: passed (exit code 0).
+  - TypeScript typecheck: 0 errors across all workspace packages.
+  - Biome lint: 0 errors.
+  - Playwright E2E: 74 passed across desktop and phone configurations.
+  - Docs check: passed with no dashes and all relative links resolving.
 
 ### Report: A10 every route refuses another person's ids and oversized bodies (security sweep)
 
