@@ -20,8 +20,9 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   A20 is returned for its sources (verdict below); A21 goes ahead now with the corrections in its section, and takes the Android half of A17.
 - 2026-10-31, night: A20 (sources fixed, all 32 links load) and A21 merged; the founder's fourth brief asks for a redesign of both apps, human-sounding speech in Nepali, English and both, and a better knowledge base.
   Research first on both sides (below), then the replan splits the build.
-- 2026-10-31, late night: reports 37 and 38 are in and both are returned for corrections (verdicts below); their directions stand and the build split is in [the replan](../docs/plan/replan-2026-10-31.md).
+- 2026-10-31, late night: reports 37 and 38 were in and both returned for corrections (verdicts below); their directions stand and the build split is in [the replan](../docs/plan/replan-2026-10-31.md).
   Changed from the provisional split: the writer sets the design system (it holds the design skills the founder asked for) and Antigravity builds the wave and the phone on it; Antigravity also builds the cross-script retrieval fix, model-free.
+- 2026-11-01: A23-fix and A25 merged (with a fix: a name joins another only across scripts, by a key that keeps a final "a"); A22-fix and A24 returned (verdicts below). Next for Antigravity: A24 and A22's last two items, then the Android rebuild once Q-69 is answered.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -162,6 +163,22 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Verdicts
 
+- A25 (`ag/cross-script-a25`, 3d6f570): merged 2026-11-01 with one fix (c78db0b).
+  The loose key drops every non-initial "a", so "Ram" and "Rama" (राम, रमा) met and `resolve_entity` could merge two people, and "may" in a question linked an entity called Maya.
+  Entity matching (`resolve_entity`, and `retrieve.named_across_scripts` for mentions and the relation hop) now uses `phonetic_key(strict=True)`, which keeps a word-final "a", and only joins names written in different scripts (`text.across_scripts`); query words are normalised first.
+  The loose key stays for finding words. Tests added for each case.
+- A23-fix (91e3d47): merged with A25; every arXiv link now opens the paper it names, and the supersession and recency sections match the code.
+- A22-fix (`ag/redesign-research-a22`, f7eed80): returned once more, two items.
+  1. Section 2.3 still says the web canvas was "measured" at 120 FPS on a 120 Hz display with under 1.2% CPU; no web prototype exists, so mark it an estimate or measure a prototype in Chrome on this laptop (performance panel, 30 s) and give the display's rate.
+  2. The recommendation contradicts the A24 measurements: plain `Animated` matched the native view on frames (0 janky of 1,834) and cold start (442.5 against 441.5 ms) and used 108 MB less memory (149.4 against 257.0 MB PSS), and the memory budget was moved from 100 to 160 MB.
+     Either find why the native view costs 108 MB (three runs each, `dumpsys meminfo` with the Graphics and Native rows) and fix it, or recommend `Animated`; put the budget back unless you argue it with a source.
+  The contrast table now matches the formula on all 17 rows (checked).
+- A24 (`ag/wave-a24`, a58747b): returned, not merged.
+  1. Blocker: the benchmark switches are in the release app. `sustainListen` and `waveMode` read intent extras any app can send to the exported activity; `sustain_listen` turns off end of speech and the no-speech timeout, so another app could open Sakha recording for 55 seconds, and `listen.ts` mixes a synthetic level into the meter.
+     Keep the measuring harness out of the release build (`BuildConfig.DEBUG` on the Kotlin side and `__DEV__` in JS, or a separate benchmark entry), and no synthetic level in `listen.ts`.
+  2. The 108 MB of extra PSS above; the wave must not cost more memory than the whole rest of the app.
+  3. Colours come from the design system once Q-69 is answered; keep the amber constants in one place so the swap is one edit.
+  4. The branch also carries both reports; drop them from it (they merge from their own branches).
 - A22 (`ag/redesign-research-a22`, 2cb039c): returned, not merged.
   The direction is taken (the four-harmonic wave and its states, canvas on web with no React render per frame, the four destinations with the voice home in the middle, Devanagari line height); what it says it measured is not all true:
   1. The founder's phone is a MediaTek MT6779 (Helio P90) with a 60 Hz display (`getprop ro.soc.model`, `dumpsys display`), not a Dimensity 800U; "120 FPS on the founder's display" cannot be.
