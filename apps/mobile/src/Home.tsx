@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Chat, type ChatSession } from './Chat'
 import { Button } from './components'
 import type { Incoming } from './incoming'
+import { ListeningSheet, type VoiceSession } from './ListeningSheet'
 import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
 import { Onboarding, type OnboardingSession } from './Onboarding'
@@ -16,6 +17,7 @@ export type SessionLike = TodaySession &
   MemorySession &
   OnboardingSession &
   SettingsSession &
+  VoiceSession &
   Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut'>
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
@@ -53,6 +55,7 @@ export function Home({
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
+  const [listening, setListening] = useState(false)
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -100,15 +103,19 @@ export function Home({
 
   useEffect(() => inbox?.listen(() => setArrivals((n) => n + 1)), [inbox])
 
-  // A share or a tile tap waits (in the native module) until Today can take it.
+  // A share, a tile tap, a shortcut, or the assistant gesture waits until Today can take it.
   const ready = view === 'today' && onboarded === true
   // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
   useEffect(() => {
     if (!ready) return
     const next = inbox?.take()
     if (next) {
-      setIncoming(next)
-      setTab('today')
+      if ('listen' in next) {
+        setListening(true)
+      } else {
+        setIncoming(next)
+        setTab('today')
+      }
     }
   }, [ready, inbox, arrivals])
 
@@ -156,7 +163,12 @@ export function Home({
         )}
         <View
           accessibilityRole="tablist"
-          style={{ flexDirection: 'row', borderTopColor: color.border, borderTopWidth: 1 }}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderTopColor: color.border,
+            borderTopWidth: 1,
+          }}
         >
           {tabs.map((t) => (
             <Pressable
@@ -177,7 +189,26 @@ export function Home({
               </Text>
             </Pressable>
           ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Talk to Sakha"
+            onPress={() => setListening(true)}
+            style={{
+              backgroundColor: color.accent,
+              paddingHorizontal: space.md,
+              paddingVertical: space.sm,
+              marginRight: space.sm,
+              borderRadius: 999,
+              minHeight: 40,
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ color: color.accentText, fontSize: font.size.sm, fontWeight: '700' }}>
+              Talk
+            </Text>
+          </Pressable>
         </View>
+        <ListeningSheet open={listening} onClose={() => setListening(false)} session={session} />
       </View>
     )
   }

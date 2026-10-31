@@ -1,9 +1,10 @@
 import { type NativeModule, requireOptionalNativeModule } from 'expo'
 
-// Quick capture from outside the app (#41), from modules/quick-capture: text shared to Sakha
-// from another app, or a tap on the quick settings tile.
+// Quick capture and voice assistant invocation from outside the app (#41, ADR 0035),
+// from modules/quick-capture: text shared to Sakha from another app, a tap on the quick
+// settings tile, an app shortcut, or the Android digital assistant gesture (ROLE_ASSISTANT).
 
-export type Incoming = { text: string } | { capture: true }
+export type Incoming = { text: string } | { capture: true } | { listen: true }
 
 type Events = { onIncoming: () => void }
 

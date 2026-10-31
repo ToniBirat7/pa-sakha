@@ -6,6 +6,11 @@ describe('incoming links', () => {
     expect(redirectSystemPath({ path: back, initial: false })).toBeNull()
     expect(redirectSystemPath({ path: back, initial: true })).toBe('/')
   })
+  it('never routes the voice assistant shortcut to an unmatched screen', () => {
+    const listen = 'app.pasakha:/listen'
+    expect(redirectSystemPath({ path: listen, initial: false })).toBeNull()
+    expect(redirectSystemPath({ path: listen, initial: true })).toBe('/')
+  })
   it('leaves other links alone', () => {
     expect(redirectSystemPath({ path: '/memory', initial: false })).toBe('/memory')
   })

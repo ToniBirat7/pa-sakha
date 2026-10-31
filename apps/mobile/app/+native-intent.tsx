@@ -1,7 +1,8 @@
-// The sign-in redirect (ADR 0019) is read by the browser session in src/session.ts, not by a
-// screen: without this, Expo Router would also try to open `/oauth/callback` and show
-// "Unmatched Route". Stay where the app is, or open home if the redirect launched it.
+// The sign-in redirect (ADR 0019) and the voice assistant shortcut (ADR 0035) are read by
+// src/session.ts and QuickCaptureModule, not by a separate route screen: without this, Expo
+// Router would try to open `/oauth/callback` or `/listen` and show "Unmatched Route".
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
-  if (!path.includes('oauth/callback')) return path
+  const handledInPlace = path.includes('oauth/callback') || /(?:^|\/)listen(?:$|\?)/.test(path)
+  if (!handledInPlace) return path
   return initial ? '/' : null
 }

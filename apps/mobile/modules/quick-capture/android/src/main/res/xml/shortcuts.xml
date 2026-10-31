@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:shortcutId="talk_to_sakha"
+    android:enabled="true"
+    android:icon="@drawable/ic_sakha_capture"
+    android:shortcutShortLabel="@string/sakha_shortcut_talk_short"
+    android:shortcutLongLabel="@string/sakha_shortcut_talk_long">
+    <intent
+      android:action="android.intent.action.ASSIST"
+      android:targetPackage="app.pasakha"
+      android:targetClass="app.pasakha.capture.AssistActivity" />
+  </shortcut>
+</shortcuts>

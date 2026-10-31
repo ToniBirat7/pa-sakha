@@ -11,14 +11,35 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A10 | ag/route-auth-sweep-a10 | c093a67 | Done |
 | A11 | ag/daily-use-journey-a11 | ce02777 | Done |
 | A14 | ag/voice-research-a14 | 73d0641 | Done |
-| A15 | ag/listening-sheet-web-a15 | 4a2cb99 | Done |
+| A15 | ag/listening-sheet-web-a15 | 9b0e1ac | Done |
+| A16 | ag/listening-sheet-mobile-a16 | pending | Done |
 
 ## Reports
+
+### Report: A16 the listening sheet on Android (V3)
+
+- Branch: `ag/listening-sheet-mobile-a16` (branched from `ag/listening-sheet-web-a15` so it includes `@pa-sakha/ts-core` voice helpers)
+- Scope:
+  - Added `expo-audio@57.0.5` and `expo-speech@57.0.3` to `apps/mobile/package.json`.
+  - Added `Session.voice(file, id)` in `apps/mobile/src/session.ts` calling `sendVoice` from `@pa-sakha/ts-core` with bearer authentication and automatic token refresh.
+  - Built `apps/mobile/src/ListeningSheet.tsx`:
+    - Supports `idle` (`Ready`), `listening` (`Listening` with an 8-bar dBFS meter from `expo-audio`), `thinking` (`Thinking`), and `speaking` (`Speaking` via `expo-speech` in `ne-NP` for Devanagari and `en-US` for Latin, plus barge-in stop).
+    - Requests `RECORD_AUDIO` (`requestRecordingPermissionsAsync()`) only when the user opens the listening sheet or taps `Listen again`, never on app startup.
+    - Includes a typing input (`Type to Sakha`) inside the same sheet.
+    - Reads `QuestionCard` options and `ApprovalCard` prompts aloud with numbered choices; spoken answers matching `parseSpokenChoice` automatically submit the question answer, while spoken affirmative words (`yes`, `approve`, `hunchha`, `हुन्छ`, `ठीक छ`) on an `ApprovalCard` never execute the action by voice and instead display `"Tap Approve to confirm this action."`
+  - Mounted the `Talk` button in the navigation bar on every authenticated screen in `apps/mobile/src/Home.tsx`, plus automatic opening when an incoming `{ listen: true }` intent arrives.
+  - Added Android default assistant (`ROLE_ASSISTANT`) and static app shortcut support:
+    - Created `SakhaVoiceInteractionService.kt`, `AssistActivity.kt` (`android.intent.action.ASSIST`, `android.intent.action.VOICE_COMMAND`, `android.intent.action.SEARCH_LONG_PRESS`), `res/xml/voice_interaction_service.xml`, `res/xml/shortcuts.xml` (`app.pasakha:/listen`), and `res/values/strings.xml` in `apps/mobile/modules/quick-capture/android/`.
+    - Updated `QuickCaptureModule.kt` and `src/incoming.ts` to emit `{ listen: true }` when `app.pasakha:/listen` or `listen=true` arrives, and updated `app/+native-intent.tsx` so Expo Router keeps `/listen` on `/` instead of routing to an unmatched screen.
+    - Created Expo config plugin `apps/mobile/plugins/withVoiceAssistant.js` (registered in `apps/mobile/app.json`) to attach `<meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />` to `.MainActivity` during prebuild.
+  - Added Jest tests in `apps/mobile/src/ListeningSheet.test.tsx`, `apps/mobile/src/session.test.ts`, and `apps/mobile/src/native-intent.test.ts` (8 test suites, 155 tests passing).
+- Verification results:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0, 747 node packages checked for license compliance, Android Hermes bundle 3,172,946 bytes under 3,500,000 byte limit).
 
 ### Report: A15 the listening sheet on web (V2)
 
 - Branch: `ag/listening-sheet-web-a15`
-- Commit: `4a2cb99`
+- Commit: `9b0e1ac` (code at `4a2cb99`)
 - Scope:
   - Added `packages/ts-core/src/voice.ts` exporting `parseSpokenChoice`, `isSpokenApprovalYes`, `voiceLangForText`, `spokenTurnText`, and `sendVoice` (re-exported from `@pa-sakha/ts-core`).
   - Added `/v1/voice` to `SLOW` in `packages/ts-core/src/api.ts` so voice turns receive the full 200-second turn deadline.
