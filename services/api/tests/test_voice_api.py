@@ -114,3 +114,28 @@ async def test_nothing_is_heard_past_the_daily_cap(
         await record_calls(db, identity, [heard("x", "5").call], 1)
     assert (await post(api, headers)).status_code == 429
     assert given == []
+
+
+async def test_words_alone_start_no_turn_and_are_metered(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    # A spoken choice answers an open card: it must not also reach the model as a chat message.
+    headers = await api.adult("user_chooser")
+    given = said(api, "the second one")
+    response = await api.client.post(
+        "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"transcript": "the second one", "language": "nepali"}
+    assert given == [(CLIP, "audio/ogg")]
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []
+    identity = await find_identity(sessions, PROVIDER, "user_chooser")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "stt"))).all()
+    assert len(calls) == 1
+    said(api, "")
+    silent = await api.client.post(
+        "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}
+    )
+    assert silent.status_code == 422
