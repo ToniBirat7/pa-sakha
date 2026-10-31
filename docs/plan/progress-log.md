@@ -52,6 +52,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     The [replan](replan-2026-10-31.md) restates the founder's idea from all four briefs; research runs in parallel: report 36 (speech, the writer, done), report 37 (the redesign, Antigravity A22) and report 38 (the knowledge base audit, Antigravity A23).
 19. Report 36's findings: Whisper unadapted is poor on code-switched Nepali (121.5 WER in a 2026 model card), so recognisers are compared on the founder's own clips; Gemini 3.8 Flash TTS speaks Nepali with style control at about a tenth of ElevenLabs' price, Azure's Nepali voices keep nothing today, and Gemini keeps nothing only on Vertex with Google's abuse-monitoring exception (Q-68); a live speech-to-speech model would bypass the masker and the turn's safety, so it comes later as a trial with our brain as its one tool.
     First step needs no provider: speak the first sentence of a streamed reply while the rest is written (`/v1/chat/stream` already passes on only text that code allows to be shown).
+20. Antigravity's reports 37 (redesign) and 38 (knowledge base) are in and returned for corrections: report 37's wave and phone figures were never measured (the founder's phone is an MT6779 with a 60 Hz display, and the native wave view does not exist yet) and three of its colour tokens fail AA by the formula; four of report 38's five arXiv links are other papers, and two of its gaps (supersession, nightly consolidation) exist already.
+    Their directions stand; the build split is final in the replan, with A24 (the wave on Android, measured) and A25 (one key for a word in any script, model-free) for Antigravity.
+21. The writer's design direction, "Dusk" (night blue, one marigold accent, the four-harmonic wave, Anek for both scripts), is shown to the founder as a page for a yes (Q-69); Q-67 now asks about Anek.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
