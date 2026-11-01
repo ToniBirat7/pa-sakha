@@ -68,6 +68,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 30. Report 36 step 3 is built on `try/voice-speech` and waits for the founder's Azure key and its trial: `POST /v1/voice/speech` says one sentence through Azure real-time synthesis in Central India (Hemkala for Devanagari, Neerja for Latin), metered as tier `tts` within the daily cap, nothing logged; the web voice home asks for each sentence as soon as it is queued and gives any it cannot get to the device voice.
 31. The time from the end of a recording to the first sound, measured on web against the e2e server with the fake model thinking 0.8 s, ten turns each: median 965 ms at desktop and 977 ms at phone size, the first turn the slowest (1263 and 1193 ms), so the pipeline adds about 170 ms.
     What the person feels is longer: the home waits 1.2 s of silence before it decides they have finished (report 35), and the real recogniser takes its time too, so the 1.5 s bar cannot be met while the silence wait is that long; shortening it is measured on the founder's clips, where a pause inside a sentence shows what a shorter wait would cut off.
+32. The words are now asked for at the first pause (0.4 s of quiet) and used when nothing follows, so the recogniser's time is hidden inside the silence wait (b35fd88); finding it showed that a second start of the microphone left two recordings running, fixed in the same change.
+33. Web polish on Dusk: Today leads with the plan and the date and keeps a file and a link on one row; a tone tints a card instead of a side stripe; a waiting primary button goes quiet; the theme is one row of three (adaba30, a8afc7d).
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
