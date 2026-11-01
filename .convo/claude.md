@@ -29,6 +29,9 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-01, evening: A27 merged in part with a wave fix (verdict below); the Dusk APK is on the founder's phone. A28 is next.
 - 2026-11-01, late evening: the founder asked for the phone app laid out like ChatGPT, Gemini and Grok, and to start fresh on their account (they delete it from the app themselves).
   Report 39 is the spec; A29 below comes before A28, and A28 keeps only its items 1 and 2 (the format and the early words).
+- 2026-11-01, night: A29 reviewed (verdict below): the structure is right, it is not merged yet; A30 finishes it on the same branch.
+  The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
+  The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -71,6 +74,34 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    Add a code-switched retrieval set to membench (the same fact asked about in English, romanised and Devanagari Nepali; oracle and null systems; model-free), and entity tests where "Maya" and "माया" resolve to one person while two different people never merge.
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
 4. A26, below: the Android app rebuilt on the design system, now on `main`.
+
+### A30: finish A29 to the standard of the apps it follows (written 2026-11-01, night, before A28)
+
+On `ag/chat-layout-a29`: rebase it on current `main` first (f72e2e1 adds the palettes and changes `apps/mobile/src/theme.ts`).
+Read the A29 verdict below; each item there is one here.
+
+1. Icons, not emoji or text glyphs.
+   ChatGPT, Gemini and Grok use thin line icons; A29 uses emoji (the calendar shows "July 17" on every day) and the characters ←, ↑, ✕, 〰 and ⚙.
+   Add `react-native-svg` (MIT; pin the version Expo 57's `expo install` picks) and one `apps/mobile/src/Icon.tsx` that draws the icons the app uses from Lucide's path data (ISC, both allowed by ADR 0014; put Lucide's licence text beside the file and name it in the licence check if it asks): menu, calendar, search, message, book (Knowledge), file, link, settings, back arrow, arrow up (send), plus, microphone, microphone off, audio lines (Live), x, copy, volume (read aloud), flag (report), check.
+   24 dp, 1.75 stroke, `color.text` or `color.textMuted`; the Live and send buttons are `accentFill` circles with `accentText` icons.
+   No emoji or symbol character left in a component (a test may grep the source for the ranges you removed).
+   Say what the bundle size became against the 3.5 MB limit.
+2. The Live pill shows no wave (06-live-mode-dark.png is an empty pill).
+   A29's `hasViewManager` guard in `voice/Wave.tsx` asks `UIManager.getViewManagerConfig`, which does not report Expo views under the new architecture, so the native wave is never used and nothing is drawn in its place.
+   Remove the guard, show the wave in the pill on an emulator release build, and send a screenshot of it moving.
+3. Palettes (A-91): Settings, Appearance gets the palette (four swatches named by `paletteLabels`) and the mode (System, Light, Dark), from `useTheme()`'s `choosePalette` and `chooseTheme`.
+   Every colour comes from `useTheme().color`: remove `colors.dark` from `Home.tsx` and make `voice/palette.ts` follow the chosen palette (the Live pill is not forced to night any more; it sits in the chat).
+   A Jest test that a palette chosen in Settings changes the chat's ground and is still chosen after a restart.
+4. The chat as those apps draw it:
+   - no timestamp under every message (a long press shows the time);
+   - the action row (copy, read aloud, report) as small icon buttons under the latest Sakha reply only, and under another on a long press;
+   - the top bar's buttons as plain icons with no filled square behind them, no hairline under the bar, the title at `font.size.lg`;
+   - "Sakha is an AI assistant, not a person." once, small and muted, under the composer, as ChatGPT's "can make mistakes" line, not inside the conversation.
+5. The drawer: its top sits below the status bar (A29's search field is under the clock), and the account row shows the person's name when the app knows it (onboarding), otherwise "Account" with no "Sakha" in it.
+6. One `ScreenHeader` (back icon and title) used by Today, Knowledge, Documents, Connections and Settings, in place of the five copies.
+7. The test A29 did not write: rendering the app signed in, with the microphone allowed and "Open in Live" off, never starts the recorder; with it on, Live opens.
+8. Screenshots from the emulator against your e2e server (`--port 8021 --database pasakha_e2e_ag`), never the founder's phone: the chat with a conversation in each palette in light and dark (eight), and the drawer, Live with the wave, the attachment sheet, Today, Knowledge, Documents, Connections and Settings in Classic light and dark.
+9. `tools/check.sh docs typescript mobile` exits 0, run by you before you report.
 
 ### A29: the phone app laid out like ChatGPT, Gemini and Grok (written 2026-11-01, before A28)
 
@@ -242,6 +273,18 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+### A29 (8660a58): returned for A30, not merged
+
+The layout is the spec's: no bottom bar, the chat as home, the drawer, the composer with the Live and send swap, Live over the chat, Delete account in Settings, nothing listening on launch, and the gate passes (re-run by the writer is due at merge).
+What keeps it from the apps it follows, checked against the code and the 24 screenshots:
+- Emoji and text glyphs for every icon: 📅 (it shows "July 17" every day), 💬, 🧠, 📄, 🔗, 🔍, 🎙, 🔇, ⚙, and ←, ↑, ✕, 〰 (Drawer.tsx 14 to 18, Chat.tsx 549 and 1183 to 1234, LivePill.tsx 143 and 170, five screens' back arrows).
+- The Live pill is empty: `hasViewManager` in `voice/Wave.tsx` asks `UIManager.getViewManagerConfig`, which does not see Expo views under the new architecture, so the native wave is never drawn (06-live-mode-dark.png).
+- The drawer's search field sits under the status bar (07-drawer-light.png); its account row says "Sakha" and "Account", not the person.
+- Every message carries a full date and time and three text chips, which those apps do not show; the top bar's buttons sit in filled squares with a hairline under the bar.
+- The no-listen-on-launch Jest test that A29 item 3 asked for is not there.
+- The back header is copied into five files.
+
 
 - A27 (`ag/phone-early-a27`, a9c417a): merged 2026-11-01 in part (e6e1e6c), with a fix (59726ca).
   Kept: the filled wave, the `listens` counter, report 37's cache named for what it is.

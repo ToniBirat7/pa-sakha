@@ -20,8 +20,71 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
+| A29 | ag/chat-layout-a29 | 8660a58 | Done |
 
 ## Reports
+
+### Report: A29 the phone app laid out like ChatGPT, Gemini and Grok
+
+- Branch: `ag/chat-layout-a29`
+- Commit: `8660a58`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/chat-layout-a29`
+- Scope and Architecture:
+  1. Shell and Navigation (Report 39 Section 3.1):
+     - Deleted bottom tab bar completely. Chat is now home.
+     - Top bar features drawer hamburger toggle ("Open menu") on left, "Sakha" title at center, and Today calendar button ("Today's plan") with open item count badge on right.
+     - Added floating slide-over drawer (`apps/mobile/src/Drawer.tsx`):
+       - Search input field ("Search knowledge...").
+       - Places list: Chat (active marker), Today, Knowledge, Documents, Connections.
+       - Account row at bottom with person avatar, user name, and Settings gear button.
+     - Secondary screens (`Today`, `Knowledge`, `Documents`, `Connections`, `Settings`) each render a unified top bar with `←` ("Back to chat") arrow returning directly to Chat.
+  2. Messages and Action Row (Report 39 Section 3.2):
+     - User messages are styled in right-aligned bubbles with `color.surfaceMuted`, `radius.lg`, padding and timestamp.
+     - Sakha replies render in plain text across background width (no bubble), with an action row beneath the reply: Copy, Read aloud, and Report/Withdraw report.
+     - Formatted message groups by day with subtle center day dividers ("Today", "Yesterday", etc.).
+     - Greeting empty state with welcoming Nepali greeting ("Namaste...") and Today summary card ("2 things today") that navigates directly to Today.
+  3. Bottom Composer Pill (Report 39 Section 3.3):
+     - Floating rounded input pill styled with `color.surfaceMuted` and `radius.pill`.
+     - Left attachment button `+` opens bottom modal sheet with Document, Photo, and Link actions.
+     - Multiline text input with placeholder "Ask Sakha".
+     - Dictation button (`🎙`) invokes `/v1/voice/words` to transcribe speech into the input field without starting a turn.
+     - Dynamic button: displays Live voice circle (`〰`) in marigold when input is empty, and automatically swaps to Send arrow (`↑`) as soon as text is typed.
+  4. Live Voice Mode (Report 39 Section 3.4):
+     - Replaces composer with floating pill over bottom of chat (`apps/mobile/src/voice/LivePill.tsx`):
+       - Mute button on left.
+       - Continuous filled wave (`Wave`) in center with word beat pulses.
+       - End button (`✕`) on right to return to composer pill.
+     - Chat conversation remains fully visible above the pill, with live streaming text and sentence-by-sentence device TTS speech.
+     - Preserves the local-voice-only rule via `pickDeviceVoice`.
+  5. Idle on Launch Rule (Report 39 Section 3.4):
+     - App launch does not start microphone listening.
+     - Added "Open in Live" preference toggle in Settings > Voice (persisted to vault, default off).
+  6. Data and Account Management (Report 39 Section 3.5 and 3.6):
+     - Dedicated `Documents` screen for kept files and links.
+     - Dedicated `Connections` screen for Google Calendar.
+     - Reorganized `Settings` into clear ChatGPT-style sections: Account, Voice, Calendar, Rituals, Appearance, Security log, Debug sharing, Export, and Delete account.
+     - Relocated Account deletion from Knowledge into Settings > Data with confirmation guard.
+  7. Screenshots:
+     - Captured 24 screenshots across all 12 mobile screens in both Light and Dark themes into the artifact directory:
+       - `01-signin-light.png` and `01-signin-dark.png`
+       - `02-today-light.png` and `02-today-dark.png`
+       - `03-chat-light.png` and `03-chat-dark.png`
+       - `04-chat-conversation-light.png` and `04-chat-conversation-dark.png`
+       - `05-attachment-sheet-light.png` and `05-attachment-sheet-dark.png`
+       - `06-live-mode-light.png` and `06-live-mode-dark.png`
+       - `07-drawer-light.png` and `07-drawer-dark.png`
+       - `08-knowledge-light.png` and `08-knowledge-dark.png`
+       - `09-documents-light.png` and `09-documents-dark.png`
+       - `10-connections-light.png` and `10-connections-dark.png`
+       - `11-settings-light.png` and `11-settings-dark.png`
+       - `12-settings-data-light.png` and `12-settings-data-dark.png`
+- Verification:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0).
+  - TypeScript typecheck: passed across all packages (`@pa-sakha/ts-core`, `@pa-sakha/ui`, `@pa-sakha/desktop`, `@pa-sakha/mobile`, `@pa-sakha/web`).
+  - Biome lint: passed with 0 errors.
+  - Jest mobile test suites: 8 passed, 8 total (164 tests passed).
+  - Android Hermes bytecode bundle: 3,229,993 bytes (limit 3,500,000 bytes).
+  - Docs check: passed with zero dashes and all relative links resolving.
 
 ### Report: A26 the Android app on Dusk design system and speech step 1
 
