@@ -169,7 +169,8 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await expect(page.getByTestId('voice-transcript')).toHaveText('What should I do first?')
   await expect(page.getByTestId('voice-reply')).toContainText('Start with the first thing')
   await expect(state).toHaveText('Speaking')
-  expect(await spoken(page)).toContain('Start with the first thing')
+  // Said once the server's voice has answered that it has none for this sentence.
+  await expect.poll(() => spoken(page)).toContain('Start with the first thing')
   const voices = await page.evaluate(() => (window as unknown as Win).__spoken.map((s) => s.voice))
   expect(new Set(voices)).toEqual(new Set(['Fake English']))
 
@@ -318,6 +319,44 @@ test('words that sound finished end the wait sooner; words that lead on do not',
   const finished = await wait('Is the dentist on Tuesday?')
   expect(leadsOn).toBeGreaterThanOrEqual(1200)
   expect(finished).toBeLessThan(leadsOn - 200)
+})
+
+test("the server's voice says what it can and the device the rest", async ({ page }) => {
+  await installFakeVoice(page)
+  // A player that keeps what it is given and ends after 30 ms: the fake voice's bytes are not
+  // real audio.
+  await page.addInitScript(() => {
+    const win = window as unknown as { __played: string[] }
+    win.__played = []
+    class FakeAudio {
+      duration = 1
+      currentTime = 0
+      src: string
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(src: string) {
+        this.src = src
+      }
+      async play() {
+        win.__played.push(await (await fetch(this.src)).text())
+        this.currentTime = 1
+        setTimeout(() => this.onended?.(), 30)
+      }
+      pause() {}
+    }
+    window.Audio = FakeAudio as unknown as typeof Audio
+  })
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await page.getByRole('button', { name: 'Type instead' }).click()
+  await page.getByLabel('Type to Sakha').fill('Say it in your own voice')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByTestId('voice-reply')).toHaveText('Ask Maya first. Then rest.')
+  await expect(page.getByRole('status')).toHaveText('Tap to talk')
+  const played = await page.evaluate(() => (window as unknown as { __played: string[] }).__played)
+  expect(played).toEqual(['ID3 Ask Maya first.'])
+  // The second sentence the server could not say is said by the device, after the first.
+  expect((await spoken(page)).trim()).toBe('Then rest.')
 })
 
 test('silence alone is not sent', async ({ page }) => {
