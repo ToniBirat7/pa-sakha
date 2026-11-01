@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     # keys are not in: Groq caps tokens per organization per day, and Groq is the app's only
     # route that neither trains nor keeps data, so an eval run must not spend daily use.
     eval_groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    # Azure Speech resource keys (A-89), each for the region its speaker names in the registry;
+    # real-time synthesis keeps neither the text nor the audio.
+    azure_speech_api_keys: Annotated[list[SecretStr], NoDecode] = []
     # How long a request may wait for a rate-limited key when every key of an endpoint rests
     # (llm/keys.py); 0 fails over to the next endpoint at once, as the app should.
     model_key_wait_s: float = 0.0
@@ -121,6 +124,7 @@ class Settings(BaseSettings):
         "nvidia_api_keys",
         "gemini_paid_api_keys",
         "eval_groq_api_keys",
+        "azure_speech_api_keys",
         "deepseek_api_keys",
         mode="before",
     )

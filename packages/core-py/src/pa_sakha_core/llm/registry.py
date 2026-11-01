@@ -94,6 +94,24 @@ class Listener(BaseModel, frozen=True):
         return self.usd_per_hour * billed / 3600
 
 
+class Speaker(BaseModel, frozen=True):
+    """A text-to-speech endpoint (report 36, step 3), billed by the characters it is given;
+    a voice for each way of writing, picked by the sentence's script."""
+
+    provider: Literal["azure"]
+    region: str
+    voices: dict[Literal["deva", "latn"], str]
+    usd_per_million_chars: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    zdr: bool
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, chars: int) -> Decimal:
+        return self.usd_per_million_chars * chars / _MILLION
+
+
 class TierConfig(BaseModel, frozen=True):
     chain: list[str] = Field(min_length=1)
     # Endpoints on trial, tried ahead of the chain only when `model_trials` is on; the chain
@@ -127,6 +145,8 @@ class Registry(BaseModel, frozen=True):
     tiers: dict[Tier, TierConfig]
     # Speech to text, tried in order; only a listener that keeps nothing hears a person.
     listeners: dict[str, Listener] = {}
+    # Text to speech, tried in order; only a speaker that keeps nothing says a reply.
+    speakers: dict[str, Speaker] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

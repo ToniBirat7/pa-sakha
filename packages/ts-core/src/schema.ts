@@ -1060,6 +1060,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voice Speech
+         * @description One sentence of Sakha's reply in a voice that keeps nothing (report 36, step 3). The
+         *     text and the audio go no further than this request.
+         */
+        post: operations["voice_speech_v1_voice_speech_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voice/words": {
         parameters: {
             query?: never;
@@ -2052,6 +2073,14 @@ export interface components {
             /** Source */
             source: string;
             /** Text */
+            text: string;
+        };
+        /** SpeechIn */
+        SpeechIn: {
+            /**
+             * Text
+             * @description One sentence of a reply
+             */
             text: string;
         };
         /** StoredOut */
@@ -4456,6 +4485,53 @@ export interface operations {
                 content?: never;
             };
             /** @description No listener could be reached, or none is set up */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    voice_speech_v1_voice_speech_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeechIn"];
+            };
+        };
+        responses: {
+            /** @description The sentence, said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": unknown;
+                };
+            };
+            /** @description Nothing to say, or more than one sentence's worth */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Today's spend cap is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No voice could be reached, or none is set up: the device says it */
             503: {
                 headers: {
                     [name: string]: unknown;
