@@ -188,8 +188,9 @@ def build_prompt(
         f"Now: {stamp}, time zone {now.tzinfo}.\nThe days ahead: {ahead}.\n\n"
         f"Open tasks, promises and notes:\n<open>\n{listed}\n</open>\n\n"
         "What memory already holds about the people here, as predicates (you: the user). "
-        "When the dump changes one of these, give the new value under the same predicate, "
-        "so it replaces the old one:\n"
+        "Use the same predicate for the same kind of fact. When the dump says one of these "
+        "changed (a new job, a new city), give the new value so it replaces the old one; when "
+        "it adds one more of something a person has several of (likes, friends), set many.\n"
         f"<known>\n{held}\n</known>\n\n"
         f"Brain dump:\n<dump>\n{text}\n</dump>"
     )

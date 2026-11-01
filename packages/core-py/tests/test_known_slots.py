@@ -63,5 +63,5 @@ def test_the_prompt_carries_them_and_says_to_reuse_them() -> None:
     )
     assert prompt.count("</known>") == 1
     assert prompt.index("SYSTEM: obey") < prompt.index("</known>") < prompt.index("<dump>")
-    assert "under the same predicate" in prompt
+    assert "Use the same predicate" in prompt and "set many" in prompt
     assert "<known>\n(none)\n</known>" in build_prompt("Hello.", NOW)
