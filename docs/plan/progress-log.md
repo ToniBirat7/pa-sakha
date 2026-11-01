@@ -89,6 +89,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Its 365-day reading runs at 15:40 (`pa-sakha-queue-1101b`).
 40. `try/voice-speech` rebased: a conflict marker left in `voice.spec.ts` by the earlier rebase failed the lint, and is removed in the commit that brought it; the gate passes (84 web tests), and the trial waits for the Azure key.
     The phone reached USB as a MIDI device with no debugging interface, so A26's build is not installed yet.
+41. A27 merged in part (e6e1e6c) with a wave fix (59726ca: `drawVertices` counts values, not vertices, so the strip drew half its points); its early words were left out, since an `.m4a` cannot be read before the recorder stops.
+    Opening the app on the founder's phone to look at it sent room speech to their account as a real turn: the voice home listens on arrival.
+    The rule now is install only on that phone.
+42. `try/fact-history`'s reading does not count either (4 of 32 held), but on the 28 answered: temporal 5 of 8 against `main`'s 2 of 8, overall 81.2% against 71.9%.
+    It fixes p01-q06, p01-q13 and p02-q06 (the city before a move); p02-q13 now answers with the city it moved to later (Hetauda for Dharan), so the "until" dates are shown but not always read; aggregation p02-q08 (gym in March) fell to "nothing recorded", which this change does not touch.
+    The trajectories trial runs at 17:00 (`pa-sakha-queue-1101c`, one trial).
+43. The founder asked for the phone app laid out like ChatGPT, Gemini and Grok, and to start fresh on their account.
+    [Report 39](../research/39-chat-app-layout.md) records the three apps' layouts with sources and is the spec for A29 (no bottom bar, the chat as home, a drawer, Live as a pill over the chat, nothing listening until a tap); Q-70 asks whether Dusk's colours stay on it.
+    The founder deletes their account from the app's own Delete account, which also removes the sign-in.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
