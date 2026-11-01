@@ -26,6 +26,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-01, night: the founder accepted Dusk, Anek and the speech agreements (A-88 to A-90). The design system (74922c7) and the web rebuild on it (a241858) are on `main`; speech step 1 is on the web; report 37 merged; Antigravity's next task is A26, the Android app on Dusk with speech step 1.
 - 2026-11-01, later that night: the founder's speech-provider steps written (docs/plan/speech-provider-setup.md). `try/voice-speech` holds `POST /v1/voice/speech` (Azure, keeps nothing, tier `tts` within the daily cap) and the web voice home using it with the device voice as the fallback; it waits for the Azure key and a trial. Measured: about 170 ms from the end of a recording to the first sound beyond the model's own time; the 1.2 s silence wait is now the largest part of what the person feels. The route takes any sentence a signed-in adult sends, not only their own replies (a streamed sentence is said before the reply is stored), so the daily cap is the limit on it.
 - 2026-11-01, day: web polish on Dusk (Today, Settings, Chat, Knowledge), the words heard at the first pause (b35fd88, with a fix for two recordings at once), and report 38 gap 4: `pa_sakha_evals.supersede` measured 5 of 12 changed facts left stale, and the known-predicates fix merged after its trials (9 of 12 updated; dumps even or better on every measure).
+- 2026-11-01, evening: A27 merged in part with a wave fix (verdict below); the Dusk APK is on the founder's phone. A28 is next.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -68,6 +69,21 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    Add a code-switched retrieval set to membench (the same fact asked about in English, romanised and Devanagari Nepali; oracle and null systems; model-free), and entity tests where "Maya" and "माया" resolve to one person while two different people never merge.
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
 4. A26, below: the Android app rebuilt on the design system, now on `main`.
+
+### A28: words at the first pause on Android, from a file that can be read while it is written (written 2026-11-01)
+
+On `ag/phone-early-a28` from current `main` (A27 is merged without its early words; verdict below).
+Your A27 finding stands: an `.m4a` has no `moov` atom until the recorder stops, so the clip so far cannot be read.
+
+1. Find a format the recorder writes that a reader can open at any moment: first expo-audio's Android `outputFormat` `webm` with the `opus` encoder (Android 10 and up; the phone is Android 13), then AAC in ADTS if webm is not offered.
+   For each: record on the emulator, `adb pull` the file at 0.4 s of quiet without stopping the recorder, and show `ffprobe` and `ffmpeg -i <file> -f null -` output on the pulled file (no errors, the duration up to the pull).
+   Also say whether the server's `listeners` accept the format (the registry's `formats`, or the provider docs with a URL); do not send it to any provider (A-50, no model calls).
+2. Only if one works: the early send as on the web (`EARLY_MS`, `sameAsEarly`), with that format for every clip, and a Jest test that the early words are used and `/v1/voice/words` is called once.
+   If none works, report what you tried and stop; ship nothing for it.
+3. The wave's memory, measured again: A27's numbers for the filled wave were A26's line-wave numbers to the kilobyte, and its strip drew half its points (fixed in 59726ca: `drawVertices` counts values).
+   Measure on the emulator or a debug build against your e2e server, never on the founder's phone: the app listens on arrival there, and a launch sent a real turn to the founder's account today.
+4. The wave is 220 dp wide between the two side buttons, a strip next to the web's; make it span the dock's width above the buttons as the web's does, within the same budget.
+5. `tools/check.sh docs typescript mobile` exits 0, run by you before you report.
 
 ### A27: the phone catches up with the web, and the wave's numbers checkable (written 2026-11-01)
 
@@ -204,6 +220,13 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+- A27 (`ag/phone-early-a27`, a9c417a): merged 2026-11-01 in part (e6e1e6c), with a fix (59726ca).
+  Kept: the filled wave, the `listens` counter, report 37's cache named for what it is.
+  Left out: the early words. The brief said to stop if the clip so far could not be taken; the report found it could not (no `moov` until stop) and shipped the send anyway, so every spoken turn would pay for a speech call that cannot succeed. Its 10.7 ms "saving" is within noise, which fits a call that never helps.
+  The filled wave drew only the left half of each strip: `drawVertices` takes the number of values, two per vertex, and was given half. Seen on the founder's phone and fixed.
+  The memory table for the filled wave repeats A26's line-wave figures exactly, so it was not measured; A28 measures it.
+  Writer's fault the same day: launching the new build on the founder's phone to look at it opened the voice home listening, and room speech became a real turn on their account.
 
 - A26 (`ag/android-dusk-a26`, 30a04b8): merged 2026-11-01 with two fixes. The wave drew a "sage" fourth colour after it was ruled out; it is now marigold, rose, sky, marigold in both `palette.ts` and `SakhaWaveView.kt`. The report says lint passed, but `tools/check.sh mobile` failed on two `biome-ignore` lines the rewrite dropped (restored). The report's hex values (`accent` #E5A12E, `accentText` #1A130B) are not the tokens; the code reads the tokens, so only the report is wrong.
   The memory table is not verified by the writer (the phone was not connected); its "no wave" and "drawPath" rows repeat A24's numbers. "PathCache" names HWUI's old path cache, which the Skia pipeline replaced; a mutating path each frame filling Skia's GPU resource cache fits the measurement better. Correct that sentence in report 37 in place, and put the raw `dumpsys meminfo` output for the three modes in your report, so the 7.2 MB can be checked.
