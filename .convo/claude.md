@@ -27,6 +27,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-01, later that night: the founder's speech-provider steps written (docs/plan/speech-provider-setup.md). `try/voice-speech` holds `POST /v1/voice/speech` (Azure, keeps nothing, tier `tts` within the daily cap) and the web voice home using it with the device voice as the fallback; it waits for the Azure key and a trial. Measured: about 170 ms from the end of a recording to the first sound beyond the model's own time; the 1.2 s silence wait is now the largest part of what the person feels. The route takes any sentence a signed-in adult sends, not only their own replies (a streamed sentence is said before the reply is stored), so the daily cap is the limit on it.
 - 2026-11-01, day: web polish on Dusk (Today, Settings, Chat, Knowledge), the words heard at the first pause (b35fd88, with a fix for two recordings at once), and report 38 gap 4: `pa_sakha_evals.supersede` measured 5 of 12 changed facts left stale, and the known-predicates fix merged after its trials (9 of 12 updated; dumps even or better on every measure).
 - 2026-11-01, evening: A27 merged in part with a wave fix (verdict below); the Dusk APK is on the founder's phone. A28 is next.
+- 2026-11-01, late evening: the founder asked for the phone app laid out like ChatGPT, Gemini and Grok, and to start fresh on their account (they delete it from the app themselves).
+  Report 39 is the spec; A29 below comes before A28, and A28 keeps only its items 1 and 2 (the format and the early words).
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -69,6 +71,26 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    Add a code-switched retrieval set to membench (the same fact asked about in English, romanised and Devanagari Nepali; oracle and null systems; model-free), and entity tests where "Maya" and "माया" resolve to one person while two different people never merge.
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
 4. A26, below: the Android app rebuilt on the design system, now on `main`.
+
+### A29: the phone app laid out like ChatGPT, Gemini and Grok (written 2026-11-01, before A28)
+
+The founder's brief: the app's layout, design and sections as in the ChatGPT, Gemini and Grok Android apps, the best of each.
+The spec is [report 39](../docs/research/39-chat-app-layout.md), section 3; read all of it first.
+On `ag/chat-layout-a29` from current `main`.
+
+1. The shell: no bottom bar.
+   The chat is home (3.1), the drawer holds the places and the account row (3.5), and Today, Knowledge, Documents, Connections and Settings are full screens with a back arrow (3.6).
+   Delete account moves to Settings, Data; keep its confirmation and its Jest test.
+2. Messages and cards as in 3.2; the composer as in 3.3, with dictation filling the field through `/v1/voice/words` and sending nothing on its own.
+3. Live as in 3.4: the pill over the chat with the existing filled wave, mute and end; the words in the chat as they come.
+   Nothing listens until a tap: delete the listen-on-arrival path, add "Open in Live" (off by default) under Settings, Voice, and a Jest test that rendering the app with the microphone allowed does not start the recorder.
+4. Sign in and the 18+ screen as in 3.7.
+5. Colours, type and the wave from `@pa-sakha/ui/tokens` as now (Dusk); no colour literal in a component, so Q-70 can change the palette in one file.
+6. Jest for the shell, the drawer, the composer's send and Live swap, and the no-listen-on-launch test; `tools/check.sh docs typescript mobile` exits 0, run by you before you report.
+7. Screenshots of every screen in both themes from the emulator against your own e2e server (`--port 8021 --database pasakha_e2e_ag`), never the founder's phone, with the drawer open once and Live open once.
+
+Done when the seven are in your report.
+No server change and no model calls; a route the layout needs and does not have goes in your report as a gap, not into this task.
 
 ### A28: words at the first pause on Android, from a file that can be read while it is written (written 2026-11-01)
 
