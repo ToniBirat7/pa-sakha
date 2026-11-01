@@ -1,6 +1,11 @@
+import { type PaletteName, palettes, themeCss } from '@pa-sakha/ui'
+
 export type ThemeChoice = 'system' | 'light' | 'dark'
 
 const KEY = 'pa-sakha-theme'
+const PALETTE_KEY = 'pa-sakha-palette'
+// Dusk until the person picks another (A-90, A-91).
+const FIRST: PaletteName = 'dusk'
 
 // A per-browser convenience only; storage can be blocked, so every access is guarded.
 export function savedTheme(): ThemeChoice {
@@ -20,5 +25,31 @@ export function applyTheme(choice: ThemeChoice): void {
     else localStorage.setItem(KEY, choice)
   } catch {
     // the choice still applies to this page
+  }
+}
+
+export function savedPalette(): PaletteName {
+  try {
+    const value = localStorage.getItem(PALETTE_KEY)
+    return value && Object.hasOwn(palettes, value) ? (value as PaletteName) : FIRST
+  } catch {
+    return FIRST
+  }
+}
+
+/** Writes the palette's CSS variables into one style element, replacing the last palette's. */
+export function applyPalette(name: PaletteName): void {
+  let style = document.getElementById('ps-palette')
+  if (!style) {
+    style = document.createElement('style')
+    style.id = 'ps-palette'
+    document.head.append(style)
+  }
+  style.textContent = themeCss(palettes[name])
+  try {
+    if (name === FIRST) localStorage.removeItem(PALETTE_KEY)
+    else localStorage.setItem(PALETTE_KEY, name)
+  } catch {
+    // the palette still applies to this page
   }
 }

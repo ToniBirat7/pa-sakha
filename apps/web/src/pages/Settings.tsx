@@ -1,7 +1,7 @@
-import { Button, Card } from '@pa-sakha/ui'
+import { Button, Card, type PaletteName, paletteLabels } from '@pa-sakha/ui'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
-import { applyTheme, savedTheme, type ThemeChoice } from '../theme'
+import { applyPalette, applyTheme, savedPalette, savedTheme, type ThemeChoice } from '../theme'
 import { Connections } from './Connections'
 import { DebugSharing } from './DebugSharing'
 import { SecurityLog } from './SecurityLog'
@@ -36,6 +36,7 @@ function TimeField({
 export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
   const [prefs, setPrefs] = useState<Prefs | null>(null)
   const [theme, setTheme] = useState<ThemeChoice>(savedTheme)
+  const [palette, setPalette] = useState<PaletteName>(savedPalette)
   const [confirmDelete, setConfirmDelete] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -86,6 +87,11 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
   const chooseTheme = (choice: ThemeChoice) => {
     setTheme(choice)
     applyTheme(choice)
+  }
+
+  const choosePalette = (name: PaletteName) => {
+    setPalette(name)
+    applyPalette(name)
   }
 
   return (
@@ -182,6 +188,20 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
                   ? 'Match my device'
                   : `${choice[0]?.toUpperCase()}${choice.slice(1)}`}
               </span>
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="app-choices app-segments">
+          <legend className="app-visually-hidden">Palette</legend>
+          {(Object.keys(paletteLabels) as PaletteName[]).map((name) => (
+            <label key={name} className="app-check">
+              <input
+                type="radio"
+                name="palette"
+                checked={palette === name}
+                onChange={() => choosePalette(name)}
+              />
+              <span>{paletteLabels[name]}</span>
             </label>
           ))}
         </fieldset>

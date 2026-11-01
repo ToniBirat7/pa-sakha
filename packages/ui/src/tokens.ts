@@ -168,13 +168,14 @@ export const paletteLabels: Record<PaletteName, string> = {
 }
 export const defaultPalette: PaletteName = 'classic'
 
-// The web's palette until it gets the picker.
+// The web's palette before the person picks one: Dusk, the look accepted for the web (A-90).
 export const colors = dusk
 
 // The listening wave's three harmonics, the same in both themes (decoration, not text).
 export const wave = { marigold: '#F4B23E', rose: '#F28C7A', sky: '#8EC5EA' } as const
 
 export type ColorToken = keyof (typeof colors)['light']
+export type Palette = { readonly [T in Theme]: { readonly [K in ColorToken]: string } }
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const
 export const radius = { sm: 6, md: 10, lg: 16, pill: 999 } as const

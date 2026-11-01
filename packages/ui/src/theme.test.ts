@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cssVar, themeCss } from './theme'
-import { colors } from './tokens'
+import { colors, palettes } from './tokens'
 
 describe('themeCss', () => {
   const css = themeCss()
@@ -18,5 +18,11 @@ describe('themeCss', () => {
   it('keeps a data-night subtree dark in either theme', () => {
     const night = css.slice(css.indexOf('[data-night] {'))
     for (const value of Object.values(colors.dark)) expect(night).toContain(value)
+  })
+  it('writes the palette it is given', () => {
+    const midnight = themeCss(palettes.midnight)
+    expect(midnight).toContain(`--ps-bg: ${palettes.midnight.light.bg};`)
+    expect(midnight).toContain(`--ps-bg: ${palettes.midnight.dark.bg};`)
+    expect(midnight).not.toContain(`--ps-bg: ${colors.light.bg};`)
   })
 })

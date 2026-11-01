@@ -112,3 +112,21 @@ test('a crisis reply in chat is told apart by more than its colour', async ({ pa
   await expect(reply).toContainText('Sakha, urgent:') // read out, not shown
   await expect(reply).toHaveCSS('border-left-width', '6px')
 })
+
+test('a palette picked in Settings recolours the page and stays after a reload', async ({
+  page,
+}) => {
+  await newUser(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('radio', { name: 'Light' }).check()
+  const bg = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--ps-bg').trim(),
+    )
+  expect(await bg()).toBe('#F4F5F8')
+  await page.getByRole('radio', { name: 'Classic' }).check()
+  expect(await bg()).toBe('#FFFFFF')
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Classic' })).toBeChecked()
+  expect(await bg()).toBe('#FFFFFF')
+})

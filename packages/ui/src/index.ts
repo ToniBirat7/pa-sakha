@@ -20,6 +20,7 @@ export {
   defaultPalette,
   font,
   motion,
+  type Palette,
   type PaletteName,
   paletteLabels,
   palettes,

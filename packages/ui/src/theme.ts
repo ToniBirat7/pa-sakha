@@ -1,16 +1,16 @@
-import { type ColorToken, colors, font, motion, radius, space, wave } from './tokens'
+import { type ColorToken, colors, font, motion, type Palette, radius, space, wave } from './tokens'
 
 const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
 
-function block(theme: 'light' | 'dark'): string {
-  const lines = Object.entries(colors[theme]).map(([k, v]) => `  --ps-${kebab(k)}: ${v};`)
+function block(palette: Palette, theme: 'light' | 'dark'): string {
+  const lines = Object.entries(palette[theme]).map(([k, v]) => `  --ps-${kebab(k)}: ${v};`)
   return lines.join('\n')
 }
 
 /** CSS variables for both themes: light by default, dark by the system setting unless the
- * page forces a theme with data-theme, and dark always inside data-night. Inject once at
- * startup. */
-export function themeCss(): string {
+ * page forces a theme with data-theme, and dark always inside data-night. Inject at startup,
+ * and again in place when the person picks another palette. */
+export function themeCss(palette: Palette = colors): string {
   const fixed = [
     ...Object.entries(space).map(([k, v]) => `  --ps-space-${k}: ${v}px;`),
     ...Object.entries(radius).map(([k, v]) => `  --ps-radius-${k}: ${v}px;`),
@@ -24,11 +24,11 @@ export function themeCss(): string {
     `  --ps-line-height: ${font.lineHeight};`,
   ].join('\n')
   return [
-    `:root {\n${fixed}\n${block('light')}\n  color-scheme: light;\n}`,
-    `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n${block('dark')}\n  color-scheme: dark;\n  }\n}`,
-    `:root[data-theme="dark"] {\n${block('dark')}\n  color-scheme: dark;\n}`,
+    `:root {\n${fixed}\n${block(palette, 'light')}\n  color-scheme: light;\n}`,
+    `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n${block(palette, 'dark')}\n  color-scheme: dark;\n  }\n}`,
+    `:root[data-theme="dark"] {\n${block(palette, 'dark')}\n  color-scheme: dark;\n}`,
     // The voice home is night in both themes (docs/product/design-system.md).
-    `[data-night] {\n${block('dark')}\n  color-scheme: dark;\n}`,
+    `[data-night] {\n${block(palette, 'dark')}\n  color-scheme: dark;\n}`,
   ].join('\n\n')
 }
 
