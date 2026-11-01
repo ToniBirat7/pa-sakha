@@ -61,7 +61,7 @@ export function Today({
   incoming?: Incoming | null
   onIncomingTaken?: () => void
   /** Goes to the tab where what waits is answered. */
-  onOpen?: (tab: 'chat' | 'memory') => void
+  onOpen?: (tab: 'chat' | 'knowledge') => void
 }) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
@@ -341,8 +341,8 @@ export function Today({
               <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.memory}</Text>
               <Button
                 variant="secondary"
-                label="Check in Memory"
-                onPress={() => onOpen?.('memory')}
+                label="Check in Knowledge"
+                onPress={() => onOpen?.('knowledge')}
               />
             </>
           ) : null}

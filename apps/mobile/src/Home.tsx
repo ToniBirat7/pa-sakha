@@ -1,3 +1,4 @@
+import { colors, radius } from '@pa-sakha/ui/tokens'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Chat, type ChatSession } from './Chat'
@@ -10,7 +11,6 @@ import { Settings, type SettingsSession } from './Settings'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
-import { vh } from './voice/palette'
 import { VoiceHome, type VoiceSession } from './voice/VoiceHome'
 
 export type SessionLike = TodaySession &
@@ -30,6 +30,8 @@ export type Inbox = {
 const DELETED = 'Your account and everything Sakha knew about you are deleted.'
 
 type Step = 'loading' | 'sign-in' | 'adult' | 'today'
+
+type Tab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
 
 export function viewFor(status: Status | null): Step {
   if (status === null) return 'loading'
@@ -54,7 +56,7 @@ export function Home({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
-  const [tab, setTab] = useState<'talk' | 'today' | 'chat' | 'memory' | 'settings'>('talk')
+  const [tab, setTab] = useState<Tab>('talk')
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
@@ -121,7 +123,7 @@ export function Home({
   useEffect(() => {
     onDarkRoom?.(ready && tab === 'talk')
   }, [ready, tab, onDarkRoom])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
+
   useEffect(() => {
     if (!ready) return
     const next = inbox?.take()
@@ -146,107 +148,178 @@ export function Home({
       />
     )
   }
+
   if (view === 'today' && onboarded) {
-    if (tab === 'talk') {
-      return (
-        <VoiceHome key={String(talkRun)} session={session} listenAtOnce={byTap} onOpen={setTab} />
-      )
-    }
-    const tabs = [
+    const isNight = tab === 'talk'
+    const destinations = [
       { key: 'today', label: 'Today' },
+      { key: 'talk', label: 'Talk' },
       { key: 'chat', label: 'Chat' },
-      { key: 'memory', label: 'Memory' },
-      { key: 'settings', label: 'Settings' },
+      { key: 'knowledge', label: 'Knowledge' },
     ] as const
+
     return (
-      <View style={{ flex: 1, backgroundColor: color.bg }}>
-        {tab === 'today' ? (
-          <Today
-            session={session}
-            notifier={notifier}
-            incoming={incoming}
-            onIncomingTaken={() => setIncoming(null)}
-            onOpen={setTab}
-            onSignOut={() =>
-              void run(async () => {
-                await notifier?.clear()
-                return session.signOut()
-              })
-            }
-          />
-        ) : tab === 'chat' ? (
-          <Chat session={session} />
-        ) : tab === 'memory' ? (
-          <Memory
-            session={session}
-            onDeleteAccount={async () => {
-              const gone = await session.deleteAccount() // a failure is said on that screen
-              await notifier?.clear()
-              setTab('today')
-              setStatus(gone)
-              setNote(DELETED)
+      <View style={{ flex: 1, backgroundColor: isNight ? colors.dark.bg : color.bg }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: space.lg,
+            paddingTop: space.md,
+            paddingBottom: space.sm,
+            backgroundColor: isNight ? colors.dark.bg : color.bg,
+            borderBottomWidth: 1,
+            borderBottomColor: isNight ? colors.dark.border : color.border,
+          }}
+        >
+          <Text
+            style={{
+              color: isNight ? colors.dark.text : color.text,
+              fontSize: font.size.xl,
+              fontWeight: '700',
             }}
-          />
-        ) : (
-          <Settings session={session} notifier={notifier} />
-        )}
+          >
+            Sakha
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            onPress={() => setTab('settings')}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: isNight ? colors.dark.surfaceMuted : color.surfaceMuted,
+            }}
+          >
+            <Text
+              style={{
+                color: isNight ? colors.dark.text : color.text,
+                fontSize: font.size.sm,
+                fontWeight: '600',
+              }}
+            >
+              ⚙
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={{ flex: 1 }}>
+          {tab === 'talk' ? (
+            <VoiceHome
+              key={String(talkRun)}
+              session={session}
+              listenAtOnce={byTap}
+              onOpen={(nextTab) => {
+                if (nextTab === 'talk') openTalk()
+                else setTab(nextTab)
+              }}
+            />
+          ) : tab === 'today' ? (
+            <Today
+              session={session}
+              notifier={notifier}
+              incoming={incoming}
+              onIncomingTaken={() => setIncoming(null)}
+              onOpen={(nextTab) => setTab(nextTab)}
+              onSignOut={() =>
+                void run(async () => {
+                  await notifier?.clear()
+                  return session.signOut()
+                })
+              }
+            />
+          ) : tab === 'chat' ? (
+            <Chat session={session} />
+          ) : tab === 'knowledge' ? (
+            <Memory
+              session={session}
+              onDeleteAccount={async () => {
+                const gone = await session.deleteAccount()
+                await notifier?.clear()
+                setTab('today')
+                setStatus(gone)
+                setNote(DELETED)
+              }}
+            />
+          ) : (
+            <Settings session={session} notifier={notifier} />
+          )}
+        </View>
+
         <View
           accessibilityRole="tablist"
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            borderTopColor: color.border,
+            borderTopColor: isNight ? colors.dark.border : color.border,
             borderTopWidth: 1,
+            backgroundColor: isNight ? colors.dark.bg : color.bg,
+            paddingBottom: space.xs,
           }}
         >
-          {tabs.map((t) => (
-            <Pressable
-              key={t.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === t.key }}
-              onPress={() => setTab(t.key)}
-              style={{ flex: 1, alignItems: 'center', paddingVertical: space.md, minHeight: 48 }}
-            >
-              <Text
+          {destinations.map((d) => {
+            const selected = tab === d.key
+            const isTalk = d.key === 'talk'
+            return (
+              <Pressable
+                key={d.key}
+                accessibilityRole="tab"
+                accessibilityLabel={d.label}
+                accessibilityState={{ selected }}
+                onPress={() => (isTalk ? openTalk() : setTab(d.key))}
                 style={{
-                  color: tab === t.key ? color.accent : color.textMuted,
-                  fontSize: font.size.md,
-                  fontWeight: tab === t.key ? '700' : '400',
+                  flex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingVertical: space.sm,
+                  minHeight: 48,
                 }}
               >
-                {t.label}
-              </Text>
-            </Pressable>
-          ))}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Talk to Sakha"
-            onPress={openTalk}
-            style={{
-              width: 44,
-              height: 44,
-              marginRight: space.sm,
-              borderRadius: 22,
-              borderWidth: 1,
-              borderColor: vh.lineStrong,
-              backgroundColor: vh.ink,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <View
-              style={{
-                width: 12,
-                height: 18,
-                backgroundColor: vh.gold,
-                borderTopLeftRadius: 6,
-                borderTopRightRadius: 6,
-                borderBottomLeftRadius: 6,
-                borderBottomRightRadius: 2,
-                transform: [{ rotate: '-45deg' }],
-              }}
-            />
-          </Pressable>
+                {isTalk ? (
+                  <View
+                    style={{
+                      width: 56,
+                      height: 32,
+                      borderRadius: radius.pill,
+                      backgroundColor: colors.dark.accentFill,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: colors.dark.accentText,
+                        fontSize: font.size.sm,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Talk
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={{
+                      color: selected
+                        ? isNight
+                          ? colors.dark.accent
+                          : color.accent
+                        : isNight
+                          ? colors.dark.textMuted
+                          : color.textMuted,
+                      fontSize: font.size.md,
+                      fontWeight: selected ? '700' : '400',
+                    }}
+                  >
+                    {d.label}
+                  </Text>
+                )}
+              </Pressable>
+            )
+          })}
         </View>
       </View>
     )

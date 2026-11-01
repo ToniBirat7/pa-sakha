@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import { ThemeProvider, useTheme } from '../src/theme'
 
@@ -17,6 +18,14 @@ function ThemedStack() {
 }
 
 export default function Layout() {
+  const [fontsLoaded] = useFonts({
+    'Anek Latin Variable': require('../assets/fonts/AnekLatin-Variable.ttf'),
+    'Anek Devanagari Variable': require('../assets/fonts/AnekDevanagari-Variable.ttf'),
+    'JetBrains Mono Variable': require('../assets/fonts/JetBrainsMono-Variable.ttf'),
+  })
+
+  if (!fontsLoaded) return null
+
   return (
     <ThemeProvider>
       <ThemedStack />

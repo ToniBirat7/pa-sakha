@@ -1,23 +1,35 @@
-/** The voice home palette (docs/product/voice-home-design.md): a dark room lit by one small lamp.
- * Holds its own warm dark colours in both light and dark system themes. */
+import { colors, wave } from '@pa-sakha/ui/tokens'
+
+/** The voice home palette (docs/product/design-system.md, A-90): night-blue ground with marigold accent.
+ * Uses the Dusk dark theme tokens in both system themes (mirroring web's data-night). */
 export const vh = {
-  ink: '#14110f',
-  inkRaised: '#1d1814',
-  text: '#f3ede4',
-  muted: '#b3a898',
-  ahead: 'rgba(243, 237, 228, 0.36)',
-  line: 'rgba(255, 214, 170, 0.12)',
-  lineStrong: 'rgba(255, 196, 130, 0.38)',
-  gold: '#ffb547',
-  goldSoft: 'rgba(255, 181, 71, 0.16)',
-  ember: '#ff7a2f',
-  emberDeep: '#c2451a',
-  warmText: '#ffe6c4',
-  core: '#fffaf0',
-  amber: '#f2c66d',
-  amberSoft: 'rgba(242, 198, 109, 0.14)',
-  cardBg: 'rgba(255, 240, 220, 0.045)',
-  diyoRim: '#d48856',
-  diyoClay: '#7a3519',
-  diyoBase: '#4a1f0e',
+  ink: colors.dark.bg,
+  inkRaised: colors.dark.surface,
+  surfaceMuted: colors.dark.surfaceMuted,
+  text: colors.dark.text,
+  muted: colors.dark.textMuted,
+  ahead: 'rgba(237, 239, 244, 0.38)',
+  line: colors.dark.border,
+  lineStrong: 'rgba(244, 178, 62, 0.38)',
+  gold: colors.dark.accentFill,
+  goldSoft: colors.dark.accentSoft,
+  accent: colors.dark.accent,
+  accentFill: colors.dark.accentFill,
+  accentText: colors.dark.accentText,
+  warmText: colors.dark.text,
+  amber: colors.dark.warning,
+  amberSoft: colors.dark.warningSoft,
+  cardBg: colors.dark.surface,
+  danger: colors.dark.danger,
+  dangerSoft: colors.dark.dangerSoft,
+} as const
+
+/**
+ * Wave visual tokens (Report 37, A24, A26): four harmonic colors aligned with the Dusk theme.
+ * Kept in one central place so swapping or syncing themes is a one-line edit.
+ */
+export const waveColors = {
+  harmonics: [wave.marigold, wave.sky, '#7FD1A4', wave.rose] as const,
+  primary: wave.marigold,
+  trouble: colors.dark.danger,
 } as const

@@ -1085,9 +1085,9 @@ describe('Questions', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Answer: Which meeting' }))
     expect(await screen.findByText('Done: The dentist on Tuesday.')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('tab', { name: 'Today' }))
-    expect(await screen.findByRole('button', { name: 'Check in Memory' })).toBeOnTheScreen()
+    expect(await screen.findByRole('button', { name: 'Check in Knowledge' })).toBeOnTheScreen()
     await waitFor(() => expect(screen.queryByText('1 question.')).toBeNull())
-    fireEvent.press(screen.getByRole('button', { name: 'Check in Memory' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Check in Knowledge' }))
     expect(await screen.findByText('Is this right?')).toBeOnTheScreen()
   })
 
@@ -1099,7 +1099,7 @@ describe('Questions', () => {
     expect(await screen.findByText(/^Put off\. It comes back Sunday /)).toBeOnTheScreen()
     expect(session.later).toHaveBeenCalledWith('fact', 'f2')
     await waitFor(() => expect(screen.queryByText('you, runs on: Saturdays')).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Check in Memory' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check in Knowledge' })).toBeNull()
   })
 
   it('answers a question by picking one of the answers offered', async () => {
@@ -1156,7 +1156,7 @@ describe('Questions', () => {
 describe('Memory', () => {
   async function openMemory(session = fakeSession(signedIn)) {
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    fireEvent.press(await screen.findByRole('tab', { name: 'Knowledge' }))
     expect(await screen.findByText('What Sakha knows')).toBeOnTheScreen()
     return session
   }
@@ -1169,7 +1169,7 @@ describe('Memory', () => {
     session.refuseDeletion()
     fireEvent.press(remove)
     expect(await screen.findByText('Sakha is busy. Try again in a moment.')).toBeOnTheScreen()
-    expect(screen.getByRole('tab', { name: 'Memory' })).toBeOnTheScreen() // still signed in
+    expect(screen.getByRole('tab', { name: 'Knowledge' })).toBeOnTheScreen() // still signed in
   })
 
   it('leaves for the sign-in screen once the account is deleted', async () => {
@@ -1202,7 +1202,7 @@ describe('Memory', () => {
     expect(screen.getByText('Is this right?')).toBeOnTheScreen()
     expect(screen.getByText('Work')).toBeOnTheScreen()
     expect(screen.getByText('Nepa Wholesale')).toBeOnTheScreen()
-    expect(screen.getByRole('tab', { name: 'Memory' })).toBeSelected()
+    expect(screen.getByRole('tab', { name: 'Knowledge' })).toBeSelected()
   })
 
   it('lists days with their quotes and sensitive marker', async () => {
@@ -1384,7 +1384,7 @@ describe('Memory', () => {
 describe('Memory, what Sakha did and its pages', () => {
   it('lists actions and opens a compiled page', async () => {
     render(<Home session={fakeSession(signedIn)} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    fireEvent.press(await screen.findByRole('tab', { name: 'Knowledge' }))
     expect(await screen.findByText('calendar for')).toBeOnTheScreen()
     expect(screen.getByText(/^allowed, /)).toBeOnTheScreen()
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
@@ -1397,7 +1397,7 @@ describe('Memory, what Sakha did and its pages', () => {
   it('exports JSON and Markdown using the web file names and content types', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    fireEvent.press(await screen.findByRole('tab', { name: 'Knowledge' }))
     expect(await screen.findByText('Take your data')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'JSON' }))
     await waitFor(() =>
@@ -1428,7 +1428,7 @@ describe('Memory, what Sakha did and its pages', () => {
       ),
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Memory' }))
+    fireEvent.press(await screen.findByRole('tab', { name: 'Knowledge' }))
     fireEvent.press(await screen.findByRole('button', { name: 'JSON' }))
     expect(screen.getByRole('button', { name: 'Downloading JSON' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Markdown' })).toBeDisabled()
@@ -1459,7 +1459,7 @@ describe('Settings', () => {
       </ThemeProvider>
     )
     const first = render(app())
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     const dark = screen.getByRole('radio', { name: 'Dark' })
     expect(dark.props.style).toEqual(expect.objectContaining({ minHeight: 44 }))
     fireEvent.press(dark)
@@ -1471,7 +1471,7 @@ describe('Settings', () => {
     first.unmount()
 
     render(app())
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(screen.getByRole('radio', { name: 'Dark' }).props.accessibilityState).toEqual({
       checked: true,
     })
@@ -1496,7 +1496,7 @@ describe('Settings', () => {
       report_reads: [],
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(
       await screen.findByText('Your content was sealed again under a new key.'),
     ).toBeOnTheScreen()
@@ -1511,7 +1511,7 @@ describe('Settings', () => {
   it('shows the web security empty words', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(
       await screen.findByText(
         'What you tell Sakha is sealed with a key of your own. If that key is ever changed, it is listed here. It has not been.',
@@ -1533,7 +1533,7 @@ describe('Settings', () => {
       report_reads: [],
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(await screen.findByText('Read by Asha: Review 1')).toBeOnTheScreen()
     expect(screen.queryByText('Read by Asha: Review 21')).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: 'Show more access records' }))
@@ -1569,7 +1569,7 @@ describe('Settings', () => {
       ],
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(await screen.findByText(/Unsafe - .*never readable/)).toBeOnTheScreen()
     expect(screen.getByText(/Wrong - .*read by the team/)).toBeOnTheScreen()
     expect(screen.getByText(/Report read by Asha: Check answer/)).toBeOnTheScreen()
@@ -1581,7 +1581,7 @@ describe('Settings', () => {
   it('starts and stops debug sharing with explicit buttons', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Share for 7 days' }))
     await waitFor(() => expect(session.shareForDebugging).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(/Sharing until .*0 conversation turns kept\./)).toBeOnTheScreen()
@@ -1595,7 +1595,7 @@ describe('Settings', () => {
       shareForDebugging: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Share for 7 days' }))
     expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
     expect(screen.getByRole('button', { name: 'Share for 7 days' })).toBeOnTheScreen()
@@ -1615,7 +1615,7 @@ describe('Settings', () => {
       synced_at: '2026-10-20T09:00:00Z',
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     expect(await screen.findByText('Google Calendar connected')).toBeOnTheScreen()
     expect(screen.getByText(/^Last updated /)).toBeOnTheScreen()
     session.showCalendar({ provider: 'google_calendar', status: 'broken', synced_at: null })
@@ -1630,7 +1630,7 @@ describe('Settings', () => {
   it('opens the browser to connect, and asks twice before disconnecting', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Connect Google Calendar' }))
     await waitFor(() => expect(session.connectCalendar).toHaveBeenCalledTimes(1))
     expect(screen.getByText('When Google is done, come back to Sakha.')).toBeOnTheScreen()
@@ -1650,7 +1650,7 @@ describe('Settings', () => {
     })
     session.showCalendar({ provider: 'google_calendar', status: 'connected', synced_at: null })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Disconnect Google Calendar' }))
     fireEvent.press(screen.getByRole('button', { name: 'Tap again to disconnect' }))
     expect(await screen.findByText('Sakha refused that (422).')).toBeOnTheScreen()
@@ -1664,7 +1664,7 @@ describe('Settings', () => {
       connectCalendar: jest.fn(() => Promise.reject(new Error(reason))),
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(await screen.findByRole('button', { name: 'Connect Google Calendar' }))
     expect(await screen.findByText(reason)).toBeOnTheScreen()
     expect(screen.getByText('Google Calendar not connected')).toBeOnTheScreen()
@@ -1673,7 +1673,7 @@ describe('Settings', () => {
   it('opens the fourth tab with saved values, then sends a changed time and day', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     const morning = await screen.findByRole('button', { name: 'Morning plan 06:30' })
     expect(screen.getByRole('radio', { name: 'Sunday' }).props.accessibilityState).toEqual({
       checked: true,
@@ -1702,7 +1702,7 @@ describe('Settings', () => {
     const session = fakeSession(signedIn)
     await openToday(session, { notifier })
     await waitFor(() => expect(notifier.sync).toHaveBeenCalledTimes(1))
-    fireEvent.press(screen.getByRole('tab', { name: 'Settings' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Settings' }))
     await screen.findByRole('button', { name: 'Morning plan 06:30' })
     fireEvent.press(screen.getByRole('button', { name: 'More nudges' }))
     fireEvent.press(screen.getByRole('button', { name: 'Save' }))
@@ -1719,7 +1719,7 @@ describe('Settings', () => {
       saveSettings: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     await screen.findByRole('button', { name: 'Morning plan 06:30' })
     fireEvent.press(screen.getByRole('radio', { name: 'Tuesday' }))
     fireEvent.press(screen.getByRole('button', { name: 'Save' }))
@@ -1742,7 +1742,7 @@ describe('Settings', () => {
       ),
     })
     render(<Home session={session} />)
-    fireEvent.press(await screen.findByRole('tab', { name: 'Settings' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.press(screen.getByRole('radio', { name: 'Tuesday' }))
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     await act(async () =>
@@ -1859,7 +1859,7 @@ describe('quick capture from outside the app', () => {
     const { inbox, arrive } = fakeInbox()
     await openToday(fakeSession(signedIn), { inbox })
     await screen.findByText('Morning plan')
-    fireEvent.press(screen.getByRole('tab', { name: 'Memory' }))
+    fireEvent.press(screen.getByRole('tab', { name: 'Knowledge' }))
     await screen.findByText('calendar for')
     await arrive({ text: 'Call the bank' })
     expect(await screen.findByText('Morning plan')).toBeOnTheScreen()
