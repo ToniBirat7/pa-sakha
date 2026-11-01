@@ -81,6 +81,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Its memory figure for the wave (7.2 MB over no wave, from 116 MB) is not checked by the writer; A27 asks for the raw output and a filled wave, and brings the words-at-the-first-pause change to the phone.
 37. Q4's three chat lines from Codex's T4 study (a later correction in open notes before agreeing with a date, the past reads before saying an outing is unknown, dated captures compared for a past home or job) are on `try/q4-lines` (b8d4b0a, gate passed).
     The 365-day memory reading runs at 13:23 on `main` (5b67e26) and then on the branch, as a transient unit (`pa-sakha-queue-1101`); two of the T4 misses were the "works at" and "employer" slots that the known predicates now join, so `main`'s reading is compared with Q2's 78.1 percent too.
+38. Neither reading counts: `main` had 4 of 32 questions with no model answer and the branch 6 (every free model busy at the 180 s deadline).
+    On what was answered, `main` (5b67e26) has update 6 of 6, so both T4 job misses are fixed by the known predicates, and temporal 2 of 8: memory holds the old city as a superseded fact, and retrieval searches only active and pending facts (`retrieve.SEARCHED`), so chat never sees it.
+    Q4 answers both "before I moved" questions and p01-q14, which `main` missed, but now says there were no gym visits in February (p01-q08, wanted 6) and loses the morning hot water (p02-q05); it is not merged.
+    Both miss the two date questions put wrong (q09), because no exam date was stored at all: a gap in sorting, not in chat.
+39. `try/fact-history` (482b456, gate passed): `search_memory` shows each fact's earlier values along `superseded_by`, oldest first, with the day each ended ("lives in Hetauda (earlier: lives in Dharan until 2025-04-10; then lives in Biratnagar until 2026-02-01)"), and a highly sensitive old value only beside a current one that showed.
+    Its 365-day reading runs at 15:40 (`pa-sakha-queue-1101b`).
+40. `try/voice-speech` rebased: a conflict marker left in `voice.spec.ts` by the earlier rebase failed the lint, and is removed in the commit that brought it; the gate passes (84 web tests), and the trial waits for the Azure key.
+    The phone reached USB as a MIDI device with no debugging interface, so A26's build is not installed yet.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
