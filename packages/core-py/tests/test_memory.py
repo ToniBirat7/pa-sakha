@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core.agent.tools import SearchMemory, user_tools
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Fact, FactKind, FactVersion, Trust
@@ -184,6 +185,30 @@ async def test_a_new_value_supersedes_and_closes_the_old_window(
         new.fact_id,
         moved,
     )
+
+
+async def test_search_memory_shows_what_a_fact_replaced_and_until_when(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Retrieval searches current facts, so "where did I live before I moved?" is answered
+    from the earlier values shown beside the current one, oldest first (report 38)."""
+    user = await _user(sessions, keyring)
+    await _remember(sessions, keyring, user, _c("me", "lives in", "Dharan"))
+    left, moved = datetime(2025, 4, 10, tzinfo=UTC), datetime(2026, 2, 1, tzinfo=UTC)
+    await _remember(sessions, keyring, user, _c("me", "lives in", "Biratnagar", valid_from=left))
+    await _remember(sessions, keyring, user, _c("me", "lives in", "Hetauda", valid_from=moved))
+    await _remember(sessions, keyring, user, _c("me", "lives with", "Ramesh", sensitivity="high"))
+    await _remember(sessions, keyring, user, _c("me", "lives with", "nobody", valid_from=moved))
+    tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
+    search = next(t for t in tools if t.name == "search_memory")
+    found = await search.run(SearchMemory(query="where do I live"))
+    assert found.endswith(
+        "me: lives in Hetauda (earlier: lives in Dharan until 2025-04-10; "
+        "then lives in Biratnagar until 2026-02-01)"
+    )
+    # A highly sensitive old value does not show beside a current one that is not.
+    alone = await search.run(SearchMemory(query="who do I live with"))
+    assert "lives with nobody" in alone and "Ramesh" not in alone
 
 
 async def test_a_weaker_source_cannot_overwrite_a_user_fact(

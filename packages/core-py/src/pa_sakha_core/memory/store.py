@@ -159,6 +159,45 @@ async def load_facts(
     return matched
 
 
+EARLIER_SHOWN = 3  # earlier values shown for one current fact, newest first
+
+
+async def earlier_values(
+    sealer: Sealer, session: AsyncSession, fact_ids: list[UUID]
+) -> dict[UUID, list[StoredFact]]:
+    """For each fact, the values it replaced, newest first, followed back along
+    `superseded_by`: what a question about before a change needs ("which city did I live in
+    before I moved?"), and retrieval searches current facts only (report 38)."""
+    found: dict[UUID, list[StoredFact]] = {i: [] for i in fact_ids}
+    heads = {i: i for i in fact_ids}  # whose predecessor is looked up next: the fact asked
+    for _ in range(EARLIER_SHOWN):
+        if not heads:
+            break
+        rows = await session.scalars(
+            select(Fact).where(
+                Fact.user_id == sealer.user_id,
+                Fact.status == "superseded",
+                Fact.superseded_by.in_(list(heads)),
+            )
+        )
+        before: dict[UUID, Fact] = {}
+        for row in rows:
+            # Of two values one fact replaced, the later is the one right before it.
+            if row.superseded_by is None:
+                continue
+            kept = before.get(row.superseded_by)
+            if kept is None or kept.recorded_at < row.recorded_at:
+                before[row.superseded_by] = row
+        following: dict[UUID, UUID] = {}
+        for head, asked in heads.items():
+            if (row := before.get(head)) is not None:
+                content = await sealer.open(FactContent, "facts", row.id, row.content)
+                found[asked].append(StoredFact(row, content))
+                following[row.id] = asked
+        heads = following
+    return found
+
+
 def _names(content: EntityContent) -> set[str]:
     return {normalize(n) for n in (content.name, *content.aliases)}
 
