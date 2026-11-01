@@ -81,7 +81,7 @@ On `ag/chat-layout-a29`: rebase it on current `main` first (f72e2e1 adds the pal
 Read the A29 verdict below; each item there is one here.
 
 1. Icons, not emoji or text glyphs.
-   ChatGPT, Gemini and Grok use thin line icons; A29 uses emoji (the calendar shows "July 17" on every day) and the characters ←, ↑, ✕, 〰 and ⚙.
+   ChatGPT, Gemini and Grok use thin line icons; A29 uses emoji (the calendar shows "July 17" on every day) and arrow, cross, wavy-dash and gear characters.
    Add `react-native-svg` (MIT; pin the version Expo 57's `expo install` picks) and one `apps/mobile/src/Icon.tsx` that draws the icons the app uses from Lucide's path data (ISC, both allowed by ADR 0014; put Lucide's licence text beside the file and name it in the licence check if it asks): menu, calendar, search, message, book (Knowledge), file, link, settings, back arrow, arrow up (send), plus, microphone, microphone off, audio lines (Live), x, copy, volume (read aloud), flag (report), check.
    24 dp, 1.75 stroke, `color.text` or `color.textMuted`; the Live and send buttons are `accentFill` circles with `accentText` icons.
    No emoji or symbol character left in a component (a test may grep the source for the ranges you removed).
@@ -278,7 +278,7 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 The layout is the spec's: no bottom bar, the chat as home, the drawer, the composer with the Live and send swap, Live over the chat, Delete account in Settings, nothing listening on launch, and the gate passes (re-run by the writer is due at merge).
 What keeps it from the apps it follows, checked against the code and the 24 screenshots:
-- Emoji and text glyphs for every icon: 📅 (it shows "July 17" every day), 💬, 🧠, 📄, 🔗, 🔍, 🎙, 🔇, ⚙, and ←, ↑, ✕, 〰 (Drawer.tsx 14 to 18, Chat.tsx 549 and 1183 to 1234, LivePill.tsx 143 and 170, five screens' back arrows).
+- Emoji and text glyphs for every icon: a calendar emoji (it shows "July 17" every day), speech bubble, brain, page, link, magnifier, microphone and muted speaker emoji, a gear character, and arrow, cross and wavy-dash characters (Drawer.tsx 14 to 18, Chat.tsx 549 and 1183 to 1234, LivePill.tsx 143 and 170, five screens' back arrows).
 - The Live pill is empty: `hasViewManager` in `voice/Wave.tsx` asks `UIManager.getViewManagerConfig`, which does not see Expo views under the new architecture, so the native wave is never drawn (06-live-mode-dark.png).
 - The drawer's search field sits under the status bar (07-drawer-light.png); its account row says "Sakha" and "Account", not the person.
 - Every message carries a full date and time and three text chips, which those apps do not show; the top bar's buttons sit in filled squares with a hairline under the bar.
