@@ -49,6 +49,7 @@ from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings, refuse_eval_routes
+from pa_sakha_core.speaking import Speak, create_speaker
 from pa_sakha_core.speech import Transcribe, create_transcriber
 from pa_sakha_core.telemetry import configure_tracing
 
@@ -87,6 +88,7 @@ def create_app(
     blobs: BlobStore | None = None,
     fetch_link: LinkFetcher | None = None,
     transcribe: Transcribe | None = None,
+    speak: Speak | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -126,6 +128,7 @@ def create_app(
             llm = LlmRuntime(router, app.state.sessions, tracer_provider, app.state.keyring)
         app.state.runtime = llm
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
+        app.state.speak = speak or create_speaker(llm.registry, settings, http)
         app.state.turns = Turns()
         if run_workflows:
             deps = workflows.Deps(

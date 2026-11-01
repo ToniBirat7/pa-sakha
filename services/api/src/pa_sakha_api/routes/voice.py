@@ -6,8 +6,8 @@ from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.deps import (
@@ -19,6 +19,7 @@ from pa_sakha_api.deps import (
 )
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
+from pa_sakha_core.speaking import KIND, MAX_CHARS, NoSpeakerError, NotSaidError, say
 from pa_sakha_core.speech import (
     KINDS,
     MAX_BYTES,
@@ -80,6 +81,43 @@ async def voice_words(
     (a spoken choice), or sends them on as a chat message when they choose nothing."""
     heard = await _hear(request, audio, principal, sessions, runtime)
     return WordsOut(transcript=heard.text, language=heard.language)
+
+
+class SpeechIn(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_CHARS, description="One sentence of a reply")
+
+
+SPOKEN: dict[int | str, dict[str, Any]] = {
+    200: {"content": {KIND: {}}, "description": "The sentence, said"},
+    422: {"description": "Nothing to say, or more than one sentence's worth"},
+    429: {"description": "Today's spend cap is reached"},
+    503: {"description": "No voice could be reached, or none is set up: the device says it"},
+}
+
+
+@router.post("/v1/voice/speech", response_class=Response, responses=SPOKEN)
+async def voice_speech(
+    request: Request,
+    body: SpeechIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    runtime: RuntimeDep,
+) -> Response:
+    """One sentence of Sakha's reply in a voice that keeps nothing (report 36, step 3). The
+    text and the audio go no further than this request."""
+    try:
+        said = await say(
+            sessions, runtime.registry, request.app.state.speak, principal.user_id, body.text
+        )
+    except BudgetExceededError:
+        raise HTTPException(status_code=429, detail="today's limit is reached") from None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="nothing to say") from None
+    except NoSpeakerError:
+        raise HTTPException(status_code=503, detail="no voice is set up") from None
+    except NotSaidError:
+        raise HTTPException(status_code=503, detail="could not speak just now") from None
+    return Response(said.audio, media_type=KIND, headers={"cache-control": "no-store"})
 
 
 async def _hear(

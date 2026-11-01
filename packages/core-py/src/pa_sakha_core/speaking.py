@@ -1,0 +1,155 @@
+"""Sakha's reply aloud in a voice from the cloud (report 36, step 3): one sentence at a time to a
+speaker in the registry that keeps nothing, in the voice for the sentence's script. The text and
+the audio live in memory for the request and are never stored or logged; a person with no such
+speaker hears the voice on their device instead."""
+
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+from xml.sax.saxutils import escape, quoteattr
+
+import httpx2
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.registry import Registry, Speaker
+from pa_sakha_core.llm.runtime import (
+    BudgetExceededError,
+    MeteredCall,
+    budget_state,
+    record_calls,
+    spent_today,
+)
+from pa_sakha_core.safety import visible
+from pa_sakha_core.settings import Settings
+
+log = logging.getLogger(__name__)
+
+# One sentence of a reply (the client sends them as `readAlong` finds them), with room for a
+# long one; a whole reply is never sent at once.
+MAX_CHARS = 600
+KIND = "audio/mpeg"
+FORMAT = "audio-24khz-48kbitrate-mono-mp3"
+type Script = Literal["deva", "latn"]
+
+LANGS: dict[Script, str] = {"deva": "ne-NP", "latn": "en-IN"}
+DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+
+class NotSaidError(RuntimeError):
+    """No speaker could be reached; the device voice says the sentence instead."""
+
+
+class NoSpeakerError(NotSaidError):
+    """No speaker that keeps nothing has a key: replies are said by the device."""
+
+
+@dataclass(frozen=True)
+class Said:
+    audio: bytes
+    call: MeteredCall
+
+
+type Speak = Callable[[str], Awaitable[Said]]
+
+
+def script(text: str) -> Script:
+    """The voice a sentence is said in: Nepali for any Devanagari, else the Latin one."""
+    return "deva" if DEVANAGARI.search(text) else "latn"
+
+
+def ssml(speaker: Speaker, text: str) -> str:
+    voice = speaker.voices[script(text)]
+    lang = LANGS[script(text)]
+    return (
+        f"<speak version='1.0' xml:lang={quoteattr(lang)}>"
+        f"<voice name={quoteattr(voice)}>{escape(text)}</voice></speak>"
+    )
+
+
+def speakers(registry: Registry, settings: Settings) -> list[tuple[str, Speaker, list[str]]]:
+    """The speakers a reply may go to, in order, each with its keys: only those that keep
+    nothing."""
+    keys = list(dict.fromkeys(k.get_secret_value() for k in settings.azure_speech_api_keys))
+    return [
+        (name, speaker, keys) for name, speaker in registry.speakers.items() if speaker.zdr and keys
+    ]
+
+
+def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncClient) -> Speak:
+    """The app's voice: each speaker in order, each of its keys in turn, until one answers. A
+    refusal of the text itself is not tried again."""
+    chain = speakers(registry, settings)
+
+    async def speak(text: str) -> Said:
+        if not chain:
+            raise NoSpeakerError("no zero-retention speaker has a key")
+        for name, speaker, keys in chain:
+            body = ssml(speaker, text).encode()
+            for key in keys:
+                try:
+                    response = await http.post(
+                        f"https://{speaker.region}.tts.speech.microsoft.com/cognitiveservices/v1",
+                        headers={
+                            "ocp-apim-subscription-key": key,
+                            "content-type": "application/ssml+xml",
+                            "x-microsoft-outputformat": FORMAT,
+                            "user-agent": "pa-sakha",
+                        },
+                        content=body,
+                        timeout=speaker.timeout_s,
+                    )
+                except httpx2.HTTPError as exc:
+                    log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
+                    continue
+                if response.status_code in (400, 415):
+                    raise ValueError("the text was refused")
+                if response.status_code != 200 or not response.content:
+                    log.warning("speaker %s answered %d", name, response.status_code)
+                    continue
+                voice = speaker.voices[script(text)]
+                return Said(
+                    audio=response.content,
+                    call=MeteredCall(
+                        tier="tts",
+                        endpoint=name,
+                        model=voice,
+                        input_tokens=0,
+                        cache_read_tokens=0,
+                        cache_write_tokens=0,
+                        output_tokens=0,
+                        cost_usd=speaker.cost(len(text)).quantize(Decimal("0.00000001")),
+                        fallback=name != chain[0][0],
+                        zdr=speaker.zdr,
+                    ),
+                )
+        raise NotSaidError("no speaker answered")
+
+    return speak
+
+
+async def say(
+    sessions: async_sessionmaker[AsyncSession],
+    registry: Registry,
+    speak: Speak,
+    user_id: UUID,
+    text: str,
+    *,
+    plan: str = "free",
+) -> Said:
+    """One sentence said within the person's daily budget and metered like a model call."""
+    text = visible(text)[0].strip()
+    if not text:
+        raise ValueError("nothing to say")
+    async with user_session(sessions, user_id) as session:
+        spent = await spent_today(session, user_id)
+    if budget_state(spent, registry.budgets[plan]) == "hard":
+        raise BudgetExceededError("daily spend cap reached")
+    said = await speak(text)
+    async with user_session(sessions, user_id) as session:
+        await record_calls(session, user_id, [said.call], registry.version)
+    return said

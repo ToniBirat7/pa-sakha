@@ -405,3 +405,17 @@ zdr = true
 retention_days = 0
 checked = 2026-10-31
 source = "https://console.groq.com/docs/speech-to-text"
+
+# Text to speech (report 36, step 3), tried in order; a sentence is spoken in the voice for its
+# script. Real-time synthesis keeps neither text nor audio. The price is report 34's: Azure's
+# pricing page showed no figure when it was checked on 2026-11-01.
+[speakers.azure]
+provider = "azure"
+region = "centralindia"
+voices = { deva = "ne-NP-HemkalaNeural", latn = "en-IN-NeerjaNeural" }
+usd_per_million_chars = "16"
+timeout_s = 10
+zdr = true
+retention_days = 0
+checked = 2026-11-01
+source = "https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security"
