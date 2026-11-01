@@ -377,29 +377,6 @@ export function Memory() {
           ))}
         </Card>
       ) : null}
-      {seen.length ? (
-        <Card title="What Sakha can see" label="What Sakha can see">
-          <p className="ps-muted">
-            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
-            instead of guessing.
-          </p>
-          <ul className="ps-list">
-            {seen.map((line) => (
-              <li key={line.area} className="ps-item">
-                <span className="ps-item-text">
-                  <strong>{line.area}</strong>
-                  <Badge tone={TONE[line.state]}>{seenLabel(line.state)}</Badge>
-                  <br />
-                  {line.says}
-                  {line.as_of ? (
-                    <span className="ps-muted ps-small"> Latest: {dayLabel(line.as_of)}.</span>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      ) : null}
       {known?.to_confirm.length ? (
         <Card title="Is this right?" tone="warning" label="To confirm">
           <ul className="ps-list">{known.to_confirm.map(row)}</ul>
@@ -425,6 +402,29 @@ export function Memory() {
       ))}
       {known && !known.groups.length && !known.to_confirm.length && !episodes.length ? (
         <p className="ps-muted">Sakha doesn't know anything about you yet.</p>
+      ) : null}
+      {seen.length ? (
+        <Card title="What Sakha can see" label="What Sakha can see">
+          <p className="ps-muted">
+            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
+            instead of guessing.
+          </p>
+          <ul className="ps-list app-seen">
+            {seen.map((line) => (
+              <li key={line.area} className="ps-item">
+                <span className="ps-item-text">
+                  <strong>{line.area}</strong>
+                  <Badge tone={TONE[line.state]}>{seenLabel(line.state)}</Badge>
+                  <br />
+                  {line.says}
+                  {line.as_of ? (
+                    <span className="ps-muted ps-small"> Latest: {dayLabel(line.as_of)}.</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
       ) : null}
       {known === null ? null : (
         <>
