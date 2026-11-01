@@ -21,3 +21,13 @@ export const vh = {
   diyoClay: '#7a3519',
   diyoBase: '#4a1f0e',
 } as const
+
+/**
+ * Wave visual tokens (Report 37, A24): four harmonic colors aligned with the Dusk theme.
+ * Kept in one central place so swapping or syncing themes is a one-line edit.
+ */
+export const waveColors = {
+  harmonics: ['#f4b23e', '#8ec5ea', '#7fd1a4', '#f28c7a'] as const,
+  primary: '#f4b23e',
+  trouble: '#f4978a',
+} as const

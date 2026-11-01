@@ -13,6 +13,8 @@ export const SILENCE_MS = 1200
 export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds; stop a little before. */
 export const LONGEST_MS = 55_000
+/** Input metering poll interval: 40 ms (25 Hz, within the 30 Hz cap from Report 37 / A24). */
+export const METER_INTERVAL_MS = 40
 
 /** Peak level above which user speech is detected on Android (dBFS from MediaRecorder.getMaxAmplitude). */
 export const MOBILE_SPEECH_THRESHOLD_DB = -15
@@ -167,10 +169,10 @@ export async function record(
       const st = recorder.getStatus()
       if (!st.isRecording) return
       const m = st.metering
+      const now = Date.now()
       level(dBToLevel(m, floorDb ?? -30))
       if (m !== undefined && !Number.isNaN(m)) {
         sawMetering = true
-        const now = Date.now()
         if (m <= -100) {
           if (heardSpeech) {
             if (quietSince === 0) quietSince = now
@@ -220,7 +222,7 @@ export async function record(
   }
 
   poll()
-  meterTimer = setInterval(poll, 120)
+  meterTimer = setInterval(poll, METER_INTERVAL_MS)
   noSpeechTimer = setTimeout(() => {
     if (!heardSpeech) void end(false)
   }, NO_SPEECH_MS)

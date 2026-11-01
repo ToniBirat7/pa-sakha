@@ -19,11 +19,11 @@ import {
   View,
 } from 'react-native'
 import type { Session } from '../session'
-import { Flame, type FlameHandle, type LightState } from './Flame'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
 import { vh } from './palette'
 import { type Speaking, speak } from './speak'
+import { type LightState, Wave, type WaveHandle } from './Wave'
 
 export type VoiceSession = Pick<
   Session,
@@ -110,7 +110,7 @@ export function VoiceHome({
   const [otherFor, setOtherFor] = useState<Asked | null>(null)
   const [needsMicPrompt, setNeedsMicPrompt] = useState(false)
 
-  const flame = useRef<FlameHandle>(null)
+  const flame = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -627,7 +627,7 @@ export function VoiceHome({
           <Text style={styles.sideIcon}>⌨</Text>
         </Pressable>
         <View style={styles.center}>
-          <Flame ref={flame} state={light} label={PRESS[light]} onPress={press} />
+          <Wave ref={flame} state={light} label={PRESS[light]} onPress={press} />
           <Text
             testID="voice-state"
             accessibilityLiveRegion="polite"
