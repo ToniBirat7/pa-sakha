@@ -1,11 +1,12 @@
 import type { DeviceFile } from '@pa-sakha/ts-core'
-import * as ExpoAudio from 'expo-audio'
-import {
-  AudioModule,
-  type RecordingOptions,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-} from 'expo-audio'
+import type { RecordingOptions } from 'expo-audio'
+
+let ExpoAudio: typeof import('expo-audio') | null = null
+try {
+  ExpoAudio = require('expo-audio')
+} catch {
+  ExpoAudio = null
+}
 
 /** Silence this long after speech ends the clip, as assistants do (A17, A21, report 35). */
 export const SILENCE_MS = 1200
@@ -66,7 +67,8 @@ type RecorderHandle = {
 }
 
 function createRecorder(): RecorderHandle {
-  const Ctor = AudioModule.AudioRecorder
+  const Ctor = ExpoAudio?.AudioModule?.AudioRecorder
+  if (!Ctor) throw new Error('AudioModule is not available on this device.')
   return new Ctor({
     ...VOICE_RECORDING_OPTIONS,
     ...VOICE_RECORDING_OPTIONS.android,
@@ -85,9 +87,7 @@ function dBToLevel(metering: number | undefined, floorDb = -30): number {
 /** Whether the microphone is already allowed, so the voice home may listen without asking. */
 export async function microphoneAllowed(): Promise<boolean> {
   try {
-    const query = (
-      ExpoAudio as { getRecordingPermissionsAsync?: () => Promise<{ granted: boolean }> }
-    ).getRecordingPermissionsAsync
+    const query = ExpoAudio?.getRecordingPermissionsAsync
     if (!query) return true
     const perm = await query()
     return Boolean(perm?.granted)
@@ -99,7 +99,7 @@ export async function microphoneAllowed(): Promise<boolean> {
 /** Asks for microphone permission when the person taps Allow on the first-run screen. */
 export async function askMicrophone(): Promise<boolean> {
   try {
-    const perm = await requestRecordingPermissionsAsync()
+    const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
     return Boolean(perm?.granted)
   } catch {
     return false
@@ -114,10 +114,12 @@ export async function record(
   onClip: (clip: Clip) => void,
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
-    const perm = await requestRecordingPermissionsAsync()
-    if (!perm.granted) throw new Error('Microphone permission was denied.')
+    const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
+    if (!perm?.granted) throw new Error('Microphone permission was denied.')
   }
-  await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
+  if (ExpoAudio?.setAudioModeAsync) {
+    await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
+  }
   const recorder = createRecorder()
   await recorder.prepareToRecordAsync()
   recorder.record()

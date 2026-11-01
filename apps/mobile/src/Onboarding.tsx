@@ -3,6 +3,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card } from './components'
+import { devicePlatform } from './platform'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
@@ -162,18 +163,21 @@ export function Onboarding({
     setBusy(true)
     setError('')
     try {
-      setWelcome(
-        await session.onboard({
-          name: answers.name?.trim() ?? '',
-          role: answers.role?.trim() ?? '',
-          morning_at: answers.morning_at ?? DEFAULTS.morning_at,
-          evening_at: answers.evening_at ?? DEFAULTS.evening_at,
-          goals: lines(answers.goals).slice(0, 3),
-          people: lines(answers.people).slice(0, 5),
-          style: answers.style === 'detailed' ? 'detailed' : 'brief',
-          weekly_day: answers.weekly_day ?? 'Sunday',
-        }),
-      )
+      const name = answers.name?.trim() ?? ''
+      const welcomeOut = await session.onboard({
+        name,
+        role: answers.role?.trim() ?? '',
+        morning_at: answers.morning_at ?? DEFAULTS.morning_at,
+        evening_at: answers.evening_at ?? DEFAULTS.evening_at,
+        goals: lines(answers.goals).slice(0, 3),
+        people: lines(answers.people).slice(0, 5),
+        style: answers.style === 'detailed' ? 'detailed' : 'brief',
+        weekly_day: answers.weekly_day ?? 'Sunday',
+      })
+      if (name) {
+        await devicePlatform.vault.set('user_name', name).catch(() => {})
+      }
+      setWelcome(welcomeOut)
     } catch (e) {
       setError(message(e))
     } finally {

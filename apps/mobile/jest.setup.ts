@@ -79,3 +79,31 @@ jest.mock('expo-speech', () => ({
   ),
   stop: jest.fn(async () => {}),
 }))
+
+const mockSecureStoreMap = new Map<string, string>()
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async (key: string) => mockSecureStoreMap.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStoreMap.set(key, value)
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStoreMap.delete(key)
+  }),
+}))
+
+jest.mock('react-native-safe-area-context', () => {
+  const React = require('react')
+  const { View } = require('react-native')
+  const inset = { top: 0, right: 0, bottom: 0, left: 0 }
+  return {
+    SafeAreaProvider: jest.fn(({ children }: { children?: unknown }) => children),
+    SafeAreaConsumer: jest.fn(({ children }: { children: (i: typeof inset) => unknown }) =>
+      children(inset),
+    ),
+    useSafeAreaInsets: jest.fn(() => inset),
+    useSafeAreaFrame: jest.fn(() => ({ x: 0, y: 0, width: 390, height: 844 })),
+    SafeAreaView: jest.fn(({ children, ...props }: { children?: unknown }) =>
+      React.createElement(View, props, children),
+    ),
+  }
+})

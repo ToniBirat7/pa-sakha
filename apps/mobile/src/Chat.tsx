@@ -2,9 +2,11 @@ import {
   awaitsReply,
   CHAT_PAGE,
   clientId,
+  type DeviceFile,
   decisionText,
   keepLooking,
   NOT_COMING,
+  readAlong,
   reportConsent,
   reportReasons,
   type Schemas,
@@ -12,11 +14,26 @@ import {
   sentAt,
   withEarlier,
 } from '@pa-sakha/ts-core'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AppState,
+  Clipboard,
+  Modal,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
+import { Icon } from './Icon'
 import type { Session } from './session'
 import { useTheme } from './theme'
+import { LivePill } from './voice/LivePill'
+import { type Clip, type Recording, record } from './voice/listen'
+import { openVoice, type Speaking, speak } from './voice/speak'
+import type { LightState } from './voice/Wave'
 
 export type ChatSession = Pick<
   Session,
@@ -29,11 +46,21 @@ export type ChatSession = Pick<
   | 'debugSharing'
   | 'reportReply'
   | 'withdrawReplyReport'
->
+> & {
+  words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
+  voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
+  today?: () => Promise<{
+    rituals: Schemas['RitualOut'][]
+    items: Schemas['ItemOut'][]
+    events: Schemas['CalendarEventOut'][]
+  }>
+  pick?: () => Promise<DeviceFile | null>
+  keep?: (file: DeviceFile, mine: boolean) => Promise<Schemas['StoredOut']>
+  keepLink?: (url: string) => Promise<Schemas['StoredOut']>
+}
 
 type ReportReason = Schemas['ReportIn']['reason']
 
-/** Whether the app is in front; in the background it asks the API nothing. */
 function useInFront(): boolean {
   const [active, setActive] = useState(AppState.currentState !== 'background')
   useEffect(() => {
@@ -45,42 +72,50 @@ function useInFront(): boolean {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-function Bubble(props: { mine: boolean; text: string; crisis?: boolean; children?: ReactNode }) {
-  const { color, radius, space } = useTheme()
-  const { mine } = props
-  return (
-    <View
-      accessibilityLabel={`${mine ? 'You' : 'Sakha'}: ${props.text}`}
-      style={{
-        alignSelf: mine ? 'flex-end' : 'flex-start',
-        maxWidth: '88%',
-        backgroundColor: mine ? color.accentFill : color.surface,
-        borderColor: props.crisis ? color.danger : color.border,
-        borderWidth: 1,
-        borderRadius: radius.lg,
-        padding: space.md,
-        gap: space.xs,
-      }}
-    >
-      {props.children}
-    </View>
-  )
+function dayDividerText(isoString: string): string {
+  const d = new Date(isoString)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  const isToday = d.toDateString() === now.toDateString()
+  if (isToday) return 'Today'
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(d)
+}
+
+function greetingText(): string {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
 }
 
 /** Ask Sakha anything: the conversation, actions waiting for approval, and a composer. */
-export function Chat({ session }: { session: ChatSession }) {
+export function Chat({
+  session,
+  onOpenMenu,
+  onOpenToday,
+  initialLive = false,
+}: {
+  session: ChatSession
+  onOpenMenu?: () => void
+  onOpenToday?: () => void
+  initialLive?: boolean
+}) {
   const { color, font, radius, space } = useTheme()
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
   const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
   const [loaded, setLoaded] = useState(false)
-  // Whether there is more of the conversation further back than what is shown.
   const [more, setMore] = useState<boolean | null>(null)
-  const reading = useRef(false) // earlier messages just arrived: the screen stays where it is
+  const reading = useRef(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  // The message on its way and the reply as far as it has been written: shown until the
-  // conversation is read again, which has both.
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
   const [error, setError] = useState('')
@@ -93,8 +128,32 @@ export function Chat({ session }: { session: ChatSession }) {
   const [reportStatus, setReportStatus] = useState('')
   const [disclosure, setDisclosure] = useState('')
   const [citations, setCitations] = useState<Schemas['CitationOut'][]>([])
+  const [todaySummary, setTodaySummary] = useState('')
+  const [todayOpenCount, setTodayOpenCount] = useState(0)
+  const [showTimeId, setShowTimeId] = useState<string | null>(null)
+  const [showActionsId, setShowActionsId] = useState<string | null>(null)
+
+  // Live voice mode
+  const [live, setLive] = useState(initialLive)
+  useEffect(() => {
+    if (initialLive) setLive(true)
+  }, [initialLive])
+  const [liveState, setLiveState] = useState<LightState | undefined>(undefined)
+  const wordBeatRef = useRef<(() => void) | null>(null)
+  const speakingRef = useRef<Speaking | null>(null)
+
+  // Dictation
+  const [dictating, setDictating] = useState(false)
+  const dictationRec = useRef<Recording | null>(null)
+
+  // Attachments modal
+  const [attachModal, setAttachModal] = useState(false)
+  const [fileToKeep, setFileToKeep] = useState<DeviceFile | null>(null)
+  const [fileMine, setFileMine] = useState(false)
+  const [linkToKeep, setLinkToKeep] = useState('')
+
   const scroll = useRef<ScrollView>(null)
-  const unsent = useRef<{ said: string; id: string } | null>(null) // the last send that failed
+  const unsent = useRef<{ said: string; id: string } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -110,6 +169,23 @@ export function Chat({ session }: { session: ChatSession }) {
       setLoaded(true)
     } catch (e) {
       setError(message(e))
+    }
+
+    if (session.today) {
+      try {
+        const today = await session.today()
+        const count = today.items.length
+        setTodayOpenCount(count)
+        if (count > 0) {
+          const firstEvent = today.events[0]
+          const firstTime = firstEvent?.start ? firstEvent.start.slice(11, 16) : null
+          setTodaySummary(
+            `${count} ${count === 1 ? 'thing' : 'things'} today${firstTime ? `, the first at ${firstTime}` : ''}`,
+          )
+        } else {
+          setTodaySummary('Nothing open today. Tell Sakha what is on your mind.')
+        }
+      } catch {}
     }
   }, [session])
 
@@ -127,7 +203,6 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
-  // On arrival, and again whenever the app comes back in front.
   const inFront = useInFront()
   useEffect(() => {
     if (inFront) void load()
@@ -146,20 +221,14 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }, [session])
 
-  // A message held while every model was busy, or left without a reply by a crash or a deploy,
-  // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
-  // screen looks again until then, less often as time passes and not at all in the background.
   const waiting = !busy && awaitsReply(messages)
-  // What the last reply cited and the AI notice, as the conversation read back has them: the
-  // turn's own answer carries them only until the screen is loaded again.
   const lastMessage = messages.at(-1)
-  // An API older than the client sends neither field: the screen still draws.
   const readBack = lastMessage?.citations ?? []
   const shownCitations = readBack.length ? readBack : citations
   const notice = disclosure || messages.find((m) => m.disclosure)?.disclosure || ''
   const [gaveUp, setGaveUp] = useState(false)
-  // Counted from when the owed message was sent, so coming back does not promise anew.
   const owedSince = Date.parse(messages.at(-1)?.at ?? '')
+
   useEffect(() => {
     setGaveUp(false)
     if (waiting && inFront)
@@ -176,7 +245,6 @@ export function Chat({ session }: { session: ChatSession }) {
     await load()
   }
 
-  // What the person picks on a card is their next message: Sakha's reply comes back with it.
   const answer = async (
     card: Schemas['QuestionCard'],
     chosen: string[],
@@ -195,24 +263,62 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
-  const send = async () => {
-    const said = text.trim()
+  const send = async (explicitText?: string) => {
+    const said = (explicitText ?? text).trim()
     if (!said || busy) return
     setBusy(true)
     setError('')
     setSent(said)
-    setText('')
-    // Words sent again after a failure go under the id they had: the first send may have
-    // arrived and its turn may still be running, and a new id would store the message twice.
+    if (!explicitText) setText('')
     const id = unsent.current?.said === said ? unsent.current.id : clientId()
+
+    // If live voice is active, speak reply sentence-by-sentence as it arrives
+    let voiceQueue: ReturnType<typeof openVoice> | null = null
+    let readHandler: ReturnType<typeof readAlong> | null = null
+    if (live) {
+      setLiveState('thinking')
+      voiceQueue = openVoice(
+        () => {
+          wordBeatRef.current?.()
+        },
+        () => {
+          speakingRef.current = null
+          setLiveState(undefined)
+        },
+      )
+      speakingRef.current = voiceQueue
+      readHandler = voiceQueue
+        ? readAlong(
+            (sentence) => {
+              setLiveState('speaking')
+              voiceQueue?.add(sentence)
+            },
+            () => voiceQueue?.hush(),
+          )
+        : null
+    }
+
     try {
-      const turn = await session.say(said, setWriting, id)
+      const turn = await session.say(
+        said,
+        (chunk) => {
+          setWriting(chunk)
+          if (live && readHandler) {
+            readHandler.show(chunk)
+          }
+        },
+        id,
+      )
       unsent.current = null
+      if (live && turn?.reply && readHandler) {
+        readHandler.end(turn.reply)
+      }
       await shown(turn)
     } catch (e) {
       setError(message(e))
       unsent.current = { said, id }
-      setText(said)
+      if (!explicitText) setText(said)
+      if (live) setLiveState(undefined)
     } finally {
       setSent('')
       setWriting('')
@@ -220,8 +326,65 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
-  // The card being decided, and how the last decision ended: a card that only disappears
-  // looks the same whether its action ran or failed (report 29, C6).
+  // Live voice input turn from LivePill
+  const handleLiveTurn = async (clipFile: DeviceFile) => {
+    if (!session.words && !session.voice) return
+    setLiveState('thinking')
+    try {
+      let transcript = ''
+      if (session.words) {
+        const res = await session.words(clipFile)
+        transcript = res.transcript.trim()
+      } else if (session.voice) {
+        const res = await session.voice(clipFile)
+        transcript = res.transcript.trim()
+      }
+      if (transcript) {
+        await send(transcript)
+      } else {
+        setLiveState(undefined)
+      }
+    } catch (e) {
+      setError(message(e))
+      setLiveState(undefined)
+    }
+  }
+
+  // Dictation into text field
+  const toggleDictation = async () => {
+    if (dictating) {
+      dictationRec.current?.finish()
+      dictationRec.current = null
+      setDictating(false)
+      return
+    }
+    if (!session.words) return
+    setDictating(true)
+    try {
+      const rec = await record(
+        () => {},
+        async (clip: Clip) => {
+          setDictating(false)
+          dictationRec.current = null
+          if (clip.heardSpeech && clip.file && session.words) {
+            try {
+              const res = await session.words(clip.file)
+              const spoken = res.transcript.trim()
+              if (spoken) {
+                setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))
+              }
+            } catch (e) {
+              setError(message(e))
+            }
+          }
+        },
+      )
+      dictationRec.current = rec
+    } catch {
+      setDictating(false)
+    }
+  }
+
   const [deciding, setDeciding] = useState(false)
   const [settled, setSettled] = useState('')
   const decide = async (card: Schemas['ActionCard'], approve: boolean) => {
@@ -281,9 +444,124 @@ export function Chat({ session }: { session: ChatSession }) {
     }
   }
 
+  const copyReply = (replyText: string) => {
+    Clipboard.setString(replyText)
+    setReportStatus('Copied to clipboard.')
+  }
+
+  const readAloud = (replyText: string) => {
+    speak(
+      replyText,
+      () => {},
+      () => {},
+    )
+  }
+
+  // Pick file for attachment
+  const pickAttachment = async () => {
+    if (!session.pick) return
+    setAttachModal(false)
+    try {
+      const picked = await session.pick()
+      if (picked) {
+        setFileToKeep(picked)
+        setFileMine(false)
+      }
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  const saveFileAttachment = async () => {
+    if (!fileToKeep || !session.keep) return
+    try {
+      await session.keep(fileToKeep, fileMine)
+      setFileToKeep(null)
+      setReportStatus(`Kept ${fileToKeep.name}.`)
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
+  const saveLinkAttachment = async () => {
+    const url = linkToKeep.trim()
+    if (!url || !session.keepLink) return
+    try {
+      await session.keepLink(url)
+      setLinkToKeep('')
+      setAttachModal(false)
+      setReportStatus('Page kept.')
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+
   const last = messages.at(-1)
+
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
+      {/* 3.1 Top Bar: Drawer toggle, "Sakha", Today calendar icon */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingHorizontal: space.lg,
+          paddingTop: space.md,
+          paddingBottom: space.sm,
+          backgroundColor: color.bg,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open menu"
+          onPress={onOpenMenu}
+          hitSlop={8}
+          style={{
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="menu" size={24} color={color.text} />
+        </Pressable>
+
+        <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '600' }}>Sakha</Text>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Today's plan"
+          onPress={onOpenToday}
+          hitSlop={8}
+          style={{
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+          }}
+        >
+          <Icon name="calendar" size={24} color={color.text} />
+          {todayOpenCount > 0 ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                minWidth: 16,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: color.accentFill,
+                alignItems: 'center',
+                justifyContent: 'center',
+                paddingHorizontal: 3,
+              }}
+            >
+              <Text style={{ color: color.accentText, fontSize: 10, fontWeight: '700' }}>
+                {todayOpenCount}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
+
       <ScrollView
         ref={scroll}
         accessibilityLabel="Conversation"
@@ -293,12 +571,7 @@ export function Chat({ session }: { session: ChatSession }) {
           reading.current = false
         }}
       >
-        <Text
-          accessibilityRole="header"
-          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
-        >
-          Chat
-        </Text>
+        {/* Approvals */}
         {cards.map((card) => (
           <ApprovalCard
             key={card.id}
@@ -308,6 +581,7 @@ export function Chat({ session }: { session: ChatSession }) {
             onReject={() => void decide(card, false)}
           />
         ))}
+
         {settled ? (
           <Text
             accessibilityLiveRegion="polite"
@@ -316,74 +590,291 @@ export function Chat({ session }: { session: ChatSession }) {
             {settled}
           </Text>
         ) : null}
+
         {more ? (
           <Button label="Earlier messages" variant="secondary" onPress={() => void earlier()} />
         ) : null}
+
+        {/* 3.1 Empty day greeting + one-line plan card */}
         {loaded && messages.length === 0 ? (
-          <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
-            Ask about your day, or tell Sakha what you need.
-          </Text>
+          <View style={{ gap: space.md, paddingVertical: space.xl, alignItems: 'center' }}>
+            <Text
+              style={{
+                color: color.text,
+                fontSize: font.size.display,
+                fontWeight: '700',
+                textAlign: 'center',
+              }}
+            >
+              Namaste
+            </Text>
+            <Text style={{ color: color.textMuted, fontSize: font.size.md, textAlign: 'center' }}>
+              {greetingText()}
+            </Text>
+
+            {todaySummary ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Today's plan: ${todaySummary}`}
+                onPress={onOpenToday}
+                style={{
+                  width: '100%',
+                  backgroundColor: color.surface,
+                  borderWidth: 1,
+                  borderColor: color.border,
+                  borderRadius: radius.md,
+                  padding: space.md,
+                  marginTop: space.sm,
+                }}
+              >
+                <Text style={{ color: color.accent, fontWeight: '600', fontSize: font.size.sm }}>
+                  TODAY
+                </Text>
+                <Text style={{ color: color.text, fontSize: font.size.md, marginTop: space.xs }}>
+                  {todaySummary}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Text style={{ color: color.textMuted, fontSize: font.size.sm, marginTop: space.sm }}>
+              Ask about your day, or tell Sakha what you need.
+            </Text>
+          </View>
         ) : null}
-        {messages.map((m) => {
+
+        {/* Conversation with Day Dividers */}
+        {messages.map((m, index) => {
           const mine = m.role === 'user'
+          const prev = messages[index - 1]
+          const showDivider = !prev || dayDividerText(m.at) !== dayDividerText(prev.at)
+          const dividerLabel = dayDividerText(m.at)
+
           return (
-            <Bubble key={m.id} mine={mine} text={m.text} crisis={m.crisis}>
-              {m.kind === 'chat:late' ? (
-                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                  Answered later
-                </Text>
+            <View key={m.id} style={{ gap: space.sm }}>
+              {showDivider && dividerLabel ? (
+                <View style={{ alignItems: 'center', marginVertical: space.sm }}>
+                  <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                    {dividerLabel}
+                  </Text>
+                </View>
               ) : null}
-              <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.md }}>
-                {m.text}
-              </Text>
-              <Text style={{ color: mine ? color.accentText : color.text, fontSize: font.size.sm }}>
-                {sentAt(m.at)}
-              </Text>
-              {m === last && !mine && shownCitations.length ? (
-                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                  From what you told me:{' '}
-                  {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
-                </Text>
-              ) : null}
-              {!mine ? (
-                reported.includes(m.id) ? (
-                  <View style={{ gap: space.xs }}>
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>Reported</Text>
-                    <Button
-                      label="Withdraw"
-                      variant="quiet"
-                      accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
-                      onPress={() => void withdrawReport(m.id)}
-                    />
-                  </View>
-                ) : (
-                  <Button
-                    label="Report"
-                    variant="quiet"
-                    accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
-                    onPress={() => openReport(m.id)}
-                  />
-                )
-              ) : null}
-            </Bubble>
+
+              {mine ? (
+                /* 3.2 User message bubble: right aligned in surfaceMuted with radius.lg */
+                <Pressable
+                  accessibilityLabel={`You: ${m.text}`}
+                  onLongPress={() => setShowTimeId((cur) => (cur === m.id ? null : m.id))}
+                  style={{
+                    alignSelf: 'flex-end',
+                    maxWidth: '82%',
+                    backgroundColor: color.surfaceMuted,
+                    borderRadius: radius.lg,
+                    paddingHorizontal: space.lg,
+                    paddingVertical: space.md,
+                    gap: space.xs,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: color.text,
+                      fontSize: font.size.md,
+                      lineHeight: font.size.md * font.lineHeight,
+                    }}
+                  >
+                    {m.text}
+                  </Text>
+                  {showTimeId === m.id ? (
+                    <Text
+                      style={{
+                        color: color.textMuted,
+                        fontSize: font.size.sm,
+                        alignSelf: 'flex-end',
+                      }}
+                    >
+                      {sentAt(m.at)}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ) : (
+                /* 3.2 Sakha reply: plain text across width, no bubble */
+                <Pressable
+                  accessibilityLabel={`Sakha: ${m.text}`}
+                  onLongPress={() => {
+                    setShowTimeId((cur) => (cur === m.id ? null : m.id))
+                    setShowActionsId((cur) => (cur === m.id ? null : m.id))
+                  }}
+                  style={{
+                    width: '100%',
+                    paddingVertical: space.xs,
+                    gap: space.xs,
+                  }}
+                >
+                  {m.kind === 'chat:late' ? (
+                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                      Answered later
+                    </Text>
+                  ) : null}
+                  <Text
+                    style={{
+                      color: color.text,
+                      fontSize: font.size.md,
+                      lineHeight: font.size.md * font.lineHeight,
+                    }}
+                  >
+                    {m.text}
+                  </Text>
+                  {showTimeId === m.id ? (
+                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                      {sentAt(m.at)}
+                    </Text>
+                  ) : null}
+
+                  {m === last && shownCitations.length ? (
+                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                      From what you told me:{' '}
+                      {shownCitations
+                        .map((c) => `${c.subject} ${c.predicate} ${c.value}`)
+                        .join('; ')}
+                    </Text>
+                  ) : null}
+
+                  {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
+                  {(() => {
+                    const lastReply = [...messages]
+                      .reverse()
+                      .find((item) => item.role === 'assistant')
+                    const isLatestReply = m.id === lastReply?.id
+                    const showActions = isLatestReply || showActionsId === m.id
+                    if (!showActions) return null
+                    return (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          gap: space.md,
+                          alignItems: 'center',
+                          marginTop: space.xs,
+                        }}
+                      >
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Copy reply"
+                          onPress={() => copyReply(m.text)}
+                          hitSlop={8}
+                          style={{
+                            padding: space.xs,
+                            borderRadius: radius.sm,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Icon name="copy" size={16} color={color.textMuted} />
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Read aloud"
+                          onPress={() => readAloud(m.text)}
+                          hitSlop={8}
+                          style={{
+                            padding: space.xs,
+                            borderRadius: radius.sm,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Icon name="volume" size={16} color={color.textMuted} />
+                        </Pressable>
+
+                        {reported.includes(m.id) ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
+                            onPress={() => void withdrawReport(m.id)}
+                            hitSlop={8}
+                            style={{
+                              padding: space.xs,
+                              borderRadius: radius.sm,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon name="check" size={16} color={color.accent} />
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                            onPress={() => openReport(m.id)}
+                            hitSlop={8}
+                            style={{
+                              padding: space.xs,
+                              borderRadius: radius.sm,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon name="flag" size={16} color={color.textMuted} />
+                          </Pressable>
+                        )}
+                      </View>
+                    )
+                  })()}
+                </Pressable>
+              )}
+            </View>
           )
         })}
-        {/* Reading the conversation while the turn runs already brings the message back. */}
+
+        {/* Temporary bubble while message is sending */}
         {sent && !(last?.role === 'user' && last.text === sent) ? (
-          <Bubble mine text={sent}>
-            <Text style={{ color: color.accentText, fontSize: font.size.md }}>{sent}</Text>
-          </Bubble>
+          <View
+            accessibilityLabel={`You: ${sent}`}
+            style={{
+              alignSelf: 'flex-end',
+              maxWidth: '82%',
+              backgroundColor: color.surfaceMuted,
+              borderRadius: radius.lg,
+              paddingHorizontal: space.lg,
+              paddingVertical: space.md,
+            }}
+          >
+            <Text
+              style={{
+                color: color.text,
+                fontSize: font.size.md,
+                lineHeight: font.size.md * font.lineHeight,
+              }}
+            >
+              {sent}
+            </Text>
+          </View>
         ) : null}
+
+        {/* Writing placeholder */}
         {writing ? (
-          <Bubble mine={false} text={writing}>
-            <Text style={{ color: color.text, fontSize: font.size.md }}>{writing}</Text>
-          </Bubble>
+          <View
+            accessibilityLabel={`Sakha: ${writing}`}
+            style={{ width: '100%', paddingVertical: space.xs }}
+          >
+            <Text
+              style={{
+                color: color.text,
+                fontSize: font.size.md,
+                lineHeight: font.size.md * font.lineHeight,
+              }}
+            >
+              {writing}
+            </Text>
+          </View>
         ) : null}
+
         {waiting && last?.role === 'user' ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
             {gaveUp ? NOT_COMING : STILL_COMING}
           </Text>
         ) : null}
+
+        {/* Question Cards */}
         {asked.map((card) => (
           <QuestionCard
             key={card.id}
@@ -393,9 +884,7 @@ export function Chat({ session }: { session: ChatSession }) {
             onSkip={() => void answer(card, [], null, true)}
           />
         ))}
-        {notice ? (
-          <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{notice}</Text>
-        ) : null}
+
         {error ? (
           <Text
             accessibilityLiveRegion="polite"
@@ -404,17 +893,21 @@ export function Chat({ session }: { session: ChatSession }) {
             {error}
           </Text>
         ) : null}
+
         {reportStatus ? (
           <Text accessibilityLiveRegion="polite" style={{ color: color.text }}>
             {reportStatus}
           </Text>
         ) : null}
+
         {!reporting && reportError ? (
           <Text accessibilityRole="alert" style={{ color: color.danger }}>
             {reportError}
           </Text>
         ) : null}
       </ScrollView>
+
+      {/* Report Modal */}
       <Modal
         visible={reporting !== null}
         transparent
@@ -508,42 +1001,241 @@ export function Chat({ session }: { session: ChatSession }) {
           </ScrollView>
         </View>
       </Modal>
-      <View
-        style={{
-          flexDirection: 'row',
-          gap: space.sm,
-          padding: space.md,
-          borderTopColor: color.border,
-          borderTopWidth: 1,
-          alignItems: 'flex-end',
-        }}
+
+      {/* Attachment Sheet / Modal */}
+      <Modal
+        visible={attachModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAttachModal(false)}
       >
-        <TextInput
-          accessibilityLabel="Message"
-          placeholder="Message Sakha"
-          placeholderTextColor={color.textMuted}
-          multiline
-          value={text}
-          onChangeText={setText}
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}>
+          <View
+            style={{
+              backgroundColor: color.surface,
+              borderTopLeftRadius: radius.lg,
+              borderTopRightRadius: radius.lg,
+              padding: space.lg,
+              gap: space.md,
+            }}
+          >
+            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>
+              Add to Sakha
+            </Text>
+            <Button variant="secondary" label="Document" onPress={() => void pickAttachment()} />
+            <Button variant="secondary" label="Photo" onPress={() => void pickAttachment()} />
+            <TextInput
+              accessibilityLabel="A link to keep"
+              placeholder="Or paste link"
+              placeholderTextColor={color.textMuted}
+              value={linkToKeep}
+              onChangeText={setLinkToKeep}
+              style={{
+                borderWidth: 1,
+                borderColor: color.border,
+                borderRadius: radius.md,
+                color: color.text,
+                padding: space.md,
+                fontSize: font.size.md,
+              }}
+            />
+            <Button
+              variant="secondary"
+              label="Keep link"
+              disabled={!linkToKeep.trim()}
+              onPress={() => void saveLinkAttachment()}
+            />
+            <Button variant="quiet" label="Cancel" onPress={() => setAttachModal(false)} />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Confirmation when file chosen */}
+      {fileToKeep ? (
+        <Modal visible transparent animationType="slide">
+          <View
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              backgroundColor: '#0008',
+              padding: space.lg,
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: color.surface,
+                borderRadius: radius.lg,
+                padding: space.lg,
+                gap: space.md,
+              }}
+            >
+              <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>
+                Keep this file?
+              </Text>
+              <Text style={{ color: color.text, fontSize: font.size.md }}>{fileToKeep.name}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                <Switch
+                  accessibilityLabel="I wrote this"
+                  value={fileMine}
+                  onValueChange={setFileMine}
+                />
+                <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
+                  I wrote this. Sakha sorts your own words; anyone else&apos;s it only reads when
+                  you ask.
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Button variant="secondary" label="Cancel" onPress={() => setFileToKeep(null)} />
+                <Button label="Keep" onPress={() => void saveFileAttachment()} />
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* 3.3 The Composer or 3.4 Live Floating Pill */}
+      {live ? (
+        /* 3.4 Live mode pill overlay over chat bottom */
+        <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
+          <LivePill
+            onVoiceTurn={handleLiveTurn}
+            onEnd={() => setLive(false)}
+            externalState={liveState}
+            onWordBeatRef={(beatFn) => {
+              wordBeatRef.current = beatFn
+            }}
+          />
+        </View>
+      ) : (
+        /* 3.3 Composer: rounded box, "+", text, dictation, Live / Send */
+        <View
           style={{
-            flex: 1,
-            minHeight: 44,
-            maxHeight: 140,
-            color: color.text,
-            fontSize: font.size.md,
-            borderColor: color.border,
-            borderWidth: 1,
-            borderRadius: radius.md,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
+            borderTopColor: color.border,
+            borderTopWidth: 1,
+            backgroundColor: color.bg,
           }}
-        />
-        <Button
-          label={busy ? 'Thinking' : 'Send'}
-          disabled={busy || !text.trim()}
-          onPress={() => void send()}
-        />
-      </View>
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: color.surface,
+              borderColor: color.border,
+              borderWidth: 1,
+              borderRadius: radius.pill,
+              paddingHorizontal: space.sm,
+              gap: space.xs,
+              minHeight: 48,
+            }}
+          >
+            {/* Attachment Button "+" */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add attachment"
+              onPress={() => setAttachModal(true)}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: radius.pill,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon name="plus" size={20} color={color.textMuted} />
+            </Pressable>
+
+            {/* Multiline Text Input */}
+            <TextInput
+              accessibilityLabel="Message"
+              placeholder="Ask Sakha"
+              placeholderTextColor={color.textMuted}
+              multiline
+              value={text}
+              onChangeText={setText}
+              style={{
+                flex: 1,
+                minHeight: 40,
+                maxHeight: 120,
+                color: color.text,
+                fontSize: font.size.md,
+                paddingHorizontal: space.xs,
+                paddingVertical: space.xs,
+              }}
+            />
+
+            {/* Dictation Button */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dictate"
+              onPress={() => void toggleDictation()}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: radius.pill,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: dictating ? color.accentFill : 'transparent',
+              }}
+            >
+              <Icon
+                name="microphone"
+                size={20}
+                color={dictating ? color.accentText : color.textMuted}
+              />
+            </Pressable>
+
+            {/* Live mode / Send button */}
+            {text.trim().length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                disabled={busy}
+                onPress={() => void send()}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: radius.pill,
+                  backgroundColor: color.accentFill,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Icon name="arrow-up" size={18} color={color.accentText} />
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Live"
+                onPress={() => setLive(true)}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: radius.pill,
+                  backgroundColor: color.accentFill,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Icon name="audio-lines" size={18} color={color.accentText} />
+              </Pressable>
+            )}
+          </View>
+
+          {/* AI assistant disclaimer */}
+          <Text
+            style={{
+              color: color.textMuted,
+              fontSize: font.size.sm - 2,
+              textAlign: 'center',
+              marginTop: space.xs,
+            }}
+          >
+            {notice || 'Sakha is an AI assistant, not a person.'}
+          </Text>
+        </View>
+      )}
     </View>
   )
 }

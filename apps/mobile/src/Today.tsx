@@ -20,6 +20,7 @@ import { AppState, RefreshControl, ScrollView, Switch, Text, TextInput, View } f
 import { Button, Card, ItemRow, RitualCard } from './components'
 import type { Incoming } from './incoming'
 import type { Notifier } from './notifier'
+import { ScreenHeader } from './ScreenHeader'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
 
@@ -54,6 +55,7 @@ export function Today({
   incoming,
   onIncomingTaken,
   onOpen,
+  onBack,
 }: {
   session: TodaySession
   onSignOut: () => void
@@ -62,6 +64,7 @@ export function Today({
   onIncomingTaken?: () => void
   /** Goes to the tab where what waits is answered. */
   onOpen?: (tab: 'chat' | 'knowledge') => void
+  onBack?: () => void
 }) {
   const { color, space, font, radius } = useTheme()
   const [rituals, setRituals] = useState<Schemas['RitualOut'][]>([])
@@ -317,262 +320,269 @@ export function Today({
   }
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: color.bg }}
-      contentContainerStyle={{ padding: space.xl, gap: space.lg }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-    >
-      <Text
-        accessibilityRole="header"
-        style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <ScreenHeader title="Today" onBack={onBack} />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space.xl, gap: space.lg }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
-        Today
-      </Text>
-      {waits.chat || waits.memory ? (
-        <Card accent title="Needs you">
-          {waits.chat ? (
-            <>
-              <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.chat}</Text>
-              <Button variant="secondary" label="Answer in Chat" onPress={() => onOpen?.('chat')} />
-            </>
-          ) : null}
-          {waits.memory ? (
-            <>
-              <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.memory}</Text>
-              <Button
-                variant="secondary"
-                label="Check in Knowledge"
-                onPress={() => onOpen?.('knowledge')}
-              />
-            </>
-          ) : null}
-          {entries.map((entry) => (
-            <View
-              key={entry.id}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: color.text, fontSize: font.size.md }}>{entry.text}</Text>
-                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                  {entry.outcome}
-                </Text>
-              </View>
-              <Button
-                variant="quiet"
-                label="Not now"
-                accessibilityLabel={`Not now: ${entry.text}`}
-                onPress={() => void later(entry)}
-              />
-            </View>
-          ))}
-        </Card>
-      ) : null}
-      <TextInput
-        ref={box}
-        accessibilityLabel="Capture"
-        multiline
-        placeholder="Dump anything: tasks, promises, ideas..."
-        placeholderTextColor={color.textMuted}
-        style={{
-          minHeight: 96,
-          borderWidth: 1,
-          borderColor: color.border,
-          borderRadius: radius.md,
-          backgroundColor: color.surface,
-          color: color.text,
-          padding: space.md,
-          fontSize: font.size.md,
-          textAlignVertical: 'top',
-        }}
-        value={text}
-        onChangeText={setText}
-      />
-      <Button
-        label={busy ? 'Saving' : 'Send'}
-        disabled={busy || !text.trim()}
-        onPress={() => void send()}
-      />
-      {file ? (
-        <Card
-          title="Keep this file?"
-          actions={
-            <>
-              <Button
-                label={busy ? 'Keeping' : 'Keep'}
-                disabled={busy}
-                onPress={() => void keep()}
-              />
-              <Button
-                variant="quiet"
-                label="Not now"
-                accessibilityLabel={`Not now: ${file.name}`}
-                onPress={() => setFile(null)}
-              />
-            </>
-          }
-        >
-          <Text style={{ color: color.text, fontSize: font.size.md }}>{file.name}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <Switch accessibilityLabel="I wrote this" value={mine} onValueChange={setMine} />
-            <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
-              I wrote this. Sakha sorts your own words; anyone else's it only reads when you ask.
-            </Text>
-          </View>
-        </Card>
-      ) : (
-        <Button variant="secondary" label="Add a file" onPress={() => void choose()} />
-      )}
-      <TextInput
-        accessibilityLabel="A link to keep"
-        placeholder="Or paste a link to a page"
-        placeholderTextColor={color.textMuted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        value={link}
-        onChangeText={setLink}
-        style={{
-          color: color.text,
-          fontSize: font.size.md,
-          borderColor: color.border,
-          borderWidth: 1,
-          borderRadius: radius.md,
-          padding: space.md,
-          minHeight: 48,
-        }}
-      />
-      <Button
-        variant="secondary"
-        label={busy && link.trim() ? 'Keeping' : 'Keep the page'}
-        accessibilityLabel="Keep the page"
-        disabled={busy || !link.trim()}
-        onPress={() => void keepPage()}
-      />
-      {kept ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: color.text, fontSize: font.size.md }}
-        >
-          {kept === 1
-            ? '1 capture is kept on this phone. Sakha gets it when it can be reached.'
-            : `${kept} captures are kept on this phone. Sakha gets them when it can be reached.`}
-        </Text>
-      ) : null}
-      {note ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: color.text, fontSize: font.size.md }}
-        >
-          {note}
-        </Text>
-      ) : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
-          {error}
-        </Text>
-      ) : null}
-      {dump ? (
-        <Card
-          // Still queued once the screen has stopped looking is not "Sorting" for good.
-          title={dump.status !== 'queued' ? 'Last capture' : busy ? 'Sorting' : UNSORTED}
-          actions={
-            dump.status === 'queued' ? null : (
-              <Button
-                variant="secondary"
-                label="Delete what I said"
-                onPress={() => void forget(dump.id)}
-              />
-            )
-          }
-        >
-          <Text
-            accessibilityLiveRegion="polite"
-            style={{
-              color: dump.status === 'paused' ? color.danger : color.text,
-              fontSize: font.size.md,
-            }}
-          >
-            {dump.message}
-          </Text>
-          {dump.status === 'queued' && !busy ? (
-            <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{UNSORTED_NOTE}</Text>
-          ) : null}
-          {dump.items?.map((item) => (
-            <Text key={item.id} style={{ color: color.text, fontSize: font.size.md }}>
-              <Text style={{ color: color.accent, fontWeight: '600' }}>{kindLabel(item.kind)}</Text>{' '}
-              {item.title}
-            </Text>
-          ))}
-        </Card>
-      ) : null}
-      {events.length ? (
-        <Card title="Calendar">
-          {events.map((e) => (
-            <Text
-              key={`${e.start}-${e.title}`}
-              style={{ color: color.text, fontSize: font.size.md }}
-            >
-              <Text style={{ color: color.textMuted }}>{eventSpan(e)} </Text>
-              {e.title}
-              {e.location ? <Text style={{ color: color.textMuted }}> ({e.location})</Text> : null}
-            </Text>
-          ))}
-        </Card>
-      ) : null}
-      {rituals.map((r) => (
-        <RitualCard key={r.id} ritual={r} onAccept={() => void accept(r.id)} />
-      ))}
-      {docs.length ? (
-        <Card title="Files">
-          {docs.map((doc) => (
-            <View
-              key={doc.id}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: color.text, fontSize: font.size.md }}>{doc.name}</Text>
-                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                  {documentMeta(doc)}
-                </Text>
-              </View>
-              <View style={{ gap: space.sm }}>
+        {waits.chat || waits.memory ? (
+          <Card accent title="Needs you">
+            {waits.chat ? (
+              <>
+                <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.chat}</Text>
                 <Button
                   variant="secondary"
-                  label={downloading === doc.id ? 'Downloading' : 'Download'}
-                  accessibilityLabel={`Download ${doc.name}`}
-                  disabled={downloading !== null}
-                  onPress={() => void downloadDocument(doc)}
+                  label="Answer in Chat"
+                  onPress={() => onOpen?.('chat')}
+                />
+              </>
+            ) : null}
+            {waits.memory ? (
+              <>
+                <Text style={{ color: color.text, fontSize: font.size.md }}>{waits.memory}</Text>
+                <Button
+                  variant="secondary"
+                  label="Check in Knowledge"
+                  onPress={() => onOpen?.('knowledge')}
+                />
+              </>
+            ) : null}
+            {entries.map((entry) => (
+              <View
+                key={entry.id}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: color.text, fontSize: font.size.md }}>{entry.text}</Text>
+                  <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                    {entry.outcome}
+                  </Text>
+                </View>
+                <Button
+                  variant="quiet"
+                  label="Not now"
+                  accessibilityLabel={`Not now: ${entry.text}`}
+                  onPress={() => void later(entry)}
+                />
+              </View>
+            ))}
+          </Card>
+        ) : null}
+        <TextInput
+          ref={box}
+          accessibilityLabel="Capture"
+          multiline
+          placeholder="Dump anything: tasks, promises, ideas..."
+          placeholderTextColor={color.textMuted}
+          style={{
+            minHeight: 96,
+            borderWidth: 1,
+            borderColor: color.border,
+            borderRadius: radius.md,
+            backgroundColor: color.surface,
+            color: color.text,
+            padding: space.md,
+            fontSize: font.size.md,
+            textAlignVertical: 'top',
+          }}
+          value={text}
+          onChangeText={setText}
+        />
+        <Button
+          label={busy ? 'Saving' : 'Send'}
+          disabled={busy || !text.trim()}
+          onPress={() => void send()}
+        />
+        {file ? (
+          <Card
+            title="Keep this file?"
+            actions={
+              <>
+                <Button
+                  label={busy ? 'Keeping' : 'Keep'}
+                  disabled={busy}
+                  onPress={() => void keep()}
                 />
                 <Button
                   variant="quiet"
-                  label="Delete"
-                  accessibilityLabel={`Delete ${doc.name}`}
-                  disabled={deleting !== null}
-                  onPress={() => void deleteDocument(doc)}
+                  label="Not now"
+                  accessibilityLabel={`Not now: ${file.name}`}
+                  onPress={() => setFile(null)}
                 />
-              </View>
+              </>
+            }
+          >
+            <Text style={{ color: color.text, fontSize: font.size.md }}>{file.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <Switch accessibilityLabel="I wrote this" value={mine} onValueChange={setMine} />
+              <Text style={{ color: color.text, fontSize: font.size.md, flex: 1 }}>
+                I wrote this. Sakha sorts your own words; anyone else's it only reads when you ask.
+              </Text>
             </View>
-          ))}
-        </Card>
-      ) : null}
-      <Card title="Open">
-        {items.length ? (
-          items.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              onDone={() => void act(item, 'done')}
-              {...(item.kind === 'note' ? {} : { onSnooze: () => void act(item, 'snooze') })}
-              onDrop={() => void act(item, 'drop')}
-            />
-          ))
+          </Card>
         ) : (
-          <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
-            {loaded ? "Nothing open. Say what's on your mind above." : 'Loading'}
-          </Text>
+          <Button variant="secondary" label="Add a file" onPress={() => void choose()} />
         )}
-      </Card>
-      <Button variant="quiet" label="Sign out" onPress={onSignOut} />
-    </ScrollView>
+        <TextInput
+          accessibilityLabel="A link to keep"
+          placeholder="Or paste a link to a page"
+          placeholderTextColor={color.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          value={link}
+          onChangeText={setLink}
+          style={{
+            color: color.text,
+            fontSize: font.size.md,
+            borderColor: color.border,
+            borderWidth: 1,
+            borderRadius: radius.md,
+            padding: space.md,
+            minHeight: 48,
+          }}
+        />
+        <Button
+          variant="secondary"
+          label={busy && link.trim() ? 'Keeping' : 'Keep the page'}
+          accessibilityLabel="Keep the page"
+          disabled={busy || !link.trim()}
+          onPress={() => void keepPage()}
+        />
+        {kept ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.text, fontSize: font.size.md }}
+          >
+            {kept === 1
+              ? '1 capture is kept on this phone. Sakha gets it when it can be reached.'
+              : `${kept} captures are kept on this phone. Sakha gets them when it can be reached.`}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.text, fontSize: font.size.md }}
+          >
+            {note}
+          </Text>
+        ) : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+            {error}
+          </Text>
+        ) : null}
+        {dump ? (
+          <Card
+            // Still queued once the screen has stopped looking is not "Sorting" for good.
+            title={dump.status !== 'queued' ? 'Last capture' : busy ? 'Sorting' : UNSORTED}
+            actions={
+              dump.status === 'queued' ? null : (
+                <Button
+                  variant="secondary"
+                  label="Delete what I said"
+                  onPress={() => void forget(dump.id)}
+                />
+              )
+            }
+          >
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{
+                color: dump.status === 'paused' ? color.danger : color.text,
+                fontSize: font.size.md,
+              }}
+            >
+              {dump.message}
+            </Text>
+            {dump.status === 'queued' && !busy ? (
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                {UNSORTED_NOTE}
+              </Text>
+            ) : null}
+            {dump.items?.map((item) => (
+              <Text key={item.id} style={{ color: color.text, fontSize: font.size.md }}>
+                <Text style={{ color: color.accent, fontWeight: '600' }}>
+                  {kindLabel(item.kind)}
+                </Text>{' '}
+                {item.title}
+              </Text>
+            ))}
+          </Card>
+        ) : null}
+        {events.length ? (
+          <Card title="Calendar">
+            {events.map((e) => (
+              <Text
+                key={`${e.start}-${e.title}`}
+                style={{ color: color.text, fontSize: font.size.md }}
+              >
+                <Text style={{ color: color.textMuted }}>{eventSpan(e)} </Text>
+                {e.title}
+                {e.location ? (
+                  <Text style={{ color: color.textMuted }}> ({e.location})</Text>
+                ) : null}
+              </Text>
+            ))}
+          </Card>
+        ) : null}
+        {rituals.map((r) => (
+          <RitualCard key={r.id} ritual={r} onAccept={() => void accept(r.id)} />
+        ))}
+        {docs.length ? (
+          <Card title="Files">
+            {docs.map((doc) => (
+              <View
+                key={doc.id}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: color.text, fontSize: font.size.md }}>{doc.name}</Text>
+                  <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                    {documentMeta(doc)}
+                  </Text>
+                </View>
+                <View style={{ gap: space.sm }}>
+                  <Button
+                    variant="secondary"
+                    label={downloading === doc.id ? 'Downloading' : 'Download'}
+                    accessibilityLabel={`Download ${doc.name}`}
+                    disabled={downloading !== null}
+                    onPress={() => void downloadDocument(doc)}
+                  />
+                  <Button
+                    variant="quiet"
+                    label="Delete"
+                    accessibilityLabel={`Delete ${doc.name}`}
+                    disabled={deleting !== null}
+                    onPress={() => void deleteDocument(doc)}
+                  />
+                </View>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+        <Card title="Open">
+          {items.length ? (
+            items.map((item) => (
+              <ItemRow
+                key={item.id}
+                item={item}
+                onDone={() => void act(item, 'done')}
+                {...(item.kind === 'note' ? {} : { onSnooze: () => void act(item, 'snooze') })}
+                onDrop={() => void act(item, 'drop')}
+              />
+            ))
+          ) : (
+            <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
+              {loaded ? "Nothing open. Say what's on your mind above." : 'Loading'}
+            </Text>
+          )}
+        </Card>
+        <Button variant="quiet" label="Sign out" onPress={onSignOut} />
+      </ScrollView>
+    </View>
   )
 }

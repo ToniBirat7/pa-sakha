@@ -1,15 +1,33 @@
 import { clientId, DOCUMENT_MIME_TYPES } from '@pa-sakha/ts-core'
 import { fetch as streamingFetch } from 'expo/fetch'
 import * as Crypto from 'expo-crypto'
-import * as DocumentPicker from 'expo-document-picker'
-import { Directory, File, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
-import * as Sharing from 'expo-sharing'
-import * as WebBrowser from 'expo-web-browser'
 import type { Platform } from './session'
 
+let FileSystem: typeof import('expo-file-system') | null = null
+try {
+  FileSystem = require('expo-file-system')
+} catch {
+  FileSystem = null
+}
+
+let Sharing: typeof import('expo-sharing') | null = null
+try {
+  Sharing = require('expo-sharing')
+} catch {
+  Sharing = null
+}
+
+let WebBrowser: typeof import('expo-web-browser') | null = null
+try {
+  WebBrowser = require('expo-web-browser')
+} catch {
+  WebBrowser = null
+}
+
 // The device side of a session: Android Keystore-backed storage, a Custom Tab for sign-in.
-const downloads = () => new Directory(Paths.cache, 'downloads')
+const downloads = () =>
+  FileSystem ? new FileSystem.Directory(FileSystem.Paths.cache, 'downloads') : null
 
 export const devicePlatform: Platform = {
   vault: {
@@ -18,6 +36,7 @@ export const devicePlatform: Platform = {
     remove: (key) => SecureStore.deleteItemAsync(key),
   },
   browse: async (url, redirect) => {
+    if (!WebBrowser) return null
     const result = await WebBrowser.openAuthSessionAsync(url, redirect)
     return result.type === 'success' ? result.url : null
   },
@@ -30,20 +49,28 @@ export const devicePlatform: Platform = {
   streams: (request) => streamingFetch(request) as unknown as Promise<Response>,
   pickFile: async () => {
     // A copy in the app's cache: the upload reads it without a lasting grant on the original.
-    const picked = await DocumentPicker.getDocumentAsync({
-      type: DOCUMENT_MIME_TYPES,
-      copyToCacheDirectory: true,
-    })
-    const file = picked.canceled ? undefined : picked.assets[0]
-    if (!file) return null
-    return { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream' }
+    try {
+      const DocumentPicker = await import('expo-document-picker')
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: DOCUMENT_MIME_TYPES,
+        copyToCacheDirectory: true,
+      })
+      const file = picked.canceled ? undefined : picked.assets[0]
+      if (!file) return null
+      return { uri: file.uri, name: file.name, type: file.mimeType ?? 'application/octet-stream' }
+    } catch {
+      return null
+    }
   },
   saveDownload: async (response, name) => {
-    const directory = new Directory(downloads(), clientId())
+    if (!FileSystem) throw new Error('File system not available.')
+    const base = downloads()
+    if (!base) throw new Error('Downloads directory not available.')
+    const directory = new FileSystem.Directory(base, clientId())
     directory.create({ intermediates: true })
     try {
       const safeName = name.split(/[\\/]/).at(-1)
-      const file = new File(
+      const file = new FileSystem.File(
         directory,
         safeName && safeName !== '.' && safeName !== '..' ? safeName : 'download',
       )
@@ -56,11 +83,13 @@ export const devicePlatform: Platform = {
       throw error
     }
   },
-  shareFile: (uri, mime) => Sharing.shareAsync(uri, { mimeType: mime }),
-  readFile: (uri) => new File(uri).bytes(),
+  shareFile: (uri, mime) =>
+    Sharing ? Sharing.shareAsync(uri, { mimeType: mime }) : Promise.resolve(),
+  readFile: (uri) =>
+    FileSystem ? new FileSystem.File(uri).bytes() : Promise.resolve(new Uint8Array()),
   clearDownloads: async () => {
     const directory = downloads()
-    if (directory.exists) directory.delete()
+    if (directory?.exists) directory.delete()
   },
 }
 

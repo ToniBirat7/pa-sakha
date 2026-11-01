@@ -427,29 +427,36 @@ describe('VoiceHome on Android', () => {
 
     render(<Home session={fullSession} inbox={inbox} />)
 
-    // App opens directly to VoiceHome, listening!
-    await waitFor(() => {
-      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
-    })
+    // 1. App opens directly to Chat home with composer ready and mic OFF (no-listen-on-arrival)
+    expect(await screen.findByPlaceholderText('Ask Sakha')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Live' })).toBeTruthy()
 
-    // Navigate to Today from the bottom bar, then use Talk to return to VoiceHome.
-    fireEvent.press(screen.getByRole('tab', { name: 'Today' }))
-    expect(await screen.findByLabelText('Capture')).toBeTruthy()
-    fireEvent.press(screen.getByRole('tab', { name: 'Talk' }))
-    await waitFor(() => {
-      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
-    })
+    // 2. Open drawer and navigate to Today, then back to Chat
+    fireEvent.press(screen.getByRole('button', { name: 'Open menu' }))
+    expect(await screen.findByPlaceholderText('Search knowledge...')).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: 'Today' }))
+    expect(await screen.findByRole('header', { name: 'Today' })).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: 'Back to chat' }))
+    expect(await screen.findByPlaceholderText('Ask Sakha')).toBeTruthy()
 
-    // Navigate to Knowledge, then trigger an incoming assistant intent `{ listen: true }`.
-    fireEvent.press(screen.getByRole('tab', { name: 'Knowledge' }))
+    // 3. Open drawer and navigate to Knowledge, then back to Chat
+    fireEvent.press(screen.getByRole('button', { name: 'Open menu' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Knowledge' }))
     expect(await screen.findByText('What Sakha knows')).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: 'Back to chat' }))
+
+    // 4. Tap Live button to enter Live voice mode, then end with ✕
+    fireEvent.press(screen.getByRole('button', { name: 'Live' }))
+    expect(await screen.findByLabelText('Live voice mode')).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: 'End voice mode' }))
+    expect(await screen.findByPlaceholderText('Ask Sakha')).toBeTruthy()
+
+    // 5. Trigger an incoming assistant intent `{ listen: true }`
     act(() => {
       pendingIncoming = { listen: true }
       notifyArrival?.()
     })
-    await waitFor(() => {
-      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
-    })
+    expect(await screen.findByLabelText('Live voice mode')).toBeTruthy()
   })
 
   it('renders Wave four-harmonic curve and enforces the 30 Hz level update cap', () => {
