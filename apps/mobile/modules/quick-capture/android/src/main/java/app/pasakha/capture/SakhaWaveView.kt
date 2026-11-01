@@ -253,13 +253,13 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
     private val PHASE_OFFSET = floatArrayOf(0.0f, 0.8f, 1.7f, 2.6f)
     private val STROKE_DP = floatArrayOf(2.6f, 2.0f, 1.6f, 1.2f)
     private val BASE_ALPHA = intArrayOf(225, 165, 128, 96)
-    // Four harmonic wave colors aligned with Dusk tokens (Report 37, A24, palette.ts)
+    // The design system's wave colours (packages/ui tokens `wave`, palette.ts `waveColors`).
     private val COLORS =
       intArrayOf(
-        0xFFF4B23E.toInt(), // Marigold (#F4B23E)
-        0xFF8EC5EA.toInt(), // Sky (#8EC5EA)
-        0xFF7FD1A4.toInt(), // Sage (#7FD1A4)
-        0xFFF28C7A.toInt(), // Rose (#F28C7A)
+        0xFFF4B23E.toInt(), // marigold
+        0xFFF28C7A.toInt(), // rose
+        0xFF8EC5EA.toInt(), // sky
+        0xFFF4B23E.toInt(), // marigold
       )
 
     // Precomputed spatial Gaussian window G(u) = exp(-(u - 0.5)^2 / (2 * sigma^2)), sigma = 1/3.

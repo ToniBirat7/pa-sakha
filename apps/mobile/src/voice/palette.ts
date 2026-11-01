@@ -25,11 +25,11 @@ export const vh = {
 } as const
 
 /**
- * Wave visual tokens (Report 37, A24, A26): four harmonic colors aligned with the Dusk theme.
- * Kept in one central place so swapping or syncing themes is a one-line edit.
+ * The wave's four harmonics in the design system's colours (docs/product/design-system.md):
+ * marigold, rose, sky, marigold. `SakhaWaveView.kt` draws the same four.
  */
 export const waveColors = {
-  harmonics: [wave.marigold, wave.sky, '#7FD1A4', wave.rose] as const,
+  harmonics: [wave.marigold, wave.rose, wave.sky, wave.marigold] as const,
   primary: wave.marigold,
   trouble: colors.dark.danger,
 } as const

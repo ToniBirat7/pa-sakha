@@ -124,6 +124,7 @@ export function Home({
     onDarkRoom?.(ready && tab === 'talk')
   }, [ready, tab, onDarkRoom])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
   useEffect(() => {
     if (!ready) return
     const next = inbox?.take()
