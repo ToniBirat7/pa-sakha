@@ -32,6 +32,9 @@ type Inbox = Schemas['InboxOut']
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** The day as the person reads it: "Sunday, 1 November". */
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
+
 export function Today() {
   const [rituals, setRituals] = useState<Ritual[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
@@ -250,7 +253,20 @@ export function Today() {
 
   return (
     <>
-      <h1 className="app-title">Today</h1>
+      <header className="app-today-head">
+        <h1 className="app-title">Today</h1>
+        <p className="app-today-date">{DAY.format(new Date())}</p>
+      </header>
+      {rituals.map((r) => (
+        <RitualCard
+          key={r.id}
+          kind={r.kind}
+          text={r.text}
+          priorities={r.priorities}
+          accepted={r.status === 'accepted'}
+          onAccept={() => void accept(r.id)}
+        />
+      ))}
       {waits.chat || waits.memory ? (
         <Card title="Needs you" tone="accent" label="Needs you">
           {waits.chat ? (
@@ -293,7 +309,7 @@ export function Today() {
       {putOff ? <p role="status">{putOff}</p> : null}
       <section className="app-section">
         <CapturePill onSubmit={capture} busy={busy} />
-        <div className="app-upload">
+        <div className="app-capture-extras">
           <label className="ps-button ps-button-secondary">
             Add a file
             <input
@@ -308,34 +324,34 @@ export function Today() {
               }}
             />
           </label>
-          <label className="ps-small">
+          <label className="ps-small app-mine">
             <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> I
             wrote this
           </label>
+          <form
+            className="app-link-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void keep()
+            }}
+          >
+            <label className="app-visually-hidden" htmlFor="today-link">
+              A link to keep
+            </label>
+            <input
+              id="today-link"
+              className="ps-input"
+              type="url"
+              inputMode="url"
+              placeholder="Or paste a link to a page"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+            />
+            <Button type="submit" variant="secondary" disabled={!link.trim() || sending}>
+              Keep the page
+            </Button>
+          </form>
         </div>
-        <form
-          className="app-upload"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void keep()
-          }}
-        >
-          <label className="app-visually-hidden" htmlFor="today-link">
-            A link to keep
-          </label>
-          <input
-            id="today-link"
-            className="ps-input"
-            type="url"
-            inputMode="url"
-            placeholder="Or paste a link to a page"
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-          />
-          <Button type="submit" variant="secondary" disabled={!link.trim() || sending}>
-            Keep the page
-          </Button>
-        </form>
         {filed ? <p role="status">{filed}</p> : null}
       </section>
       {error ? (
@@ -390,16 +406,6 @@ export function Today() {
           </ul>
         </Card>
       ) : null}
-      {rituals.map((r) => (
-        <RitualCard
-          key={r.id}
-          kind={r.kind}
-          text={r.text}
-          priorities={r.priorities}
-          accepted={r.status === 'accepted'}
-          onAccept={() => void accept(r.id)}
-        />
-      ))}
       {docs.length ? (
         <Card title="Files" label="Files">
           <ul className="ps-list">

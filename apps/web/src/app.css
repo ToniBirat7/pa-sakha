@@ -451,6 +451,56 @@ button.chat-report-action {
   margin-top: var(--ps-space-sm);
 }
 
+/* What else can be kept beside the words: a file, and a page by its link, on one row. */
+.app-capture-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ps-space-sm) var(--ps-space-md);
+  margin-top: var(--ps-space-md);
+}
+
+.app-mine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ps-space-xs);
+  color: var(--ps-text-muted);
+}
+
+.app-link-form {
+  display: flex;
+  flex: 1 1 18rem;
+  gap: var(--ps-space-sm);
+  min-width: 0;
+}
+
+.app-link-form .ps-input {
+  border-radius: var(--ps-radius-pill);
+  padding-inline: var(--ps-space-lg);
+}
+
+.app-today-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ps-space-xs) var(--ps-space-lg);
+  margin-bottom: var(--ps-space-lg);
+}
+
+.app-today-head .app-title {
+  margin: 0;
+}
+
+.app-today-date {
+  margin: 0;
+  color: var(--ps-text-muted);
+  font-family: var(--ps-font-mono);
+  font-size: var(--ps-font-sm);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .app-waiting {
   display: flex;
   align-items: center;
