@@ -29,6 +29,21 @@ The marigold is never text on a light ground (2.0:1); that is why light `accent`
 
 The voice home is night in both themes: the dark palette's ground and text, so the wave reads the same in a bright room and a dark one.
 
+### Palettes (A-91)
+
+Since 2026-11-01 the person picks a palette, and separately light, dark or the system's choice (A-91).
+Dusk, above, is one of four; the others share its token names, so a component reads `color.<token>` and never knows which palette is on.
+
+| Palette | Light | Dark | Accent |
+|---|---|---|---|
+| Classic (the default) | white ground, light grey surfaces | #212121 ground, #303030 surfaces | black in light, near-white in dark, as the leading chat apps ([report 39](../research/39-chat-app-layout.md)) |
+| Dusk | as above | as above | marigold |
+| Midnight | Classic's | true black (#000000) for OLED screens | near-white |
+| Sky | cool greys | #131416 ground | blue (#2257C4 in light, #A9C4F5 in dark) |
+
+Every palette passes every `contrastPairs` pair in both forms; the ui package's test loops over all of them.
+The phone has the picker (Settings, Appearance); the web keeps Dusk (`colors`) until it gets one.
+
 ## The listening wave
 
 Four sine harmonics under a Gaussian window across the width (report 37 section 3), drawn on a canvas each animation frame, never by a React render per frame.
@@ -66,6 +81,7 @@ Only `transform` and `opacity` animate; under `prefers-reduced-motion` a change 
 
 ## Structure
 
-Four destinations: Today, Talk (the voice home), Chat and Knowledge, with Talk in the middle; Settings sits behind the avatar.
-On a phone they are a bottom bar; on a screen 960 px or wider, a left rail, with the keys 1 to 4 to move between them.
+On the phone since A29: the chat is home, with a drawer for Today, Knowledge, Documents, Connections and Settings, and voice as Live over the chat ([report 39](../research/39-chat-app-layout.md)).
+On the web, four destinations: Today, Talk (the voice home), Chat and Knowledge, with Talk in the middle; Settings sits behind the avatar.
+On a narrow web page they are a bottom bar; on a screen 960 px or wider, a left rail, with the keys 1 to 4 to move between them.
 Every journey is tested at 400 px and on a desktop before it ships.

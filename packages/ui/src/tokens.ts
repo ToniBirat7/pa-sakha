@@ -3,10 +3,55 @@
 
 export type Theme = 'light' | 'dark'
 
+// Palettes the person picks from (A-91); each has a light and a dark form, and the light or
+// dark choice is separate. `accent` is the accent as text, icons and borders; `accentFill` is an
+// accent surface, always with `accentText` on it.
+//
+// "Classic" (the default): neutral greys with black or white as the accent, the look of the
+// leading chat apps (report 39).
+const classic = {
+  light: {
+    bg: '#FFFFFF',
+    surface: '#F9F9F9',
+    surfaceMuted: '#F0F0F0',
+    text: '#0D0D0D',
+    textMuted: '#5D5D5D',
+    border: '#E3E3E3',
+    accent: '#0D0D0D',
+    accentFill: '#0D0D0D',
+    accentText: '#FFFFFF',
+    accentSoft: '#ECECEC',
+    success: '#1A7046',
+    successSoft: '#E2F3E9',
+    warning: '#7A4F00',
+    warningSoft: '#FAEFD6',
+    danger: '#B3261E',
+    dangerSoft: '#FBE5E2',
+    focus: '#0D0D0D',
+  },
+  dark: {
+    bg: '#212121',
+    surface: '#2A2A2A',
+    surfaceMuted: '#303030',
+    text: '#ECECEC',
+    textMuted: '#B4B4B4',
+    border: '#3D3D3D',
+    accent: '#ECECEC',
+    accentFill: '#ECECEC',
+    accentText: '#0D0D0D',
+    accentSoft: '#3A3A3A',
+    success: '#7FD1A4',
+    successSoft: '#1D3328',
+    warning: '#F2C66D',
+    warningSoft: '#3A3220',
+    danger: '#F4978A',
+    dangerSoft: '#3D2422',
+    focus: '#ECECEC',
+  },
+} as const
+
 // "Dusk" (A-90, docs/product/design-system.md): a night-blue ground and one marigold accent.
-// `accent` is the accent as text, icons and borders; `accentFill` is a marigold surface, always
-// with `accentText` on it.
-export const colors = {
+const dusk = {
   light: {
     bg: '#F4F5F8',
     surface: '#FFFFFF',
@@ -46,6 +91,85 @@ export const colors = {
     focus: '#F4B23E',
   },
 } as const
+
+// "Midnight": true black for OLED screens; its light form is Classic's.
+const midnight = {
+  light: classic.light,
+  dark: {
+    bg: '#000000',
+    surface: '#0E0E0E',
+    surfaceMuted: '#1A1A1A',
+    text: '#F5F5F5',
+    textMuted: '#A3A3A3',
+    border: '#2A2A2A',
+    accent: '#F5F5F5',
+    accentFill: '#F5F5F5',
+    accentText: '#000000',
+    accentSoft: '#262626',
+    success: '#7FD1A4',
+    successSoft: '#12261C',
+    warning: '#F2C66D',
+    warningSoft: '#2A2416',
+    danger: '#F4978A',
+    dangerSoft: '#2E1A18',
+    focus: '#F5F5F5',
+  },
+} as const
+
+// "Sky": cool greys and one blue accent.
+const sky = {
+  light: {
+    bg: '#F8FAFD',
+    surface: '#FFFFFF',
+    surfaceMuted: '#EDF1F8',
+    text: '#1B1C1F',
+    textMuted: '#4A5160',
+    border: '#D6DEEA',
+    accent: '#2257C4',
+    accentFill: '#2257C4',
+    accentText: '#FFFFFF',
+    accentSoft: '#DDE7FA',
+    success: '#1A7046',
+    successSoft: '#E2F3E9',
+    warning: '#7A4F00',
+    warningSoft: '#FAEFD6',
+    danger: '#B3261E',
+    dangerSoft: '#FBE5E2',
+    focus: '#2257C4',
+  },
+  dark: {
+    bg: '#131416',
+    surface: '#1E1F22',
+    surfaceMuted: '#282A2E',
+    text: '#E3E3E6',
+    textMuted: '#A8ABB3',
+    border: '#35383E',
+    accent: '#A9C4F5',
+    accentFill: '#A9C4F5',
+    accentText: '#0A2A66',
+    accentSoft: '#1F2C44',
+    success: '#7FD1A4',
+    successSoft: '#15302A',
+    warning: '#F2C66D',
+    warningSoft: '#2E2814',
+    danger: '#F4978A',
+    dangerSoft: '#3A2024',
+    focus: '#A9C4F5',
+  },
+} as const
+
+export const palettes = { classic, dusk, midnight, sky } as const
+export type PaletteName = keyof typeof palettes
+export const paletteLabels: Record<PaletteName, string> = {
+  classic: 'Classic',
+  dusk: 'Dusk',
+  midnight: 'Midnight',
+  sky: 'Sky',
+}
+export const defaultPalette: PaletteName = 'classic'
+
+// The web's palette until it gets the picker.
+export const colors = dusk
 
 // The listening wave's three harmonics, the same in both themes (decoration, not text).
 export const wave = { marigold: '#F4B23E', rose: '#F28C7A', sky: '#8EC5EA' } as const

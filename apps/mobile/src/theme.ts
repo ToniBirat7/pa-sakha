@@ -1,4 +1,11 @@
-import { colors, font, radius, space } from '@pa-sakha/ui/tokens'
+import {
+  defaultPalette,
+  font,
+  type PaletteName,
+  palettes,
+  radius,
+  space,
+} from '@pa-sakha/ui/tokens'
 import {
   createContext,
   createElement,
@@ -19,10 +26,21 @@ type ThemeStore = {
 }
 
 const KEY = 'pa-sakha-theme'
+const PALETTE_KEY = 'pa-sakha-palette'
 const ThemeContext = createContext<{
   choice: ThemeChoice
   chooseTheme: (choice: ThemeChoice) => void
-}>({ choice: 'system', chooseTheme: () => {} })
+  palette: PaletteName
+  choosePalette: (palette: PaletteName) => void
+}>({
+  choice: 'system',
+  chooseTheme: () => {},
+  palette: defaultPalette,
+  choosePalette: () => {},
+})
+
+const isPalette = (name: string | null): name is PaletteName =>
+  name !== null && Object.hasOwn(palettes, name)
 
 export function resolveTheme(
   choice: ThemeChoice,
@@ -39,17 +57,16 @@ export function ThemeProvider({
   store?: ThemeStore
 }) {
   const [choice, setChoice] = useState<ThemeChoice | null>(null)
+  const [palette, setPalette] = useState<PaletteName>(defaultPalette)
 
   useEffect(() => {
     let current = true
-    store.get(KEY).then(
-      (saved) => {
-        if (current) setChoice(saved === 'light' || saved === 'dark' ? saved : 'system')
-      },
-      () => {
-        if (current) setChoice('system')
-      },
-    )
+    const saved = (key: string) => store.get(key).catch(() => null)
+    void Promise.all([saved(KEY), saved(PALETTE_KEY)]).then(([theme, name]) => {
+      if (!current) return
+      if (isPalette(name)) setPalette(name)
+      setChoice(theme === 'light' || theme === 'dark' ? theme : 'system')
+    })
     return () => {
       current = false
     }
@@ -61,12 +78,22 @@ export function ThemeProvider({
     void saved.catch(() => {})
   }
 
+  const choosePalette = (next: PaletteName) => {
+    setPalette(next)
+    void store.set(PALETTE_KEY, next).catch(() => {})
+  }
+
   if (choice === null) return null
-  return createElement(ThemeContext.Provider, { value: { choice, chooseTheme } }, children)
+  return createElement(
+    ThemeContext.Provider,
+    { value: { choice, chooseTheme, palette, choosePalette } },
+    children,
+  )
 }
 
 export function useTheme() {
-  const { choice, chooseTheme } = useContext(ThemeContext)
+  const { choice, chooseTheme, palette, choosePalette } = useContext(ThemeContext)
   const scheme = resolveTheme(choice, useColorScheme())
-  return { choice, chooseTheme, scheme, color: colors[scheme], font, radius, space }
+  const color = palettes[palette][scheme]
+  return { choice, chooseTheme, palette, choosePalette, scheme, color, font, radius, space }
 }

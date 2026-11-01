@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contrast } from './contrast'
-import { colors, contrastPairs, type Theme } from './tokens'
+import { contrastPairs, type PaletteName, palettes, type Theme } from './tokens'
 
 describe('contrast', () => {
   it('matches WCAG reference values', () => {
@@ -8,11 +8,14 @@ describe('contrast', () => {
     expect(contrast('#777777', '#FFFFFF')).toBeCloseTo(4.48, 2)
   })
 
-  for (const theme of ['light', 'dark'] as Theme[]) {
-    for (const [fg, bg] of contrastPairs) {
-      it(`${theme}: ${fg} on ${bg} meets AA (4.5:1)`, () => {
-        expect(contrast(colors[theme][fg], colors[theme][bg])).toBeGreaterThanOrEqual(4.5)
-      })
+  for (const name of Object.keys(palettes) as PaletteName[]) {
+    for (const theme of ['light', 'dark'] as Theme[]) {
+      const colors = palettes[name][theme]
+      for (const [fg, bg] of contrastPairs) {
+        it(`${name} ${theme}: ${fg} on ${bg} meets AA (4.5:1)`, () => {
+          expect(contrast(colors[fg], colors[bg])).toBeGreaterThanOrEqual(4.5)
+        })
+      }
     }
   }
 })

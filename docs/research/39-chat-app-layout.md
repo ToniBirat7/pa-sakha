@@ -4,7 +4,7 @@ Written 2026-11-01 by Claude, for the founder's brief of the same day.
 The founder asked that the Android app's layout, design and sections follow the ChatGPT, Gemini and Grok Android apps, taking the best of each.
 This report records how those three apps are laid out as of 2026-11-01, with sources, and maps each pattern onto what Sakha does.
 It is the spec for task A29 in [.convo/claude.md](../../.convo/claude.md).
-It changes layout and structure only: the colours and type stay Dusk ([design-system.md](../product/design-system.md), A-90) unless the founder answers Q-70 otherwise.
+It changes layout and structure only; the colours became a choice of four palettes, Classic by default (A-91, [design-system.md](../product/design-system.md)).
 
 ## 1. What the three apps do (checked 2026-11-01)
 
@@ -103,6 +103,6 @@ A welcome screen in ChatGPT's shape: the name and one line about Sakha at the ce
 
 ## 4. What does not change
 
-- Dusk's colours, Anek type and the filled wave (A-88, A-90), unless Q-70 says otherwise.
+- Anek type and the filled wave (A-88, A-90); the colours are the palettes of A-91.
 - Every route, safety rule and approval: this is layout only, with no server change.
 - The web app; it follows once the phone is accepted, as a separate task.
