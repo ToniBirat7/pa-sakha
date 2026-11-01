@@ -43,6 +43,13 @@ body {
   cursor: not-allowed;
 }
 
+/* A marigold fill faded reads as a colour, not as "not yet": a waiting primary goes quiet. */
+.ps-button-primary:disabled {
+  opacity: 1;
+  background: var(--ps-surface-muted);
+  color: var(--ps-text-muted);
+}
+
 .ps-button-primary {
   background: var(--ps-accent-fill);
   color: var(--ps-accent-text);
@@ -106,21 +113,26 @@ body {
   margin-bottom: var(--ps-space-lg);
 }
 
+/* A tone tints the whole card, never a stripe down one side. */
 .ps-card-accent {
-  border-left: 4px solid var(--ps-accent);
+  background: color-mix(in srgb, var(--ps-accent-soft) 55%, var(--ps-surface));
+  border-color: color-mix(in srgb, var(--ps-accent) 30%, var(--ps-border));
 }
 
 .ps-card-warning {
-  border-left: 4px solid var(--ps-warning);
+  background: color-mix(in srgb, var(--ps-warning-soft) 60%, var(--ps-surface));
+  border-color: color-mix(in srgb, var(--ps-warning) 35%, var(--ps-border));
 }
 
 .ps-card-danger {
-  border-left: 4px solid var(--ps-danger);
   background: var(--ps-danger-soft);
+  border-color: color-mix(in srgb, var(--ps-danger) 40%, var(--ps-border));
 }
 
 .ps-card-title {
   font-size: var(--ps-font-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   margin: 0 0 var(--ps-space-sm);
 }
 
