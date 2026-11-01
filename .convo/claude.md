@@ -33,6 +33,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-01, later: A29 and A30 merged (5331af5) with two lint fixes; the build goes on the founder's phone (installed, not opened). A28 items 1 and 2 are next.
   The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
   The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
+- 2026-11-01, night: report 40 (what the three apps added in 2026 beyond layout) ranks what comes next; after A28, Antigravity takes A31 and A32 below, and A33 waits for Q-71.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -75,6 +76,37 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    Add a code-switched retrieval set to membench (the same fact asked about in English, romanised and Devanagari Nepali; oracle and null systems; model-free), and entity tests where "Maya" and "माया" resolve to one person while two different people never merge.
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
 4. A26, below: the Android app rebuilt on the design system, now on `main`.
+
+### After A28: the features that follow the layout (written 2026-11-01, night)
+
+[Report 40](../docs/research/40-features-after-the-layout.md) records what ChatGPT, Gemini and Grok added in 2026 beyond their layout and ranks what Sakha takes.
+Its order for you: A31, then A32, then A33 once the founder answers Q-71; then the web app on the palettes and the phone's layout.
+All three use routes that exist today; none changes a prompt or calls a model, so no trial is needed for A31 and A32.
+Each goes on its own branch from current `main`; done when `tools/check.sh docs typescript mobile` (and `web` where touched) exits 0 on the merged tree, with the gate's last line pasted in your report, and screenshots from the emulator or the e2e server, never the founder's phone.
+
+#### A31: what Sakha knows, as one summary (phone first)
+
+On `ag/know-summary-a31`:
+1. The top of Knowledge shows `core.md` from `GET /v1/memory/pages` as plain lines, not markdown source: a heading "What Sakha knows about you", then each line of the page as a row.
+2. A row opens the fact behind it, with the existing confirm, correct and forget actions; a sensitive fact keeps the two-step confirm (A-61).
+   The sealed page already holds the fact behind each line (`PageContent.line_ids`), but `PageView` and `PageOut` pass only the sorted `cites`: add `line_ids: list[UUID | None]` to both (None for headings and blank lines), a test in the pages API tests, and run `pnpm generate:api`.
+3. After a correct or forget, the summary reloads (the triggers drop the page and the next read recompiles it).
+4. Empty state for a new account: one line, "Sakha has nothing about you yet. Tell it about your day, or add a document.", with no illustration.
+5. The same block on the web Knowledge page, from the same route, in `apps/web`.
+Tests: the empty state, a summary with three lines, and a forget that reloads it (jest-expo and vitest), plus one Playwright step in the existing knowledge journey.
+
+#### A32: "What Sakha used" under a reply
+
+On `ag/what-used-a32`, after A31:
+1. The reply's action row gets a fourth button, "Sources" (Lucide `book-open`), shown only when the reply has citations.
+2. It opens a bottom sheet listing each cited fact in words, as `subject predicate value` reads in Knowledge today, with correct and forget beside each (the same component as A31's rows).
+3. A fact forgotten from the sheet disappears from it and from later loads (the route already leaves deleted facts out of `citations`).
+4. The inline citation chips the chat shows today go: the sheet replaces them, so the reply reads as plain text, as in the three apps.
+Tests: no button without citations, the sheet lists two facts, forget removes one.
+
+#### A33: "Not this one" (waits for Q-71)
+
+The writer writes the server spec here when the founder answers; nothing to build yet.
 
 ### A30: finish A29 to the standard of the apps it follows (written 2026-11-01, night, before A28)
 
