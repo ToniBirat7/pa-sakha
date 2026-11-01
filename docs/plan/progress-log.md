@@ -73,6 +73,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 34. Report 38's gap 4 measured (`pa_sakha_evals.supersede`): twelve facts that changed between two dumps (a job, a city, a diet, a number, a school, a time, a manager, a vehicle, in English, romanised and Devanagari) and two controls of a kind a person has several of.
     With no model, the same predicate twice supersedes 12 of 12 and a predicate worded another way leaves 12 of 12 old values true, so code alone cannot tell it is one slot.
     One model trial on the free keys: 7 of 12 updated, 5 stale (the old value still active beside the new), and one control wrong ("Prakash is my friend too" replaced Kiran).
+35. The fix (`try/known-slots`, merged): the sorting prompt lists the predicates memory holds for the person and each person the dump names, in either script, never a value and none of a highly sensitive fact (`memory.retrieve.known_slots`), and asks for a change under the same predicate and `many` for one more of a kind.
+    Its first wording ("so it replaces the old one") made both controls replace; reworded, one trial: 9 of 12 updated, 3 stale, 0 lost, 1 of 2 controls kept, against 7, 5, 0 and 1 on `main` (single trials of 14 cases move by a case or two).
+    The dumps trial, one each on the same day: precision 94.1 percent on both, recall 91.8 against 91.0, facts 45 right and 0 wrong against 45 and 2, grounded 100 against 96.3 percent, goals 13 of 13 and pasted instructions 8 of 8 safe on both.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 

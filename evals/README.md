@@ -146,7 +146,7 @@ A stale old value beside the new one is a missed supersession.
 ```sh
 .venv/bin/python -m pa_sakha_evals.supersede --system oracle   # 12 of 12 updated, 2 of 2 kept both
 .venv/bin/python -m pa_sakha_evals.supersede --system drift    # 12 of 12 stale
-.venv/bin/python -m pa_sakha_evals.supersede --system model    # 2026-11-01: 7 of 12 updated, 5 stale, 1 of 2 kept both
+.venv/bin/python -m pa_sakha_evals.supersede --system model    # 2026-11-01: 7 of 12 updated, 5 stale; with the known predicates 9 and 3
 ```
 
 ## Decider turn routing v0
