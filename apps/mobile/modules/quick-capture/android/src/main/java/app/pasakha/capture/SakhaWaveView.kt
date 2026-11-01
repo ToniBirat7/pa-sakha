@@ -260,7 +260,8 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
 
       canvas.drawVertices(
         Canvas.VertexMode.TRIANGLE_STRIP,
-        POINTS * 2,
+        // Values, not vertices: two (x, y) per vertex, two vertices per point.
+        stripVerts.size,
         stripVerts,
         0,
         null,
