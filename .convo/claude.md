@@ -89,6 +89,7 @@ On `ag/android-dusk-a26` from current `main`, with `ag/wave-a24` merged into it 
    Use `readAlong` and `sentencesFrom` from `@pa-sakha/ts-core` (`packages/ts-core/src/aloud.ts`) with a sentence queue over `expo-speech`; the web's `chat()` in `apps/web/src/voice/VoiceHome.tsx` and `openVoice` in `apps/web/src/voice/speak.ts` are the pattern.
    Measure the time from the end of speech (the recorder stops) to the first sound (the first utterance starts) on the phone against the e2e server with `--thinks 0.8`, ten turns, median and worst: the bar is 1.5 s.
    No model calls: the e2e server's fake model only.
+   Run your e2e server on its own port and database (`--port 8021 --database pasakha_e2e_ag`): the default one is what the writer's Playwright runs start, and each start drops the other's database (it happened at 10:50 on 2026-11-01).
 6. Tests: jest for the queue, the stream turn and the shell; `tools/check.sh docs typescript mobile` exits 0.
 
 Done when the six are in your report with the numbers and phone screenshots of the four destinations in both themes.
