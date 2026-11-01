@@ -5,7 +5,7 @@ type Win = {
   __nextUtterance: string
   __level: number
   __holdSpeech: boolean
-  __spoken: { text: string; lang: string; voice: string; shown: string }[]
+  __spoken: { text: string; lang: string; voice: string; shown: string; at: number }[]
 }
 
 /** A fake microphone, level, recorder and speech in the page: a clip is `SAID:<words>` (the
@@ -110,7 +110,7 @@ async function installFakeVoice(page: Page) {
         speak(u: FakeUtterance) {
           const voice = (u.voice as { name?: string } | null)?.name ?? ''
           const shown = document.querySelector('[data-testid="voice-reply"]')?.textContent ?? ''
-          win.__spoken.push({ text: u.text, lang: u.lang, voice, shown })
+          win.__spoken.push({ text: u.text, lang: u.lang, voice, shown, at: performance.now() })
           u.onstart?.()
           if (!win.__holdSpeech) setTimeout(() => u.onend?.(), 30)
         },
@@ -330,4 +330,40 @@ test('silence alone is not sent', async ({ page }) => {
     timeout: 12_000,
   })
   await expect(page.getByTestId('voice-transcript')).toHaveCount(0)
+})
+
+// Opt in with PA_SAKHA_LATENCY=1 and one project: it sets how long the shared fake model thinks.
+test('time from the end of speech to the first sound', async ({ page }, info) => {
+  test.skip(!process.env.PA_SAKHA_LATENCY, 'a measurement, run on its own')
+  const thinks = Number(process.env.PA_SAKHA_LATENCY_THINKS ?? '0.8')
+  await page.request.post(`http://127.0.0.1:8011/e2e/rituals/thinks?seconds=${thinks}`)
+  await installFakeVoice(page)
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  const state = page.getByRole('status')
+  const took: number[] = []
+  for (let turn = 0; turn < 10; turn += 1) {
+    await expect(state).toHaveText('Listening')
+    await say(page, 'Read it aloud')
+    const before = await page.evaluate(() => (window as unknown as Win).__spoken.length)
+    const ended = await page.evaluate(() => performance.now())
+    await page.getByRole('button', { name: 'Done speaking' }).click()
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as Win).__spoken.length))
+      .toBeGreaterThan(before)
+    const first = await page.evaluate(
+      (i) => (window as unknown as Win).__spoken[i]?.at ?? 0,
+      before,
+    )
+    took.push(Math.round(first - ended))
+    await expect(state).toHaveText('Tap to talk')
+    await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  }
+  await page.request.post('http://127.0.0.1:8011/e2e/rituals/thinks?seconds=0')
+  const sorted = [...took].sort((a, b) => a - b)
+  info.annotations.push({
+    type: 'latency',
+    description: `model ${thinks} s; ms ${took.join(' ')}; median ${sorted[5]} p90 ${sorted[8]}`,
+  })
+  console.log(`latency ${info.project.name}: ${took.join(' ')} median ${sorted[5]}`)
 })
