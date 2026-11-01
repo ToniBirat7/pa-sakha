@@ -137,6 +137,18 @@ The oracle words a fact the turn stored another way when it sorts, so a second c
 .venv/bin/python -m pa_sakha_evals.chat_capture --system model
 ```
 
+### A fact that changed (report 38, gap 4)
+
+14 cases of two dumps a month apart: in twelve a fact changed (a job, a city, a diet, a number, a school, a time, a manager, a vehicle) and memory should hold the new value with the old one superseded; in two the person has several of a kind (likes, friends) and both must stay.
+A stale old value beside the new one is a missed supersession.
+`drift` sorts from the gold but words the second predicate another way ("works at", then "employer"), so it shows what code does with that and needs no model.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.supersede --system oracle   # 12 of 12 updated, 2 of 2 kept both
+.venv/bin/python -m pa_sakha_evals.supersede --system drift    # 12 of 12 stale
+.venv/bin/python -m pa_sakha_evals.supersede --system model    # 2026-11-01: 7 of 12 updated, 5 stale, 1 of 2 kept both
+```
+
 ## Decider turn routing v0
 
 Scores the first typed decision (`pa_sakha_core.llm.decisions.TurnRoute`, #36): does a message need the agent tier, or is the fast tier enough?

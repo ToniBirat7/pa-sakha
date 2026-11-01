@@ -70,6 +70,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     What the person feels is longer: the home waits 1.2 s of silence before it decides they have finished (report 35), and the real recogniser takes its time too, so the 1.5 s bar cannot be met while the silence wait is that long; shortening it is measured on the founder's clips, where a pause inside a sentence shows what a shorter wait would cut off.
 32. The words are now asked for at the first pause (0.4 s of quiet) and used when nothing follows, so the recogniser's time is hidden inside the silence wait (b35fd88); finding it showed that a second start of the microphone left two recordings running, fixed in the same change.
 33. Web polish on Dusk: Today leads with the plan and the date and keeps a file and a link on one row; a tone tints a card instead of a side stripe; a waiting primary button goes quiet; the theme is one row of three (adaba30, a8afc7d).
+34. Report 38's gap 4 measured (`pa_sakha_evals.supersede`): twelve facts that changed between two dumps (a job, a city, a diet, a number, a school, a time, a manager, a vehicle, in English, romanised and Devanagari) and two controls of a kind a person has several of.
+    With no model, the same predicate twice supersedes 12 of 12 and a predicate worded another way leaves 12 of 12 old values true, so code alone cannot tell it is one slot.
+    One model trial on the free keys: 7 of 12 updated, 5 stale (the old value still active beside the new), and one control wrong ("Prakash is my friend too" replaced Kiran).
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
