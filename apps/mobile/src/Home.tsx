@@ -131,6 +131,8 @@ export function Home({
     onDarkRoom?.(false)
   }, [onDarkRoom])
 
+  // A share, a tile tap, a shortcut, or the assistant gesture waits until the app can take it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each arrival is a reason to look
   useEffect(() => {
     if (!ready) return
     const next = inbox?.take()

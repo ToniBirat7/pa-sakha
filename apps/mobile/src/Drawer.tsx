@@ -41,10 +41,7 @@ export function Drawer({
   onSelect: (destination: NavDestination, query?: string) => void
 }) {
   const { color, font, radius, space } = useTheme()
-  let insets = { top: 0, bottom: 0, left: 0, right: 0 }
-  try {
-    insets = useSafeAreaInsets()
-  } catch {}
+  const insets = useSafeAreaInsets()
   const [query, setQuery] = useState('')
   const [userName, setUserName] = useState<string | undefined>(initialUserName)
 
