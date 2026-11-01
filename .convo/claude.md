@@ -69,6 +69,17 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
    Done when `tools/check.sh docs python` exits 0 and the set's recall before and after is in your report.
 4. A26, below: the Android app rebuilt on the design system, now on `main`.
 
+### A27: the phone catches up with the web, and the wave's numbers checkable (written 2026-11-01)
+
+On `ag/phone-early-a27` from current `main` (A26 is merged, with the fixes in its verdict).
+
+1. Words at the first pause, as the web does since b35fd88: at 0.4 s of quiet after speech the recording so far goes to `/v1/voice/words`, and those words are used when nothing is said after them (`EARLY_MS` and `sameAsEarly` in `apps/web/src/voice/listen.ts`); a second start of the microphone while the first is starting cancels the first (`listens` in `apps/web/src/voice/VoiceHome.tsx`).
+   On Android the recorder writes a file, so take the clip so far however expo-audio allows it (a second recorder is not the answer); if it cannot be done without a gap in the recording, say so with what you tried, and stop there.
+   Measure as in A26 (10 turns, `--port 8021 --database pasakha_e2e_ag --thinks 0.8`), this time from the last word to the first sound with the 1.2 s silence included, before and after.
+2. Report 37's memory sentence corrected in place (see the A26 verdict), with the raw `dumpsys meminfo app.pasakha` output of the three modes in your report.
+3. A filled wave: each harmonic filled down to a fading edge, as the web's canvas draws it (`apps/web/src/voice/Wave.tsx`), with the same budget (under 15 MB PSS over no wave, 0 janky frames in 30 s) measured the same way; keep the line wave if the filled one cannot meet it, and say what it cost.
+4. `tools/check.sh docs typescript mobile` exits 0, run by you before you report (A26 reported a pass the gate did not give).
+
 ### A26: the Android app on Dusk (written 2026-11-01)
 
 The founder accepted the design (A-90); its spec is [docs/product/design-system.md](../docs/product/design-system.md) and its values are `packages/ui/src/tokens.ts`.
