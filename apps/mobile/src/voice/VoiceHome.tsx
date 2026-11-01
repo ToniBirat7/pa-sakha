@@ -4,7 +4,9 @@ import {
   decisionText,
   isSpokenApprovalYes,
   parseSpokenChoice,
+  readAlong,
   type Schemas,
+  sentencesFrom,
   spokenTurnText,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -22,7 +24,7 @@ import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
 import { vh } from './palette'
-import { type Speaking, speak } from './speak'
+import { openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
 export type VoiceSession = Pick<
@@ -33,7 +35,7 @@ export type VoiceSession = Pick<
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
 }
 
-export type NavTab = 'today' | 'chat' | 'memory' | 'settings'
+export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
 
 type Card = Schemas['ActionCard']
 type Asked = Schemas['QuestionCard']
@@ -43,13 +45,6 @@ type Turn = Schemas['TurnOut']
 export const CHOICE_SHOWN_MS = 800
 /** A tapped card needs less: the finger already said which (report 35). */
 export const CHOICE_TAPPED_MS = 240
-
-const NAV: readonly { key: NavTab; label: string }[] = [
-  { key: 'today', label: 'Today' },
-  { key: 'chat', label: 'Chat' },
-  { key: 'memory', label: 'Memory' },
-  { key: 'settings', label: 'Settings' },
-]
 
 const DEVANAGARI = /[ऀ-ॿ]/
 const NUMERALS = ['१', '२', '३', '४', '५', '६', '७', '८', '९']
@@ -110,7 +105,7 @@ export function VoiceHome({
   const [otherFor, setOtherFor] = useState<Asked | null>(null)
   const [needsMicPrompt, setNeedsMicPrompt] = useState(false)
 
-  const flame = useRef<WaveHandle>(null)
+  const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -166,10 +161,10 @@ export function VoiceHome({
         if (afterwards === 'listen') listenRef.current()
         else setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       }
-      const onWord = (from: number, to: number) => {
+      const onWord = (at: number) => {
         if (!mounted.current) return
-        if (from < text.length) setWordSpan({ from, to })
-        flame.current?.beat()
+        if (at < text.length) setWordSpan({ from: at, to: at + 4 })
+        wave.current?.beat()
       }
       if (!readout.trim()) {
         setQuiet(false)
@@ -178,7 +173,7 @@ export function VoiceHome({
       }
       setWordSpan({ from: 0, to: 0 })
       setLight('speaking')
-      const voice = await speak(readout, onWord, done)
+      const voice = speak(readout, onWord, done)
       if (!mounted.current) {
         voice?.stop()
         return
@@ -266,18 +261,77 @@ export function VoiceHome({
     [deciding, loadCards, onUpdated, quietNow, say, session, trouble],
   )
 
+  /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
+   * step 1), and the cards it leaves are read out after the reply. */
   const chat = useCallback(
     async (text: string) => {
+      quietNow()
       setLight('thinking')
+      setReply('')
+      setQuiet(false)
+      let then: 'listen' | 'rest' = 'rest'
+      let shown = ''
+      const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+      const voice = openVoice(
+        (at) => {
+          if (at < shown.length) setWordSpan({ from: at, to: at + 4 })
+          wave.current?.beat()
+        },
+        () => {
+          speaking.current = null
+          setWordSpan({ from: Number.POSITIVE_INFINITY, to: Number.POSITIVE_INFINITY })
+          if (then === 'listen') listenRef.current()
+          else rest()
+        },
+        () => setQuiet(true),
+      )
+      speaking.current = voice
+      const read = voice
+        ? readAlong(
+            (sentence) => {
+              setLight('speaking')
+              voice.add(sentence)
+            },
+            () => voice.hush(),
+          )
+        : null
       try {
-        const turn = await session.say(text)
-        await present(turn)
+        const turn = await session.say(text, (written) => {
+          shown = written
+          setReply(written)
+          read?.show(written)
+        })
+        if (!turn) {
+          voice?.stop()
+          speaking.current = null
+          rest()
+          return
+        }
+        setReply(turn.reply)
+        read?.end(turn.reply)
+        const { cards, questions } = await loadCards()
+        onUpdated?.()
+        setPicked([])
+        setApproveLit(false)
+        const q = questions[0]
+        then = q && !q.multi ? 'listen' : 'rest'
+        const more = spokenTurnText('', questions, cards).trim()
+        if (more) {
+          for (const s of sentencesFrom(more, turn.reply.length, true)) voice?.add(s)
+        }
+        voice?.close()
+        if (!voice) {
+          if (then === 'listen') listenRef.current()
+          else rest()
+        }
       } catch (e) {
+        voice?.stop()
+        speaking.current = null
         if (mounted.current) setTyped((now) => now || text)
         trouble(e instanceof Error ? e.message : String(e))
       }
     },
-    [present, session, trouble],
+    [loadCards, onUpdated, quietNow, session, trouble],
   )
 
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
@@ -303,7 +357,7 @@ export function VoiceHome({
     [chat, choose, say],
   )
 
-  // With a card open only the words come back, so a spoken choice is not also a chat message.
+  // Spoken turn: words show at once (report 36 step 1), then reply is streamed sentence by sentence.
   const onClip = useCallback(
     async ({ file, heardSpeech }: Clip) => {
       recording.current = null
@@ -314,21 +368,28 @@ export function VoiceHome({
       }
       setLight('thinking')
       try {
-        if ((askedRef.current.length > 0 || pendingRef.current.length > 0) && session.words) {
+        let words = ''
+        if (session.words) {
           const out = await session.words(file)
-          await take(out.transcript)
+          words = out.transcript.trim()
         } else if (session.voice) {
           const out = await session.voice(file, clientId())
-          setHeard(out.transcript)
-          await present(out.turn)
+          words = out.transcript.trim()
         } else {
           trouble('Voice is not available right now. Type below instead.')
+          return
         }
+        setHeard(words)
+        if (!words) {
+          setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+          return
+        }
+        await take(words)
       } catch (e) {
         trouble(e instanceof Error ? e.message : String(e))
       }
     },
-    [present, session, take, trouble],
+    [session, take, trouble],
   )
 
   const listen = useCallback(async () => {
@@ -342,7 +403,7 @@ export function VoiceHome({
     try {
       setLight('listening')
       const rec = await record(
-        (value) => flame.current?.level(value),
+        (value) => wave.current?.level(value),
         (clip) => void onClip(clip),
       )
       if (!mounted.current) {
@@ -391,8 +452,8 @@ export function VoiceHome({
   }
 
   // Once, on arrival: load open cards, and start listening if the microphone is already allowed.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: listening starts on arrival only
   useEffect(() => {
+    void warmVoices()
     mounted.current = true
     void loadCards()
     void (async () => {
@@ -423,25 +484,6 @@ export function VoiceHome({
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor={vh.ink} />
-      <View style={styles.top}>
-        <Text accessibilityRole="header" style={styles.brand}>
-          Sakha
-        </Text>
-        <View accessibilityRole="tablist" style={styles.nav}>
-          {NAV.map((n) => (
-            <Pressable
-              key={n.key}
-              accessibilityRole="tab"
-              accessibilityLabel={n.label}
-              onPress={() => onOpen(n.key)}
-              style={styles.navLink}
-            >
-              <Text style={styles.navText}>{n.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
       <ScrollView
         style={styles.stage}
         contentContainerStyle={[
@@ -627,7 +669,7 @@ export function VoiceHome({
           <Text style={styles.sideIcon}>⌨</Text>
         </Pressable>
         <View style={styles.center}>
-          <Wave ref={flame} state={light} label={PRESS[light]} onPress={press} />
+          <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
           <Text
             testID="voice-state"
             accessibilityLiveRegion="polite"

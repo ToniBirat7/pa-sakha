@@ -75,8 +75,8 @@ function makeVoiceSession(overrides: Partial<VoiceSession> = {}): VoiceSession {
       turn: makeTurn('Start with the first thing on your list.'),
     })),
     words: jest.fn(async () => ({
-      transcript: 'पहिलो',
-      language: 'nepali',
+      transcript: 'What should I do first?',
+      language: 'english',
     })),
     ...overrides,
   }
@@ -118,7 +118,8 @@ describe('VoiceHome on Android', () => {
     fireEvent.press(screen.getByLabelText('Done speaking'))
 
     await waitFor(() => {
-      expect(session.voice).toHaveBeenCalledTimes(1)
+      expect(session.words).toHaveBeenCalledTimes(1)
+      expect(session.say).toHaveBeenCalledWith('What should I do first?', expect.any(Function))
       expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       expect(screen.getByTestId('voice-reply')).toHaveTextContent(
         'Start with the first thing on your list.',
@@ -272,7 +273,7 @@ describe('VoiceHome on Android', () => {
           'I did not hear anything. Tap to try again.',
         )
       })
-      expect(session.voice).not.toHaveBeenCalled()
+      expect(session.words).not.toHaveBeenCalled()
 
       // Now tap to try again, speak for 300 ms, then go silent for SILENCE_MS (1200 ms):
       Ctor.setMockMetering(-10) // loud speech
@@ -288,7 +289,7 @@ describe('VoiceHome on Android', () => {
       })
 
       await waitFor(() => {
-        expect(session.voice).toHaveBeenCalledTimes(1)
+        expect(session.words).toHaveBeenCalledTimes(1)
         expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       })
       expect(LONGEST_MS).toBe(55_000)
@@ -431,16 +432,16 @@ describe('VoiceHome on Android', () => {
       expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
     })
 
-    // Navigate to Today from the top bar, then use the lamp button to return to VoiceHome.
+    // Navigate to Today from the bottom bar, then use Talk to return to VoiceHome.
     fireEvent.press(screen.getByRole('tab', { name: 'Today' }))
     expect(await screen.findByLabelText('Capture')).toBeTruthy()
-    fireEvent.press(screen.getByLabelText('Talk to Sakha'))
+    fireEvent.press(screen.getByRole('tab', { name: 'Talk' }))
     await waitFor(() => {
       expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
     })
 
-    // Navigate to Memory, then trigger an incoming assistant intent `{ listen: true }`.
-    fireEvent.press(screen.getByRole('tab', { name: 'Memory' }))
+    // Navigate to Knowledge, then trigger an incoming assistant intent `{ listen: true }`.
+    fireEvent.press(screen.getByRole('tab', { name: 'Knowledge' }))
     expect(await screen.findByText('What Sakha knows')).toBeTruthy()
     act(() => {
       pendingIncoming = { listen: true }
@@ -451,22 +452,44 @@ describe('VoiceHome on Android', () => {
     })
   })
 
-  it('renders Wave in animated and none modes and enforces the 30 Hz level update cap', () => {
+  it('renders Wave four-harmonic curve and enforces the 30 Hz level update cap', () => {
     expect(MIN_LEVEL_INTERVAL_MS).toBeGreaterThanOrEqual(33)
     expect(METER_INTERVAL_MS).toBeGreaterThanOrEqual(34)
 
     const ref = createRef<WaveHandle>()
     const onPress = jest.fn()
-    const { rerender } = render(
-      <Wave ref={ref} state="listening" label="Done speaking" mode="animated" onPress={onPress} />,
-    )
-    expect(screen.getByTestId('wave-animated')).toBeTruthy()
+    render(<Wave ref={ref} state="listening" label="Done speaking" onPress={onPress} />)
+    expect(screen.getByTestId('wave-canvas')).toBeTruthy()
     ref.current?.level(0.6)
     ref.current?.beat()
     fireEvent.press(screen.getByLabelText('Done speaking'))
     expect(onPress).toHaveBeenCalledTimes(1)
+  })
 
-    rerender(<Wave ref={ref} state="trouble" label="Try again" mode="none" onPress={onPress} />)
-    expect(screen.getByTestId('wave-none')).toBeTruthy()
+  it('speaks a streamed reply sentence by sentence while the rest is being written', async () => {
+    const session = makeVoiceSession({
+      say: jest.fn(async (_text: string, show?: (written: string) => void) => {
+        show?.('Call Sita first. ')
+        show?.('Call Sita first. Then the dentist at eleven; that is all.')
+        return makeTurn('Call Sita first. Then the dentist at eleven; that is all.')
+      }),
+    })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-reply')).toHaveTextContent(
+        'Call Sita first. Then the dentist at eleven; that is all.',
+      )
+    })
+    expect(Speech.speak).toHaveBeenCalledWith(
+      expect.stringContaining('Call Sita first.'),
+      expect.anything(),
+    )
   })
 })

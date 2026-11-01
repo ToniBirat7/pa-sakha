@@ -1,5 +1,16 @@
-import { voiceLangForText } from '@pa-sakha/ts-core'
+import { type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
 import * as Speech from 'expo-speech'
+
+let cachedVoices: Speech.Voice[] | null = null
+
+/** Asks the system for its voice list early. */
+export async function warmVoices(): Promise<void> {
+  try {
+    cachedVoices = await Speech.getAvailableVoicesAsync()
+  } catch {
+    cachedVoices = []
+  }
+}
 
 /** Filters voices from Speech.getAvailableVoicesAsync() to only include on-device voices.
  * Google TTS names local voices with "...-local", whereas "...-network" voices send the text
@@ -20,85 +31,129 @@ export function pickDeviceVoice(
   return null
 }
 
-/** Sentences, each kept with its offset in the whole text so captions can follow. */
-export function sentences(text: string): { text: string; at: number }[] {
-  const out: { text: string; at: number }[] = []
-  const pattern = /[^.!?।\n]+[.!?।]*\s*/g
-  for (const m of text.matchAll(pattern)) {
-    if (m[0].trim()) out.push({ text: m[0], at: m.index ?? 0 })
-  }
-  return out
-}
-
 export type Speaking = {
   /** Stops at once; `onEnd` is not called. */
   stop: () => void
 }
 
-/** Speaks `text` sentence by sentence through a voice on this device. `onWord` gets the
- * character span `[from, to)` in `text` of the word being said (from `onBoundary` events), or
- * the whole sentence when the voice sends no word boundaries. Returns null when no device voice
- * can speak it. */
-export async function speak(
-  text: string,
-  onWord: (from: number, to: number) => void,
-  onEnd: () => void,
-): Promise<Speaking | null> {
-  if (!text.trim()) return null
-  const voices = await Speech.getAvailableVoicesAsync().catch(() => [] as Speech.Voice[])
-  const voice = pickDeviceVoice(voices, voiceLangForText(text))
-  if (!voice) return null
-  const parts = sentences(text)
-  let stopped = false
-  let index = 0
+export type Voice = Speaking & {
+  /** Queues a sentence; it is said after the ones before it. */
+  add: (sentence: Sentence) => void
+  /** Drops what is queued and stops the sentence being said; more may be added. */
+  hush: () => void
+  /** No more sentences: `onEnd` follows the last one. */
+  close: () => void
+}
 
-  const next = () => {
+/** A queue of sentences said through a voice on this device (report 36, step 1), each in a
+ * voice for its own script; a sentence with none is skipped and `onSkip` called. `onWord`
+ * gets the character offset in the whole reply of the word being said (from boundary events,
+ * or each sentence's start where the voice sends none). */
+export function openVoice(
+  onWord: (at: number) => void,
+  onEnd: () => void,
+  onSkip: () => void = () => {},
+): Voice {
+  const queue: Sentence[] = []
+  let busy = false
+  let closed = false
+  let stopped = false
+
+  const next = async () => {
     if (stopped) return
-    const part = parts[index]
+    const part = queue.shift()
     if (!part) {
-      onEnd()
+      busy = false
+      if (closed && !stopped) onEnd()
       return
     }
-    index += 1
+    if (!cachedVoices) {
+      try {
+        cachedVoices = await Speech.getAvailableVoicesAsync()
+      } catch {
+        cachedVoices = []
+      }
+    }
+    if (stopped) return
+    const voice = pickDeviceVoice(cachedVoices, voiceLangForText(part.text))
+    if (!voice) {
+      onSkip()
+      void next()
+      return
+    }
+    busy = true
     try {
       Speech.speak(part.text, {
         voice: voice.identifier,
         language: voice.language,
         onStart: () => {
-          if (!stopped) onWord(part.at, part.at + part.text.length)
+          if (!stopped) onWord(part.at)
         },
         onBoundary: (event: unknown) => {
           if (stopped) return
           const boundary = event as { charIndex?: number } | null
           if (typeof boundary?.charIndex === 'number') {
-            const at = part.at + boundary.charIndex
-            onWord(at, at)
+            onWord(part.at + boundary.charIndex)
           }
         },
-        onDone: next,
-        onStopped: () => {},
-        onError: next,
+        onDone: () => {
+          busy = false
+          void next()
+        },
+        onStopped: () => {
+          busy = false
+        },
+        onError: () => {
+          busy = false
+          void next()
+        },
       })
     } catch {
-      onEnd()
+      busy = false
+      if (closed && queue.length === 0) onEnd()
     }
   }
 
-  try {
-    void Speech.stop()
-  } catch {
-    // Ignore stop errors before speaking.
-  }
-  next()
-
   return {
-    stop: () => {
-      stopped = true
-      try {
-        void Speech.stop()
-      } catch {
-        // Ignore stop errors in unsupported environments.
+    add: (sentence: Sentence) => {
+      if (stopped || !sentence.text.trim()) return
+      queue.push(sentence)
+      if (!busy) {
+        busy = true
+        void next()
       }
     },
+    hush: () => {
+      queue.length = 0
+      busy = false
+      try {
+        void Speech.stop()
+      } catch {}
+    },
+    close: () => {
+      closed = true
+      if (!busy && queue.length === 0) onEnd()
+    },
+    stop: () => {
+      stopped = true
+      queue.length = 0
+      busy = false
+      try {
+        void Speech.stop()
+      } catch {}
+    },
   }
+}
+
+/** Speaks the whole of `text`, sentence by sentence. */
+export function speak(
+  text: string,
+  onWord: (at: number) => void,
+  onEnd: () => void,
+): Speaking | null {
+  if (!text.trim()) return null
+  const voice = openVoice(onWord, onEnd)
+  for (const sentence of sentencesFrom(text, 0, true)) voice.add(sentence)
+  voice.close()
+  return voice
 }

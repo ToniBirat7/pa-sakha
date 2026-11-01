@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.view.Choreographer
 import android.view.View
 import expo.modules.kotlin.AppContext
@@ -17,18 +16,19 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Hardware-accelerated four-harmonic listening wave (report 37 section 2, A24).
+ * Hardware-accelerated four-harmonic listening wave (report 37 section 2, A24, A26).
  *
  * Driven by [Choreographer] on the Android UI/RenderThread pipeline with zero per-frame heap
- * allocations and zero React re-renders. Audio input level is written via [setGlobalLevel] at
- * most 30 times per second from the JS audio recorder. When reduced motion is enabled, all
+ * allocations, direct line primitive batching via [Canvas.drawLines] (preventing Skia PathCache
+ * memory inflation), and zero React re-renders. Audio input level is written via [setGlobalLevel]
+ * at most 30 times per second from the JS audio recorder. When reduced motion is enabled, all
  * vertical oscillation stops and state/level is communicated through line brightness alone.
  */
 class SakhaWaveView(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), Choreographer.FrameCallback {
 
   private val density: Float = resources.displayMetrics.density
-  private val wavePath = Path()
+  private val lineCoords = FloatArray((POINTS - 1) * 4)
   private val xCoords = FloatArray(POINTS)
 
   private val paints =
@@ -220,19 +220,22 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
       val phase = PHASE_OFFSET[k] + VEL[k] * phaseTimeS
       val harmAmp = maxAmpPx * AMP_RATIO[k]
 
-      wavePath.reset()
-      for (i in 0 until POINTS) {
+      var prevX = xCoords[0]
+      var prevY = midY + ENVELOPE[0] * harmAmp * sin(phase)
+      var lineIdx = 0
+      for (i in 1 until POINTS) {
         val u = i.toFloat() / (POINTS - 1).toFloat()
         val angle = (2f * PI.toFloat() * freq * u) + phase
-        val y = midY + ENVELOPE[i] * harmAmp * sin(angle)
-        val x = xCoords[i]
-        if (i == 0) {
-          wavePath.moveTo(x, y)
-        } else {
-          wavePath.lineTo(x, y)
-        }
+        val curX = xCoords[i]
+        val curY = midY + ENVELOPE[i] * harmAmp * sin(angle)
+        lineCoords[lineIdx++] = prevX
+        lineCoords[lineIdx++] = prevY
+        lineCoords[lineIdx++] = curX
+        lineCoords[lineIdx++] = curY
+        prevX = curX
+        prevY = curY
       }
-      canvas.drawPath(wavePath, paint)
+      canvas.drawLines(lineCoords, paint)
     }
   }
 
