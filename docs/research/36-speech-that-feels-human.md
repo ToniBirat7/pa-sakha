@@ -67,6 +67,7 @@ Its missing word timing is solved as the web already does it: speak sentence by 
 What a reply holds is the person's own life, so a voice in the cloud must keep nothing, the same rule as the chat model.
 Today that is true without a contract only for Azure's real-time synthesis.
 Gemini on Vertex AI keeps nothing once Google grants the abuse-monitoring exception, which is asked for through Google Cloud sales on invoiced billing ([Vertex ZDR](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/zero-data-retention), checked 2026-10-31).
+Corrected 2026-11-01: Google's pages no longer name invoiced billing or a request form; Google models other than its "Frontier" ones are exempt from prompt logging for abuse monitoring by default for customers with a Google Cloud Master Agreement, and are otherwise logged for up to 90 days ([Vertex abuse monitoring](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/abuse-monitoring), checked 2026-11-01), so keeping nothing on Vertex means that agreement, asked for through Google Cloud sales, with caching turned off as the ZDR page says.
 
 ## 4. Talking in real time
 

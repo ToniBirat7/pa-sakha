@@ -56,6 +56,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Their directions stand; the build split is final in the replan, with A24 (the wave on Android, measured) and A25 (one key for a word in any script, model-free) for Antigravity.
 21. The writer's design direction, "Dusk" (night blue, one marigold accent, the four-harmonic wave, Anek for both scripts), is shown to the founder as a page for a yes (Q-69); Q-67 now asks about Anek.
 22. 2026-11-01: report 38 (corrected) and A25 merged: a fact said in one script is now found from a question in another (a one-way Latin phonetic key beside each word, the cross-script set at 15 of 15 from 0), with a writer's fix so names join only across scripts and "Ram" and "Rama" never merge; A24 (the native wave) returned because its benchmark switches were in the release app and it cost 108 MB more than plain `Animated` for the same frames.
+23. The founder said yes to Dusk (A-90), to Anek under the OFL (A-88, fonts only; ADR 0014 and the license check allow `@fontsource` packages under OFL-1.1) and to the speech providers (A-89: Vertex and Azure may start, the founder's clips go to each once; accounts, billing and keys are the founder's).
+24. The design system is on `main` (74922c7): [design-system.md](../product/design-system.md) and the `packages/ui` tokens for both themes, every text pair at AA by the formula and held by a test, the wave colours and the motion durations; marigold is a fill (`accentFill`) and the readable accent on light is #8F5300.
+25. The web app is rebuilt on it (a241858): four destinations (Today, Talk, Chat, Knowledge; `/memory` now `/knowledge`), a bottom bar on a phone and a rail with keys 1 to 4 on a desktop, Settings behind the avatar, and the voice home night in both themes with the four-harmonic canvas wave in place of the flame.
+26. Speech step 1 on web (e808e81): the words heard show at once, the reply streams, and `readAlong` in ts-core speaks each sentence as soon as it is complete; a time like "8.30" or a list's "1." does not end a sentence, and a withdrawn reply stops the voice.
+    A Playwright test checks the first sentence is spoken while only half the reply is on screen; the time from the end of speech to the first sound is not yet measured.
+27. Report 37 merged after its second correction (6d5f86a); its explanation of the native wave's 108 MB is wrong (the view draws in `onDraw`, with no surface of its own) and is to be corrected in place.
+    A24's second fix closed the release-build switch but chose 24 bars, the look the redesign rejects; it becomes the start of A26, the Android app on Dusk, with the memory measured, the four-harmonic wave, the tokens, the bar and speech step 1 on the phone.
+28. Every unfinished branch is pushed to `origin`; five merged Antigravity worktrees removed.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
