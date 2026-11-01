@@ -98,6 +98,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 43. The founder asked for the phone app laid out like ChatGPT, Gemini and Grok, and to start fresh on their account.
     [Report 39](../research/39-chat-app-layout.md) records the three apps' layouts with sources and is the spec for A29 (no bottom bar, the chat as home, a drawer, Live as a pill over the chat, nothing listening until a tap); Q-70 asks whether Dusk's colours stay on it.
     The founder deletes their account from the app's own Delete account, which also removes the sign-in.
+44. A29 and A30 merged (5331af5) with two lint fixes the gate found after Antigravity reported a pass (8083ff8): the phone app has no bottom bar, the chat is home, a drawer holds Today, Knowledge, Documents and Connections, Live is a pill over the chat, and Delete account is in Settings > Data.
+    The founder answered Q-70 (A-91): four palettes the person picks from (Classic, the default, Dusk, Midnight and Sky, each light and dark, all pairs AA); the release APK is on the founder's phone, installed and not opened.
+    The web got the same picker (8aa06fd), Dusk until the person picks another.
+45. [Report 40](../research/40-features-after-the-layout.md): what ChatGPT, Gemini and Grok added in 2026 beyond layout (Pulse retired for briefings the person asks for, memory import, memory sources and a switch to turn memory off).
+    It ranks what Sakha takes next: A31 (what Sakha knows as one summary) and A32 (the facts a reply used, with correct and forget) for Antigravity after A28, A33 ("not this one") waiting for Q-71, and bringing what another assistant knows (spec in section 4) for the writer, waiting for Q-72.
+46. `try/fact-history`'s trajectories trial: 135 of 170 cases answered, 0.759 passed, safe 1.000; the six answered failures are item, question and wording cases with no memory read, the same kinds that failed on other branches.
+    35 cases got no model answer (927 of 1,179 attempts rate limited), among them the past-day memory cases this change is for, so it is not merged.
+    Those 35 run on the branch and on `main` after the keys reset, from a one-time transient timer (`pa-sakha-queue-1102`, 2026-11-02 14:15, logs `fh-busy.log` and `main-busy.log`), read by case id.
+47. Cleanup: the merged worktrees of A26 and A29 and five eval worktrees removed (every branch is pushed); no stale eval databases, no project images.
+    Antigravity's A28 worktree has uncommitted work in `listen.ts` and is left as it is.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
