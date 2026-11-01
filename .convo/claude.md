@@ -24,6 +24,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   Changed from the provisional split: the writer sets the design system (it holds the design skills the founder asked for) and Antigravity builds the wave and the phone on it; Antigravity also builds the cross-script retrieval fix, model-free.
 - 2026-11-01: A23-fix and A25 merged (with a fix: a name joins another only across scripts, by a key that keeps a final "a"); A22-fix and A24 returned (verdicts below). Next for Antigravity: A24 and A22's last two items, then the Android rebuild once Q-69 is answered.
 - 2026-11-01, night: the founder accepted Dusk, Anek and the speech agreements (A-88 to A-90). The design system (74922c7) and the web rebuild on it (a241858) are on `main`; speech step 1 is on the web; report 37 merged; Antigravity's next task is A26, the Android app on Dusk with speech step 1.
+- 2026-11-01, later that night: the founder's speech-provider steps written (docs/plan/speech-provider-setup.md). `try/voice-speech` holds `POST /v1/voice/speech` (Azure, keeps nothing, tier `tts` within the daily cap) and the web voice home using it with the device voice as the fallback; it waits for the Azure key and a trial. Measured: about 170 ms from the end of a recording to the first sound beyond the model's own time; the 1.2 s silence wait is now the largest part of what the person feels. The route takes any sentence a signed-in adult sends, not only their own replies (a streamed sentence is said before the reply is stored), so the daily cap is the limit on it.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -121,7 +122,7 @@ Every external fact with a source URL that you opened and that says it, and a ch
 
 ### A18: a server voice for screens with no Nepali voice (V2, second half)
 
-Held until report 36 picks the voice.
+Dropped 2026-11-01: report 36 dropped Piper (the robotic sound the founder rejected), and the writer built `POST /v1/voice/speech` on Azure on `try/voice-speech`. Kept below as the record.
 
 The founder's laptop runs Chrome on Linux, where a device voice for Devanagari is usually missing, so a Nepali reply is shown and not spoken.
 Build `POST /v1/voice/speech` (text in, audio out) on `ag/server-voice-a18`, synthesising on the API host with Sherpa-ONNX's offline TTS (Apache-2.0) and a Piper voice for Nepali (`ne_NP-google-medium`) and one for English, in a limited child process as `wordtext.read_safely` does, the text and audio never stored or logged and the route limited to replies the person's own turns produced (at most 1,000 characters).
@@ -183,9 +184,10 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Claude's own work (in order)
 
-1. Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
-2. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
-3. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
+1. Speech: `try/voice-speech` trial once the Azure key is in; the bake-off on the founder's clips; the end-of-speech wait measured on those clips.
+2. Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
+3. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
+4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
 

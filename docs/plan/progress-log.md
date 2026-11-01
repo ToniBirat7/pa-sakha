@@ -64,6 +64,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 27. Report 37 merged after its second correction (6d5f86a); its explanation of the native wave's 108 MB is wrong (the view draws in `onDraw`, with no surface of its own) and is to be corrected in place.
     A24's second fix closed the release-build switch but chose 24 bars, the look the redesign rejects; it becomes the start of A26, the Android app on Dusk, with the memory measured, the four-harmonic wave, the tokens, the bar and speech step 1 on the phone.
 28. Every unfinished branch is pushed to `origin`; five merged Antigravity worktrees removed.
+29. Q-68's steps for the founder are written ([speech-provider-setup.md](speech-provider-setup.md)); checking them found that Google's pages no longer name invoiced billing: Vertex keeps nothing for Google's own models only under a Google Cloud Master Agreement, otherwise it logs for up to 90 days, so report 36 is corrected in place.
+30. Report 36 step 3 is built on `try/voice-speech` and waits for the founder's Azure key and its trial: `POST /v1/voice/speech` says one sentence through Azure real-time synthesis in Central India (Hemkala for Devanagari, Neerja for Latin), metered as tier `tts` within the daily cap, nothing logged; the web voice home asks for each sentence as soon as it is queued and gives any it cannot get to the device voice.
+31. The time from the end of a recording to the first sound, measured on web against the e2e server with the fake model thinking 0.8 s, ten turns each: median 965 ms at desktop and 977 ms at phone size, the first turn the slowest (1263 and 1193 ms), so the pipeline adds about 170 ms.
+    What the person feels is longer: the home waits 1.2 s of silence before it decides they have finished (report 35), and the real recogniser takes its time too, so the 1.5 s bar cannot be met while the silence wait is that long; shortening it is measured on the founder's clips, where a pause inside a sentence shows what a shorter wait would cut off.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
