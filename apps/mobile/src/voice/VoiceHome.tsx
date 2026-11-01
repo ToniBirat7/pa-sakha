@@ -107,6 +107,7 @@ export function VoiceHome({
 
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
+  const listens = useRef(0)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
@@ -400,18 +401,24 @@ export function VoiceHome({
     setNote('')
     setQuiet(false)
     setNeedsMicPrompt(false)
+    const mine = ++listens.current
     try {
       setLight('listening')
       const rec = await record(
-        (value) => wave.current?.level(value),
-        (clip) => void onClip(clip),
+        (value) => {
+          if (mine === listens.current) wave.current?.level(value)
+        },
+        (clip) => {
+          if (mine === listens.current) void onClip(clip)
+        },
       )
-      if (!mounted.current) {
+      if (mine !== listens.current || !mounted.current) {
         rec.cancel()
         return
       }
       recording.current = rec
     } catch {
+      if (mine !== listens.current) return
       recording.current = null
       trouble('The microphone is not available. Allow it in Settings, or type instead.')
     }

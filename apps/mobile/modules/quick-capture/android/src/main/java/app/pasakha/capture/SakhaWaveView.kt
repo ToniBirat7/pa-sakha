@@ -3,43 +3,51 @@ package app.pasakha.capture
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.view.Choreographer
 import android.view.View
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import java.lang.ref.WeakReference
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Hardware-accelerated four-harmonic listening wave (report 37 section 2, A24, A26).
+ * Hardware-accelerated four-harmonic filled listening wave (report 37 section 2, A24, A26, A27).
  *
  * Driven by [Choreographer] on the Android UI/RenderThread pipeline with zero per-frame heap
- * allocations, direct line primitive batching via [Canvas.drawLines] (preventing Skia PathCache
- * memory inflation), and zero React re-renders. Audio input level is written via [setGlobalLevel]
- * at most 30 times per second from the JS audio recorder. When reduced motion is enabled, all
- * vertical oscillation stops and state/level is communicated through line brightness alone.
+ * allocations, direct pre-allocated triangle strip rendering via [Canvas.drawVertices] with
+ * vertical alpha gradient and additive blend mode (matching apps/web/src/voice/Wave.tsx while
+ * preventing Skia GPU resource cache inflation), and zero React re-renders. Audio input level
+ * is written via [setGlobalLevel] at most 30 times per second from the JS audio recorder. When
+ * reduced motion is enabled, all vertical oscillation stops and state/level is communicated
+ * through line brightness alone.
  */
 class SakhaWaveView(context: Context, appContext: AppContext) :
   ExpoView(context, appContext), Choreographer.FrameCallback {
 
   private val density: Float = resources.displayMetrics.density
-  private val lineCoords = FloatArray((POINTS - 1) * 4)
   private val xCoords = FloatArray(POINTS)
+  private val stripVerts = FloatArray(POINTS * 4)
+  private val stripColors = IntArray(POINTS * 2)
 
-  private val paints =
-    Array(HARMONICS) { k ->
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = COLORS[k]
-        strokeWidth = STROKE_DP[k] * density
-      }
+  private val fillPaint =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
+
+  private val linePaint =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
     }
 
   private var state: String = "resting"
@@ -174,11 +182,10 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
     val w = width.toFloat()
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
-    val midY = h * 0.5f
+    val midY = h * 0.58f
 
     if (isMotionReduced() || state == "trouble") {
       // Reduced-motion rule: static horizontal line, communicating state/level via brightness only.
-      val paint = paints[0]
       val brightness =
         when (state) {
           "trouble" -> 0.25f
@@ -187,8 +194,10 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
           "thinking" -> 0.75f
           else -> 0.40f
         }
-      paint.alpha = (brightness * 255f).toInt().coerceIn(30, 255)
-      canvas.drawLine(xCoords[0], midY, xCoords[POINTS - 1], midY, paint)
+      linePaint.color = COLORS[0]
+      linePaint.alpha = (brightness * 255f).toInt().coerceIn(30, 255)
+      linePaint.strokeWidth = 3f * density
+      canvas.drawLine(xCoords[0], midY, xCoords[POINTS - 1], midY, linePaint)
       return
     }
 
@@ -207,35 +216,62 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
         }
       }
     val maxAmpPx = min(h * 0.44f, ampDp * density)
+    val bright = if (state == "trouble") 0.35f else 1.0f
 
     for (k in HARMONICS - 1 downTo 0) {
-      val paint = paints[k]
+      val colorInt = if (state == "thinking" && WARM[k]) SKY_COLOR else COLORS[k]
+      val r = (colorInt shr 16) and 0xFF
+      val g = (colorInt shr 8) and 0xFF
+      val b = colorInt and 0xFF
+
       val boost =
         if (state == "listening") (1f + 0.35f * smoothedLevel)
         else if (state == "thinking") 1.15f
         else 1f
-      paint.alpha = (BASE_ALPHA[k] * boost).toInt().coerceIn(25, 255)
+      val alphaTop = (BASE_ALPHA[k] * bright * boost * 255f).toInt().coerceIn(0, 255)
+      val topColor = Color.argb(alphaTop, r, g, b)
+      val botColor = Color.argb(0, r, g, b)
 
       val freq = FREQ[k]
       val phase = PHASE_OFFSET[k] + VEL[k] * phaseTimeS
       val harmAmp = maxAmpPx * AMP_RATIO[k]
 
-      var prevX = xCoords[0]
-      var prevY = midY + ENVELOPE[0] * harmAmp * sin(phase)
-      var lineIdx = 0
-      for (i in 1 until POINTS) {
+      var vertIdx = 0
+      var colorIdx = 0
+      for (i in 0 until POINTS) {
         val u = i.toFloat() / (POINTS - 1).toFloat()
         val angle = (2f * PI.toFloat() * freq * u) + phase
-        val curX = xCoords[i]
-        val curY = midY + ENVELOPE[i] * harmAmp * sin(angle)
-        lineCoords[lineIdx++] = prevX
-        lineCoords[lineIdx++] = prevY
-        lineCoords[lineIdx++] = curX
-        lineCoords[lineIdx++] = curY
-        prevX = curX
-        prevY = curY
+        val env = ENVELOPE[i] * harmAmp
+        val y1 = env * sin(angle)
+        val y2 = env * 0.35f * sin(angle + 1.3f)
+
+        val x = xCoords[i]
+        val curTopY = midY - abs(y1)
+        val curBotY = midY + abs(y2)
+
+        stripVerts[vertIdx++] = x
+        stripVerts[vertIdx++] = curTopY
+        stripColors[colorIdx++] = topColor
+
+        stripVerts[vertIdx++] = x
+        stripVerts[vertIdx++] = curBotY
+        stripColors[colorIdx++] = botColor
       }
-      canvas.drawLines(lineCoords, paint)
+
+      canvas.drawVertices(
+        Canvas.VertexMode.TRIANGLE_STRIP,
+        POINTS * 2,
+        stripVerts,
+        0,
+        null,
+        0,
+        stripColors,
+        0,
+        null,
+        0,
+        0,
+        fillPaint,
+      )
     }
   }
 
@@ -251,8 +287,10 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
     private val FREQ = floatArrayOf(1.2f, 2.4f, 3.8f, 5.6f)
     private val VEL = floatArrayOf(1.5f, -2.1f, 3.2f, -4.0f)
     private val PHASE_OFFSET = floatArrayOf(0.0f, 0.8f, 1.7f, 2.6f)
-    private val STROKE_DP = floatArrayOf(2.6f, 2.0f, 1.6f, 1.2f)
-    private val BASE_ALPHA = intArrayOf(225, 165, 128, 96)
+    private val BASE_ALPHA = floatArrayOf(0.55f, 0.38f, 0.32f, 0.30f)
+    private const val SKY_COLOR = 0xFF8EC5EA.toInt()
+    private val WARM = booleanArrayOf(true, false, false, true)
+
     // The design system's wave colours (packages/ui tokens `wave`, palette.ts `waveColors`).
     private val COLORS =
       intArrayOf(
