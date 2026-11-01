@@ -60,14 +60,23 @@ async function installFakeVoice(page: Page) {
       static isTypeSupported() {
         return true
       }
+      given = false
       start() {
         this.state = 'recording'
+        this.given = false
+      }
+      // The clip so far, at a pause; the clip at the end then adds nothing more.
+      requestData() {
+        this.given = true
+        const payload = win.__nextUtterance ? `SAID:${win.__nextUtterance}` : 'SILENCE'
+        setTimeout(() => this.ondataavailable?.({ data: new Blob([payload]) }), 0)
       }
       stop() {
         if (this.state === 'inactive') return
         this.state = 'inactive'
         const payload = win.__nextUtterance ? `SAID:${win.__nextUtterance}` : 'SILENCE'
-        this.ondataavailable?.({ data: new Blob([payload], { type: 'audio/webm' }) })
+        if (!this.given)
+          this.ondataavailable?.({ data: new Blob([payload], { type: 'audio/webm' }) })
         this.onstop?.()
       }
     }
@@ -251,6 +260,26 @@ test('a reply is said sentence by sentence while the rest is still written', asy
   ])
   // The first sentence was said while only the first piece of the reply was written.
   expect(said[0]?.shown).not.toContain('that is all')
+})
+
+test('the words are heard at the first pause, and used when nothing follows it', async ({
+  page,
+}) => {
+  await installFakeVoice(page)
+  await newUser(page)
+  let heard = 0
+  page.on('request', (r) => {
+    if (r.url().endsWith('/v1/voice/words')) heard += 1
+  })
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Listening')
+  await say(page, 'Read it aloud')
+  // The person stops talking: at 0.4 s the clip so far is heard, at 1.2 s the clip ends.
+  await level(page, 0)
+  await expect(page.getByTestId('voice-reply')).toHaveText(
+    'Call Sita first. Then the dentist at eleven; that is all.',
+  )
+  expect(heard).toBe(1)
 })
 
 test('silence alone is not sent', async ({ page }) => {

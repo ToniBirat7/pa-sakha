@@ -82,6 +82,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
 
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
+  const listens = useRef(0)
+  // The words of the clip so far, asked for at the first pause; used if nothing follows it.
+  const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef(0)
   const holdRef = useRef<HTMLButtonElement>(null)
@@ -325,12 +328,14 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   // The words come back first and show at once: a spoken choice answers an open card without
   // also being a chat message, and anything else streams its turn.
   const onClip = useCallback(
-    async ({ blob, heardSpeech }: Clip) => {
+    async ({ blob, heardSpeech, sameAsEarly }: Clip) => {
       recording.current = null
+      const early = sameAsEarly ? earlyWords.current : null
+      earlyWords.current = null
       if (!heardSpeech) return trouble('I did not hear anything. Tap to try again.')
       setLight('thinking')
       try {
-        const out = await must(hearWords(api, blob))
+        const out = (await early) ?? (await must(hearWords(api, blob)))
         await take(out.transcript)
       } catch (e) {
         trouble(errorText(e))
@@ -342,16 +347,29 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   const listen = useCallback(async () => {
     quietNow()
     recording.current?.cancel()
+    recording.current = null
     window.clearTimeout(choiceTimer.current)
     setNote('')
     setQuiet(false)
+    // Starting the microphone takes a moment: a second start meanwhile (a double tap, or React
+    // mounting the page twice in development) must not leave two recordings running.
+    const mine = ++listens.current
     try {
       setLight('listening')
-      recording.current = await record(
-        (value) => wave.current?.level(value),
+      earlyWords.current = null
+      const started = await record(
+        (value) => {
+          if (mine === listens.current) wave.current?.level(value)
+        },
         (clip) => void onClip(clip),
+        (blob) => {
+          earlyWords.current = must(hearWords(api, blob)).catch(() => null)
+        },
       )
+      if (mine !== listens.current) return started.cancel()
+      recording.current = started
     } catch {
+      if (mine !== listens.current) return
       recording.current = null
       trouble('The microphone is not available. Allow it for this site, or type instead.')
     }

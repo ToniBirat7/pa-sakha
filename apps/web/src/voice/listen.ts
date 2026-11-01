@@ -4,12 +4,16 @@
 
 /** Silence this long after speech ends the clip, as assistants do (A17, report 35). */
 export const SILENCE_MS = 1200
+/** Quiet this long after speech: what was said so far is sent to be heard while the rest of the
+ * silence is waited out, so the words are back when the clip ends (report 36, step 1). */
+export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds; stop a little before. */
 export const LONGEST_MS = 55_000
 
-export type Clip = { blob: Blob; heardSpeech: boolean }
+/** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
+export type Clip = { blob: Blob; heardSpeech: boolean; sameAsEarly: boolean }
 
 export type Recording = {
   /** Ends the clip and sends it to `onClip`. */
@@ -26,11 +30,13 @@ function recorderType(): string {
 }
 
 /** Starts the microphone. `level` gets 0 to 1 about sixty times a second; `onClip` gets the
- * clip when it ends by `finish`, by silence after speech, or at the longest length. Throws when
- * the microphone cannot be had (denied, missing, or no MediaRecorder). */
+ * clip when it ends by `finish`, by silence after speech, or at the longest length; `onEarly`
+ * gets what was recorded so far at each pause of `EARLY_MS`. Throws when the microphone cannot
+ * be had (denied, missing, or no MediaRecorder). */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
+  onEarly: (blob: Blob) => void = () => {},
 ): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new Error('no microphone')
@@ -42,6 +48,8 @@ export async function record(
   const chunks: Blob[] = []
   let dropped = false
   let heardSpeech = false
+  // An early clip asked for (`requestData`), then given; any speech after it makes it stale.
+  let early: 'none' | 'asked' | 'given' = 'none'
   let raf = 0
   let context: AudioContext | null = null
 
@@ -52,15 +60,21 @@ export async function record(
     level(0)
   }
 
+  const kind = () => recorder.mimeType || type || 'audio/webm'
   recorder.ondataavailable = (event) => {
     if (event.data.size > 0) chunks.push(event.data)
+    if (early === 'asked' && recorder.state === 'recording') {
+      early = 'given'
+      onEarly(new Blob(chunks, { type: kind() }))
+    }
   }
   recorder.onstop = () => {
     release()
     if (dropped) return
     onClip({
-      blob: new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' }),
+      blob: new Blob(chunks, { type: kind() }),
       heardSpeech,
+      sameAsEarly: early === 'given',
     })
   }
   const end = (drop: boolean) => {
@@ -97,9 +111,19 @@ export async function record(
       if (speaking) {
         heardSpeech = true
         quietSince = 0
+        early = 'none'
       } else if (heardSpeech) {
         quietSince ||= now
         if (now - quietSince > SILENCE_MS) return end(false)
+        if (
+          early === 'none' &&
+          now - quietSince > EARLY_MS &&
+          recorder.state === 'recording' &&
+          typeof recorder.requestData === 'function'
+        ) {
+          early = 'asked'
+          recorder.requestData()
+        }
       } else if (now - started > NO_SPEECH_MS) {
         return end(false)
       }
