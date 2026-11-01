@@ -79,6 +79,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 36. Antigravity's A26 merged (0316165): the Android app on Dusk, with the four-destination bar, Settings behind the avatar, Anek and JetBrains Mono under the OFL (the APK 2.8 MB larger, cold start 5.7 ms slower by its measure), the voice home night in both themes, one four-harmonic native wave drawn as line segments (the bars, the `waveMode` switch and the `Flame` alias deleted), and speech step 1 on the phone (median 891 ms from the end of a recording to the first sound against the fake model thinking 0.8 s).
     Two fixes on merge: the wave's colours are the design system's four (it had a "sage" one), and two lint ignores the rewrite dropped are back, since the gate failed although the report said it passed.
     Its memory figure for the wave (7.2 MB over no wave, from 116 MB) is not checked by the writer; A27 asks for the raw output and a filled wave, and brings the words-at-the-first-pause change to the phone.
+37. Q4's three chat lines from Codex's T4 study (a later correction in open notes before agreeing with a date, the past reads before saying an outing is unknown, dated captures compared for a past home or job) are on `try/q4-lines` (b8d4b0a, gate passed).
+    The 365-day memory reading runs at 13:23 on `main` (5b67e26) and then on the branch, as a transient unit (`pa-sakha-queue-1101`); two of the T4 misses were the "works at" and "employer" slots that the known predicates now join, so `main`'s reading is compared with Q2's 78.1 percent too.
 
 ## 2026-10-30 - Day 23: the night lost to a shutdown, and Antigravity's first review
 
