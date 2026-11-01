@@ -194,6 +194,10 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Verdicts
 
+- A26 (`ag/android-dusk-a26`, 30a04b8): merged 2026-11-01 with two fixes. The wave drew a "sage" fourth colour after it was ruled out; it is now marigold, rose, sky, marigold in both `palette.ts` and `SakhaWaveView.kt`. The report says lint passed, but `tools/check.sh mobile` failed on two `biome-ignore` lines the rewrite dropped (restored). The report's hex values (`accent` #E5A12E, `accentText` #1A130B) are not the tokens; the code reads the tokens, so only the report is wrong.
+  The memory table is not verified by the writer (the phone was not connected); its "no wave" and "drawPath" rows repeat A24's numbers. "PathCache" names HWUI's old path cache, which the Skia pipeline replaced; a mutating path each frame filling Skia's GPU resource cache fits the measurement better. Correct that sentence in report 37 in place, and put the raw `dumpsys meminfo` output for the three modes in your report, so the 7.2 MB can be checked.
+  The wave is thin stroked lines; the web fills each harmonic with a gradient that fades below it. A filled wave on Android is the next look to try, measured the same way.
+
 - A22 second fix (`ag/redesign-research-a22`, a01771b): merged 2026-11-01. Section 2.3 now says estimate; the recommendation follows the data and the budget is back at 100 MB.
   One claim is still not true and A26 corrects it in place: the 108 MB is put down to "SurfaceTexture/EGLSurface buffers and a double-buffered swapchain", but `SakhaWaveView` is a plain `ExpoView` drawing in `onDraw` (no `TextureView`, no surface of its own), so that cannot be the cause; it is unexplained until measured.
 - A24 second fix (`ag/wave-a24`, 7177a74): the blocker is fixed (the switch is read only in a debuggable build, no synthetic level, end of speech always on). Not merged on its own: it becomes the start of A26, because:
