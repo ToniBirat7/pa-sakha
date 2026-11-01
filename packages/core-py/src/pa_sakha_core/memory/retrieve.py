@@ -428,6 +428,57 @@ def named_across_scripts(word: str, names: Names) -> str | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
+def _named(names: Names, said: str) -> set[str]:
+    """The entities `said` names, by any of their names or across scripts."""
+    padded = f" {fold(said)} "
+    words = [t for t in text.normalize(said).split() if t not in STOPWORDS]
+    across = {e for t in words if (e := named_across_scripts(t, names)) is not None}
+    return {e for e, ns in names.items() if any(f" {n} " in padded for n in ns)} | across
+
+
+# Lines and predicates a line shows at most: what memory holds is listed, not all of it.
+SLOTS_SHOWN, PREDICATES_SHOWN = 40, 12
+
+
+async def known_slots(
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    said: str,
+    *,
+    now: datetime | None = None,
+    cache: MemoryCache = CACHE,
+) -> list[str]:
+    """The predicates memory holds for the person and for each person `said` names, as lines
+    such as "Gita: lives in, works at" ("you" for the person). A dump that changes one is then
+    sorted under the same predicate, so the new value supersedes the old (report 38, gap 4):
+    worded another way, the old value stays true beside it. Predicates only, never a value,
+    and none of a highly sensitive fact."""
+    memory = await snapshot(session, keyring, user_id, cache)
+    if memory is None:
+        return []
+    at = (now or datetime.now(UTC)).timestamp()
+    named = _named(memory.names, said)
+    facts = memory.columns
+    slots: dict[str, list[str]] = {}
+    for i, content in enumerate(facts.contents):
+        until = facts.valid_to[i]
+        if i in memory.dead or facts.pending[i] or (until is not None and until <= at):
+            continue
+        if content[_SENSITIVITY] == "high":
+            continue
+        subject = str(content[_SUBJECT])
+        if subject != gate.SELF and not any(
+            e in named and fold(subject) in memory.names.get(e, []) for e in facts.entities[i]
+        ):
+            continue
+        shown = slots.setdefault("you" if subject == gate.SELF else subject, [])
+        predicate = str(content[_PREDICATE])
+        if predicate not in shown and len(shown) < PREDICATES_SHOWN:
+            shown.append(predicate)
+    return [f"{who}: {', '.join(predicates)}" for who, predicates in slots.items()][:SLOTS_SHOWN]
+
+
 async def retrieve(
     session: AsyncSession,
     keyring: Keyring,
@@ -450,15 +501,7 @@ async def retrieve(
     query_tokens = set(tokens(query))
     asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
-    query_words = [t for t in text.normalize(query).split() if t not in STOPWORDS]
-    phonetic_mentioned = {
-        e for t in query_words if (e := named_across_scripts(t, memory.names)) is not None
-    }
-    mentioned = {
-        entity_id
-        for entity_id, entity_names in memory.names.items()
-        if any(f" {n} " in padded_query for n in entity_names)
-    } | phonetic_mentioned
+    mentioned = _named(memory.names, query)
     lexical: dict[int, float] = {}
     matched_by_token: dict[int, set[str]] = {}
     for token in asked:

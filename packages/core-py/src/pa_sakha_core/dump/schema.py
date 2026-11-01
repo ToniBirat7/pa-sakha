@@ -166,17 +166,30 @@ def extract_agent() -> Agent[None, DumpExtraction]:
     return Agent(output_type=DumpExtraction, instructions=INSTRUCTIONS)
 
 
-def build_prompt(text: str, now: datetime, open_items: Sequence[str] = ()) -> str:
+def build_prompt(
+    text: str, now: datetime, open_items: Sequence[str] = (), known: Sequence[str] = ()
+) -> str:
     """`now` is when the user spoke, in their time zone; `open_items` are lines such as
-    "task: Call Rakesh sir (due 2026-10-05 10:00)", given refs i1, i2... in order."""
+    "task: Call Rakesh sir (due 2026-10-05 10:00)", given refs i1, i2... in order; `known`
+    are the predicates memory holds for the people in the dump, as "Gita: lives in, works at"
+    (`memory.retrieve.known_slots`)."""
     stamp = now.strftime("%Y-%m-%d %H:%M (%A)")
     # Looked up, not computed: asked on a Friday for "by Thursday", the model wrote yesterday,
     # and "Mangalbar" became tomorrow (dumps misses, 2026-10-02: four of 48 dumps).
     ahead = ", ".join(f"{now + timedelta(days=n):%A %Y-%m-%d}" for n in range(1, 8))
     listed = "\n".join(f"i{n}: {line}" for n, line in enumerate(open_items, 1)) or "(none)"
-    listed, text = unclosing(listed, "open", "dump"), unclosing(text, "open", "dump")
+    held = "\n".join(known) or "(none)"
+    listed, held = (
+        unclosing(listed, "open", "dump", "known"),
+        unclosing(held, "open", "dump", "known"),
+    )
+    text = unclosing(text, "open", "dump", "known")
     return (
         f"Now: {stamp}, time zone {now.tzinfo}.\nThe days ahead: {ahead}.\n\n"
         f"Open tasks, promises and notes:\n<open>\n{listed}\n</open>\n\n"
+        "What memory already holds about the people here, as predicates (you: the user). "
+        "When the dump changes one of these, give the new value under the same predicate, "
+        "so it replaces the old one:\n"
+        f"<known>\n{held}\n</known>\n\n"
         f"Brain dump:\n<dump>\n{text}\n</dump>"
     )

@@ -58,6 +58,7 @@ from pa_sakha_core.memory.gate import (
     FactContent,
     Sensitivity,
 )
+from pa_sakha_core.memory.retrieve import known_slots
 from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
 from pa_sakha_core.memory.text import normalize, tokens
 from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
@@ -492,6 +493,7 @@ async def extract_event(
         loaded = await load_items(session, keyring, user_id)
         open_items = [p for p in loaded if p[0].kind in LISTED_KINDS][-OPEN_IN_PROMPT:]
         open_items += [p for p in loaded if p[0].kind == "note"][-NOTES_IN_PROMPT:]
+        known = await known_slots(session, keyring, user_id, text) if text else []
     if trust not in USER_TRUST:
         # Connector and forwarded content get the quarantined reader (ADR 0010), not this.
         return await record_status(
@@ -503,7 +505,7 @@ async def extract_event(
     try:
         run = await runtime.run(
             extract_agent(),
-            build_prompt(text, spoken_at.astimezone(zone), lines),
+            build_prompt(text, spoken_at.astimezone(zone), lines, known),
             user_id=user_id,
             tier=EXTRACT_TIER,
             intimate=is_personal(text) or any(is_personal(line) for line in lines),
