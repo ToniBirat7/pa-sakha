@@ -1,5 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Icon, type IconName } from './Icon'
+import { devicePlatform } from './platform'
 import { useTheme } from './theme'
 
 export type NavDestination =
@@ -10,27 +13,57 @@ export type NavDestination =
   | 'connections'
   | 'settings'
 
-const PLACES = [
-  { key: 'chat', label: 'Chat', icon: '💬' },
-  { key: 'today', label: 'Today', icon: '📅' },
-  { key: 'knowledge', label: 'Knowledge', icon: '🧠' },
-  { key: 'documents', label: 'Documents', icon: '📄' },
-  { key: 'connections', label: 'Connections', icon: '🔗' },
-] as const
+type PlaceItem = {
+  key: NavDestination
+  label: string
+  icon: IconName
+}
+
+const PLACES: readonly PlaceItem[] = [
+  { key: 'chat', label: 'Chat', icon: 'message' },
+  { key: 'today', label: 'Today', icon: 'calendar' },
+  { key: 'knowledge', label: 'Knowledge', icon: 'book' },
+  { key: 'documents', label: 'Documents', icon: 'file' },
+  { key: 'connections', label: 'Connections', icon: 'link' },
+]
 
 export function Drawer({
   visible,
   current,
+  userName: initialUserName,
   onClose,
   onSelect,
 }: {
   visible: boolean
   current: NavDestination
+  userName?: string
   onClose: () => void
   onSelect: (destination: NavDestination, query?: string) => void
 }) {
   const { color, font, radius, space } = useTheme()
+  let insets = { top: 0, bottom: 0, left: 0, right: 0 }
+  try {
+    insets = useSafeAreaInsets()
+  } catch {}
   const [query, setQuery] = useState('')
+  const [userName, setUserName] = useState<string | undefined>(initialUserName)
+
+  useEffect(() => {
+    if (initialUserName) {
+      setUserName(initialUserName)
+      return
+    }
+    let mounted = true
+    devicePlatform.vault
+      .get('user_name')
+      .then((saved) => {
+        if (mounted && saved?.trim()) setUserName(saved.trim())
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [initialUserName])
 
   if (!visible) return null
 
@@ -40,6 +73,9 @@ export function Drawer({
     onSelect('knowledge', text)
     onClose()
   }
+
+  const displayName = userName?.trim() || 'Account'
+  const initial = displayName.charAt(0).toUpperCase()
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -56,8 +92,8 @@ export function Drawer({
             {
               backgroundColor: color.surface,
               borderColor: color.border,
-              paddingTop: space.xl,
-              paddingBottom: space.lg,
+              paddingTop: Math.max(insets.top + space.md, space.xl),
+              paddingBottom: Math.max(insets.bottom + space.md, space.lg),
               paddingHorizontal: space.lg,
               gap: space.md,
             },
@@ -73,11 +109,10 @@ export function Drawer({
               paddingHorizontal: space.md,
               borderWidth: 1,
               borderColor: color.border,
+              gap: space.xs,
             }}
           >
-            <Text style={{ color: color.textMuted, fontSize: font.size.md, marginRight: space.xs }}>
-              🔍
-            </Text>
+            <Icon name="search" size={18} color={color.textMuted} />
             <TextInput
               accessibilityLabel="Search knowledge"
               placeholder="Search knowledge..."
@@ -119,7 +154,11 @@ export function Drawer({
                     backgroundColor: selected ? color.surfaceMuted : 'transparent',
                   }}
                 >
-                  <Text style={{ fontSize: font.size.lg }}>{place.icon}</Text>
+                  <Icon
+                    name={place.icon}
+                    size={22}
+                    color={selected ? color.accent : color.textMuted}
+                  />
                   <Text
                     style={{
                       color: selected ? color.accent : color.text,
@@ -136,7 +175,7 @@ export function Drawer({
 
           <View style={{ flex: 1 }} />
 
-          {/* Gemini-style Account Row at Bottom */}
+          {/* Account Row at Bottom */}
           <View
             style={{
               flexDirection: 'row',
@@ -178,7 +217,7 @@ export function Drawer({
                     fontWeight: '700',
                   }}
                 >
-                  S
+                  {initial}
                 </Text>
               </View>
               <View style={{ flex: 1 }}>
@@ -189,9 +228,11 @@ export function Drawer({
                     fontWeight: '600',
                   }}
                 >
-                  Sakha
+                  {displayName}
                 </Text>
-                <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>Account</Text>
+                {userName ? (
+                  <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>Account</Text>
+                ) : null}
               </View>
             </Pressable>
 
@@ -211,15 +252,7 @@ export function Drawer({
                 backgroundColor: color.surfaceMuted,
               }}
             >
-              <Text
-                style={{
-                  color: color.text,
-                  fontSize: font.size.lg,
-                  fontWeight: '600',
-                }}
-              >
-                ⚙
-              </Text>
+              <Icon name="settings" size={20} color={color.text} />
             </Pressable>
           </View>
         </View>

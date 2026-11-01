@@ -20,6 +20,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { Icon } from '../Icon'
 import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
@@ -674,7 +675,7 @@ export function VoiceHome({
           onPress={() => setTyping((t) => !t)}
           style={[styles.side, typing ? styles.sideActive : null]}
         >
-          <Text style={styles.sideIcon}>⌨</Text>
+          <Icon name="keyboard" size={20} color={vh.muted} />
         </Pressable>
         <View style={styles.center}>
           <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
@@ -692,7 +693,7 @@ export function VoiceHome({
           onPress={() => onOpen('chat')}
           style={styles.side}
         >
-          <Text style={styles.sideIcon}>💬</Text>
+          <Icon name="message" size={20} color={vh.muted} />
         </Pressable>
       </View>
 

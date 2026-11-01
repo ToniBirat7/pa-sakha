@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Animated, Easing, Pressable, StyleSheet, Text } from 'react-native'
-import { vh } from './palette'
+import { useVoicePalette } from './palette'
 
 /** How long an approval is held (docs/product/voice-home-design.md): long enough that a slip
  * of the finger does nothing, short enough not to feel like a wait. */
@@ -19,6 +19,7 @@ export function HoldButton({
   lit?: boolean
   onHeld: () => void
 }) {
+  const vh = useVoicePalette()
   const [holding, setHolding] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fill = useRef(new Animated.Value(0)).current
@@ -67,8 +68,9 @@ export function HoldButton({
       onPressOut={stop}
       style={[
         styles.button,
-        lit ? styles.lit : null,
-        holding ? styles.holding : null,
+        { borderColor: vh.gold },
+        lit ? [styles.lit, { backgroundColor: vh.goldSoft }] : null,
+        holding ? [styles.holding, { borderColor: vh.gold }] : null,
         disabled ? styles.disabled : null,
       ]}
     >
@@ -77,12 +79,19 @@ export function HoldButton({
         style={[
           styles.fill,
           {
+            backgroundColor: vh.gold,
             opacity: holding ? 1 : 0,
             transform: [{ scaleX: fill }],
           },
         ]}
       />
-      <Text style={[styles.label, holding ? styles.labelHolding : null]}>
+      <Text
+        style={[
+          styles.label,
+          { color: vh.warmText },
+          holding ? [styles.labelHolding, { color: vh.ink }] : null,
+        ]}
+      >
         {holding ? 'Keep holding' : label}
       </Text>
     </Pressable>
@@ -95,7 +104,6 @@ const styles = StyleSheet.create({
     minHeight: 56,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: vh.gold,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
@@ -103,12 +111,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   lit: {
-    backgroundColor: vh.goldSoft,
     borderWidth: 2,
   },
-  holding: {
-    borderColor: vh.gold,
-  },
+  holding: {},
   disabled: {
     opacity: 0.5,
   },
@@ -118,14 +123,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: vh.gold,
   },
   label: {
-    color: vh.warmText,
     fontSize: 16,
     fontWeight: '600',
   },
-  labelHolding: {
-    color: vh.ink,
-  },
+  labelHolding: {},
 })

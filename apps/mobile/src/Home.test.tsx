@@ -13,8 +13,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { AppState, type AppStateStatus, RefreshControl } from 'react-native'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
+import { devicePlatform } from './platform'
 import type { Status } from './session'
 import { ThemeProvider } from './theme'
+import * as listenModule from './voice/listen'
 
 const item = (id: string, title: string, kind = 'task'): Schemas['ItemOut'] => ({
   id,
@@ -946,7 +948,8 @@ describe('Chat', () => {
         jest.advanceTimersByTime(LOOK_FIRST_MS)
       })
       expect(await screen.findByText('Answered later')).toBeOnTheScreen()
-      // Each message says when it was sent (report 29, C9).
+      // Long press reveals the timestamp (A30).
+      fireEvent(screen.getByLabelText('Sakha: Pay rent first, sorry.'), 'longPress')
       expect(screen.getAllByText(sentAt('2026-09-30T10:00:00Z')).length).toBeGreaterThan(0)
       expect(screen.getByText('Pay rent first, sorry.')).toBeOnTheScreen()
     } finally {
@@ -2045,5 +2048,71 @@ describe('A29 Chat layout and shell', () => {
     fireEvent.press(screen.getByRole('button', { name: 'End voice mode' }))
     expect(await screen.findByPlaceholderText('Ask Sakha')).toBeOnTheScreen()
     expect(screen.queryByLabelText('Live voice mode')).toBeNull()
+  })
+
+  it('never starts the recorder when rendered with microphone allowed and Open in Live off, but opens Live when on', async () => {
+    const recordSpy = jest.spyOn(listenModule, 'record')
+    await devicePlatform.vault.set('open_in_live', 'false')
+
+    const session = fakeSession(signedIn)
+    const { unmount } = render(<Home session={session} />)
+
+    // With Open in Live off: chat opens and recorder is NEVER called
+    expect(await screen.findByPlaceholderText('Ask Sakha')).toBeOnTheScreen()
+    expect(screen.queryByLabelText('Live voice mode')).toBeNull()
+    expect(recordSpy).not.toHaveBeenCalled()
+
+    unmount()
+    recordSpy.mockClear()
+
+    // With Open in Live on: app opens directly into Live voice mode and recorder starts
+    await devicePlatform.vault.set('open_in_live', 'true')
+    render(<Home session={session} />)
+
+    expect(await screen.findByLabelText('Live voice mode')).toBeOnTheScreen()
+    await waitFor(() => {
+      expect(recordSpy).toHaveBeenCalled()
+    })
+
+    recordSpy.mockRestore()
+    await devicePlatform.vault.remove('open_in_live')
+  })
+
+  it('changes the chat ground when palette is chosen in Settings and keeps it after restart', async () => {
+    const saved: Record<string, string> = { 'pa-sakha-palette': 'classic' }
+    const store = {
+      get: jest.fn((k: string) => Promise.resolve(saved[k] ?? null)),
+      set: jest.fn((k: string, v: string) => {
+        saved[k] = v
+        return Promise.resolve()
+      }),
+      remove: jest.fn((k: string) => {
+        delete saved[k]
+        return Promise.resolve()
+      }),
+    }
+
+    const session = fakeSession(signedIn)
+    const { unmount } = render(
+      <ThemeProvider store={store}>
+        <Home session={session} initialScreen="settings" />
+      </ThemeProvider>,
+    )
+
+    // Verify Settings opened and choose Dusk palette
+    expect(await screen.findByRole('header', { name: 'Settings' })).toBeOnTheScreen()
+    fireEvent.press(await screen.findByRole('radio', { name: 'Dusk' }))
+    expect(saved['pa-sakha-palette']).toBe('dusk')
+
+    // Restart app with the same store
+    unmount()
+    render(
+      <ThemeProvider store={store}>
+        <Home session={session} />
+      </ThemeProvider>,
+    )
+
+    expect(await screen.findByPlaceholderText('Ask Sakha')).toBeOnTheScreen()
+    expect(saved['pa-sakha-palette']).toBe('dusk')
   })
 })

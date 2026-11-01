@@ -1,7 +1,8 @@
 import { type DeviceFile, documentMeta, keptNote, linkName, type Schemas } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native'
+import { RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { Button, Card } from './components'
+import { ScreenHeader } from './ScreenHeader'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
@@ -126,37 +127,7 @@ export function Documents({ session, onBack }: { session: DocumentsSession; onBa
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: space.lg,
-          paddingTop: space.md,
-          paddingBottom: space.sm,
-          borderBottomWidth: 1,
-          borderBottomColor: color.border,
-          gap: space.md,
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to chat"
-          onPress={onBack}
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: radius.md,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: color.surfaceMuted,
-          }}
-        >
-          <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
-        </Pressable>
-        <Text style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}>
-          Documents
-        </Text>
-      </View>
+      <ScreenHeader title="Documents" onBack={onBack} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}

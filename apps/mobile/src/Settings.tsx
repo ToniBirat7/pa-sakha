@@ -9,12 +9,14 @@ import {
   sharingIntro,
   trustWhen,
 } from '@pa-sakha/ts-core'
+import { type PaletteName, paletteLabels } from '@pa-sakha/ui/tokens'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { Button, Card } from './components'
 import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
+import { ScreenHeader } from './ScreenHeader'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
@@ -410,7 +412,16 @@ export function Settings({
   onDeleteAccount?: () => Promise<void>
   onBack?: () => void
 }) {
-  const { choice: themeChoice, chooseTheme, color, font, radius, space } = useTheme()
+  const {
+    choice: themeChoice,
+    chooseTheme,
+    palette,
+    choosePalette,
+    color,
+    font,
+    radius,
+    space,
+  } = useTheme()
   const [phoneZone] = useState(() => devicePlatform.timezone())
   const [loaded, setLoaded] = useState<Prefs | null>(null)
   const [changes, setChanges] = useState<Partial<Prefs>>({})
@@ -503,42 +514,7 @@ export function Settings({
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: space.lg,
-          paddingTop: space.md,
-          paddingBottom: space.sm,
-          borderBottomWidth: 1,
-          borderBottomColor: color.border,
-          gap: space.md,
-        }}
-      >
-        {onBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to chat"
-            onPress={onBack}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radius.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: color.surfaceMuted,
-            }}
-          >
-            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
-          </Pressable>
-        ) : null}
-        <Text
-          accessibilityRole="header"
-          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
-        >
-          Settings
-        </Text>
-      </View>
+      <ScreenHeader title="Settings" onBack={onBack} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, gap: space.lg }}>
         {!loaded && !error ? (
           <Text style={{ color: color.textMuted }}>Loading settings</Text>
@@ -683,6 +659,46 @@ export function Settings({
           <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
         </Card>
         <Card title="Appearance">
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm, marginBottom: space.xs }}>
+            Palette
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Palette"
+            style={{ gap: space.xs, marginBottom: space.md }}
+          >
+            {(Object.keys(paletteLabels) as PaletteName[]).map((pName) => {
+              const label = paletteLabels[pName]
+              const selected = palette === pName
+              return (
+                <Pressable
+                  key={pName}
+                  accessibilityRole="radio"
+                  accessibilityLabel={label}
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => choosePalette(pName)}
+                  style={{
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    paddingHorizontal: space.md,
+                    borderRadius: radius.pill,
+                    borderWidth: 1,
+                    borderColor: selected ? color.accent : color.border,
+                    backgroundColor: selected ? color.accentSoft : 'transparent',
+                  }}
+                >
+                  <Text
+                    style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+          <Text style={{ color: color.textMuted, fontSize: font.size.sm, marginBottom: space.xs }}>
+            Theme
+          </Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ gap: space.xs }}>
             {(['system', 'light', 'dark'] as const).map((choice) => {
               const label =

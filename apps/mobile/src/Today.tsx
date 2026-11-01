@@ -16,19 +16,11 @@ import {
   waitingLines,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  AppState,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { AppState, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { Button, Card, ItemRow, RitualCard } from './components'
 import type { Incoming } from './incoming'
 import type { Notifier } from './notifier'
+import { ScreenHeader } from './ScreenHeader'
 import type { ItemAction, Session } from './session'
 import { useTheme } from './theme'
 
@@ -329,42 +321,7 @@ export function Today({
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: space.lg,
-          paddingTop: space.md,
-          paddingBottom: space.sm,
-          borderBottomWidth: 1,
-          borderBottomColor: color.border,
-          gap: space.md,
-        }}
-      >
-        {onBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to chat"
-            onPress={onBack}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radius.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: color.surfaceMuted,
-            }}
-          >
-            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
-          </Pressable>
-        ) : null}
-        <Text
-          accessibilityRole="header"
-          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
-        >
-          Today
-        </Text>
-      </View>
+      <ScreenHeader title="Today" onBack={onBack} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}

@@ -12,6 +12,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
+import { ScreenHeader } from './ScreenHeader'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
@@ -202,7 +203,7 @@ function EpisodeRow({
 /** What Sakha knows: every fact, where it came from, and one tap to confirm, correct or
  * delete it. */
 export function Memory({ session, onBack }: { session: MemorySession; onBack?: () => void }) {
-  const { color, font, radius, space } = useTheme()
+  const { color, font, space } = useTheme()
   const [known, setKnown] = useState<Schemas['KnowledgeOut'] | null>(null)
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
   const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
@@ -371,42 +372,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: space.lg,
-          paddingTop: space.md,
-          paddingBottom: space.sm,
-          borderBottomWidth: 1,
-          borderBottomColor: color.border,
-          gap: space.md,
-        }}
-      >
-        {onBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to chat"
-            onPress={onBack}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: radius.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: color.surfaceMuted,
-            }}
-          >
-            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
-          </Pressable>
-        ) : null}
-        <Text
-          accessibilityRole="header"
-          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
-        >
-          Knowledge
-        </Text>
-      </View>
+      <ScreenHeader title="Knowledge" onBack={onBack} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}

@@ -12,7 +12,6 @@ import {
   Pressable,
   type StyleProp,
   StyleSheet,
-  UIManager,
   View,
   type ViewStyle,
 } from 'react-native'
@@ -40,16 +39,13 @@ type NativeWaveProps = {
 
 const nativeModule = requireOptionalNativeModule<QuickCaptureWaveModule>('QuickCapture')
 
-const hasViewManager = Boolean(
-  nativeModule &&
-    typeof UIManager?.getViewManagerConfig === 'function' &&
-    (UIManager.getViewManagerConfig('ViewManagerAdapter_QuickCapture') ||
-      UIManager.getViewManagerConfig('QuickCapture')),
-)
-
-const NativeWaveCanvas: ComponentType<NativeWaveProps> | null = hasViewManager
-  ? requireNativeView<NativeWaveProps>('QuickCapture')
-  : null
+const NativeWaveCanvas: ComponentType<NativeWaveProps> | null = (() => {
+  try {
+    return requireNativeView<NativeWaveProps>('QuickCapture')
+  } catch {
+    return null
+  }
+})()
 
 /** Minimum interval between JS-to-native level updates (34 ms = 29.4 Hz, <= 30 Hz cap). */
 export const MIN_LEVEL_INTERVAL_MS = 34
@@ -64,11 +60,15 @@ export function Wave({
   label,
   onPress,
   ref,
+  style,
+  canvasStyle,
 }: {
   state: LightState
   label: string
   onPress: () => void
   ref?: Ref<WaveHandle> | undefined
+  style?: StyleProp<ViewStyle>
+  canvasStyle?: StyleProp<ViewStyle>
 }) {
   const [reduceMotion, setReduceMotion] = useState(false)
   const lastSentRef = useRef(0)
@@ -114,17 +114,17 @@ export function Wave({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={styles.button}
+      style={[styles.button, style]}
     >
       {NativeWaveCanvas ? (
         <NativeWaveCanvas
           testID="wave-canvas"
           state={state}
           reduceMotion={reduceMotion}
-          style={styles.waveCanvas}
+          style={[styles.waveCanvas, canvasStyle]}
         />
       ) : (
-        <View pointerEvents="none" testID="wave-canvas" style={styles.waveCanvas} />
+        <View pointerEvents="none" testID="wave-canvas" style={[styles.waveCanvas, canvasStyle]} />
       )}
     </Pressable>
   )

@@ -1,10 +1,15 @@
 import type { DeviceFile } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { Icon } from '../Icon'
 import { useTheme } from '../theme'
 import { type Clip, type Recording, record } from './listen'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
+/**
+ * Floating Live voice pill over the conversation (Report 39 Section 3.4, A29, A30).
+ * Displays mute toggle, animated four-harmonic wave, and end button using thin line icons.
+ */
 export function LivePill({
   onVoiceTurn,
   onEnd,
@@ -16,7 +21,7 @@ export function LivePill({
   externalState?: LightState | undefined
   onWordBeatRef?: ((beat: () => void) => void) | undefined
 }) {
-  const { color, font, radius, space } = useTheme()
+  const { color, radius, space } = useTheme()
   const [internalLight, setInternalLight] = useState<LightState>('listening')
   const [muted, setMuted] = useState(false)
   const wave = useRef<WaveHandle>(null)
@@ -134,14 +139,11 @@ export function LivePill({
           },
         ]}
       >
-        <Text
-          style={{
-            color: muted ? color.accentText : color.text,
-            fontSize: font.size.md,
-          }}
-        >
-          {muted ? '🔇' : '🎙'}
-        </Text>
+        <Icon
+          name={muted ? 'microphone-off' : 'microphone'}
+          size={20}
+          color={muted ? color.accentText : color.text}
+        />
       </Pressable>
 
       <View style={styles.waveContainer}>
@@ -149,6 +151,8 @@ export function LivePill({
           ref={wave}
           state={light}
           label="Live wave"
+          style={styles.waveButton}
+          canvasStyle={styles.waveCanvas}
           onPress={() => {
             if (muted) toggleMute()
           }}
@@ -167,7 +171,7 @@ export function LivePill({
           },
         ]}
       >
-        <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '700' }}>✕</Text>
+        <Icon name="x" size={20} color={color.text} />
       </Pressable>
     </View>
   )
@@ -195,5 +199,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 44,
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  waveButton: {
+    width: '100%',
+    height: 44,
+    borderRadius: 22,
+  },
+  waveCanvas: {
+    width: '100%',
+    height: 44,
   },
 })
