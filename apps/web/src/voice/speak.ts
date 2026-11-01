@@ -1,4 +1,4 @@
-import { type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
+import { type CloudSaid, type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
 
 /** A voice on this device for the text's script, or none: a network voice (Chrome's "Google"
  * voices) sends the text to its maker, and a reply can hold anything the person has said. */
@@ -29,36 +29,59 @@ export type Voice = Speaking & {
   close: () => void
 }
 
-/** A queue of sentences said through a voice on this device, each in a voice for its own
- * script; a sentence with none is skipped and `onSkip` called. `onWord` gets the character
- * offset in the whole reply of the word being said (from `boundary` events, or each
- * sentence's start where the voice sends none). Null when the browser cannot speak. */
+/** Asks the server's voice for one sentence (`cloudSpeech`); null audio means the device says
+ * it, and `off` that later sentences need not ask. */
+export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
+
+/** The words of `text`, each with where it starts. */
+function wordStarts(text: string): number[] {
+  return [...text.matchAll(/\S+/g)].map((m) => m.index ?? 0)
+}
+
+/** A queue of sentences said in order, each by the server's voice when `cloud` is given and
+ * has one, else by a voice on this device for its own script; a sentence neither can say is
+ * skipped and `onSkip` called. The server is asked for every sentence as soon as it is queued,
+ * so the next is ready when one ends. `onWord` gets the character offset in the whole reply of
+ * the word being said (from `boundary` events, from the audio's progress, or each sentence's
+ * start where neither exists). Null when the browser cannot speak at all. */
 export function openVoice(
   onWord: (at: number) => void,
   onEnd: () => void,
   onSkip: () => void = () => {},
+  cloud?: Cloud,
 ): Voice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null
-  const synth = window.speechSynthesis
-  const queue: Sentence[] = []
+  const synth =
+    typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null
+  if (!synth && !cloud) return null
+  type Part = Sentence & { audio: Promise<CloudSaid> | null }
+  const queue: Part[] = []
+  let asking = cloud ? new AbortController() : null
+  let player: HTMLAudioElement | null = null
+  let frame = 0
   let busy = false
   let closed = false
   let stopped = false
-  const next = () => {
-    if (stopped) return
-    const part = queue.shift()
-    if (!part) {
-      busy = false
-      if (closed) onEnd()
-      return
+  let round = 0 // a hush starts a new round; what an older round was waiting for is dropped
+
+  const quiet = () => {
+    asking?.abort()
+    if (asking) asking = new AbortController()
+    cancelAnimationFrame(frame)
+    if (player) {
+      player.pause()
+      URL.revokeObjectURL(player.src)
+      player = null
     }
-    const voice = deviceVoice(synth.getVoices(), voiceLangForText(part.text))
-    if (!voice) {
+    synth?.cancel()
+  }
+
+  const onDevice = (part: Part) => {
+    const voice = synth ? deviceVoice(synth.getVoices(), voiceLangForText(part.text)) : null
+    if (!synth || !voice) {
       onSkip()
       next()
       return
     }
-    busy = true
     const utterance = new SpeechSynthesisUtterance(part.text)
     utterance.voice = voice
     utterance.lang = voice.lang
@@ -66,20 +89,89 @@ export function openVoice(
     utterance.onboundary = (event) => {
       if (event.name === 'word') onWord(part.at + event.charIndex)
     }
-    utterance.onend = next
-    utterance.onerror = next
+    const mine = round
+    const after = () => {
+      if (mine === round) next()
+    }
+    utterance.onend = after
+    utterance.onerror = after
     synth.speak(utterance)
   }
-  synth.cancel()
+
+  const play = (part: Part, audio: Blob) => {
+    const sound = new Audio(URL.createObjectURL(audio))
+    player = sound
+    const starts = wordStarts(part.text)
+    let said = -1
+    // The server's voice sends no word timing: a word is lit when the audio has played the
+    // same share of itself as the text before the word is of the sentence.
+    const follow = () => {
+      if (player !== sound) return
+      const share = sound.duration > 0 ? sound.currentTime / sound.duration : 0
+      while (said + 1 < starts.length && (starts[said + 1] ?? 0) <= share * part.text.length) {
+        said += 1
+        onWord(part.at + (starts[said] ?? 0))
+      }
+      frame = requestAnimationFrame(follow)
+    }
+    const done = () => {
+      if (player !== sound) return
+      cancelAnimationFrame(frame)
+      URL.revokeObjectURL(sound.src)
+      player = null
+      next()
+    }
+    sound.onended = done
+    sound.onerror = () => {
+      if (player !== sound) return
+      cancelAnimationFrame(frame)
+      URL.revokeObjectURL(sound.src)
+      player = null
+      onDevice(part)
+    }
+    sound.play().then(
+      () => {
+        frame = requestAnimationFrame(follow)
+      },
+      () => sound.onerror?.(new Event('error')),
+    )
+  }
+
+  function next() {
+    if (stopped) return
+    const part = queue.shift()
+    if (!part) {
+      busy = false
+      if (closed) onEnd()
+      return
+    }
+    busy = true
+    if (!part.audio) {
+      onDevice(part)
+      return
+    }
+    const mine = round
+    part.audio.then((got) => {
+      if (stopped || mine !== round) return
+      if (got.off) cloud = undefined
+      if (got.audio) play(part, got.audio)
+      else onDevice(part)
+    })
+  }
+
+  quiet()
   return {
     add: (sentence) => {
       if (!sentence.text.trim()) return
-      queue.push(sentence)
+      const audio = cloud && asking ? cloud(sentence.text, asking.signal) : null
+      queue.push({ ...sentence, audio })
       if (!busy) next()
     },
     hush: () => {
       queue.length = 0
-      synth.cancel()
+      round += 1
+      busy = false
+      quiet()
     },
     close: () => {
       closed = true
@@ -87,21 +179,23 @@ export function openVoice(
     },
     stop: () => {
       stopped = true
-      synth.cancel()
+      quiet()
     },
   }
 }
 
-/** Speaks the whole of `text`, sentence by sentence. Null when no device voice can speak its
- * script, or the browser cannot speak at all. */
+/** Speaks the whole of `text`, sentence by sentence. Null when there is no server voice and no
+ * device voice can speak its script, or the browser cannot speak at all. */
 export function speak(
   text: string,
   onWord: (at: number) => void,
   onEnd: () => void,
+  cloud?: Cloud,
 ): Speaking | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return null
-  if (!deviceVoice(window.speechSynthesis.getVoices(), voiceLangForText(text))) return null
-  const voice = openVoice(onWord, onEnd)
+  if (typeof window === 'undefined' || !text.trim()) return null
+  const device = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : []
+  if (!cloud && !deviceVoice(device, voiceLangForText(text))) return null
+  const voice = openVoice(onWord, onEnd, undefined, cloud)
   if (!voice) return null
   for (const sentence of sentencesFrom(text, 0, true)) voice.add(sentence)
   voice.close()

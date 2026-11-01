@@ -1,4 +1,5 @@
 import {
+  cloudSpeech,
   decisionText,
   hearWords,
   isSpokenApprovalYes,
@@ -12,13 +13,16 @@ import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone 
 import { Link } from '../router'
 import { HoldButton } from './Hold'
 import { type Clip, microphoneAllowed, type Recording, record } from './listen'
-import { openVoice, type Speaking, speak, warmVoices } from './speak'
+import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 import './voice.css'
 
 type Card = Schemas['ActionCard']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
+
+/** The server's voice, which keeps nothing; without one the device voice speaks. */
+const cloud: Cloud = (text, signal) => cloudSpeech(api, text, signal)
 
 /** Today and Chat load again when a voice turn has changed something. */
 export const VOICE_UPDATED = 'pa-sakha:voice-updated'
@@ -132,7 +136,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         if (afterwards === 'listen') listenRef.current()
         else setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       }
-      const voice = readout.trim() && maySpeak() ? speak(readout, setWordWithBeat, done) : null
+      const voice =
+        readout.trim() && maySpeak() ? speak(readout, setWordWithBeat, done, cloud) : null
       function setWordWithBeat(at: number) {
         if (at < text.length) setWordAt(at)
         wave.current?.beat()
@@ -244,6 +249,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
               else rest()
             },
             () => setQuiet(true),
+            cloud,
           )
         : null
       speaking.current = voice

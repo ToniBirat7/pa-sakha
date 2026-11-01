@@ -62,6 +62,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard
 
 ADMIN_URL = os.environ.get(
@@ -84,6 +85,11 @@ SLOWLY, SLOW_FOR = "(slowly)", 2.0
 # with SLOWLY, the voice home says that sentence while the rest is still being written.
 ALOUD = "Read it aloud"
 ALOUD_REPLY = "Call Sita first. Then the dentist at eleven; that is all."
+# A chat message containing IN_THE_CLOUD gets a reply whose first sentence the fake server voice
+# says (it says only sentences naming CLOUD_NAME) and whose second the device voice says.
+IN_THE_CLOUD = "Say it in your own voice"
+CLOUD_NAME = "Maya"
+CLOUD_REPLY = "Ask Maya first. Then rest."
 # Seconds the fake model takes over every answer (`--thinks`): for the load run, where a model
 # that answers at once hides what many turns waiting at the same time cost.
 _model = {"thinks": 0.0}
@@ -163,6 +169,8 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
             return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if ALOUD in said:
             return {"reply": ALOUD_REPLY}
+        if IN_THE_CLOUD in said:
+            return {"reply": CLOUD_REPLY}
         if BUSY in said:
             if DBOS.workflow_id is None:
                 raise ModelHTTPError(429, "fake", "every key is resting")
@@ -445,6 +453,7 @@ def main() -> None:
             blobs=LocalBlobStore(blobs),
             fetch_link=fake_web,
             transcribe=fake_listener,
+            speak=fake_speaker,
         )
         app.mount("/e2e/google", google_page(google))
         app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))
@@ -474,6 +483,21 @@ async def fake_listener(audio: bytes, kind: str) -> Heard:
         seconds=2.0,
         call=MeteredCall(
             tier="stt", endpoint="fake", model="fake", input_tokens=0, cache_read_tokens=0,
+            cache_write_tokens=0, output_tokens=0, cost_usd=Decimal(0), fallback=False, zdr=True,
+        ),
+    )  # fmt: skip
+
+
+async def fake_speaker(text: str) -> Said:
+    """The server's voice in the web specs: it says a sentence naming CLOUD_NAME (the bytes are
+    not real audio; the specs stand in for the player) and cannot be reached for any other, so
+    the device voice says those."""
+    if CLOUD_NAME not in text:
+        raise NotSaidError("the fake voice says only one name")
+    return Said(
+        audio=b"ID3 " + text.encode(),
+        call=MeteredCall(
+            tier="tts", endpoint="fake", model="fake", input_tokens=0, cache_read_tokens=0,
             cache_write_tokens=0, output_tokens=0, cost_usd=Decimal(0), fallback=False, zdr=True,
         ),
     )  # fmt: skip

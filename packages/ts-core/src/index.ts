@@ -76,6 +76,8 @@ export {
   trustWhen,
 } from './trust'
 export {
+  type CloudSaid,
+  cloudSpeech,
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,
