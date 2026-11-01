@@ -66,6 +66,48 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
          Savings: 10.7 ms median latency improvement.
   2. Report 37 memory sentence corrected in place and raw dumpsys output (Clause 2):
      - Updated `docs/research/37-redesign.md` section 2.4 line 276 in place: replaced "PathCache tessellation caching" with "a mutating path on each frame filling Skia's GPU resource cache: submitting mutating continuous curve paths at 60 Hz across 4 harmonics (240 distinct paths per second) forced Skia to generate new triangle mesh tessellations on every frame and retain them in its GPU resource cache up to the driver limit (~108 MB)".
+     - Physical Device Verification (Oppo CPH2285 / MT6779, serial GYGIJB5TDQAESOUS):
+       ```
+       Applications Memory Usage (in Kilobytes):
+       Uptime: 1394968666 Realtime: 2429122704
+
+       ** MEMINFO in pid 18408 [app.pasakha] **
+                          Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                        Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                       ------   ------   ------   ------   ------   ------   ------   ------
+         Native Heap    30586    30536       16      227    32148    49152    39384     9767
+         Dalvik Heap    15078    15040        0     1861    16236    14542     7271     7271
+        Dalvik Other     3438     3388        0       80     3868
+               Stack     1032     1032        0        0     1040
+              Ashmem        6        0        0        0      432
+           Other dev       42        0       40        0      628
+            .so mmap     4680      400     1408        5    31064
+           .jar mmap     2739        0      912        0    28948
+           .apk mmap    21102      960    15228        0    30976
+           .ttf mmap      209        0       96        0     1352
+           .dex mmap    28718        0    28664        0    29480
+           .oat mmap      840        0      128        0    14136
+           .art mmap     1493     1168       16       82    17152
+          Other mmap      244       40       36        0     1192
+          EGL mtrack    13631    13631        0        0    13631
+           GL mtrack     8851     8851        0        0     8851
+             Unknown     9705     9644       48        0    10152
+               TOTAL   144649    84690    46592     2255   241286    63694    46655    17038
+
+        App Summary
+                              Pss(KB)                        Rss(KB)
+                               ------                         ------
+                  Java Heap:    16224                          33388
+                Native Heap:    30536                          32148
+                       Code:    47800                         136056
+                      Stack:     1032                           1040
+                   Graphics:    22482                          22482
+              Private Other:    13208
+                     System:    13367
+                    Unknown:                                   16172
+
+                  TOTAL PSS:   144649            TOTAL RSS:   241286       TOTAL SWAP PSS:     2255
+       ```
      - Raw `dumpsys meminfo app.pasakha` output for the three modes:
        - Mode 1: No wave (baseline):
          ```
