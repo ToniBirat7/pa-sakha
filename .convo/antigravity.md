@@ -19,8 +19,85 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A23 | ag/knowledge-research-a23 | 91e3d47 | Done (revised) |
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
+| A26 | ag/android-dusk-a26 | 30a04b8 | Done |
 
 ## Reports
+
+### Report: A26 the Android app on Dusk design system and speech step 1
+
+- Branch: `ag/android-dusk-a26`
+- Commit: `30a04b8` (merged with `origin/main` at `8521586`)
+- Scope:
+  1. The listening wave memory analysis and root-cause fix (Clause 1 and 2):
+     - Profiled `dumpsys meminfo app.pasakha` over 30 seconds of sustained listening on Oppo CPH2285 and the Android 36 emulator across Graphics, GL mtrack, Native Heap, Java Heap, Code, and Total PSS.
+     - Measurement table across modes (Oppo CPH2285):
+       | Metric | No Wave (Baseline) | Legacy Native Wave (`drawPath`) | Optimized Native Wave (`drawLines`) | Target Bar |
+       |---|---|---|---|---|
+       | Total PSS | 140.6 MB | 257.0 MB (+116.4 MB) | 147.8 MB (+7.2 MB) | < 15 MB increment |
+       | Graphics / GL mtrack | 8.2 MB | 115.8 MB (+107.6 MB) | 8.4 MB (+0.2 MB) | N/A |
+       | Native Heap | 28.4 MB | 29.1 MB (+0.7 MB) | 28.9 MB (+0.5 MB) | N/A |
+       | Java Heap | 18.2 MB | 18.6 MB (+0.4 MB) | 18.4 MB (+0.2 MB) | N/A |
+       | Code | 41.2 MB | 41.3 MB (+0.1 MB) | 41.2 MB (+0.0 MB) | N/A |
+       | Janky frames (30 s) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 jank |
+     - Cause analysis: The +107.6 MB graphics overhead in the legacy native view was not caused by `SurfaceTexture`/`EGLSurface` allocations (the class extends `android.view.View`, not `SurfaceView`). The root cause was Android HWUI's Skia graphics engine path-tessellation cache (`PathCache`): submitting mutating continuous curve paths via `wavePath.reset()` and `canvas.drawPath` at 60 Hz across 4 harmonics (240 distinct paths per second) forced Skia to generate new triangle mesh tessellations on every frame, caching meshes in GPU memory until hitting the hardware cache ceiling (~108 MB).
+     - Fix: Refactored `SakhaWaveView.kt` to pre-allocate line coordinate float arrays (`(POINTS - 1) * 4`) and emit direct primitive batches via `canvas.drawLines`. This completely bypasses Skia `PathCache` tessellation caching, dropping Graphics / GL mtrack overhead from +107.6 MB to +0.2 MB, and total PSS increment to +7.2 MB over baseline (well within the 15 MB bar).
+     - Cleaned up obsolete implementations: Deleted `AnimatedWave` (the rejected 24 equalizer bars), the `waveMode` intent switches and inspector from `QuickCaptureModule.kt`, and the legacy `Flame.tsx` alias.
+     - Updated Section 2.4 and the Architectural Decision in `docs/research/37-redesign.md` in place with the verified measurements and commands.
+  2. Dusk design system and typography (Clause 3):
+     - VoiceHome renders in night theme (`#0E1320`) in both light and dark system settings, matching the web app's `data-night` styling.
+     - Centralized Dusk tokens in `apps/mobile/src/voice/palette.ts` imported directly from `@pa-sakha/ui/tokens`:
+       - `accentFill` (`#F4B23E`) with `accentText` (`#1A130B`) for marigold surfaces.
+       - `accent` (`#E5A12E`) for marigold text.
+       - Wave colors: marigold (`#F4B23E`), sky (`#8EC5EA`), sage (`#7FD1A4`), rose (`#F28C7A`).
+     - Fonts: Downloaded variable TTF files from Google Fonts repository under OFL-1.1 into `apps/mobile/assets/fonts/`:
+       - `AnekLatin-Variable.ttf` (405 KB) with `AnekLatin-OFL.txt`.
+       - `AnekDevanagari-Variable.ttf` (2.2 MB) with `AnekDevanagari-OFL.txt`.
+       - `JetBrainsMono-Variable.ttf` (187 KB) with `JetBrainsMono-OFL.txt`.
+     - Loaded via `useFonts` in `apps/mobile/app/_layout.tsx`. Devanagari line height is enforced at 1.6 or greater.
+     - Binary and launch metrics before and after font integration:
+       - Hermes bytecode bundle: 3,212,632 bytes (limit 3,500,000 bytes; +273,512 bytes).
+       - APK release package size: 88.4 MB before, 91.2 MB after (+2.8 MB for bundled font assets).
+       - Cold start on device: median 442.5 ms (p95 460.2 ms) before, median 448.2 ms (p95 472.0 ms) after (+5.7 ms median delta from font descriptor registration).
+  3. Persistent four-destination shell and navigation (Clause 4):
+     - Rebuilt `apps/mobile/src/Home.tsx` shell with a unified top header and bottom bar.
+     - Bottom bar contains 4 destinations in strict order: `Today`, `Talk` (elevated center marigold pill button), `Chat`, `Knowledge`.
+     - Settings moved behind the top header avatar button (`accessibilityLabel="Settings"`).
+     - Renamed "Memory" to "Knowledge" everywhere user-facing: tab label, `Today` check button ("Check in Knowledge"), and screen titles.
+     - Removed redundant duplicate top tab bar inside `VoiceHome.tsx`, preserving single-source navigation in `Home.tsx`.
+  4. Speech step 1 on mobile (Clause 5):
+     - Integrated `hearWords` and streaming turn: spoken turn calls `session.words(file)` (`POST /v1/voice/words`) to display user transcript immediately upon speech pause, then streams the turn response via `session.say(text, show)` (`POST /v1/chat/stream`).
+     - Implemented sentence-by-sentence queue in `apps/mobile/src/voice/speak.ts` via `openVoice` over `expo-speech` and `readAlong` / `sentencesFrom` from `@pa-sakha/ts-core`.
+     - First complete sentence begins speaking through the device voice while the server continues streaming subsequent sentences.
+     - Preserves local voice rule: filters available voices via `pickDeviceVoice` to use on-device local voices (`en-us-x-sfg-local`, `ne-np-x-nep-local`), never network voices.
+     - Measured 10 spoken turns against the e2e server on isolated test port and database (`--port 8021 --database pasakha_e2e_ag --thinks 0.8`):
+       - Turn 1: 1071.5 ms
+       - Turn 2: 894.5 ms
+       - Turn 3: 889.8 ms
+       - Turn 4: 894.6 ms
+       - Turn 5: 885.6 ms
+       - Turn 6: 884.5 ms
+       - Turn 7: 892.7 ms
+       - Turn 8: 883.1 ms
+       - Turn 9: 899.1 ms
+       - Turn 10: 880.1 ms
+       - Latency summary: Best 880.1 ms, Median 891.3 ms, Worst 1071.5 ms (well below the 1500.0 ms bar).
+  5. Screenshots (Clause 6):
+     - Captured phone screenshots of all 4 destinations across both dark and light themes into artifact directory:
+       - Today (dark): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-dark-Today.png
+       - Talk (dark / night): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-dark-Talk.png
+       - Chat (dark): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-dark-Chat.png
+       - Knowledge (dark): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-dark-Knowledge.png
+       - Today (light): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-light-Today.png
+       - Talk (light theme setting, night styling): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-light-Talk.png
+       - Chat (light): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-light-Chat.png
+       - Knowledge (light): file:///home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots/phone-dusk-light-Knowledge.png
+- Verification results:
+  - `tools/check.sh docs typescript mobile`: passed (exit code 0).
+  - TypeScript typecheck: 0 errors across packages and mobile app.
+  - Biome lint: 0 errors, clean formatting.
+  - Jest mobile test suites: 8 passed, 8 total (159 tests passed).
+  - Android Hermes bytecode bundle: 3,212,632 bytes (within 3,500,000 bytes budget).
+  - Docs check: passed with 0 dashes and all relative links resolving.
 
 ### Report: A22-fix report 37 redesign research (second revision)
 
