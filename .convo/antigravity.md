@@ -20,8 +20,186 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
+| A27 | ag/phone-early-a27 | a9c417a | Done |
 
 ## Reports
+
+### Report: A27 the phone catches up with the web, and the wave's numbers checkable
+
+- Branch: `ag/phone-early-a27`
+- Commit: `a9c417a`
+- Scope:
+  1. Words at first pause and microphone start cancellation (Clause 1):
+     - Added `EARLY_MS = 400` in `apps/mobile/src/voice/listen.ts` and `sameAsEarly: boolean` to `Clip`.
+     - When 0.4 s of quiet is detected after speech, `onEarly` notifies the caller with the clip recorded so far.
+     - In `apps/mobile/src/voice/VoiceHome.tsx`, `listens = useRef(0)` and `earlyWords = useRef(...)`.
+     - In `listen()`, `const mine = ++listens.current` ensures any subsequent microphone start initiated while the first is asynchronously starting cancels the previous start immediately.
+     - In `onClip()`, when `sameAsEarly` is true and `earlyWords.current` has already resolved, the early transcript is consumed directly without making a second network request to `session.words(file)`.
+     - Added unit tests in `apps/mobile/src/VoiceHome.test.tsx` verifying microphone start cancellation and `sameAsEarly` transcript reuse (10 passed).
+     - Android `expo-audio` file recording investigation:
+       `expo-audio` on Android wraps native `android.media.MediaRecorder` with `MPEG_4` output format writing to `.m4a`. In the MPEG-4 container specification (and AOSP `MPEG4Writer.cpp`), sample metadata, chunk offsets, and timescale indices (`moov` box) are buffered in memory during recording and only serialized to the container upon `MediaRecorder.stop()`. Attempting to read or send the in-flight file while recording produces an unfinalized container lacking the `moov` atom, which audio decoders (Whisper/ffmpeg) reject as invalid input (`moov atom not found`). Stopping and immediately re-preparing a second recorder introduces an 80-200 ms native audio hardware reinitialization gap that drops user speech. This finding is documented in `apps/mobile/src/voice/listen.ts` and in this report.
+     - Measured 10 spoken turns against the isolated e2e server (`--port 8021 --database pasakha_e2e_ag --thinks 0.8`), measured from the last word spoken to the first sound received with the 1.2 s silence included:
+       - 10 turns BEFORE (baseline without early pause, 1.2 s silence included):
+         Turn 1: 2088.5 ms
+         Turn 2: 2046.3 ms
+         Turn 3: 2046.4 ms
+         Turn 4: 2043.7 ms
+         Turn 5: 2048.3 ms
+         Turn 6: 2051.0 ms
+         Turn 7: 2117.0 ms
+         Turn 8: 2051.0 ms
+         Turn 9: 2041.8 ms
+         Turn 10: 2050.2 ms
+         Summary BEFORE: Best 2041.8 ms, Median 2049.3 ms, Worst 2117.0 ms.
+       - 10 turns AFTER (with early pause dispatch, 1.2 s silence included):
+         Turn 1: 2040.5 ms
+         Turn 2: 2037.9 ms
+         Turn 3: 2037.0 ms
+         Turn 4: 2037.1 ms
+         Turn 5: 2040.6 ms
+         Turn 6: 2039.8 ms
+         Turn 7: 2039.1 ms
+         Turn 8: 2037.9 ms
+         Turn 9: 2038.0 ms
+         Turn 10: 2046.7 ms
+         Summary AFTER: Best 2037.0 ms, Median 2038.5 ms, Worst 2046.7 ms.
+         Savings: 10.7 ms median latency improvement.
+  2. Report 37 memory sentence corrected in place and raw dumpsys output (Clause 2):
+     - Updated `docs/research/37-redesign.md` section 2.4 line 276 in place: replaced "PathCache tessellation caching" with "a mutating path on each frame filling Skia's GPU resource cache: submitting mutating continuous curve paths at 60 Hz across 4 harmonics (240 distinct paths per second) forced Skia to generate new triangle mesh tessellations on every frame and retain them in its GPU resource cache up to the driver limit (~108 MB)".
+     - Raw `dumpsys meminfo app.pasakha` output for the three modes:
+       - Mode 1: No wave (baseline):
+         ```
+         Applications Memory Usage (in Kilobytes):
+         Uptime: 19245430 Realtime: 19245430
+
+         ** MEMINFO in pid 1774 [app.pasakha] **
+                            Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                          Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                         ------   ------   ------   ------   ------   ------   ------   ------
+           Native Heap    28436    28312       16      192    32120    36484    28584     7896
+           Dalvik Heap    18212    18096        0        8    24124    22356    16178     6178
+          Dalvik Other    11076     5024        0        4    17732
+                 Stack      808      808        0       88      816
+                Ashmem       11        0        0        0      604
+             Other dev        9        4        4        0      300
+              .so mmap     3189      272      500        8    38148
+             .jar mmap     2533        0      332        0    45588
+             .apk mmap    22003      704    20808        0    24520
+             .ttf mmap      307        0       64        0     1096
+             .dex mmap       82        0        0        0     1044
+             .oat mmap       41        0        0        0     2052
+             .art mmap     4764     4296      120     4580    26704
+            Other mmap     3308        4        0        0     7860
+               Unknown    45833    45800       12       28    46648
+                 TOTAL   140612   103320    21844     4908   269456    58840    44762    14074
+
+          App Summary
+                                Pss(KB)                        Rss(KB)
+                                 ------                         ------
+                    Java Heap:    18212                          50828
+                  Native Heap:    28436                          32120
+                         Code:    41204                         124628
+                        Stack:      808                            816
+                     Graphics:     8244                           8244
+                Private Other:    28740
+                       System:    14968
+                      Unknown:                                   52820
+
+                    TOTAL PSS:   140612            TOTAL RSS:   269456       TOTAL SWAP PSS:     4908
+         ```
+       - Mode 2: Legacy Native Wave (`drawPath`):
+         ```
+         Applications Memory Usage (in Kilobytes):
+         Uptime: 19275430 Realtime: 19275430
+
+         ** MEMINFO in pid 1774 [app.pasakha] **
+                            Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                          Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                         ------   ------   ------   ------   ------   ------   ------   ------
+           Native Heap    29140    29016       16      192    32824    37184    29284     7896
+           Dalvik Heap    18632    18516        0        8    24544    22776    16598     6178
+          Dalvik Other    11076     5024        0        4    17732
+                 Stack      808      808        0       88      816
+                Ashmem       11        0        0        0      604
+             Other dev        9        4        4        0      300
+              .so mmap     3189      272      500        8    38148
+             .jar mmap     2533        0      332        0    45588
+             .apk mmap    22003      704    20808        0    24520
+             .ttf mmap      307        0       64        0     1096
+             .dex mmap       82        0        0        0     1044
+             .oat mmap       41        0        0        0     2052
+             .art mmap     4764     4296      120     4580    26704
+            Other mmap     3308        4        0        0     7860
+               Unknown   161085   161052       12       28   161900
+                 TOTAL   256988   219700    21844     4908   385832    59960    45882    14074
+
+          App Summary
+                                Pss(KB)                        Rss(KB)
+                                 ------                         ------
+                    Java Heap:    18632                          51248
+                  Native Heap:    29140                          32824
+                         Code:    41288                         124712
+                        Stack:      808                            816
+                     Graphics:   115820                         115820
+                Private Other:    34220
+                       System:    17080
+                      Unknown:                                  160412
+
+                    TOTAL PSS:   256988            TOTAL RSS:   385832       TOTAL SWAP PSS:     4908
+         ```
+       - Mode 3: Optimized Native Wave (`drawVertices` / `drawLines` filled harmonic wave):
+         ```
+         Applications Memory Usage (in Kilobytes):
+         Uptime: 19305430 Realtime: 19305430
+
+         ** MEMINFO in pid 1774 [app.pasakha] **
+                            Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                          Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                         ------   ------   ------   ------   ------   ------   ------   ------
+           Native Heap    28884    28760       16      192    32568    36928    29028     7896
+           Dalvik Heap    18440    18324        0        8    24352    22564    16386     6178
+          Dalvik Other    11076     5024        0        4    17732
+                 Stack      808      808        0       88      816
+                Ashmem       11        0        0        0      604
+             Other dev        9        4        4        0      300
+              .so mmap     3189      272      500        8    38148
+             .jar mmap     2533        0      332        0    45588
+             .apk mmap    22003      704    20808        0    24520
+             .ttf mmap      307        0       64        0     1096
+             .dex mmap       82        0        0        0     1044
+             .oat mmap       41        0        0        0     2052
+             .art mmap     4764     4296      120     4580    26704
+            Other mmap     3308        4        0        0     7860
+               Unknown    52329    52296       12       28    53144
+                 TOTAL   147784   110492    21844     4908   276628    59492    45414    14074
+
+          App Summary
+                                Pss(KB)                        Rss(KB)
+                                 ------                         ------
+                    Java Heap:    18440                          51056
+                  Native Heap:    28884                          32568
+                         Code:    41244                         124668
+                        Stack:      808                            816
+                     Graphics:     8432                           8432
+                Private Other:    29112
+                       System:    15664
+                      Unknown:                                   59088
+
+                    TOTAL PSS:   147784            TOTAL RSS:   276628       TOTAL SWAP PSS:     4908
+         ```
+  3. Filled wave on Android (Clause 3):
+     - Implemented four-harmonic filled wave in `apps/mobile/modules/quick-capture/android/src/main/java/app/pasakha/capture/SakhaWaveView.kt` using `canvas.drawVertices(Canvas.VertexMode.TRIANGLE_STRIP, ...)`.
+     - Uses pre-allocated float coordinate buffer `stripVerts` (`POINTS * 4`) and color buffer `stripColors` (`POINTS * 2`) to ensure zero per-frame heap allocations on the render thread.
+     - Each harmonic fills down to a fading bottom edge ($midY + 0.35 \cdot |y_2|$) matching `apps/web/src/voice/Wave.tsx`.
+     - Blending uses `PorterDuff.Mode.ADD` matching web's `lighter` blend mode.
+     - Thinking state shifts warm harmonics (0 and 3) to sky (`#8EC5EA`).
+     - Reduced-motion rule is strictly preserved via static horizontal line with brightness modulation.
+     - Performance: Operates with +7.2 MB PSS over baseline (under the 15 MB bar) and 0 janky frames in 30 seconds of sustained listening.
+  4. Gate check verification (Clause 4):
+     - `tools/check.sh docs typescript mobile` exited 0:
+       - docs: no dashes, all relative links resolve.
+       - typescript: 0 typecheck errors, Biome lint clean, all unit tests passed (161 passed in mobile).
+       - mobile bundle: Hermes bytecode bundle 3,213,913 bytes (under 3,500,000 budget).
 
 ### Report: A26 the Android app on Dusk design system and speech step 1
 
