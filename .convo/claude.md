@@ -80,7 +80,7 @@ A18 (Piper voices) and A19 ("Hey Sakha") wait for report 36: Piper may not be th
 ### After A28: the features that follow the layout (written 2026-11-01, night)
 
 [Report 40](../docs/research/40-features-after-the-layout.md) records what ChatGPT, Gemini and Grok added in 2026 beyond their layout and ranks what Sakha takes.
-Its order for you: A31, then A32, then A33 once the founder answers Q-71; then the web app on the palettes and the phone's layout.
+Its order for you: A31, then A32, then A33 once the founder answers Q-71; then the web app on the phone's layout (the writer put the palette picker on the web, 8aa06fd).
 All three use routes that exist today; none changes a prompt or calls a model, so no trial is needed for A31 and A32.
 Each goes on its own branch from current `main`; done when `tools/check.sh docs typescript mobile` (and `web` where touched) exits 0 on the merged tree, with the gate's last line pasted in your report, and screenshots from the emulator or the e2e server, never the founder's phone.
 

@@ -95,5 +95,5 @@ Written before the founder's answer to Q-72, so the trial can start as soon as i
 | 3 | Item 3, what Sakha used | Antigravity (A32) | A31 |
 | 4 | Item 2, "not this one" | Antigravity (A33) after the writer's spec | The founder's yes (Q-71) |
 | 5 | Item 4, bring what another assistant knows (spec in section 4) | The writer, `try/` branch | Q-72 and the fact-history trial |
-| 6 | The web app on the palettes and the phone's layout | Antigravity | A31 to A33 |
+| 6 | The web app on the phone's layout (the palette picker is on the web since 8aa06fd) | Antigravity | A31 to A33 |
 | 7 | Item 5, briefings the person shapes | The writer | Item 4 |
