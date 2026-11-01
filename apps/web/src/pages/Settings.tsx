@@ -167,7 +167,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
         </form>
       ) : null}
       <Card title="Appearance" label="Appearance">
-        <fieldset className="app-choices">
+        <fieldset className="app-choices app-segments">
           <legend className="app-visually-hidden">Theme</legend>
           {(['system', 'light', 'dark'] as const).map((choice) => (
             <label key={choice} className="app-check">
@@ -203,7 +203,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
       <Card title="Delete account" tone="danger" label="Delete account">
         <p>
           This deletes everything Sakha holds about you, at once and for good. Download your data
-          first from What Sakha knows if you want a copy.
+          first from Knowledge if you want a copy.
         </p>
         <label className="app-field">
           <span className="app-label">Type delete to confirm</span>
