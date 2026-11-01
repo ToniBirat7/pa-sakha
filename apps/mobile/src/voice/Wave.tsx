@@ -12,6 +12,7 @@ import {
   Pressable,
   type StyleProp,
   StyleSheet,
+  UIManager,
   View,
   type ViewStyle,
 } from 'react-native'
@@ -39,7 +40,14 @@ type NativeWaveProps = {
 
 const nativeModule = requireOptionalNativeModule<QuickCaptureWaveModule>('QuickCapture')
 
-const NativeWaveCanvas: ComponentType<NativeWaveProps> | null = nativeModule
+const hasViewManager = Boolean(
+  nativeModule &&
+    typeof UIManager?.getViewManagerConfig === 'function' &&
+    (UIManager.getViewManagerConfig('ViewManagerAdapter_QuickCapture') ||
+      UIManager.getViewManagerConfig('QuickCapture')),
+)
+
+const NativeWaveCanvas: ComponentType<NativeWaveProps> | null = hasViewManager
   ? requireNativeView<NativeWaveProps>('QuickCapture')
   : null
 

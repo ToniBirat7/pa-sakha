@@ -1,10 +1,21 @@
 import { type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
-import * as Speech from 'expo-speech'
+import type { Voice as SpeechVoice } from 'expo-speech'
 
-let cachedVoices: Speech.Voice[] | null = null
+let Speech: typeof import('expo-speech') | null = null
+try {
+  Speech = require('expo-speech')
+} catch {
+  Speech = null
+}
+
+let cachedVoices: SpeechVoice[] | null = null
 
 /** Asks the system for its voice list early. */
 export async function warmVoices(): Promise<void> {
+  if (!Speech) {
+    cachedVoices = []
+    return
+  }
   try {
     cachedVoices = await Speech.getAvailableVoicesAsync()
   } catch {
@@ -16,10 +27,10 @@ export async function warmVoices(): Promise<void> {
  * Google TTS names local voices with "...-local", whereas "...-network" voices send the text
  * to Google servers. Returns null if no local voice matches the target language. */
 export function pickDeviceVoice(
-  voices: readonly Speech.Voice[],
+  voices: readonly SpeechVoice[],
   lang: 'ne-NP' | 'en-US',
-): Speech.Voice | null {
-  const isDeviceVoice = (v: Speech.Voice) => !v.identifier.toLowerCase().includes('network')
+): SpeechVoice | null {
+  const isDeviceVoice = (v: SpeechVoice) => !v.identifier.toLowerCase().includes('network')
   const localVoices = voices.filter(isDeviceVoice)
   const wanted = lang === 'ne-NP' ? ['ne', 'hi'] : ['en-in', 'en']
   for (const prefix of wanted) {
@@ -69,14 +80,14 @@ export function openVoice(
     }
     if (!cachedVoices) {
       try {
-        cachedVoices = await Speech.getAvailableVoicesAsync()
+        cachedVoices = Speech ? await Speech.getAvailableVoicesAsync() : []
       } catch {
         cachedVoices = []
       }
     }
     if (stopped) return
     const voice = pickDeviceVoice(cachedVoices, voiceLangForText(part.text))
-    if (!voice) {
+    if (!voice || !Speech) {
       onSkip()
       void next()
       return
@@ -127,7 +138,7 @@ export function openVoice(
       queue.length = 0
       busy = false
       try {
-        void Speech.stop()
+        if (Speech) void Speech.stop()
       } catch {}
     },
     close: () => {
@@ -139,7 +150,7 @@ export function openVoice(
       queue.length = 0
       busy = false
       try {
-        void Speech.stop()
+        if (Speech) void Speech.stop()
       } catch {}
     },
   }

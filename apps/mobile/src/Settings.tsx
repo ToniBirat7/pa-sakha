@@ -11,7 +11,7 @@ import {
 } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Pressable, ScrollView, Switch, Text, View } from 'react-native'
+import { AppState, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { Button, Card } from './components'
 import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
@@ -31,7 +31,9 @@ export type SettingsSession = Pick<
   | 'shareForDebugging'
   | 'stopDebugSharing'
   | 'withdrawReplyReport'
->
+> & {
+  shareDownload?: (path: string, name: string, mime: string) => Promise<void>
+}
 
 type Prefs = Schemas['SettingsIn']
 type TimeKey = 'morning_at' | 'evening_at' | 'quiet_start' | 'quiet_end'
@@ -398,9 +400,15 @@ function TimeField({
 export function Settings({
   session,
   notifier,
+  onSignOut,
+  onDeleteAccount,
+  onBack,
 }: {
   session: SettingsSession
   notifier?: Notifier | undefined
+  onSignOut?: () => void
+  onDeleteAccount?: () => Promise<void>
+  onBack?: () => void
 }) {
   const { choice: themeChoice, chooseTheme, color, font, radius, space } = useTheme()
   const [phoneZone] = useState(() => devicePlatform.timezone())
@@ -409,7 +417,44 @@ export function Settings({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState('')
+  const [openInLive, setOpenInLive] = useState(false)
+  const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
+
+  useEffect(() => {
+    void devicePlatform.vault.get('open_in_live').then((val) => {
+      setOpenInLive(val === 'true')
+    })
+  }, [])
+
+  const toggleOpenInLive = async (val: boolean) => {
+    setOpenInLive(val)
+    try {
+      if (val) {
+        await devicePlatform.vault.set('open_in_live', 'true')
+      } else {
+        await devicePlatform.vault.remove('open_in_live')
+      }
+    } catch {}
+  }
+
+  const takeData = async (format: 'json' | 'markdown') => {
+    if (exporting || !session.shareDownload) return
+    setExporting(format)
+    setError('')
+    try {
+      await session.shareDownload(
+        format === 'json' ? '/v1/export' : '/v1/export?format=markdown',
+        format === 'json' ? 'sakha-export.json' : 'sakha-export.md',
+        format === 'json' ? 'application/json' : 'text/markdown',
+      )
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setExporting(null)
+    }
+  }
 
   useEffect(() => {
     let current = true
@@ -457,160 +502,274 @@ export function Settings({
   }
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: color.bg }}
-      contentContainerStyle={{ padding: space.xl, gap: space.lg }}
-    >
-      <Text accessibilityRole="header" style={{ color: color.text, fontSize: font.size.xl }}>
-        Settings
-      </Text>
-      {!loaded && !error ? <Text style={{ color: color.textMuted }}>Loading settings</Text> : null}
-      {error ? (
-        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
-          {error}
-        </Text>
-      ) : null}
-      {notice ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: color.success, fontSize: font.size.md }}
-        >
-          {notice}
-        </Text>
-      ) : null}
-      <CalendarCard session={session} />
-      <Card title="Rituals">
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}>
-          <Switch
-            accessibilityLabel="Rituals on"
-            style={{ minHeight: 44 }}
-            value={prefs.rituals_on}
-            disabled={busy}
-            onValueChange={(rituals_on) => set({ rituals_on })}
-          />
-          <Text style={{ flex: 1, color: color.text, fontSize: font.size.md }}>
-            Morning plan, evening check-in and weekly review
-          </Text>
-        </View>
-        {(
-          [
-            ['morning_at', 'Morning plan'],
-            ['evening_at', 'Evening check-in'],
-            ['quiet_start', 'Quiet from'],
-            ['quiet_end', 'Quiet until'],
-          ] as const satisfies readonly (readonly [TimeKey, string])[]
-        ).map(([key, label]) => (
-          <TimeField
-            key={key}
-            label={label}
-            value={prefs[key] ?? DEFAULTS[key]}
-            disabled={busy}
-            onChange={(value) => set({ [key]: value })}
-          />
-        ))}
-        <Text style={{ color: color.text, fontSize: font.size.md }}>Weekly review</Text>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Weekly review day"
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}
-        >
-          {DAYS.map((day, index) => {
-            const selected = (prefs.weekly_day ?? DEFAULTS.weekly_day) === index
-            return (
-              <Pressable
-                key={day}
-                accessibilityRole="radio"
-                accessibilityLabel={day}
-                accessibilityState={{ checked: selected, disabled: busy }}
-                disabled={busy}
-                onPress={() => set({ weekly_day: index })}
-                style={{
-                  minHeight: 44,
-                  justifyContent: 'center',
-                  paddingHorizontal: space.md,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: selected ? color.accent : color.border,
-                  backgroundColor: selected ? color.accentSoft : 'transparent',
-                }}
-              >
-                <Text
-                  style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
-                >
-                  {day}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </View>
-        <Text style={{ color: color.text, fontSize: font.size.md }}>Nudges a day</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <Button
-            variant="secondary"
-            label="Fewer"
-            accessibilityLabel="Fewer nudges"
-            disabled={busy || (prefs.nudge_budget ?? 3) <= 0}
-            onPress={() => set({ nudge_budget: (prefs.nudge_budget ?? 3) - 1 })}
-          />
-          <Text
-            accessibilityLabel={`${prefs.nudge_budget} nudges a day`}
-            style={{ color: color.text, fontSize: font.size.md }}
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: space.lg,
+          paddingTop: space.md,
+          paddingBottom: space.sm,
+          borderBottomWidth: 1,
+          borderBottomColor: color.border,
+          gap: space.md,
+        }}
+      >
+        {onBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to chat"
+            onPress={onBack}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: radius.md,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: color.surfaceMuted,
+            }}
           >
-            {prefs.nudge_budget}
+            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
+          </Pressable>
+        ) : null}
+        <Text
+          accessibilityRole="header"
+          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
+        >
+          Settings
+        </Text>
+      </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, gap: space.lg }}>
+        {!loaded && !error ? (
+          <Text style={{ color: color.textMuted }}>Loading settings</Text>
+        ) : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+            {error}
           </Text>
+        ) : null}
+        {notice ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.success, fontSize: font.size.md }}
+          >
+            {notice}
+          </Text>
+        ) : null}
+        {onSignOut ? (
+          <Card title="Account">
+            <Text style={{ color: color.text, fontSize: font.size.md }}>Signed in</Text>
+            <Button variant="secondary" label="Sign out" onPress={onSignOut} />
+          </Card>
+        ) : null}
+        <Card title="Voice">
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Open in Live"
+              style={{ minHeight: 44 }}
+              value={openInLive}
+              onValueChange={(val) => void toggleOpenInLive(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Open in Live
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                Start in Live voice mode whenever the app opens
+              </Text>
+            </View>
+          </View>
+        </Card>
+        <CalendarCard session={session} />
+        <Card title="Rituals">
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Rituals on"
+              style={{ minHeight: 44 }}
+              value={prefs.rituals_on}
+              disabled={busy}
+              onValueChange={(rituals_on) => set({ rituals_on })}
+            />
+            <Text style={{ flex: 1, color: color.text, fontSize: font.size.md }}>
+              Morning plan, evening check-in and weekly review
+            </Text>
+          </View>
+          {(
+            [
+              ['morning_at', 'Morning plan'],
+              ['evening_at', 'Evening check-in'],
+              ['quiet_start', 'Quiet from'],
+              ['quiet_end', 'Quiet until'],
+            ] as const satisfies readonly (readonly [TimeKey, string])[]
+          ).map(([key, label]) => (
+            <TimeField
+              key={key}
+              label={label}
+              value={prefs[key] ?? DEFAULTS[key]}
+              disabled={busy}
+              onChange={(value) => set({ [key]: value })}
+            />
+          ))}
+          <Text style={{ color: color.text, fontSize: font.size.md }}>Weekly review</Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Weekly review day"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}
+          >
+            {DAYS.map((day, index) => {
+              const selected = (prefs.weekly_day ?? DEFAULTS.weekly_day) === index
+              return (
+                <Pressable
+                  key={day}
+                  accessibilityRole="radio"
+                  accessibilityLabel={day}
+                  accessibilityState={{ checked: selected, disabled: busy }}
+                  disabled={busy}
+                  onPress={() => set({ weekly_day: index })}
+                  style={{
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    paddingHorizontal: space.md,
+                    borderRadius: radius.pill,
+                    borderWidth: 1,
+                    borderColor: selected ? color.accent : color.border,
+                    backgroundColor: selected ? color.accentSoft : 'transparent',
+                  }}
+                >
+                  <Text
+                    style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
+                  >
+                    {day}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+          <Text style={{ color: color.text, fontSize: font.size.md }}>Nudges a day</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Button
+              variant="secondary"
+              label="Fewer"
+              accessibilityLabel="Fewer nudges"
+              disabled={busy || (prefs.nudge_budget ?? 3) <= 0}
+              onPress={() => set({ nudge_budget: (prefs.nudge_budget ?? 3) - 1 })}
+            />
+            <Text
+              accessibilityLabel={`${prefs.nudge_budget} nudges a day`}
+              style={{ color: color.text, fontSize: font.size.md }}
+            >
+              {prefs.nudge_budget}
+            </Text>
+            <Button
+              variant="secondary"
+              label="More"
+              accessibilityLabel="More nudges"
+              disabled={busy || (prefs.nudge_budget ?? 3) >= 10}
+              onPress={() => set({ nudge_budget: (prefs.nudge_budget ?? 3) + 1 })}
+            />
+          </View>
+          <Text style={{ color: color.text, fontSize: font.size.md }}>Time zone</Text>
+          <Text style={{ color: color.textMuted, fontSize: font.size.md }}>{prefs.timezone}</Text>
           <Button
             variant="secondary"
-            label="More"
-            accessibilityLabel="More nudges"
-            disabled={busy || (prefs.nudge_budget ?? 3) >= 10}
-            onPress={() => set({ nudge_budget: (prefs.nudge_budget ?? 3) + 1 })}
+            label="Use phone time zone"
+            disabled={busy}
+            onPress={() => set({ timezone: devicePlatform.timezone() })}
           />
-        </View>
-        <Text style={{ color: color.text, fontSize: font.size.md }}>Time zone</Text>
-        <Text style={{ color: color.textMuted, fontSize: font.size.md }}>{prefs.timezone}</Text>
-        <Button
-          variant="secondary"
-          label="Use phone time zone"
-          disabled={busy}
-          onPress={() => set({ timezone: devicePlatform.timezone() })}
-        />
-        <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
-      </Card>
-      <Card title="Appearance">
-        <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ gap: space.xs }}>
-          {(['system', 'light', 'dark'] as const).map((choice) => {
-            const label =
-              choice === 'system' ? 'Match my device' : choice === 'light' ? 'Light' : 'Dark'
-            const selected = themeChoice === choice
-            return (
-              <Pressable
-                key={choice}
-                accessibilityRole="radio"
-                accessibilityLabel={label}
-                accessibilityState={{ checked: selected }}
-                onPress={() => chooseTheme(choice)}
-                style={{
-                  minHeight: 44,
-                  justifyContent: 'center',
-                  paddingHorizontal: space.md,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: selected ? color.accent : color.border,
-                  backgroundColor: selected ? color.accentSoft : 'transparent',
-                }}
-              >
-                <Text
-                  style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
+          <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
+        </Card>
+        <Card title="Appearance">
+          <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ gap: space.xs }}>
+            {(['system', 'light', 'dark'] as const).map((choice) => {
+              const label =
+                choice === 'system' ? 'Match my device' : choice === 'light' ? 'Light' : 'Dark'
+              const selected = themeChoice === choice
+              return (
+                <Pressable
+                  key={choice}
+                  accessibilityRole="radio"
+                  accessibilityLabel={label}
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => chooseTheme(choice)}
+                  style={{
+                    minHeight: 44,
+                    justifyContent: 'center',
+                    paddingHorizontal: space.md,
+                    borderRadius: radius.pill,
+                    borderWidth: 1,
+                    borderColor: selected ? color.accent : color.border,
+                    backgroundColor: selected ? color.accentSoft : 'transparent',
+                  }}
                 >
-                  {label}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </View>
-      </Card>
-      <SecurityLogCard session={session} />
-      <DebugSharingCard session={session} />
-    </ScrollView>
+                  <Text
+                    style={{ color: selected ? color.accent : color.text, fontSize: font.size.md }}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </Card>
+        <SecurityLogCard session={session} />
+        <DebugSharingCard session={session} />
+        {session.shareDownload ? (
+          <Card title="Export">
+            <Text style={{ color: color.text, fontSize: font.size.md }}>
+              Download everything Sakha holds about you.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button
+                variant="secondary"
+                label={exporting === 'json' ? 'Downloading JSON' : 'JSON'}
+                disabled={exporting !== null}
+                onPress={() => void takeData('json')}
+              />
+              <Button
+                variant="secondary"
+                label={exporting === 'markdown' ? 'Downloading Markdown' : 'Markdown'}
+                disabled={exporting !== null}
+                onPress={() => void takeData('markdown')}
+              />
+            </View>
+          </Card>
+        ) : null}
+        {onDeleteAccount ? (
+          <Card title="Delete account">
+            <Text style={{ color: color.text, fontSize: font.size.md }}>
+              This deletes everything Sakha holds about you, at once and for good.
+            </Text>
+            <TextInput
+              accessibilityLabel="Type delete to confirm"
+              placeholder="Type delete to confirm"
+              placeholderTextColor={color.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={confirmDelete}
+              onChangeText={setConfirmDelete}
+              style={{
+                color: color.text,
+                fontSize: font.size.md,
+                borderColor: color.border,
+                borderWidth: 1,
+                borderRadius: radius.md,
+                padding: space.md,
+                minHeight: 48,
+              }}
+            />
+            <Button
+              label="Delete my account"
+              variant="secondary"
+              disabled={confirmDelete.trim().toLowerCase() !== 'delete'}
+              onPress={() => void onDeleteAccount().catch((e: unknown) => setError(message(e)))}
+            />
+          </Card>
+        ) : null}
+      </ScrollView>
+    </View>
   )
 }

@@ -201,15 +201,8 @@ function EpisodeRow({
 
 /** What Sakha knows: every fact, where it came from, and one tap to confirm, correct or
  * delete it. */
-export function Memory({
-  session,
-  onDeleteAccount,
-}: {
-  session: MemorySession
-  onDeleteAccount?: () => Promise<void>
-}) {
+export function Memory({ session, onBack }: { session: MemorySession; onBack?: () => void }) {
   const { color, font, radius, space } = useTheme()
-  const [confirmDelete, setConfirmDelete] = useState('')
   const [known, setKnown] = useState<Schemas['KnowledgeOut'] | null>(null)
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
   const [audit, setAudit] = useState<Schemas['AuditOut'][]>([])
@@ -377,219 +370,229 @@ export function Memory({
     known !== null && !known.to_confirm.length && !known.groups.length && !episodes.length
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: color.bg }}
-      contentContainerStyle={{ padding: space.xl, gap: space.lg }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true)
-            void load().finally(() => setRefreshing(false))
-          }}
-        />
-      }
-    >
-      <Text
-        accessibilityRole="header"
-        style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: space.lg,
+          paddingTop: space.md,
+          paddingBottom: space.sm,
+          borderBottomWidth: 1,
+          borderBottomColor: color.border,
+          gap: space.md,
+        }}
       >
-        What Sakha knows
-      </Text>
-      <Text style={muted}>
-        Everything Sakha remembers about you. Correct it, delete it, or see where it came from.
-      </Text>
-      {error ? (
-        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
-          {error}
-        </Text>
-      ) : null}
-      {notice ? (
-        <Text accessibilityLiveRegion="polite" style={body}>
-          {notice}
-        </Text>
-      ) : null}
-      {known === null && !error ? <Text style={muted}>Loading</Text> : null}
-      {empty ? <Text style={muted}>Nothing yet. Sakha learns from what you tell it.</Text> : null}
-      {why ? (
-        <Card
-          accent
-          title="Why Sakha knows this"
-          actions={<Button variant="secondary" label="Close" onPress={() => setWhy(null)} />}
+        {onBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to chat"
+            onPress={onBack}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: radius.md,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: color.surfaceMuted,
+            }}
+          >
+            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>←</Text>
+          </Pressable>
+        ) : null}
+        <Text
+          accessibilityRole="header"
+          style={{ color: color.text, fontSize: font.size.xl, fontWeight: '700' }}
         >
-          <Text style={{ ...body, fontWeight: '600' }}>
-            {why.fact.subject}, {why.fact.predicate}: {why.fact.value}
+          Knowledge
+        </Text>
+      </View>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space.xl, gap: space.lg }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true)
+              void load().finally(() => setRefreshing(false))
+            }}
+          />
+        }
+      >
+        <Text
+          accessibilityRole="header"
+          style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}
+        >
+          What Sakha knows
+        </Text>
+        <Text style={muted}>
+          Everything Sakha remembers about you. Correct it, delete it, or see where it came from.
+        </Text>
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+            {error}
           </Text>
-          {why.sources.map((s) => (
-            <View
-              key={s.event_id}
-              style={{ borderLeftColor: color.accent, borderLeftWidth: 3, paddingLeft: space.md }}
-            >
-              <Text style={body}>{s.text}</Text>
-              <Text style={muted}>{sourceLine(s)}</Text>
-            </View>
-          ))}
-          {why.sources.length ? null : <Text style={muted}>You told Sakha this directly.</Text>}
-          {why.history.map((h) => (
-            <Text key={h.version} style={muted}>
-              {historyLine(h)}
+        ) : null}
+        {notice ? (
+          <Text accessibilityLiveRegion="polite" style={body}>
+            {notice}
+          </Text>
+        ) : null}
+        {known === null && !error ? <Text style={muted}>Loading</Text> : null}
+        {empty ? <Text style={muted}>Nothing yet. Sakha learns from what you tell it.</Text> : null}
+        {why ? (
+          <Card
+            accent
+            title="Why Sakha knows this"
+            actions={<Button variant="secondary" label="Close" onPress={() => setWhy(null)} />}
+          >
+            <Text style={{ ...body, fontWeight: '600' }}>
+              {why.fact.subject}, {why.fact.predicate}: {why.fact.value}
             </Text>
-          ))}
-        </Card>
-      ) : null}
-      {seen.length ? (
-        <Card title="What Sakha can see">
-          <Text style={muted}>
-            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
-            instead of guessing.
-          </Text>
-          {seen.map((line) => (
-            <View key={line.area}>
-              <Text style={{ ...body, fontWeight: '600' }}>
-                {line.area}: {seenLabel(line.state)}
+            {why.sources.map((s) => (
+              <View
+                key={s.event_id}
+                style={{ borderLeftColor: color.accent, borderLeftWidth: 3, paddingLeft: space.md }}
+              >
+                <Text style={body}>{s.text}</Text>
+                <Text style={muted}>{sourceLine(s)}</Text>
+              </View>
+            ))}
+            {why.sources.length ? null : <Text style={muted}>You told Sakha this directly.</Text>}
+            {why.history.map((h) => (
+              <Text key={h.version} style={muted}>
+                {historyLine(h)}
               </Text>
-              <Text style={body}>{line.says}</Text>
-              {line.as_of ? <Text style={muted}>Latest: {dayLabel(line.as_of)}.</Text> : null}
-            </View>
-          ))}
-        </Card>
-      ) : null}
-      {known?.to_confirm.length ? (
-        <Card title="Is this right?">{known.to_confirm.map(row)}</Card>
-      ) : null}
-      {known?.groups.map((group) => (
-        <Card key={group.domain} title={domainTitle(group.domain)}>
-          {group.facts.map(row)}
-          {group.total > group.facts.length ? (
-            <Button
-              variant="secondary"
-              label={loadingDomain === group.domain ? 'Loading' : `Show all ${group.total}`}
-              disabled={loadingDomain !== null}
-              onPress={() => void showAll(group.domain, group.facts.length, group.total)}
-            />
-          ) : null}
-        </Card>
-      ))}
-      {known === null ? null : (
-        <>
-          <Card title="Days Sakha kept">
-            {episodes.length ? (
-              episodes.map((episode) => (
-                <EpisodeRow
-                  key={episode.id}
-                  episode={episode}
-                  onCorrect={(change) =>
-                    run(() => session.correctEpisode(episode.id, change), 'Corrected.')
-                  }
-                  onDelete={() =>
-                    void run(
-                      () => session.deleteEpisode(episode.id),
-                      'Deleted. Sakha no longer keeps that day.',
-                    )
-                  }
-                />
-              ))
-            ) : (
-              <Text style={muted}>No days kept yet.</Text>
-            )}
-            {moreDays ? (
-              <Button
-                variant="secondary"
-                label={loadingDays ? 'Loading' : 'Show earlier days'}
-                disabled={loadingDays}
-                onPress={() => void showEarlierDays()}
-              />
-            ) : null}
+            ))}
           </Card>
-          <Card title="What Sakha did">
-            {audit.length ? (
-              audit.map((a) => (
-                <View key={`${a.at}-${a.tool}`}>
-                  <Text style={body}>{a.tool.replaceAll('_', ' ')}</Text>
-                  <Text style={muted}>{auditLine(a)}</Text>
-                </View>
-              ))
-            ) : (
-              <Text style={muted}>No actions yet.</Text>
-            )}
-          </Card>
-          <Card title="Your pages">
+        ) : null}
+        {seen.length ? (
+          <Card title="What Sakha can see">
             <Text style={muted}>
-              What Sakha knows, written up as pages it reads before it answers. They are rebuilt
-              from the facts above, so a correction or delete shows here at once.
+              Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
+              instead of guessing.
             </Text>
-            {pages.map((page) => (
-              <View key={page.path}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: open === page.path }}
-                  onPress={() => setOpen(open === page.path ? null : page.path)}
-                  style={{ minHeight: 44, justifyContent: 'center' }}
-                >
-                  <Text style={{ color: color.accent, fontSize: font.size.md, fontWeight: '600' }}>
-                    {page.path}
-                  </Text>
-                </Pressable>
-                {open === page.path ? (
-                  <Text
-                    selectable
-                    style={{ ...body, fontFamily: 'monospace', fontSize: font.size.sm }}
-                  >
-                    {page.markdown}
-                  </Text>
-                ) : null}
+            {seen.map((line) => (
+              <View key={line.area}>
+                <Text style={{ ...body, fontWeight: '600' }}>
+                  {line.area}: {seenLabel(line.state)}
+                </Text>
+                <Text style={body}>{line.says}</Text>
+                {line.as_of ? <Text style={muted}>Latest: {dayLabel(line.as_of)}.</Text> : null}
               </View>
             ))}
           </Card>
-          <Card title="Take your data">
-            <Text style={body}>Download everything Sakha holds about you.</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        ) : null}
+        {known?.to_confirm.length ? (
+          <Card title="Is this right?">{known.to_confirm.map(row)}</Card>
+        ) : null}
+        {known?.groups.map((group) => (
+          <Card key={group.domain} title={domainTitle(group.domain)}>
+            {group.facts.map(row)}
+            {group.total > group.facts.length ? (
               <Button
                 variant="secondary"
-                label={exporting === 'json' ? 'Downloading JSON' : 'JSON'}
-                disabled={exporting !== null}
-                onPress={() => void takeData('json')}
+                label={loadingDomain === group.domain ? 'Loading' : `Show all ${group.total}`}
+                disabled={loadingDomain !== null}
+                onPress={() => void showAll(group.domain, group.facts.length, group.total)}
               />
-              <Button
-                variant="secondary"
-                label={exporting === 'markdown' ? 'Downloading Markdown' : 'Markdown'}
-                disabled={exporting !== null}
-                onPress={() => void takeData('markdown')}
-              />
-            </View>
+            ) : null}
           </Card>
-          {onDeleteAccount ? (
-            <Card title="Delete account">
-              <Text style={body}>
-                This deletes everything Sakha holds about you, at once and for good.
-              </Text>
-              <TextInput
-                accessibilityLabel="Type delete to confirm"
-                placeholder="Type delete to confirm"
-                placeholderTextColor={color.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={confirmDelete}
-                onChangeText={setConfirmDelete}
-                style={{
-                  ...body,
-                  borderColor: color.border,
-                  borderWidth: 1,
-                  borderRadius: radius.md,
-                  padding: space.md,
-                  minHeight: 48,
-                }}
-              />
-              <Button
-                label="Delete my account"
-                variant="secondary"
-                disabled={confirmDelete.trim().toLowerCase() !== 'delete'}
-                onPress={() => void onDeleteAccount().catch((e: unknown) => setError(message(e)))}
-              />
+        ))}
+        {known === null ? null : (
+          <>
+            <Card title="Days Sakha kept">
+              {episodes.length ? (
+                episodes.map((episode) => (
+                  <EpisodeRow
+                    key={episode.id}
+                    episode={episode}
+                    onCorrect={(change) =>
+                      run(() => session.correctEpisode(episode.id, change), 'Corrected.')
+                    }
+                    onDelete={() =>
+                      void run(
+                        () => session.deleteEpisode(episode.id),
+                        'Deleted. Sakha no longer keeps that day.',
+                      )
+                    }
+                  />
+                ))
+              ) : (
+                <Text style={muted}>No days kept yet.</Text>
+              )}
+              {moreDays ? (
+                <Button
+                  variant="secondary"
+                  label={loadingDays ? 'Loading' : 'Show earlier days'}
+                  disabled={loadingDays}
+                  onPress={() => void showEarlierDays()}
+                />
+              ) : null}
             </Card>
-          ) : null}
-        </>
-      )}
-    </ScrollView>
+            <Card title="What Sakha did">
+              {audit.length ? (
+                audit.map((a) => (
+                  <View key={`${a.at}-${a.tool}`}>
+                    <Text style={body}>{a.tool.replaceAll('_', ' ')}</Text>
+                    <Text style={muted}>{auditLine(a)}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={muted}>No actions yet.</Text>
+              )}
+            </Card>
+            <Card title="Your pages">
+              <Text style={muted}>
+                What Sakha knows, written up as pages it reads before it answers. They are rebuilt
+                from the facts above, so a correction or delete shows here at once.
+              </Text>
+              {pages.map((page) => (
+                <View key={page.path}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: open === page.path }}
+                    onPress={() => setOpen(open === page.path ? null : page.path)}
+                    style={{ minHeight: 44, justifyContent: 'center' }}
+                  >
+                    <Text
+                      style={{ color: color.accent, fontSize: font.size.md, fontWeight: '600' }}
+                    >
+                      {page.path}
+                    </Text>
+                  </Pressable>
+                  {open === page.path ? (
+                    <Text
+                      selectable
+                      style={{ ...body, fontFamily: 'monospace', fontSize: font.size.sm }}
+                    >
+                      {page.markdown}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </Card>
+            <Card title="Take your data">
+              <Text style={body}>Download everything Sakha holds about you.</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                <Button
+                  variant="secondary"
+                  label={exporting === 'json' ? 'Downloading JSON' : 'JSON'}
+                  disabled={exporting !== null}
+                  onPress={() => void takeData('json')}
+                />
+                <Button
+                  variant="secondary"
+                  label={exporting === 'markdown' ? 'Downloading Markdown' : 'Markdown'}
+                  disabled={exporting !== null}
+                  onPress={() => void takeData('markdown')}
+                />
+              </View>
+            </Card>
+          </>
+        )}
+      </ScrollView>
+    </View>
   )
 }
