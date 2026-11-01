@@ -21,8 +21,66 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
+| A30 | ag/chat-layout-a29 | e5dad23 | Done |
 
 ## Reports
+
+### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
+
+- Branch: `ag/chat-layout-a29` (rebased on `299847b`)
+- Commit: `e5dad23`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/chat-layout-a29`
+- Deliverables:
+  1. Vector icons with Lucide paths (no emojis or text glyphs):
+     - Added `react-native-svg` (15.15.4 pinned) and created `apps/mobile/src/Icon.tsx` rendering thin line vector paths (24 dp, 1.75 stroke) for all 20 icons: `menu`, `calendar`, `search`, `message`, `book`, `file`, `link`, `settings`, `arrow-left`, `arrow-up`, `plus`, `microphone`, `microphone-off`, `audio-lines`, `x`, `copy`, `volume`, `flag`, `check`, `keyboard`.
+     - Added `apps/mobile/src/LUCIDE-LICENSE` (ISC license) beside `Icon.tsx`.
+     - Replaced all emojis and symbol characters across components (`Chat.tsx`, `Drawer.tsx`, `LivePill.tsx`, `Today.tsx`, `Memory.tsx`, `Documents.tsx`, `Connections.tsx`, `Settings.tsx`, `VoiceHome.tsx`, `Onboarding.tsx`).
+     - Sweep verified 0 unicode emojis or glyphs remaining.
+     - Android Hermes bundle size: 3,424,032 bytes (within the 3,500,000 bytes limit).
+  2. Live wave in Live pill:
+     - Removed `hasViewManager` guard in `apps/mobile/src/voice/Wave.tsx`.
+     - Verified that `SakhaWaveView` mounts directly in `LivePill.tsx` with proper dimensions (`width: '100%', height: 44`).
+     - Wave renders actively with fluid harmonic motion on emulator.
+  3. Palettes (A-91):
+     - In `Settings.tsx` Appearance section, added radio choices for all 4 palettes (`Classic`, `Dusk`, `Midnight`, `Sky`) using `paletteLabels` and 3 theme modes (`System`, `Light`, `Dark`) via `useTheme()`'s `choosePalette` and `chooseTheme`.
+     - Removed forced dark styles in `Home.tsx` and updated `apps/mobile/src/voice/palette.ts` to follow active theme tokens.
+     - Added Jest test verifying palette choice changes background and persists across restart.
+  4. Chat layout polish:
+     - Message timestamps hidden by default; revealed on long press.
+     - Action row (Copy, Read aloud, Report) renders as small icon buttons under the latest Sakha reply only, or under another reply upon long press.
+     - Top bar styled with plain icon buttons without filled square or bottom hairline; title styled at `font.size.lg`.
+     - "Sakha is an AI assistant, not a person." renders once as a muted note under the composer pill (removed from conversation list).
+  5. Drawer fixes:
+     - Applied safe area insets via `useSafeAreaInsets()` so the search input sits cleanly below the status bar.
+     - Account row displays the person's name from onboarding/vault when known, otherwise "Account" (never hardcoded "Sakha").
+  6. Unified `ScreenHeader`:
+     - Extracted `apps/mobile/src/ScreenHeader.tsx` (back arrow and title) and reused across `Today`, `Memory`, `Documents`, `Connections`, and `Settings`.
+  7. No-listen-on-launch test:
+     - Added unit test in `Home.test.tsx` verifying that rendering the app signed in with microphone allowed and "Open in Live" off never starts recording; with "Open in Live" on, Live mode opens.
+  8. Screenshots from emulator against isolated e2e server (`--port 8021 --database pasakha_e2e_ag`):
+     - All 24 required screenshots captured and saved in artifact directory `screenshots/`:
+       - 8 Chat conversation variants:
+         - `chat-classic-light.png`
+         - `chat-classic-dark.png`
+         - `chat-dusk-light.png`
+         - `chat-dusk-dark.png`
+         - `chat-midnight-light.png`
+         - `chat-midnight-dark.png`
+         - `chat-sky-light.png`
+         - `chat-sky-dark.png`
+       - 16 Secondary screens in Classic (light and dark):
+         - `drawer-classic-light.png` and `drawer-classic-dark.png`
+         - `live-wave-classic-light.png` and `live-wave-classic-dark.png`
+         - `attachment-sheet-classic-light.png` and `attachment-sheet-classic-dark.png`
+         - `today-classic-light.png` and `today-classic-dark.png`
+         - `knowledge-classic-light.png` and `knowledge-classic-dark.png`
+         - `documents-classic-light.png` and `documents-classic-dark.png`
+         - `connections-classic-light.png` and `connections-classic-dark.png`
+         - `settings-classic-light.png` and `settings-classic-dark.png`
+  9. Gate verification:
+     - `tools/check.sh docs typescript mobile`: passed (exit code 0).
+     - Jest mobile tests: 8 passed, 8 total (167 passed, 0 failed).
+     - Biome lint and TypeScript typecheck: passed.
 
 ### Report: A29 the phone app laid out like ChatGPT, Gemini and Grok
 

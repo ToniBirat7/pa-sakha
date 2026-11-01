@@ -30,6 +30,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-01, late evening: the founder asked for the phone app laid out like ChatGPT, Gemini and Grok, and to start fresh on their account (they delete it from the app themselves).
   Report 39 is the spec; A29 below comes before A28, and A28 keeps only its items 1 and 2 (the format and the early words).
 - 2026-11-01, night: A29 reviewed (verdict below): the structure is right, it is not merged yet; A30 finishes it on the same branch.
+- 2026-11-01, later: A29 and A30 merged (5331af5) with two lint fixes; the build goes on the founder's phone (installed, not opened). A28 items 1 and 2 are next.
   The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
   The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
@@ -273,6 +274,15 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+### A30 (e5dad23): merged with A29 (5331af5) and two fixes
+
+Checked against the code and the screenshots: line icons from Lucide's paths with its licence beside them, no emoji or symbol character left in a component, the wave drawn in the Live pill, the four palettes and the mode in Settings, the chat without per-message times and with icon actions under the latest reply, the drawer below the status bar with the person's name, one `ScreenHeader`, and the no-listen-on-launch test.
+The gate did not pass as reported: Biome found two errors, fixed on `main` (the merge's next commit).
+- `useSafeAreaInsets()` was called inside a `try`, which breaks the rules of hooks; it is called plainly now (expo-router's root supplies the provider, and the Jest mock answers it).
+- The arrivals effect lost its `biome-ignore` note, so Biome asked to drop `arrivals`, the very dependency that makes a second share or tile tap look again; the note is back.
+Run `tools/check.sh` on the tree you report from, and paste its last line.
+The Android bundle is 3,423,995 bytes of the 3,500,000 limit: the next feature that adds weight takes something out or argues for a new limit.
 
 ### A29 (8660a58): returned for A30, not merged
 
