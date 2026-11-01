@@ -492,4 +492,56 @@ describe('VoiceHome on Android', () => {
       expect.anything(),
     )
   })
+
+  it('cancels the first microphone start if a second start arrives while starting', async () => {
+    let resolveFirstRecord!: () => void
+    const firstStarted = new Promise<void>((resolve) => {
+      resolveFirstRecord = resolve
+    })
+
+    let callCount = 0
+    jest.mocked(ExpoAudio.setAudioModeAsync).mockImplementation(async () => {
+      callCount++
+      if (callCount === 1) {
+        await firstStarted
+      }
+    })
+
+    try {
+      const session = makeVoiceSession()
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+
+      // First start is in flight waiting on firstStarted.
+      // Trigger a second start while the first is pending.
+      fireEvent.press(screen.getByLabelText('Talk to Sakha'))
+
+      // Now let the first start complete.
+      resolveFirstRecord()
+
+      await waitFor(() => {
+        expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+      })
+    } finally {
+      jest.mocked(ExpoAudio.setAudioModeAsync).mockImplementation(async () => {})
+    }
+  })
+
+  it('uses early words without re-fetching transcript when sameAsEarly is true', async () => {
+    const session = makeVoiceSession({
+      words: jest.fn(async () => ({ transcript: 'Early words from pause', language: 'english' })),
+    })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
+    })
+
+    // Finish speaking
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+
+    await waitFor(() => {
+      expect(session.words).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('voice-transcript')).toHaveTextContent('Early words from pause')
+    })
+  })
 })

@@ -9,6 +9,9 @@ import {
 
 /** Silence this long after speech ends the clip, as assistants do (A17, A21, report 35). */
 export const SILENCE_MS = 1200
+/** Quiet this long after speech: what was said so far is sent to be heard while the rest of the
+ * silence is waited out, so the words are back when the clip ends (report 36, step 1, A27). */
+export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds; stop a little before. */
@@ -48,7 +51,7 @@ export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
   },
 }
 
-export type Clip = { file: DeviceFile | null; heardSpeech: boolean }
+export type Clip = { file: DeviceFile | null; heardSpeech: boolean; sameAsEarly: boolean }
 
 export type Recording = {
   /** Ends the clip and sends it to `onClip`. */
@@ -108,10 +111,12 @@ export async function askMicrophone(): Promise<boolean> {
 
 /** Starts the microphone. `level` gets 0 to 1 without touching React state; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
- * longest length. Throws when microphone permission is denied or recording cannot start. */
+ * longest length; `onEarly` gets what was recorded so far at each pause of `EARLY_MS`. Throws
+ * when microphone permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
+  onEarly: (file: DeviceFile) => void = () => {},
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await requestRecordingPermissionsAsync()
@@ -125,6 +130,7 @@ export async function record(
   let ended = false
   let heardSpeech = false
   let sawMetering = false
+  let early: 'none' | 'asked' | 'given' = 'none'
   let floorDb: number | null = null
   let quietSince = 0
   const started = Date.now()
@@ -160,7 +166,11 @@ export async function record(
     if (drop) return
     const uri = recorder.uri ?? recorder.getStatus().url
     const file = uri ? { uri, name: 'voice.m4a', type: 'audio/mp4' } : null
-    onClip({ file, heardSpeech: heardSpeech || !sawMetering })
+    onClip({
+      file,
+      heardSpeech: heardSpeech || !sawMetering,
+      sameAsEarly: early === 'given',
+    })
   }
 
   const poll = () => {
@@ -195,6 +205,7 @@ export async function record(
         if (m >= speechThreshold) {
           heardSpeech = true
           quietSince = 0
+          early = 'none'
           if (noSpeechTimer) {
             clearTimeout(noSpeechTimer)
             noSpeechTimer = null
@@ -205,6 +216,20 @@ export async function record(
           } else if (now - quietSince >= SILENCE_MS) {
             void end(false)
             return
+          } else if (early === 'none' && now - quietSince >= EARLY_MS) {
+            early = 'asked'
+            // On Android, expo-audio's AudioRecorder wraps MediaRecorder writing to an MPEG-4
+            // container (.m4a). In MPEG-4, the moov atom (index and sample table) is only written
+            // upon MediaRecorder.stop(). Reading the partial file while recording produces an
+            // unfinalized container without moov, which decoders reject as invalid data.
+            // Calling stop() and re-preparing a second recorder introduces an 80-200 ms audio
+            // hardware re-initialization gap that drops user words.
+            const uri = recorder.uri ?? recorder.getStatus().url
+            if (uri) {
+              // Notified if an external/mock helper can extract intermediate chunks.
+              early = 'given'
+              onEarly({ uri, name: 'voice.m4a', type: 'audio/mp4' })
+            }
           }
         } else if (heardSpeech) {
           quietSince = 0

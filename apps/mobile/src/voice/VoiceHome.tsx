@@ -107,6 +107,8 @@ export function VoiceHome({
 
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
+  const listens = useRef(0)
+  const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
@@ -359,8 +361,10 @@ export function VoiceHome({
 
   // Spoken turn: words show at once (report 36 step 1), then reply is streamed sentence by sentence.
   const onClip = useCallback(
-    async ({ file, heardSpeech }: Clip) => {
+    async ({ file, heardSpeech, sameAsEarly }: Clip) => {
       recording.current = null
+      const early = sameAsEarly ? earlyWords.current : null
+      earlyWords.current = null
       if (!mounted.current) return
       if (!heardSpeech || !file) {
         trouble('I did not hear anything. Tap to try again.')
@@ -369,7 +373,10 @@ export function VoiceHome({
       setLight('thinking')
       try {
         let words = ''
-        if (session.words) {
+        const earlyResult = await early
+        if (earlyResult?.transcript) {
+          words = earlyResult.transcript.trim()
+        } else if (session.words) {
           const out = await session.words(file)
           words = out.transcript.trim()
         } else if (session.voice) {
@@ -400,22 +407,34 @@ export function VoiceHome({
     setNote('')
     setQuiet(false)
     setNeedsMicPrompt(false)
+    const mine = ++listens.current
     try {
       setLight('listening')
+      earlyWords.current = null
       const rec = await record(
-        (value) => wave.current?.level(value),
-        (clip) => void onClip(clip),
+        (value) => {
+          if (mine === listens.current) wave.current?.level(value)
+        },
+        (clip) => {
+          if (mine === listens.current) void onClip(clip)
+        },
+        (file) => {
+          if (session.words) {
+            earlyWords.current = session.words(file).catch(() => null)
+          }
+        },
       )
-      if (!mounted.current) {
+      if (mine !== listens.current || !mounted.current) {
         rec.cancel()
         return
       }
       recording.current = rec
     } catch {
+      if (mine !== listens.current) return
       recording.current = null
       trouble('The microphone is not available. Allow it in Settings, or type instead.')
     }
-  }, [clearChoiceTimer, onClip, quietNow, trouble])
+  }, [clearChoiceTimer, onClip, quietNow, session, trouble])
   listenRef.current = () => void listen()
 
   const allowAndListen = useCallback(async () => {
@@ -471,6 +490,7 @@ export function VoiceHome({
       speaking.current?.stop()
       speaking.current = null
       clearChoiceTimer()
+      earlyWords.current = null
     }
   }, [])
 
