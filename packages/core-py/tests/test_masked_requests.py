@@ -220,4 +220,5 @@ def test_text_parts_and_keys_are_masked_like_any_string() -> None:
         timestamp=at,
     )
     sent = ModelMessagesTypeAdapter.dump_json([_message(request, vault.mask)]).decode()
-    assert "500" not in sent and "900" not in sent
+    content = _MADE.sub("", sent)  # a random tool call id held "500" (2026-11-03)
+    assert "500" not in content and "900" not in content
