@@ -25,6 +25,7 @@ from pa_sakha_api.routes import (
     dumps,
     events,
     inbox,
+    live,
     me,
     memory,
     onboarding,
@@ -209,4 +210,5 @@ def create_app(
     app.include_router(connectors.router)
     app.include_router(documents.router)
     app.include_router(voice.router)
+    app.include_router(live.router)
     return app

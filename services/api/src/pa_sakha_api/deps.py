@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Request, Response, status
+from fastapi import Depends, Header, HTTPException, Request, Response, WebSocket, status
 from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -151,6 +151,45 @@ async def adult_principal(principal: Annotated[Principal, Depends(current_princi
     if not principal.adult_confirmed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "adult_confirmation_required")
     return principal
+
+
+# Close codes for a socket refused at its upgrade, as the HTTP routes' 401 and 403.
+SIGN_IN_AGAIN = 4401
+NOT_ALLOWED = 4403
+
+
+async def socket_principal(socket: WebSocket) -> Principal | int:
+    """The person on a WebSocket, or the code to close it with (docs/architecture/live-voice.md).
+    The phone sends its bearer token; the browser its cookie, taken only from the web app's own
+    origin, since another site's page can open a socket with it and a socket carries no CSRF
+    header. An expired cookie is not refreshed here (a socket cannot set one): the web app
+    reads `GET /v1/me` and opens the socket again."""
+    state = socket.app.state
+    provider: AuthProvider = state.provider
+    authorization = socket.headers.get("authorization")
+    try:
+        if authorization is not None:
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not token:
+                return SIGN_IN_AGAIN
+            claims = await provider.verify(token)
+        else:
+            settings: Settings = state.settings
+            if socket.headers.get("origin") != settings.web_origin:
+                return NOT_ALLOWED
+            cookies: CookieSealer = state.cookies
+            session = cookies.open(socket.cookies.get(SESSION_COOKIE), SESSION_SECONDS)
+            if session is None:
+                return SIGN_IN_AGAIN
+            claims = await provider.verify(str(session["access"]))
+    except TokenError:
+        return SIGN_IN_AGAIN
+    user = await signed_in_user(state.sessions, PROVIDER, claims.subject)
+    if user is None:
+        return SIGN_IN_AGAIN
+    if user.adult_confirmed_at is None or user.restricted_at is not None:
+        return NOT_ALLOWED
+    return Principal(user.id, claims.subject, claims.session_id, True)
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]

@@ -92,6 +92,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    It changes nothing a model is given, so it needs no trial; `try/plan-language`, which names the language in the prompt, is still read on the app route.
 33. Report 45's I6: the dogfood report counts each question as answered, held or raised, scores only answered ones as right or wrong, and keeps a failure's message to 400 characters, so a 413's "Requested" figure is no longer cut.
    It counts the language of every plan reason as the model wrote it (read from the recording runtime, since the plan now leaves the foreign ones out), and a question after the last dump now runs: Maya's day 41 question had never been asked.
+34. Report 43's step 2, the server's half: `/v1/voice/live` takes the microphone as 100 ms frames of 16 kHz PCM while the person speaks, so nothing is uploaded after they stop ([live voice](../architecture/live-voice.md)).
+   The utterance is heard by today's listeners as one WAV and takes today's turn, whose reply is relayed as it is written; frames come in any order, a missing one is asked for, and a dropped socket loses nothing because the device sends the utterance again under the same message id, which is answered once.
+   A browser's cookie is taken only from the web app's origin, since a page on another site can open a socket with it; the tests serve the app with uvicorn on a free port, five of them, among them a reconnect mid-utterance and every refusal.
+   Nothing a model is given changes; the web and phone clients come next, and step 3 (interim words) and step 4 (speech down the same socket) are the trials.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

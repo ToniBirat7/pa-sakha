@@ -488,7 +488,10 @@ RECIPE = (
 
 async def fake_listener(audio: bytes, kind: str) -> Heard:
     """A clip whose bytes start with SAID: is heard as the words after it; anything else is
-    silence. The web specs record nothing real."""
+    silence. The web specs record nothing real; the live socket's WAV carries the same bytes
+    after its 44-byte header."""
+    if kind == "audio/wav" and audio.startswith(b"RIFF"):
+        audio = audio[44:]
     text = audio.removeprefix(b"SAID:").decode() if audio.startswith(b"SAID:") else ""
     return Heard(
         text=text,

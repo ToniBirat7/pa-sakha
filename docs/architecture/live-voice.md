@@ -1,0 +1,50 @@
+# Live voice: one socket for a spoken conversation
+
+Report 43's step 2 ([section 9](../research/43-real-time-human-voice.md#9-recommended-architecture-in-steps)): the device streams the microphone to the API while the person speaks, so nothing is uploaded after they stop.
+This first version keeps everything a model does as it is today: the same listeners hear the whole utterance once it ends, the same chat turn answers, and the device still asks `POST /v1/voice/speech` for each sentence.
+Later steps change one side each: interim words from a live transcriber (step 3) and streamed speech down the same socket (step 4), each a trial under ADR 0027.
+
+## The route
+
+`GET /v1/voice/live`, upgraded to a WebSocket.
+
+- The phone sends its bearer token in the `Authorization` header of the upgrade.
+- The browser sends its session cookie, and the upgrade is refused unless `Origin` is the web app's own (`web_origin`): a page on another site can open a WebSocket with the person's cookie, and a socket has no CSRF header to check.
+- An expired cookie session closes the socket with code 4401; the web app reads `GET /v1/me`, which refreshes the cookie, and opens the socket again.
+- A missing 18+ confirmation closes it with 4403, as the HTTP routes answer 403.
+
+## Messages
+
+Text frames are JSON objects with a `type`; binary frames carry audio.
+
+From the device:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `hello` | `timezone` | First message: the IANA zone the turn runs in |
+| `start` | `id` | A new utterance under the message id the client made (UUID); drops any utterance not yet ended |
+| (binary) | | 4 bytes of big-endian frame number from 0, then 16 kHz mono 16-bit little-endian PCM, about 100 ms |
+| `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
+| `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
+
+From the server:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `ready` | | `hello` was accepted |
+| `missing` | `frames` | Frame numbers not received; the device sends them and `end` again |
+| `words` | `id`, `text`, `language` | What was heard |
+| `unheard` | `id` | Nothing was heard |
+| `text` | `add` | More of the reply, as `/v1/chat/stream`'s `text` |
+| `restart` | | What was shown is withdrawn, as the stream's `restart` |
+| `done` | `turn` | The turn's `TurnOut`; its reply replaces what was shown |
+| `failed` | | The turn broke; the message is stored and answered later |
+| `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
+
+## Rules it keeps
+
+- Audio stays in memory for one utterance and is dropped once it is heard; it is never written, logged or traced (ADR 0035).
+- An utterance holds at most `speech.MAX_BYTES` (2 MB, about 65 s of this PCM); a longer one is refused with 413, as a clip is.
+- Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
+- A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
+- Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.
