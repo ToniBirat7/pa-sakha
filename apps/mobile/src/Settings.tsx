@@ -18,7 +18,7 @@ import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
 import { Readers } from './Readers'
 import { ScreenHeader } from './ScreenHeader'
-import type { Session } from './session'
+import { LIVE_KEY, type Session } from './session'
 import { useTheme } from './theme'
 
 export type SettingsSession = Pick<
@@ -483,6 +483,7 @@ export function Settings({
   const [notice, setNotice] = useState('')
   const [confirmDelete, setConfirmDelete] = useState('')
   const [openInLive, setOpenInLive] = useState(false)
+  const [streamVoice, setStreamVoice] = useState(false)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
 
@@ -490,7 +491,17 @@ export function Settings({
     void devicePlatform.vault.get('open_in_live').then((val) => {
       setOpenInLive(val !== 'false')
     })
+    void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val === 'on'))
   }, [])
+
+  // The live voice socket while it is tried (docs/architecture/live-voice.md): off unless set.
+  const toggleStreamVoice = async (val: boolean) => {
+    setStreamVoice(val)
+    try {
+      if (val) await devicePlatform.vault.set(LIVE_KEY, 'on')
+      else await devicePlatform.vault.remove(LIVE_KEY)
+    } catch {}
+  }
 
   const toggleOpenInLive = async (val: boolean) => {
     setOpenInLive(val)
@@ -611,6 +622,24 @@ export function Settings({
               </Text>
               <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                 Start in Live voice mode whenever the app opens
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Send voice as you speak"
+              style={{ minHeight: 44 }}
+              value={streamVoice}
+              onValueChange={(val) => void toggleStreamVoice(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Send voice as you speak
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                A trial: Sakha hears you while you talk instead of after, so it can answer sooner
               </Text>
             </View>
           </View>

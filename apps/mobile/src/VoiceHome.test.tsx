@@ -1,4 +1,10 @@
-import { DUMP_QUIET_MS, DUMPING_AFTER_MS, type Schemas, SETTLED_MS } from '@pa-sakha/ts-core'
+import {
+  type DeviceFile,
+  DUMP_QUIET_MS,
+  DUMPING_AFTER_MS,
+  type Schemas,
+  SETTLED_MS,
+} from '@pa-sakha/ts-core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
@@ -8,6 +14,7 @@ import type { Incoming } from './incoming'
 import { HOLD_MS } from './voice/Hold'
 import { EARLY_MS, LONGEST_MS, METER_INTERVAL_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
 import { pickDeviceVoice } from './voice/speak'
+import { LiveSocket, liveVoice, micStreams, speech } from './voice/testing'
 import { CHOICE_SHOWN_MS, CHOICE_TAPPED_MS, VoiceHome, type VoiceSession } from './voice/VoiceHome'
 import { MIN_LEVEL_INTERVAL_MS, Wave, type WaveHandle } from './voice/Wave'
 
@@ -769,5 +776,153 @@ describe('VoiceHome on Android', () => {
     } finally {
       jest.mocked(ExpoAudio.setAudioModeAsync).mockImplementation(async () => {})
     }
+  })
+})
+
+describe('VoiceHome over the live voice socket', () => {
+  const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)))
+  const id = () => String(LiveSocket.all[0]?.messages().find((m) => m.type === 'start')?.id)
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    micStreams().length = 0
+  })
+
+  it('with the socket off, records a clip and sends it as before', async () => {
+    const session = makeVoiceSession({ live: async () => null })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() =>
+      expect(screen.getByTestId('voice-reply')).toHaveTextContent(
+        'Start with the first thing on your list.',
+      ),
+    )
+    expect(session.words).toHaveBeenCalledWith(
+      expect.objectContaining({ uri: 'file:///cache/voice.ogg', type: 'audio/ogg' }),
+    )
+    expect(micStreams()).toHaveLength(0)
+  })
+
+  it('streams the microphone as 16 kHz frames, ends the utterance, and shows the reply the socket turn gives', async () => {
+    const live = liveVoice()
+    const session = makeVoiceSession({ live: async () => live })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    const mic = micStreams()[0]
+    expect(mic?.mockOptions).toEqual({ sampleRate: 16000, channels: 1, encoding: 'int16' })
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+
+    // The phone gave 48 kHz instead of the 16 kHz asked for: 200 ms of it is two frames.
+    const { data } = speech(9603)
+    act(() => mic?.push({ data, sampleRate: 48_000, channels: 1 }))
+    await wait(100) // the level is read every 40 ms: speech was heard
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+
+    await waitFor(() =>
+      expect(socket.messages().at(-1)).toEqual({ type: 'end', frames: 2, turn: true }),
+    )
+    expect(socket.messages().slice(0, 2)).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: id() },
+    ])
+    expect(socket.frames().map((f) => [f.frame, f.pcm.byteLength])).toEqual([
+      [0, 3200],
+      [1, 3200],
+    ])
+
+    act(() => {
+      socket.answer({ type: 'words', id: id(), text: 'What should I do first?', language: null })
+      socket.answer({ type: 'text', add: 'Start with ' })
+      socket.answer({ type: 'done', turn: makeTurn('Start with the report.') })
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('voice-reply')).toHaveTextContent('Start with the report.'),
+    )
+    expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
+    expect(session.say).not.toHaveBeenCalled()
+    expect(session.words).not.toHaveBeenCalled()
+    live.close()
+  })
+
+  it('sends the kept frames as a WAV clip when the socket drops before the words and cannot be had again', async () => {
+    let opened = 0
+    const live = liveVoice((url) => {
+      opened += 1
+      if (opened > 1) throw new Error('no connection')
+      return new LiveSocket(url) as unknown as WebSocket
+    })
+    const words = jest.fn(async (_file: DeviceFile) => ({
+      transcript: 'What should I do first?',
+      language: 'english',
+    }))
+    const session = makeVoiceSession({ live: async () => live, words })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+
+    const { samples, data } = speech(3201) // 16 kHz: two whole frames
+    act(() => micStreams()[0]?.push({ data, sampleRate: 16_000, channels: 1 }))
+    await wait(100)
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    act(() => socket.drop(1006))
+
+    await waitFor(() => expect(words).toHaveBeenCalledTimes(1))
+    const clip = words.mock.calls[0]?.[0] as DeviceFile
+    expect(clip).toMatchObject({ name: 'voice.wav', type: 'audio/wav' })
+    const bytes = (await clip.bytes?.()) as Uint8Array
+    expect(bytes.byteLength).toBe(44 + 6400)
+    const heard = new DataView(bytes.buffer, bytes.byteOffset + 44)
+    expect(Array.from({ length: 3200 }, (_, i) => heard.getInt16(i * 2, true))).toEqual(
+      samples.slice(0, 3200),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('voice-reply')).toHaveTextContent(
+        'Start with the first thing on your list.',
+      ),
+    )
+    expect(session.say).toHaveBeenCalledWith(
+      'What should I do first?',
+      expect.any(Function),
+      undefined,
+      true,
+    )
+    live.close()
+  })
+
+  it('with a card open, ends the utterance for its words only and answers the card', async () => {
+    const live = liveVoice()
+    const session = makeVoiceSession({ live: async () => live })
+    jest.mocked(session.questions).mockResolvedValue([
+      {
+        id: 'q1',
+        header: 'Which meeting',
+        question: 'Which meeting should I move?',
+        options: ['The dentist on Tuesday', 'The review with Prakash'],
+        multi: false,
+        tainted: false,
+        expires_at: '2026-10-04T00:00:00Z',
+      },
+    ])
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByText('Which meeting should I move?')).toBeTruthy())
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    act(() => micStreams()[0]?.push({ data: speech(1601).data, sampleRate: 16_000, channels: 1 }))
+    await wait(100)
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() =>
+      expect(socket.messages().at(-1)).toEqual({ type: 'end', frames: 1, turn: false }),
+    )
+    act(() => socket.answer({ type: 'words', id: id(), text: 'the second one', language: null }))
+    await waitFor(() =>
+      expect(session.answer).toHaveBeenCalledWith('q1', ['The review with Prakash'], null, false),
+    )
+    expect(socket.messages().some((m) => m.type === 'say')).toBe(false)
+    live.close()
   })
 })

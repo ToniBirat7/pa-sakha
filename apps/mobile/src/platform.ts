@@ -25,6 +25,13 @@ try {
   WebBrowser = null
 }
 
+// React Native's WebSocket takes the upgrade's headers as a third argument; the browser's has none.
+type NativeSocket = new (
+  url: string,
+  protocols: null,
+  options: { headers: Record<string, string> },
+) => WebSocket
+
 // The device side of a session: Android Keystore-backed storage, a Custom Tab for sign-in.
 const downloads = () =>
   FileSystem ? new FileSystem.Directory(FileSystem.Paths.cache, 'downloads') : null
@@ -91,6 +98,7 @@ export const devicePlatform: Platform = {
     const directory = downloads()
     if (directory?.exists) directory.delete()
   },
+  socket: (url, headers) => new (WebSocket as unknown as NativeSocket)(url, null, { headers }),
 }
 
 /** The API. Phones and emulators reach this machine's port through `adb reverse`, so

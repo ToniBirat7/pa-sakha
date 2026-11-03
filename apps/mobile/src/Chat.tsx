@@ -7,6 +7,9 @@ import {
   dayDivider,
   decisionText,
   keepLooking,
+  LiveError,
+  type LiveVoice,
+  type LiveWords,
   NOT_COMING,
   plainText,
   readAlong,
@@ -41,6 +44,7 @@ import type { Session } from './session'
 import { useTheme } from './theme'
 import { LivePill } from './voice/LivePill'
 import { type Clip, type Recording, record } from './voice/listen'
+import { replyOver, type Source, type Streamed } from './voice/live'
 import { openVoice, type Speaking, speak } from './voice/speak'
 import type { LightState } from './voice/Wave'
 
@@ -62,6 +66,8 @@ export type ChatSession = Pick<
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   timings?: (clock: VoiceClock) => void
+  /** The live voice socket when this phone has it on, else null (`Session.live`). */
+  live?: () => Promise<LiveVoice | null>
   today?: () => Promise<{
     rituals: Schemas['RitualOut'][]
     items: Schemas['ItemOut'][]
@@ -146,6 +152,24 @@ export function Chat({
   const speakingRef = useRef<Speaking | null>(null)
   // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
   const timingRef = useRef<VoiceClock | null>(null)
+  // The live voice socket for Live's turns, when this phone has it on; it opens with the first
+  // utterance and closes with the chat.
+  const liveVoice = useRef<LiveVoice | null>(null)
+  useEffect(() => {
+    let current = true
+    void session.live?.().then(
+      (socket) => {
+        if (current) liveVoice.current = socket
+        else socket?.close()
+      },
+      () => {},
+    )
+    return () => {
+      current = false
+      liveVoice.current?.close()
+      liveVoice.current = null
+    }
+  }, [session])
   // One voice at a time: a reply read aloud, or Live's reply as it is written. Without this a
   // tap on Read aloud while Live was speaking, or a second tap, added another voice saying the
   // same text (the founder, 2026-11-03).
@@ -283,14 +307,15 @@ export function Chat({
     }
   }
 
-  const send = async (explicitText?: string, timing?: VoiceClock) => {
+  /** With `source` the reply comes from the live socket's turn instead of the stream route. */
+  const send = async (explicitText?: string, timing?: VoiceClock, source?: Source) => {
     const said = (explicitText ?? text).trim()
     if (!said || busy) return
     setBusy(true)
     setError('')
     setSent(said)
     if (!explicitText) setText('')
-    const id = unsent.current?.said === said ? unsent.current.id : clientId()
+    const id = source?.id ?? (unsent.current?.said === said ? unsent.current.id : clientId())
 
     // If live voice is active, speak reply sentence-by-sentence as it arrives
     let voiceQueue: ReturnType<typeof openVoice> | null = null
@@ -333,18 +358,14 @@ export function Chat({
     }
 
     try {
-      const turn = await session.say(
-        said,
-        (chunk) => {
-          if (chunk.trim()) timing?.mark('written_ms')
-          setWriting(chunk)
-          if (live && readHandler) {
-            readHandler.show(plainText(readReply(chunk, false)))
-          }
-        },
-        id,
-        live,
-      )
+      const show = (chunk: string) => {
+        if (chunk.trim()) timing?.mark('written_ms')
+        setWriting(chunk)
+        if (live && readHandler) {
+          readHandler.show(plainText(readReply(chunk, false)))
+        }
+      }
+      const turn = source ? await source.reply(show) : await session.say(said, show, id, live)
       unsent.current = null
       if (live && turn?.reply && readHandler) {
         readHandler.end(plainText(readReply(turn.reply)))
@@ -371,21 +392,50 @@ export function Chat({
   }
 
   // Live voice input turn from LivePill
-  const handleLiveTurn = async (clipFile: DeviceFile, earlyPromise?: Promise<string | null>) => {
+  // Over the live socket (`said`) the words come back without an upload and take their turn
+  // there at once; a socket that cannot be had again sends the kept frames as the clip.
+  const handleLiveTurn = async (
+    clipFile: DeviceFile | null,
+    earlyPromise?: Promise<string | null>,
+    said?: Streamed,
+  ) => {
     if (!session.words && !session.voice) return
     const timing = voiceClock('android')
     setLiveState('thinking')
     try {
+      let clip = clipFile
+      const socket = liveVoice.current
+      if (said && socket) {
+        timing.over('socket')
+        let heard: LiveWords | undefined
+        try {
+          heard = await said.end(true)
+        } catch (e) {
+          if (!(e instanceof LiveError && e.status === 0)) throw e
+          timing.over('clip')
+          clip = said.clip()
+        }
+        if (heard !== undefined) {
+          const words = heard?.text.trim() ?? ''
+          if (!heard || !words) {
+            setLiveState(undefined)
+            return
+          }
+          timing.mark('heard_ms')
+          await send(words, timing, replyOver(socket, said.id, heard.text, true))
+          return
+        }
+      }
       let transcript = ''
       if (earlyPromise) {
         transcript = ((await earlyPromise) ?? '').trim()
       }
-      if (!transcript) {
+      if (!transcript && clip) {
         if (session.words) {
-          const res = await session.words(clipFile)
+          const res = await session.words(clip)
           transcript = res.transcript.trim()
         } else if (session.voice) {
-          const res = await session.voice(clipFile)
+          const res = await session.voice(clip)
           transcript = res.transcript.trim()
         }
       }
@@ -1173,6 +1223,7 @@ export function Chat({
           <LivePill
             waitForTap={initialLive && liveWaitsForTap}
             onVoiceTurn={handleLiveTurn}
+            live={() => liveVoice.current}
             onEnd={() => setLive(false)}
             externalState={liveState}
             onWordBeatRef={(beatFn) => {

@@ -17,6 +17,7 @@ import { devicePlatform } from './platform'
 import type { Status } from './session'
 import { ThemeProvider } from './theme'
 import * as listenModule from './voice/listen'
+import { LiveSocket, liveVoice, micStreams, speech } from './voice/testing'
 
 const item = (id: string, title: string, kind = 'task'): Schemas['ItemOut'] => ({
   id,
@@ -2227,6 +2228,115 @@ describe('A29 Chat layout and shell', () => {
     await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
     expect(timings).toHaveBeenCalledTimes(1)
     recordSpy.mockRestore()
+  })
+
+  it('in Live with the socket on, streams what is said, takes the turn over it, and times it as the socket turn', async () => {
+    micStreams().length = 0
+    const live = liveVoice()
+    type Speech = { speak: jest.Mock<void, [string, { onDone?: () => void }?]> }
+    const speakSpy = jest.requireMock<Speech>('expo-speech').speak
+    speakSpy.mockClear()
+    const posted: unknown[] = []
+    const api = {
+      POST: async (_path: string, init: { body: unknown }) => {
+        posted.push(init.body)
+        return {}
+      },
+    }
+    const words = jest.fn(async () => ({ transcript: 'unused', language: 'english' }))
+    const session = fakeSession(signedIn, {
+      live: async () => live,
+      words,
+      timings: (clock) => clock.send(api as never),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(micStreams()).toHaveLength(1))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    await act(() => new Promise<void>((done) => setTimeout(done, 100)))
+    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    await waitFor(() =>
+      expect(socket.messages().at(-1)).toEqual({ type: 'end', frames: 2, turn: true }),
+    )
+    const id = socket.messages().find((m) => m.type === 'start')?.id
+    act(() => {
+      socket.answer({ type: 'words', id, text: 'What first?', language: null })
+      socket.answer({ type: 'text', add: 'Call the landlord first.' })
+      socket.answer({
+        type: 'done',
+        turn: {
+          reply: 'Call the landlord first.',
+          disclosure: null,
+          crisis: false,
+          held: false,
+          citations: [],
+          approvals: [],
+        },
+      })
+    })
+    await waitFor(() => expect(speakSpy).toHaveBeenCalled())
+    expect(speakSpy.mock.calls[0]?.[0]).toContain('Call the landlord first.')
+    expect(session.say).not.toHaveBeenCalled()
+    await act(async () => speakSpy.mock.calls[0]?.[1]?.onDone?.())
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ platform: 'android', transport: 'socket' })
+    expect(words).not.toHaveBeenCalled()
+    live.close()
+  })
+
+  it('in Live, a socket lost before the words sends the kept audio as a clip and times the turn as the clip', async () => {
+    micStreams().length = 0
+    let opened = 0
+    const live = liveVoice((url) => {
+      opened += 1
+      if (opened > 1) throw new Error('no connection')
+      return new LiveSocket(url) as unknown as WebSocket
+    })
+    type Speech = { speak: jest.Mock<void, [string, { onDone?: () => void }?]> }
+    const speakSpy = jest.requireMock<Speech>('expo-speech').speak
+    speakSpy.mockClear()
+    const posted: unknown[] = []
+    const api = {
+      POST: async (_path: string, init: { body: unknown }) => {
+        posted.push(init.body)
+        return {}
+      },
+    }
+    const words = jest.fn(async (_file: DeviceFile) => ({
+      transcript: 'What first?',
+      language: 'english',
+    }))
+    const session = fakeSession(signedIn, {
+      live: async () => live,
+      words,
+      timings: (clock) => clock.send(api as never),
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(micStreams()).toHaveLength(1))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    await act(() => new Promise<void>((done) => setTimeout(done, 100)))
+    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    act(() => socket.drop(1006))
+    await waitFor(() => expect(words).toHaveBeenCalledTimes(1))
+    expect(words.mock.calls[0]?.[0]).toMatchObject({ name: 'voice.wav', type: 'audio/wav' })
+    expect((await words.mock.calls[0]?.[0].bytes?.())?.byteLength).toBe(44 + 6400)
+    await waitFor(() => expect(speakSpy).toHaveBeenCalled())
+    expect(session.say).toHaveBeenCalledWith(
+      'What first?',
+      expect.any(Function),
+      expect.any(String),
+      true,
+    )
+    await act(async () => speakSpy.mock.calls[0]?.[1]?.onDone?.())
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ platform: 'android', transport: 'clip' })
+    live.close()
   })
 
   it('changes the chat ground when palette is chosen in Settings and keeps it after restart', async () => {

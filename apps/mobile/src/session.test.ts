@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto'
 import type { Schemas } from '@pa-sakha/ts-core'
-import { base64url, codeFrom, type Platform, REDIRECT_URI, Session, SignInError } from './session'
+import {
+  base64url,
+  codeFrom,
+  LIVE_KEY,
+  type Platform,
+  REDIRECT_URI,
+  Session,
+  SignInError,
+} from './session'
 
 type Call = {
   method: string
@@ -344,8 +352,39 @@ function fakeApi() {
   return { calls, state, fetchImpl, authorizeState: () => authorizeState }
 }
 
+/** A live voice socket as React Native's: opened with headers, the server's side by hand. */
+class FakeSocket {
+  readyState = 0
+  binaryType = 'blob'
+  sent: unknown[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onclose: ((event: { code: number }) => void) | null = null
+  onerror: (() => void) | null = null
+  constructor(
+    readonly url: string,
+    readonly headers: Record<string, string>,
+  ) {}
+  send(data: string | Uint8Array) {
+    this.sent.push(typeof data === 'string' ? JSON.parse(data) : data.byteLength)
+  }
+  close() {
+    this.drop(1000)
+  }
+  accept() {
+    this.readyState = 1
+    this.onopen?.()
+    this.onmessage?.({ data: JSON.stringify({ type: 'ready' }) })
+  }
+  drop(code: number) {
+    this.readyState = 3
+    this.onclose?.({ code })
+  }
+}
+
 function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']) {
   const vault = new Map<string, string>()
+  const sockets: FakeSocket[] = []
   const platform: Platform = {
     vault: {
       get: async (key) => vault.get(key) ?? null,
@@ -367,8 +406,13 @@ function fakePlatform(browse?: Platform['browse'], streams?: Platform['streams']
     shareFile: jest.fn(async () => {}),
     clearDownloads: jest.fn(async () => {}),
     readFile: jest.fn(async () => new Uint8Array([1, 2, 3])),
+    socket: jest.fn((url: string, headers: Record<string, string>) => {
+      const socket = new FakeSocket(url, headers)
+      sockets.push(socket)
+      return socket as unknown as WebSocket
+    }),
   }
-  return { platform, vault }
+  return { platform, vault, sockets }
 }
 
 describe('sign-in', () => {
@@ -1017,5 +1061,67 @@ describe('memory', () => {
     expect(await session.settings()).toEqual(settings)
     api.state.refusesSettings = true
     await expect(session.saveSettings(settings)).rejects.toThrow('Sakha refused that (422).')
+  })
+})
+
+describe('the live voice socket', () => {
+  async function signedIn() {
+    const api = fakeApi()
+    const { platform, vault, sockets } = fakePlatform(
+      async () => `${REDIRECT_URI}?code=c1&state=${api.authorizeState()}`,
+    )
+    const session = new Session('http://api.test', platform, api.fetchImpl, async () => {})
+    await session.signIn()
+    return { api, vault, sockets, session }
+  }
+
+  it('is off until this phone turns it on, and opens nothing before an utterance', async () => {
+    const { vault, sockets, session } = await signedIn()
+    expect(await session.live()).toBeNull()
+    vault.set(LIVE_KEY, 'on')
+    const live = await session.live()
+    expect(live).not.toBeNull()
+    expect(sockets).toHaveLength(0)
+    live?.close()
+  })
+
+  it('sends the bearer token on the upgrade, and the timezone in hello', async () => {
+    const { vault, sockets, session } = await signedIn()
+    vault.set(LIVE_KEY, 'on')
+    const live = await session.live()
+    live?.begin('0192f0c0-0000-7000-8000-000000000042')
+    const socket = sockets[0]
+    expect(socket?.url).toBe('ws://api.test/v1/voice/live')
+    expect(socket?.headers).toEqual({ Authorization: 'Bearer access-1' })
+    socket?.accept()
+    expect(socket?.sent).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: '0192f0c0-0000-7000-8000-000000000042' },
+    ])
+    live?.close()
+  })
+
+  it('refreshes the sign-in when the socket is closed for an expired token, and opens it again with the new one', async () => {
+    jest.useFakeTimers()
+    try {
+      const { api, vault, sockets, session } = await signedIn()
+      vault.set(LIVE_KEY, 'on')
+      const live = await session.live()
+      live?.begin('0192f0c0-0000-7000-8000-000000000043')
+      sockets[0]?.drop(4401)
+      await jest.advanceTimersByTimeAsync(300)
+      expect(api.calls.at(-1)?.path).toBe('/v1/auth/native/refresh')
+      expect(vault.get('refresh')).toBe('refresh-1+')
+      expect(sockets).toHaveLength(2)
+      expect(sockets[1]?.headers).toEqual({ Authorization: 'Bearer access-1+' })
+      sockets[1]?.accept()
+      expect(sockets[1]?.sent).toContainEqual({
+        type: 'start',
+        id: '0192f0c0-0000-7000-8000-000000000043',
+      })
+      live?.close()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
