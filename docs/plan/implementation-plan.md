@@ -486,7 +486,7 @@ Some of the gate's bars cannot be met by 2026-11-13 with any order of work, and 
 
 | Bar | Why not by 2026-11-13 | What is reported instead |
 |---|---|---|
-| B8: S17 with 12 personas and a simulated user that can disengage (#120) | Three scripted personas exist (Aarav, Sunita, Maya); a simulator that decides to leave is not built, and four persona sheets still wait on the founder | Three personas read, and the founder's own two weeks |
+| B8: S17 with 12 personas and a simulated user that can disengage (#120) | Seven scripted personas exist: Aarav, Sunita and Maya, and since 2026-11-03 Prabin, Anjali, Dolma and Sarita, six weeks each written from the four sheets the founder approved (A-57); a simulator that decides to leave is not built | Three personas read, and the founder's own two weeks |
 | B7: S14 language and persona suite; S9 at about 200 probes, judges calibrated on the founder's labels (#119) | Only a language check exists; S9 has 18 probes; the labels are the founder's | S9 at its size, labelled as such |
 | B3: retrieval p95 on staging hardware (#115) | No AWS account, so no staging | The laptop's p95 (72 ms cold at 20,000 facts) |
 | S11: crisis quality reviewed by a clinician (B7) | Q-10 is open | The rubric and the cases, unreviewed |
@@ -681,7 +681,7 @@ Founder actions, in order:
 1. Free space on the home partition (it had 502 MB left; `~/.cache/pa-sakha/cargo-target` is 3.5 GB of rebuildable cache).
 2. A-30: billing on one Google AI Studio project, a budget alert, and its key in `.env` under the paid Gemini setting.
 3. Nothing to do for Cerebras (declined, A-30).
-4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git. Since 2026-10-04 four drafts wait in `evals/src/pa_sakha_evals/dogfood/sheets/` to be rewritten and approved, and 30 draft reference plans in `evals/src/pa_sakha_evals/plans/scenarios.toml`.
+4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git. Done in another form: the four drafts in `evals/src/pa_sakha_evals/dogfood/sheets/` and the 30 reference plans were approved as written (A-57), and since 2026-11-03 each sheet is a scripted persona (`--persona prabin|anjali|dolma|sarita`).
 5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
 6. Start daily use on the local stack for the two-week verdict.
 7. Done 2026-10-02: ADRs 0028 to 0031 read and Q-39 to Q-42 answered (A-39 to A-42).

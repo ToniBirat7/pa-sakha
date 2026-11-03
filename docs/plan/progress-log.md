@@ -45,6 +45,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 18. Report 41 found every Sakha reminder an inexact alarm, which Android may ring up to an hour late: Expo sets an exact one only when the app may, and the app never declared `SCHEDULE_EXACT_ALARM`.
     It is declared now, which on the founder's Android 13 is granted on install; on Android 14 and later a "Reminders on time" card in the phone's Settings asks for it with a reason, sets the reminders again once it is allowed, and says which battery switches let an Oppo phone keep Sakha running.
     Push from the server (FCM) waits on Q-73.
+19. The four persona sheets the founder approved (A-57) are scripted as simulated users, written by four agents from the sheets and checked by the writer: Prabin, Anjali, Dolma and Sarita, each 16 dumps over six weeks in the sheet's own ways of writing, 11 or 12 questions, a pasted instruction from someone else, and health and money said in passing; S17 now has seven of its twelve.
+    Maya's six weeks (queue Q8) run tonight on the app's route.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

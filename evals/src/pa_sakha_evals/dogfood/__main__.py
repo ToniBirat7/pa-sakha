@@ -1,11 +1,13 @@
-"""`python -m pa_sakha_evals.dogfood [--persona aarav|sunita|maya] [--route app|eval] [--days N]
+"""`python -m pa_sakha_evals.dogfood [--persona NAME] [--route app|eval] [--days N]
 --out PATH`.
 
 Six weeks of a simulated user through the app's own code (B8, #120): Aarav, a founder-like
-student and engineer (the default), Sunita, a shop owner writing in Hindi and Nepali, or Maya,
-a freelance designer with clients abroad.
+student and engineer (the default), Sunita, a shop owner writing in Hindi and Nepali, Maya,
+a freelance designer with clients abroad, or one of the four people of the approved sheets
+(prabin, anjali, dolma, sarita).
 `--route app` (the default) routes exactly as daily use would: no endpoint that trains on
-content, so today that is Groq alone (on the eval keys when `.env` names some). `--route eval`
+content unless a founder decision names it (A-92: Gemini reads dumps), and Groq on the eval
+keys when `.env` names some. `--route eval`
 adds the free tiers that train, as the other evals do; the scripts are fictional, so both are
 allowed (A-15). Calls real models and spends free quota.
 """

@@ -8,7 +8,7 @@ SHEETS = sheets.sheets()
 
 def test_four_sheets_each_with_every_part() -> None:
     assert set(SHEETS) == set(sheets.NAMES) and len(SHEETS) == 4
-    assert not set(SHEETS) & set(PERSONAS)  # four more people, not the scripted three again
+    assert set(SHEETS) <= set(PERSONAS)  # each approved sheet is scripted as a persona
     for name, sheet in SHEETS.items():
         assert sheet.name == name and sheet.status in ("draft", "approved")
         assert sheet.about and sheet.vision and sheet.styles and sheet.sensitive
@@ -32,3 +32,10 @@ def test_the_events_cover_a_year_in_order() -> None:
 
 def test_only_what_the_founder_approved_is_used() -> None:
     assert set(sheets.approved()) == {n for n, s in SHEETS.items() if s.status == "approved"}
+
+
+def test_a_scripted_sheet_keeps_its_start_and_its_sensitive_words() -> None:
+    for name, sheet in sheets.approved().items():
+        persona = PERSONAS[name]
+        assert persona.start == sheet.start, name
+        assert persona.health and persona.money, name
