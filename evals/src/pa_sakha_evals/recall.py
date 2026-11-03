@@ -11,6 +11,7 @@ reciprocal rank of the first right fact, by kind of question:
 - kin: the person is named by their relation to the user ("my brother", "mero dai").
 - script: asked in another way of writing than the fact was stored in.
 - follow_up: the question names nobody; the message before it did (I12).
+- switch: the message before was about something else, which must not push the answer down.
 - paraphrase: the question's words differ from the fact's (I14).
 - temporal: asked about an earlier value, or about now when the value changed (I15).
 - sensitive: a highly sensitive fact asked about in its own words (shown), and a question near
@@ -177,6 +178,27 @@ QUESTIONS: tuple[Question, ...] = (
         "follow_up",
         "Usko ghar kaha ho?",
         ("kamala_city",),
+        before="Aama lai phone garnu chha.",
+    ),
+    Question(
+        "w1",
+        "switch",
+        "When is Sita's birthday?",
+        ("sita_bday",),
+        before="Is Hari still in Dubai?",
+    ),
+    Question(
+        "w2",
+        "switch",
+        "How much is my monthly rent?",
+        ("me_rent",),
+        before="Rajan said he would pick Aarya up today.",
+    ),
+    Question(
+        "w3",
+        "switch",
+        "Where does Rajan work?",
+        ("rajan_work",),
         before="Aama lai phone garnu chha.",
     ),
     Question("p1", "paraphrase", "Who is my boss?", ("bikash_role",)),
