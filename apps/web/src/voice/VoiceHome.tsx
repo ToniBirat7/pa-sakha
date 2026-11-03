@@ -4,6 +4,7 @@ import {
   isSpokenApprovalYes,
   parseSpokenChoice,
   readAlong,
+  soundsFinished,
   spokenTurnText,
   watchTurn,
 } from '@pa-sakha/ts-core'
@@ -363,7 +364,13 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         },
         (clip) => void onClip(clip),
         (blob) => {
-          earlyWords.current = must(hearWords(api, blob)).catch(() => null)
+          const heard = must(hearWords(api, blob)).catch(() => null)
+          earlyWords.current = heard
+          // Words that sound finished end the wait sooner, unless more was said meanwhile.
+          void heard.then((out) => {
+            if (out && earlyWords.current === heard && soundsFinished(out.transcript))
+              recording.current?.settle()
+          })
         },
       )
       if (mine !== listens.current) return started.cancel()

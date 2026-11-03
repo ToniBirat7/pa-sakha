@@ -1,3 +1,5 @@
+import { SETTLED_MS } from '@pa-sakha/ts-core'
+
 // One recording: the microphone, a level for the light, and the end of speech found by
 // silence. The level never goes through React state: it is written to a CSS variable, so the
 // page does not render sixty times a second.
@@ -20,6 +22,9 @@ export type Recording = {
   finish: () => void
   /** Ends the clip and drops it. */
   cancel: () => void
+  /** The words given to `onEarly` sound finished: if nothing has been said since, end the clip
+   * once the quiet reaches `SETTLED_MS` instead of the whole silence wait. */
+  settle: () => void
 }
 
 function recorderType(): string {
@@ -50,6 +55,8 @@ export async function record(
   let heardSpeech = false
   // An early clip asked for (`requestData`), then given; any speech after it makes it stale.
   let early: 'none' | 'asked' | 'given' = 'none'
+  // The early clip's words sound finished and nothing was said after them.
+  let settled = false
   let raf = 0
   let context: AudioContext | null = null
 
@@ -112,9 +119,10 @@ export async function record(
         heardSpeech = true
         quietSince = 0
         early = 'none'
+        settled = false
       } else if (heardSpeech) {
         quietSince ||= now
-        if (now - quietSince > SILENCE_MS) return end(false)
+        if (now - quietSince > (settled ? SETTLED_MS : SILENCE_MS)) return end(false)
         if (
           early === 'none' &&
           now - quietSince > EARLY_MS &&
@@ -137,7 +145,13 @@ export async function record(
   }
 
   recorder.start()
-  return { finish: () => end(false), cancel: () => end(true) }
+  return {
+    finish: () => end(false),
+    cancel: () => end(true),
+    settle: () => {
+      if (early === 'given') settled = true
+    },
+  }
 }
 
 /** Whether the microphone is already allowed, so the home may listen without asking. */

@@ -282,6 +282,44 @@ test('the words are heard at the first pause, and used when nothing follows it',
   expect(heard).toBe(1)
 })
 
+test('words that sound finished end the wait sooner; words that lead on do not', async ({
+  page,
+}) => {
+  await installFakeVoice(page)
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  const state = page.getByRole('status')
+  // From the start of the quiet to the end of listening, on the page's own clock.
+  const wait = async (words: string) => {
+    await expect(state).toHaveText('Listening')
+    await say(page, words)
+    await level(page, 0.5)
+    await page.waitForTimeout(300)
+    return page.evaluate(
+      () =>
+        new Promise<number>((done) => {
+          const win = window as unknown as Win
+          const quiet = performance.now()
+          win.__level = 0
+          const status = document.querySelector('[role="status"]')
+          const look = () =>
+            status?.textContent === 'Listening'
+              ? requestAnimationFrame(look)
+              : done(performance.now() - quiet)
+          look()
+        }),
+    )
+  }
+  // The words at 0.4 s lead on, so the whole silence is waited out.
+  const leadsOn = await wait('Remind me to call Sita and')
+  await expect(state).not.toHaveText('Listening')
+  await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  // These sound finished: the clip ends once the quiet reaches 0.6 s and the words are back.
+  const finished = await wait('Is the dentist on Tuesday?')
+  expect(leadsOn).toBeGreaterThanOrEqual(1200)
+  expect(finished).toBeLessThan(leadsOn - 200)
+})
+
 test('silence alone is not sent', async ({ page }) => {
   await installFakeVoice(page)
   await newUser(page)

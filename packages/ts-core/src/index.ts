@@ -75,6 +75,7 @@ export {
   sharingIntro,
   trustWhen,
 } from './trust'
+export { SETTLED_MS, soundsFinished } from './turn'
 export {
   hearWords,
   isSpokenApprovalYes,
