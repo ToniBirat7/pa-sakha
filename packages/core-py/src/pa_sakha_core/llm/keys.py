@@ -10,12 +10,19 @@ than the key's: it goes straight to the caller, so the tier's fallback chain mov
 does a request that times out or loses its connection, which some provider SDKs raise as a
 bare transport error that a fallback chain would not catch.
 
+An endpoint with a published limit of tokens a minute (`Limits.tpm`, Groq's 8,000) is not sent
+a request that cannot fit: each key keeps the tokens it was sent in the last minute, and a key
+without room for the request's estimate is passed over before anything is sent (report 45, I2).
+A request larger than a whole minute goes on at once as a 413, one that only does not fit this
+minute as a 429; both are capacity to the chain, so the turn moves on or is held.
+
 A request that gets no answer at all costs its whole timeout. After two in a row the endpoint
 itself rests for a few minutes: the chain passes it at once, and the first request after the
 rest is the probe that wakes it or sends it back to rest.
 """
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
@@ -28,7 +35,12 @@ from zoneinfo import ZoneInfo
 
 import httpx2
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, ModelResponseStreamEvent
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ModelResponseStreamEvent,
+)
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
@@ -47,6 +59,32 @@ ENDPOINT_REST = 5 * MINUTE
 # later; a request that asked each key in turn spent 40 requests and half a minute learning it.
 SHARED_TRIP = 3
 SHARED_REST = 30.0
+# Characters to a token: report 45 section 2 counted 12,964 characters of tool definitions as
+# 3,550 tokens (3.65); a little under that, so the estimate errs large. Devanagari takes more
+# tokens a character, and the window's record of what each answer used corrects for it.
+CHARS_PER_TOKEN = 3.5
+# Tokens left for the answer, which the provider counts against the same minute.
+ANSWER_TOKENS = 500
+
+
+def estimate(messages: Sequence[ModelMessage], params: ModelRequestParameters) -> int:
+    """About how many tokens a request will count against its endpoint's minute: its
+    instructions, messages, tool definitions and room for the answer."""
+    chars = 0
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            chars += len(message.instructions or "")
+        for part in message.parts:
+            content: object = getattr(part, "content", None)
+            if content is not None:
+                chars += len(content) if isinstance(content, str) else len(str(content))
+            args: object = getattr(part, "args", None)
+            if args is not None:
+                chars += len(args) if isinstance(args, str) else len(json.dumps(args))
+    for tool in (*params.function_tools, *params.output_tools):
+        chars += len(tool.name) + len(tool.description or "")
+        chars += len(json.dumps(tool.parameters_json_schema))
+    return int(chars / CHARS_PER_TOKEN) + ANSWER_TOKENS
 
 
 # Gemini's requests-per-day quotas "reset at midnight Pacific time"
@@ -183,10 +221,15 @@ class KeyPool:
         clock: Callable[[], float] = time.monotonic,
         wait_s: float = 0.0,
         pace_s: float = 0.0,
+        tpm: int | None = None,
     ) -> None:
         if size < 1:
             raise ValueError("a key pool needs at least one key")
         self._resting_until = [0.0] * size
+        self.tpm = tpm
+        # Per key: [when, tokens] for each request of the last minute; a request in flight
+        # holds its estimate until its answer says what it used.
+        self._sent: list[list[list[float]]] = [[] for _ in range(size)]
         self._next = 0
         self._clock = clock
         self.wait_s = wait_s
@@ -227,6 +270,52 @@ class KeyPool:
     def rest_all(self, seconds: float) -> None:
         for key in range(len(self._resting_until)):
             self.rest(key, seconds)
+
+    def fits(self, need: int) -> bool:
+        """Whether a request of `need` tokens fits in a minute of this endpoint at all."""
+        return self.tpm is None or need <= self.tpm
+
+    def _window(self, key: int) -> list[list[float]]:
+        now = self._clock()
+        self._sent[key] = [s for s in self._sent[key] if now - s[0] < MINUTE]
+        return self._sent[key]
+
+    def room(self, key: int, need: int) -> bool:
+        """Whether the key has room for `need` more tokens in the last minute."""
+        return self.tpm is None or sum(n for _, n in self._window(key)) + need <= self.tpm
+
+    def _room_in(self, key: int, need: int) -> float:
+        """Seconds until `key` has room for `need` tokens; infinite when it never will."""
+        if self.tpm is None:
+            return 0.0
+        now = self._clock()
+        used, wait = sum(n for _, n in self._window(key)), 0.0
+        for at, n in self._sent[key]:
+            if used + need <= self.tpm:
+                break
+            used, wait = used - n, at + MINUTE - now
+        return max(0.0, wait) if used + need <= self.tpm else float("inf")
+
+    def room_in(self, need: int) -> float:
+        """Seconds until some key is rested and has room for `need` tokens."""
+        now = self._clock()
+        return min(
+            max(self._resting_until[k] - now, self._room_in(k, need), 0.0)
+            for k in range(len(self._sent))
+        )
+
+    def hold(self, key: int, need: int) -> list[float]:
+        """A request of about `need` tokens is sent on `key`."""
+        held = [self._clock(), float(need)]
+        if self.tpm is not None:
+            self._sent[key].append(held)
+        return held
+
+    @staticmethod
+    def used(held: list[float], tokens: int) -> None:
+        """The answer says what the request used; its estimate is replaced."""
+        if tokens > 0:
+            held[1] = float(tokens)
 
     def ready_in(self) -> float:
         """Seconds until the first resting key is back; 0 when one is ready now."""
@@ -295,12 +384,17 @@ class RotatingModel(WrapperModel):
     ) -> ModelResponse:
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        need = self._fits(messages, model_request_parameters)
         await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
-            together = 0
+            together, crowded = 0, False
             for key in self.pool.order():
+                if not self.pool.room(key, need):
+                    crowded = True
+                    continue
                 started = time.monotonic()
+                held = self.pool.hold(key, need)
                 try:
                     response = await self.models[key].request(
                         messages, model_settings, model_request_parameters
@@ -315,15 +409,16 @@ class RotatingModel(WrapperModel):
                 except (httpx2.TransportError, ModelAPIError) as exc:
                     raise self._silent(key, exc, started) from exc
                 else:
+                    self.pool.used(held, response.usage.input_tokens + response.usage.output_tokens)
                     self._answered(key, response.usage, started)
                     return response
-            wait = self.pool.ready_in()
+            wait = self._wait(crowded, need)
             if wait > self.pool.wait_s:
                 break
             if (waited := WAITED.get()) is not None:
                 waited.append(wait)
             await asyncio.sleep(wait)
-        raise last or ModelHTTPError(429, self.model_name, "every key is resting")
+        raise last or self._crowded()
 
     @asynccontextmanager
     async def request_stream(
@@ -339,12 +434,17 @@ class RotatingModel(WrapperModel):
         goes wrong after that is noted and goes to the caller."""
         if self.pool.closed():
             raise ModelHTTPError(503, self.model_name, "resting after requests with no answer")
+        need = self._fits(messages, model_request_parameters)
         await self.pool.paced()
         last: ModelHTTPError | None = None
         for _ in range(WAITS + 1):
-            together = 0
+            together, crowded = 0, False
             for key in self.pool.order():
+                if not self.pool.room(key, need):
+                    crowded = True
+                    continue
                 started = time.monotonic()
+                held = self.pool.hold(key, need)
                 async with AsyncExitStack() as stack:
                     try:
                         stream = await stack.enter_async_context(
@@ -371,17 +471,33 @@ class RotatingModel(WrapperModel):
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
                     if watched.broke is None:
+                        self.pool.used(held, stream.usage.input_tokens + stream.usage.output_tokens)
                         self._answered(key, stream.usage, started)
                     else:  # it broke while it was read, and its reader went on without it
                         self._broke(key, watched.broke, started)
                     return
-            wait = self.pool.ready_in()
+            wait = self._wait(crowded, need)
             if wait > self.pool.wait_s:
                 break
             if (waited := WAITED.get()) is not None:
                 waited.append(wait)
             await asyncio.sleep(wait)
-        raise last or ModelHTTPError(429, self.model_name, "every key is resting")
+        raise last or self._crowded()
+
+    def _fits(self, messages: list[ModelMessage], params: ModelRequestParameters) -> int:
+        need = estimate(messages, params)
+        if not self.pool.fits(need):
+            raise ModelHTTPError(
+                413, self.model_name, f"about {need} tokens, more than a minute of this endpoint"
+            )
+        return need
+
+    def _wait(self, crowded: bool, need: int) -> float:
+        """How long until a key could take the request: rested, or with room in its minute."""
+        return self.pool.room_in(need) if crowded else self.pool.ready_in()
+
+    def _crowded(self) -> ModelHTTPError:
+        return ModelHTTPError(429, self.model_name, "no key has room for this request now")
 
     def _answered(self, key: int, usage: RequestUsage, started: float) -> None:
         self.pool.answered()

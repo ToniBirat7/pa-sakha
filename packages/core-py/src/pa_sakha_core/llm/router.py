@@ -189,7 +189,11 @@ def provider_builder(settings: Settings) -> ModelBuilder:
                 "google_paid": "PA_SAKHA_GEMINI_PAID_API_KEYS",
             }.get(endpoint.provider, f"PA_SAKHA_{endpoint.provider.upper()}_API_KEY")
             raise MissingApiKeyError(f"{names} is not set")
-        new = KeyPool(len(keys), wait_s=settings.model_key_wait_s, pace_s=settings.model_key_pace_s)
+        limits = endpoint.limits
+        new = KeyPool(
+            len(keys), wait_s=settings.model_key_wait_s, pace_s=settings.model_key_pace_s,
+            tpm=limits.tpm if limits is not None else None,
+        )  # fmt: skip
         pool = pools.setdefault(f"{endpoint.provider}:{endpoint.model}", new)
         label = f"{endpoint.provider}:{endpoint.model}"
         return RotatingModel([one(endpoint, k) for k in keys], pool, label)
