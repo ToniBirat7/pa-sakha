@@ -18,6 +18,7 @@ from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.reseal import create_rotator_engine
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.memory import embed
 from pa_sakha_core.settings import Settings
 
 # Shared database fixtures for all test suites. Needs Postgres:
@@ -41,6 +42,15 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+@pytest.fixture(autouse=True)
+def words_alone() -> Iterator[None]:
+    """Every test starts with no embedding model (ADR 0036): one that wants one installs it, and
+    one that reaches `eval_database` cannot leave the real model to the tests after it."""
+    before = embed.use(None)
+    yield
+    embed.use(before)
 
 
 @pytest.fixture(scope="session")

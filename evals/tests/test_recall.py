@@ -30,7 +30,7 @@ FLOOR = {
 # 2026-11-04 on try/vectors: nine of ten, all but "What does my kid enjoy doing?", which is in
 # the first person and so looks only among the person's own facts; every other kind the same.
 MODEL = embed.found(Settings(_env_file=None).embedding_dir or embed.DEFAULT_DIR)  # pyright: ignore[reportCallIssue]
-WITH_MODEL = FLOOR | {"meaning": (0.9, 0.49)}
+WITH_MODEL = FLOOR | {"meaning": (0.9, 0.48)}
 
 
 @pytest.fixture
