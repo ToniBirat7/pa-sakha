@@ -638,6 +638,10 @@ def test_refs_are_numbered_as_ids_appear_and_a_made_up_one_is_refused() -> None:
     assert ids == {"parent_id", "conflicts_with"}
     assert optional["properties"]["parent_id"]["default"] is None
     assert "refs" not in optional["properties"]["conflicts_with"]  # our marker is not shown
+    # Pydantic's names for the model and each field are not shown either (I3); a field that is
+    # called "title" still is.
+    assert "title" not in optional and "title" in optional["properties"]
+    assert all("title" not in said for said in optional["properties"].values())
     # The facts a call says it goes against are mapped too, so no ref reaches the audit log;
     # what is not a ref it was shown stays as written, for the refusal to say back.
     against = refs.expand_args({"title": "x", "conflicts_with": ["[r1]", "r7", "Sita"]}, ids)

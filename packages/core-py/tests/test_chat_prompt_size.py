@@ -27,9 +27,10 @@ from pa_sakha_core.questions import ask_tool
 Sessions = async_sessionmaker[AsyncSession]
 
 # Characters of instructions, tool names, descriptions and schemas (compact JSON) and the reply's
-# schema: 15,791 for 17 tools on 2026-11-03 (report 45 counted 17,236 as serialised on the wire).
+# schema: 15,791 for 17 tools on 2026-11-03 (report 45 counted 17,236 as serialised on the wire),
+# and 14,632 without pydantic's field titles in the tools' schemas (I3, 2026-11-04).
 # Raise it only with the reason, in the change that needs it.
-FIXED_CHARS = 16_300
+FIXED_CHARS = 15_100
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(
