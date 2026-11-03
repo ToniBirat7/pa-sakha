@@ -215,6 +215,30 @@ async def test_whatever_the_model_picks_what_is_due_today_leads_the_plan(
     assert "An idea for the talk" not in planner.prompts[0]
 
 
+async def test_a_reason_in_a_language_the_person_never_writes_in_is_left_out(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 45 I5: 16 of 31 plans in Maya's six weeks gave reasons in Spanish, German, Swedish
+    or Chinese. The line keeps its title and loses only the reason."""
+    user = await _user(sessions, keyring)
+    rice = await _item(sessions, keyring, user, "Buy rice")
+    sita = await _item(sessions, keyring, user, "Call Sita")
+    planner = Planner(
+        [
+            {"item_id": str(sita), "title": "x", "why": "Vencido desde el 5 de octubre."},
+            {"item_id": str(rice), "title": "x", "why": "an easy win"},
+        ]
+    )
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert [(p.title, p.why) for p in plan.priorities] == [
+        ("Call Sita", ""),
+        ("Buy rice", "an easy win"),
+    ]
+
+
 async def test_a_long_list_never_hides_what_is_due_behind_what_is_old(
     sessions: Sessions, keyring: Keyring
 ) -> None:

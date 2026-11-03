@@ -30,7 +30,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.marks import SAYS as MARK
 from pa_sakha_core.agent.marks import others_words
 from pa_sakha_core.agent.refs import HOW, Refs, unshown
-from pa_sakha_core.chat import Language, MessageContent, language_of, own_words, recent_crisis
+from pa_sakha_core.chat import (
+    Language,
+    MessageContent,
+    foreign,
+    language_of,
+    own_words,
+    recent_crisis,
+)
 from pa_sakha_core.connectors.calendar import DayEvent, events_on
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
@@ -327,8 +334,14 @@ async def _morning(
         log.warning("morning plan fell back: %s", type(exc).__name__)
         return fallback
     titles = {i.id: shown_title(i, c) for _, i, c in shown}
+    # A reason in a language the person never writes in (16 of 31 plans in Maya's six weeks,
+    # report 45 I5) is left out: the line keeps its title.
     chosen = [
-        Priority(item_id=item_id, title=titles[item_id], why=unshown(p.why)[:120])
+        Priority(
+            item_id=item_id,
+            title=titles[item_id],
+            why="" if foreign(p.why) else unshown(p.why)[:120],
+        )
         for p in run.output.priorities
         if (item_id := _picked(refs, p.item_id)) is not None and item_id in titles
     ]

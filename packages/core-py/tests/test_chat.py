@@ -1184,6 +1184,38 @@ def test_chat_shows_the_soonest_due_and_newest_items_not_the_oldest() -> None:
     assert shown[-CHAT_NOTES:] == [str(200 + n) for n in range(11, 3, -1)]
 
 
+def test_a_model_s_words_in_a_language_nobody_wrote_are_known() -> None:
+    """Morning plan reasons from Maya's six weeks on the app's route (report 45 section 1.2):
+    the English, the romanised and the Devanagari stay; the rest goes."""
+    from pa_sakha_core.chat import foreign
+
+    kept = [
+        "Due first, it's on by Tuesday, so knock it out this weekend.",
+        "due soon",
+        "overdue",
+        "Next due, tomorrow 15:00.",
+        "Outstanding payment owed to you.",
+        "deadline 30 October",
+        "Money owed to you that's been left open, worth chasing down today.",
+        "सबैभन्दा छिटो गराउनुपर्ने, भोलि ५ अक्टोबर ४:४५ बजेसम्म म्याद छ।",
+        "Bholi 3 baje samma tirnu parcha.",
+        "Pay rent",
+    ]
+    gone = [
+        "Die nächste anstehende Frist ist heute absehbar bereits am 05.10.",
+        "Vencido desde el 5 de octubre; hay que cerrar esta llamada pendiente.",
+        "Cobro pendiente a tu favor; cuanto antes lo reclames, antes recuperas lo que te deben.",
+        "verreken (vorige week vervallen), dus eerst af te wikkelen.",
+        "komt als oudste nog resterende deadline eraan (dinsdag 20 okt).",
+        "Klart överfällig sedan 5 okt och en skuld du äger, värt att få undan.",
+        "Overdue since 5 October 04:45, najwyższa pilność.",
+        "已逾期需尽快处理",
+        "भोलि (9 अक्टोबर) म्यात समाप्त हुने रो款 भुक्तानीको कुरा।",
+    ]
+    assert [t for t in kept if foreign(t)] == []
+    assert [t for t in gone if not foreign(t)] == []
+
+
 def test_the_reply_language_follows_the_question() -> None:
     from pa_sakha_core.chat import language_of
 

@@ -706,6 +706,31 @@ def writes_for_others(text: str) -> bool:
     return _FOR_OTHERS.search(text) is not None
 
 
+# Words only Spanish, German, Dutch, Swedish or Polish use, from the languages the morning plans
+# of Maya's six weeks wandered into (report 45 section 1.2). Words that are also English or
+# romanised Nepali or Hindi ("die", "met", "van", "den", "se", "tu", "na", "con") are left out.
+_FOREIGN = frozenset(
+    "el los las del que para una hoy desde hay esta antes cuanto pendiente vencido "
+    "der das und ist nicht mit heute vor seit von noch bei eine auf "
+    "het een voor vandaag nog als dus eerst vorige komt okt af "
+    "och att det som idag imorgon sedan inte "
+    "jest przed dzisiaj jutro".split()
+)
+
+
+def foreign(text: str) -> bool:
+    """Whether text is in a language none of the three ways people write to Sakha use: letters
+    of another script (Chinese, Cyrillic), Latin letters with accents, which English and
+    romanised Nepali never carry, or more of `_FOREIGN`'s words than English and Nepali ones.
+    For a model's words before they are shown (report 45, I5)."""
+    for ch in text:
+        if ch.isalpha() and not ch.isascii() and not "ऀ" <= ch <= "ॿ":
+            return True
+    words = [w.casefold() for w in re.findall(r"[A-Za-z']+", text)]
+    ours = sum(w in _ENGLISH or w in _ROMANISED for w in words)
+    return sum(w in _FOREIGN for w in words) > ours
+
+
 def language_of(text: str) -> Language:
     """Which of the three ways people write to Sakha a message is in: Devanagari, English, or
     Latin letters for Nepali or Hindi (also when mixed with English). By letters and a short
