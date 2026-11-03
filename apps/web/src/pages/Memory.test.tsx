@@ -423,6 +423,23 @@ describe('What Sakha knows about you (summary)', () => {
     expect(section.textContent).toContain('finish: thesis')
   })
 
+  it('shows a line whose fact is not loaded as text, with nothing to open or forget', async () => {
+    pages = [
+      {
+        path: 'core.md',
+        version: 1,
+        compiled_at: '2026-11-03T10:00:00Z',
+        markdown: '# About you\n\n## Health\n- takes: insulin\n',
+        cites: ['f9'],
+        line_ids: [null, null, null, 'f9'],
+      },
+    ]
+    facts = []
+    const section = await render()
+    expect(section.textContent).toContain('takes: insulin')
+    expect(section.querySelector('button')).toBeNull()
+  })
+
   it('opens a fact row and reloads when forgotten', async () => {
     pages = [
       {

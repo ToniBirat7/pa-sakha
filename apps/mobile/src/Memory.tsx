@@ -448,23 +448,24 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
               if (!line.factId) return null
               const factId = line.factId
               const isOpen = openFactId === factId
-              const fact = factById.get(factId) ?? {
-                id: factId,
-                attribution: 'you',
-                confidence: 1,
-                domain: 'general',
-                kind: 'biographical',
-                object: null,
-                predicate: line.text.split(':')[0]?.trim() ?? '',
-                recorded_at: new Date().toISOString(),
-                sensitivity: 'low',
-                sources: [],
-                status: 'active',
-                subject: 'me',
-                trust: 'user_direct',
-                valid_from: null,
-                valid_to: null,
-                value: line.text.split(':').slice(1).join(':').trim(),
+              // Only a fact that is loaded gets actions: its sensitivity and domain decide
+              // whether forgetting it takes a second step (A-61), so none is ever guessed.
+              const fact = factById.get(factId)
+              if (!fact) {
+                return (
+                  <View
+                    key={line.key}
+                    style={{
+                      minHeight: 44,
+                      justifyContent: 'center',
+                      paddingVertical: space.xs,
+                      borderTopColor: color.border,
+                      borderTopWidth: 1,
+                    }}
+                  >
+                    <Text style={{ color: color.text, fontSize: font.size.md }}>{line.text}</Text>
+                  </View>
+                )
               }
               return (
                 <View key={line.key}>

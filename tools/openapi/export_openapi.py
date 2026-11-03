@@ -4,17 +4,12 @@ Usage: .venv/bin/python tools/openapi/export_openapi.py
 """
 
 import json
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "services" / "api" / "src"))
-sys.path.insert(0, str(ROOT / "packages" / "core-py" / "src"))
+from pa_sakha_api.app import create_app
+from pa_sakha_core.settings import Settings
 
-from pa_sakha_api.app import create_app  # noqa: E402
-from pa_sakha_core.settings import Settings  # noqa: E402
-
-TARGET = ROOT / "packages" / "ts-core" / "openapi.json"
+TARGET = Path(__file__).parents[2] / "packages" / "ts-core" / "openapi.json"
 
 
 def document() -> str:

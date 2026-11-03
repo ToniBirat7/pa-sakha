@@ -73,6 +73,22 @@ describe('Memory summary on mobile', () => {
     ).toBeTruthy()
   })
 
+  it('shows a line whose fact is not loaded as text, with nothing to open or forget', async () => {
+    pages = [
+      {
+        path: 'core.md',
+        version: 1,
+        compiled_at: '2026-11-03T10:00:00Z',
+        markdown: '# About you\n\n## Health\n- takes: insulin\n',
+        cites: ['f9'],
+        line_ids: [null, null, null, 'f9'],
+      },
+    ]
+    await renderMemory(makeSession())
+    expect(screen.getByText('takes: insulin')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'takes: insulin' })).toBeNull()
+  })
+
   it('renders a summary with three lines in order', async () => {
     pages = [
       {
