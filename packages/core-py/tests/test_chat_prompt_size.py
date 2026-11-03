@@ -1,0 +1,73 @@
+"""The part of every chat request that does not change from turn to turn, held under a set size
+(report 45, section 2). Groq's free tier takes 8,000 tokens a minute, and on 2026-11-03 this
+part was 72 percent of a 6,300 token request: a tool or an instruction added carelessly pushes
+every turn of every person toward a 413, so it grows only in a change that raises the limit."""
+
+import json
+from uuid import UUID
+
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.guard import Guard
+from pa_sakha_core.agent.policy import Session
+from pa_sakha_core.agent.quarantine import Quarantine
+from pa_sakha_core.agent.refs import Refs
+from pa_sakha_core.agent.tools import user_tools
+from pa_sakha_core.chat import (
+    INSTRUCTIONS,
+    ChatReply,
+    _agent_tools,  # pyright: ignore[reportPrivateUsage]
+)
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.questions import ask_tool
+
+Sessions = async_sessionmaker[AsyncSession]
+
+# Characters of instructions, tool names, descriptions and schemas (compact JSON) and the reply's
+# schema: 15,791 for 17 tools on 2026-11-03 (report 45 counted 17,236 as serialised on the wire).
+# Raise it only with the reason, in the change that needs it.
+FIXED_CHARS = 16_300
+
+
+async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = UUID(int=1)
+    tools = [
+        *user_tools(sessions, keyring, user, "Asia/Kathmandu"),
+        ask_tool(sessions, keyring, user),
+    ]
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    sent: dict[str, int] = {}
+
+    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        defined = [*info.function_tools, *info.output_tools]
+        sent["tools"] = len(info.function_tools)
+        sent["chars"] = sum(
+            len(t.name) + len(t.description or "") + len(json.dumps(t.parameters_json_schema))
+            for t in defined
+        )
+        reply = info.output_tools[0]
+        return ModelResponse(
+            parts=[
+                TextPart(""),
+                ToolCallPart(reply.name, {"reply": "ok", "risk": "none", "cited": []}),
+            ]
+        )
+
+    agent = Agent(
+        FunctionModel(capture),
+        deps_type=type(None),
+        output_type=ChatReply,
+        instructions=INSTRUCTIONS,
+        tools=_agent_tools(guard, tools, Quarantine(), [], Refs()),
+    )
+    await agent.run("hi")
+    total = len(INSTRUCTIONS) + sent["chars"]
+    assert sent["tools"] == len(tools)
+    assert total <= FIXED_CHARS, (
+        f"instructions, {sent['tools']} tools and the reply schema are {total} characters"
+    )

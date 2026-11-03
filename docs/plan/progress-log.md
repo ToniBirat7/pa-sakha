@@ -74,6 +74,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    The browser test found a real fault on the way: a link tapped while a reply was still being written lost its sheet when the stored reply replaced the streamed one, so each chat screen now holds one link sheet for every reply.
    Aurora's rise-in kept its last frame (`both`), which would hold a fixed sheet inside the element that rose; it now fills backwards only.
    Step 7 (speed on the 2 GB emulator) and step 8 (telling typed turns which markdown to use, behind the eval bar) are still to do.
+28. Long brain dumps (report 43 section 5.3, the founder's "auto taking the input, or I click to stop after dumping thoughts"): after 20 s of talking a pause no longer ends the turn early.
+   It ends on 3 s of quiet or a tap on the wave, no finished-sounding sentence shortens that, and no early words are asked for at each pause; the voice home and the phone's pill say "Take your time. Tap the wave when you're done."
+   The rule is one function in `ts-core` (`quietToEnd`), tested there and through the phone's recorder on fake timers; the web's recorder uses the same function, with no browser test, since one would take 23 s of real time.
+   A dump still ends at 55 s, before the server's 60 s limit on one clip; a longer dump needs streaming hearing (report 43 step 3).
+29. Report 45's third step: a model-free test holds the part of every chat request that never changes (instructions, 17 tools' names, descriptions and schemas, the reply's schema) at or under 16,300 characters; it measures 15,791 as pydantic-ai hands it to a model, so a careless tool or instruction now fails the gate instead of pushing every turn toward Groq's 413.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
