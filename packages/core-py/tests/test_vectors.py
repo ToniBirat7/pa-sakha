@@ -106,6 +106,17 @@ async def test_the_vector_side_only_fills_what_the_words_leave_empty(
     assert await _ask(sessions, keyring, user, "Where does Hari live?", limit=1) == words[:1]
 
 
+async def test_the_vector_side_takes_at_most_four_places(
+    sessions: Sessions, keyring: Keyring, fake: embed.FakeEmbedder
+) -> None:
+    user = await _person(sessions, keyring)
+    for n in range(6):
+        await _remember(sessions, keyring, user, f"Friend {n}", "plays", f"futsal {n}")
+    await index_memory(sessions, keyring, user)
+    filled = await _ask(sessions, keyring, user, "What does the kid enjoy?")
+    assert "drawing horses" in filled and len(filled) == retrieval.FILL_AT_MOST
+
+
 async def test_never_a_highly_sensitive_fact_and_for_me_only_my_own(
     sessions: Sessions, keyring: Keyring, fake: embed.FakeEmbedder
 ) -> None:

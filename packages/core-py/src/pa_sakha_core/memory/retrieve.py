@@ -81,6 +81,11 @@ RECENCY_DAYS = 180.0
 IDLE_S = 900.0
 MAX_USERS = 256
 SEARCHED = ("active", "pending")  # the statuses retrieval looks at
+# At most this many places go to the vector side (ADR 0036). Granite's cosines are close
+# together (answers 0.71 to 0.80 on the recall benchmark, wrong fills 0.74 at the median), so
+# no floor tells them apart, but every answer it found was among its first four, alone and
+# among 2,000 other facts, and four cut a third of the facts that only fill the prompt.
+FILL_AT_MOST = 4
 REBASE_AT = 500  # changed facts since the stored segment before a new one is written
 SEGMENTS = "memory_index_segments"
 
@@ -850,8 +855,9 @@ async def _filled(
     if memory.near is None:
         memory.near = Near(memory)
     shown, at, extra = {h.fact_id for h in found}, now.timestamp(), list[Hit]()
+    room = min(limit - len(found), FILL_AT_MOST)
     for i in memory.near.order(asked, own=asks_about_self(query)):
-        if len(found) + len(extra) >= limit:
+        if len(extra) >= room:
             break
         until = facts.valid_to[i]
         if (facts.pending[i] and not include_pending) or (until is not None and until <= at):

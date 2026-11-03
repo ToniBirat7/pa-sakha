@@ -27,7 +27,7 @@ The API process holds about 215 MB today, and the founder's standing bar is low 
 Proposed: option 4.
 - The int8 AVX2 ONNX file of `ibm-granite/granite-embedding-97m-multilingual-r2`, pinned by its revision and checksum, run by onnxruntime on the CPU, with `tiktoken` built from its vocabulary as the tokenizer; no PyTorch, no `tokenizers`, no Pillow.
 - A fact is embedded when it is written, on the person's memory queue, and its 384 int8 values are kept in the person's sealed index segment beside its tokens, never in Postgres in the clear; a deleted fact's vector goes with the segment as its tokens do.
-- A question is embedded in the turn; its nearest facts only fill the places among the eight that the lexical ranking leaves empty, never a highly sensitive fact (those show only for their own words), and for a question in the first person only the person's own facts.
+- A question is embedded in the turn; its nearest facts only fill the places among the eight that the lexical ranking leaves empty, four at most (no similarity floor separates answers from other facts, and every answer it found was among its first four), never a highly sensitive fact (those show only for their own words), and for a question in the first person only the person's own facts.
 - Built on a `try/` branch with a memory reading (ADR 0027); the benchmark's `meaning` floor is raised to what it finds.
 
 ## Consequences
