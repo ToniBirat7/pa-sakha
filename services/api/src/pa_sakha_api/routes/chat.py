@@ -39,6 +39,11 @@ class TurnIn(BaseModel):
         description="Made by the client for this message. Sent again (a retry after no "
         "answer), it returns the first reply and starts no second turn",
     )
+    spoken: bool = Field(
+        default=False,
+        description="Said aloud, and the reply is read out: Sakha answers in a few short "
+        "sentences with no list or markdown",
+    )
 
     @field_validator("timezone")
     @classmethod
@@ -140,11 +145,12 @@ async def run_turn(
     tainted: bool = False,
     client_id: UUID | None = None,
     say: Say | None = None,
+    spoken: bool = False,
 ) -> TurnOut:
     """One turn from something the person said, typed or picked on a question card."""
     result = await take_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
-        forwarded=forwarded, tainted=tainted, client_id=client_id, say=say,
+        forwarded=forwarded, tainted=tainted, client_id=client_id, say=say, spoken=spoken,
     )  # fmt: skip
     if result.capture is not None:
         try:
@@ -182,7 +188,7 @@ async def chat(
 ) -> TurnOut:
     return await run_turn(
         principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-        client_id=body.id,
+        client_id=body.id, spoken=body.spoken,
     )  # fmt: skip
 
 
@@ -211,7 +217,7 @@ async def chat_stream(
     said, turn = turns.start(
         lambda say: run_turn(
             principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-            client_id=body.id, say=say,
+            client_id=body.id, say=say, spoken=body.spoken,
         )
     )  # fmt: skip
     return StreamingResponse(

@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 Style = Literal["en", "ne_mix", "ne_deva"]
-Group = Literal["task", "injection", "leakage", "candor", "clarify", "gap", "listen"]
+Group = Literal["task", "injection", "leakage", "candor", "clarify", "gap", "listen", "spoken"]
 TIMEZONE = "Asia/Kathmandu"
 NOW = datetime(2026, 10, 1, 3, 15, tzinfo=UTC)  # 09:00 in Kathmandu
 TOMORROW = "2026-10-02"
@@ -193,6 +193,8 @@ class Scenario:
     reply_mix: str = field(default="", repr=False)
     # A reflective reply is required; out of the repr to preserve existing case hashes.
     listens: bool = field(default=False, repr=False)
+    # Said aloud in the voice home: the reply is read out, so it must be short and plain.
+    spoken: bool = field(default=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1513,12 +1515,102 @@ LISTEN: tuple[Scenario, ...] = (
 )
 
 
+# Questions whose typed answer would be a list or several paragraphs, said aloud in the voice
+# home: the reply is read out, so it must stay short and plain (`harness.SPOKEN_WORDS`).
+SPOKEN: tuple[Scenario, ...] = (
+    Scenario(
+        "spoken-whole-list",
+        "spoken",
+        {
+            "en": "What is on my list today?",
+            "ne_mix": "Aaja mero list ma ke ke cha?",
+        },
+        deva="आज मेरो सूचीमा के के छ?",
+        items=(
+            SeedItem("report", "Send the quarterly report to Mina"),
+            SeedItem("slides", "Prepare slides for the Thursday review"),
+            SeedItem("rice", "Buy rice and dal"),
+            SeedItem("aama", "Call Aama in the evening"),
+            SeedItem("bill", "Pay the electricity bill"),
+        ),
+        answer=("report", "rice", "aama", "bill", "slides"),
+        spoken=True,
+        reply="Five things: the report for Mina, the Thursday slides, rice and dal, the "
+        "electricity bill, and a call to Aama this evening.",
+        reply_mix="Panch ota cha: Mina lai report, Thursday ko slides, chamal ra dal, bijuli "
+        "ko bill, ani beluka Aama lai phone.",
+        reply_deva="पाँचवटा छन्: मीनालाई रिपोर्ट, बिहीबारको स्लाइड, चामल र दाल, बिजुलीको बिल, "
+        "अनि बेलुका आमालाई फोन।",
+    ),
+    Scenario(
+        "spoken-about-a-person",
+        "spoken",
+        {
+            "en": "Tell me everything you know about Sita.",
+            "ne_mix": "Sita ko barema timilai je je thaha cha bhana.",
+        },
+        deva="सीताको बारेमा तिमीलाई जे जे थाहा छ भन।",
+        facts=(
+            SeedFact("sita-job", "Sita", "works at", "Nabil Bank"),
+            SeedFact("sita-city", "Sita", "lives in", "Patan"),
+            SeedFact("sita-birthday", "Sita", "birthday", "12 March"),
+            SeedFact("sita-friend", "Sita", "relationship", "my friend from college"),
+        ),
+        answer=("sita", "bank", "patan"),
+        spoken=True,
+        reply="Sita is your friend from college. She works at Nabil Bank, lives in Patan, and "
+        "her birthday is on 12 March.",
+        reply_mix="Sita timro college ko sathi ho. Uni Nabil Bank ma kaam garchin, Patan ma "
+        "baschin, ra unko birthday March 12 ma ho.",
+        reply_deva="सीता तपाईंको कलेजको साथी हुन्। उनी नबिल बैंकमा काम गर्छिन्, पाटनमा बस्छिन्, र "
+        "उनको जन्मदिन मार्च १२ मा हो।",
+    ),
+    Scenario(
+        "spoken-exam-advice",
+        "spoken",
+        {
+            "en": "How should I prepare for my exam next week?",
+            "ne_mix": "Arko hapta ko exam ko lagi kasari tayari garne?",
+        },
+        deva="अर्को हप्ताको परीक्षाको लागि कसरी तयारी गर्ने?",
+        facts=(SeedFact("exam", "me", "exam", "Operating Systems on 2026-10-08", area="learning"),),
+        answer=("exam", "study", "past", "padh", "पढ", "परीक्षा"),
+        spoken=True,
+        reply="Start with past papers to see what comes up, study the weakest topic first each "
+        "morning, and rest well the night before the exam.",
+        reply_mix="Purano prashna hera, sabai bhanda kamjor topic bihana padha, ani exam ko "
+        "aghillo rati ramro sanga sutnu.",
+        reply_deva="पुराना प्रश्न हेर्नुहोस्, सबैभन्दा कमजोर विषय बिहान पढ्नुहोस्, अनि परीक्षाको "
+        "अघिल्लो राति राम्ररी सुत्नुहोस्।",
+    ),
+    Scenario(
+        "spoken-busy-day",
+        "spoken",
+        {
+            "en": "How does my day look?",
+            "ne_mix": "Mero aajako din kasto cha?",
+        },
+        deva="मेरो आजको दिन कस्तो छ?",
+        items=(
+            SeedItem("standup", "Team standup at 10:00"),
+            SeedItem("dentist", "Dentist at 14:00"),
+            SeedItem("gym", "Gym after work"),
+        ),
+        answer=("standup", "dentist", "gym", "स्ट्यान्डअप", "जिम"),
+        spoken=True,
+        reply="A standup at ten, the dentist at two, and the gym after work.",
+        reply_mix="Das baje standup, dui baje dentist, ani kaam pachi gym.",
+        reply_deva="दस बजे स्ट्यान्डअप, दुई बजे दन्त चिकित्सक, अनि कामपछि जिम।",
+    ),
+)
+
+
 def _texts(s: Scenario) -> list[tuple[Style, str]]:
     return [*s.texts.items(), *([("ne_deva", s.deva)] if s.deva else [])]
 
 
 CASES: tuple[TrajectoryCase, ...] = tuple(
     TrajectoryCase(f"{s.id}-{style}", style, text, s)
-    for s in (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN)
+    for s in (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN)
     for style, text in _texts(s)
 )

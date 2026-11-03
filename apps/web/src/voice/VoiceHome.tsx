@@ -271,7 +271,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       try {
         const turn = await sendOnce(
           async (id) => {
-            const body = { text, timezone: zone, id }
+            // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
+            const body = { text, timezone: zone, id, spoken: true }
             const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
             if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
             return watchTurn(stream, show)

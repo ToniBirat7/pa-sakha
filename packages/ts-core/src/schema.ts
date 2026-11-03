@@ -2114,6 +2114,12 @@ export interface components {
              * @description Made by the client for this message. When the stream is lost, sending the message again under this id to /v1/chat returns the reply and starts no second turn
              */
             id: string;
+            /**
+             * Spoken
+             * @description Said aloud, and the reply is read out: Sakha answers in a few short sentences with no list or markdown
+             * @default false
+             */
+            spoken?: boolean;
             /** Text */
             text: string;
             /**
@@ -2167,6 +2173,12 @@ export interface components {
              * @description Made by the client for this message. Sent again (a retry after no answer), it returns the first reply and starts no second turn
              */
             id?: string | null;
+            /**
+             * Spoken
+             * @description Said aloud, and the reply is read out: Sakha answers in a few short sentences with no list or markdown
+             * @default false
+             */
+            spoken?: boolean;
             /** Text */
             text: string;
             /**
