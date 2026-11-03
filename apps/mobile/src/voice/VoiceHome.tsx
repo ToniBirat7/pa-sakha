@@ -7,6 +7,7 @@ import {
   readAlong,
   type Schemas,
   sentencesFrom,
+  soundsFinished,
   spokenTurnText,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -377,12 +378,12 @@ export function VoiceHome({
         let words = ''
         if (early) {
           const out = await early
-          if (out) words = out.transcript.trim()
+          if (out) words = (typeof out === 'string' ? out : out.transcript).trim()
         }
         if (!words) {
           if (session.words) {
             const out = await session.words(file)
-            words = out.transcript.trim()
+            words = (typeof out === 'string' ? out : out.transcript).trim()
           } else if (session.voice) {
             const out = await session.voice(file, clientId())
             words = out.transcript.trim()
@@ -425,7 +426,14 @@ export function VoiceHome({
         },
         (file) => {
           if (mine === listens.current && session.words) {
-            earlyWords.current = session.words(file).catch(() => null)
+            const heard = session.words(file).catch(() => null)
+            earlyWords.current = heard
+            void heard.then((out) => {
+              const text = typeof out === 'string' ? out : out?.transcript
+              if (text && earlyWords.current === heard && soundsFinished(text)) {
+                recording.current?.settle()
+              }
+            })
           }
         },
       )
@@ -684,17 +692,15 @@ export function VoiceHome({
       </ScrollView>
 
       <View style={styles.dock}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={typing ? 'Hide the keyboard' : 'Type instead'}
-          accessibilityState={{ expanded: typing }}
-          onPress={() => setTyping((t) => !t)}
-          style={[styles.side, typing ? styles.sideActive : null]}
-        >
-          <Icon name="keyboard" size={20} color={vh.muted} />
-        </Pressable>
         <View style={styles.center}>
-          <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
+          <Wave
+            ref={wave}
+            state={light}
+            label={PRESS[light]}
+            onPress={press}
+            style={styles.waveDock}
+            canvasStyle={styles.canvasDock}
+          />
           <Text
             testID="voice-state"
             accessibilityLiveRegion="polite"
@@ -703,14 +709,25 @@ export function VoiceHome({
             {light === 'trouble' ? note : LABELS[light]}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Conversation so far"
-          onPress={() => onOpen('chat')}
-          style={styles.side}
-        >
-          <Icon name="message" size={20} color={vh.muted} />
-        </Pressable>
+        <View style={styles.controls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={typing ? 'Hide the keyboard' : 'Type instead'}
+            accessibilityState={{ expanded: typing }}
+            onPress={() => setTyping((t) => !t)}
+            style={[styles.side, typing ? styles.sideActive : null]}
+          >
+            <Icon name="keyboard" size={20} color={vh.muted} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Conversation so far"
+            onPress={() => onOpen('chat')}
+            style={styles.side}
+          >
+            <Icon name="message" size={20} color={vh.muted} />
+          </Pressable>
+        </View>
       </View>
 
       {typing ? (
@@ -1001,14 +1018,27 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   dock: {
+    paddingTop: 4,
+    gap: 8,
+  },
+  center: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  waveDock: {
+    width: '100%',
+    height: 148,
+    borderRadius: 74,
+  },
+  canvasDock: {
+    width: '100%',
+    height: 132,
+  },
+  controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 4,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
+    paddingHorizontal: 8,
   },
   side: {
     width: 52,
