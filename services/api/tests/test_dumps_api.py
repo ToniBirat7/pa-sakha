@@ -395,7 +395,7 @@ async def test_a_chat_message_is_sorted_for_memory_after_its_turn(dumps: DumpApi
 async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
     dumps: DumpApi, owner_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Filing waits out the minute after the person's last message on the waiting queue, then
+    """Filing waits out the minute after the person's last message on a queue of its own, then
     files in their own partition of the memory queue (report 45, I10); asleep in the memory
     queue it would hold one of that queue's eight places."""
     monkeypatch.setattr(workflows, "QUIET_S", 5.0)  # the turn and the sorting take about 3 s
@@ -425,7 +425,7 @@ async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
             {"quiet": f"quiet-{said}", "file": f"file-{said}"},
         )  # fmt: skip
         placed = {str(row[0]): str(row[1]) for row in rows}
-    assert placed == {f"quiet-{said}": "waiting", f"file-{said}": "memory"}
+    assert placed == {f"quiet-{said}": "quiet", f"file-{said}": "memory"}
 
 
 async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> None:

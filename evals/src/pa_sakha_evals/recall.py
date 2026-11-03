@@ -256,7 +256,9 @@ type Ask = Callable[[AsyncSession, Keyring, UUID, Question], Awaitable[list[Hit]
 
 async def ask_as_chat(db: AsyncSession, keyring: Keyring, user_id: UUID, q: Question) -> list[Hit]:
     """As `chat._turn` asks today: the message alone, and no highly sensitive fact for a draft
-    to someone else unless the message names a health or money topic (S12)."""
+    to someone else unless the message names a health or money topic (S12). `Question.before`
+    is not read, because chat does not read it yet, so follow_up shows the gap I12 closes and
+    switch equals direct; a change that gives retrieval the message before changes this too."""
     guarded = writes_for_others(q.text) and not is_sensitive(q.text)
     return await retrieve(
         db, keyring, user_id, q.text, now=NOW, limit=LIMIT, include_pending=True,
