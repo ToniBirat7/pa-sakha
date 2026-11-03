@@ -107,7 +107,7 @@ function createRecorder(): RecorderHandle {
           if (st.uri) uri = st.uri
           return { isRecording: st.isRecording, metering: st.metering, url: st.uri }
         }
-        return { isRecording, metering: undefined, url: uri }
+        return { isRecording, url: uri }
       },
       get uri() {
         return uri

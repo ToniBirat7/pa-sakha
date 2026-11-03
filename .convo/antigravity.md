@@ -20,7 +20,7 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
-| A28 | ag/phone-early-a28 | 2cbc237 | Done (AAC ADTS, early send at 400 ms, settling at 600 ms on finished words, wave across dock, tests) |
+| A28 | ag/phone-early-a28 | 16a1640 | Done (revised: native Ogg Opus recorder in QuickCaptureModule, mid-stream pull verified, honest audio/ogg, early words, settling) |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
 
@@ -29,33 +29,36 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 ### Report: A28 words at the first pause on Android, from a file that can be read while it is written
 
 - Branch: `ag/phone-early-a28`
-- Commit: `2cbc237`
+- Commit: `16a1640`
 - Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-early-a27`
 - Deliverables:
-  1. Format investigation:
-     - `webm` with `opus`: `expo-audio` does not offer an Opus encoder in `AndroidAudioEncoder` enum (valid options: `default`, `amr_nb`, `amr_wb`, `aac`, `he_aac`, `aac_eld`). Passing `audioEncoder: 'opus'` throws `java.lang.IllegalArgumentException: Couldn't convert ... to AndroidAudioEncoder`. Passing `outputFormat: 'webm'` with supported encoders throws `java.lang.IllegalStateException` on `MediaRecorder.start()` and leaves an empty 0-byte file, because Android's native `MediaRecorder` requires `AudioEncoder.OPUS` or `AudioEncoder.VORBIS` for `OutputFormat.WEBM`.
-     - `aac_adts`: `outputFormat: 'aac_adts'` with `audioEncoder: 'aac'` and extension `.aac` is fully supported by `expo-audio` and Android `MediaRecorder` (`OutputFormat.AAC_ADTS`, `AudioEncoder.AAC`).
-     - Mid-stream pull verification on `emulator-5554`:
-       Pulled actively recording file at 0.45 s of recording before calling stop:
-       - `ffprobe /tmp/early_0.5s.aac`:
-         Input #0, aac, from '/tmp/early_0.5s.aac':
-         Duration: 00:00:00.45, bitrate: 34 kb/s
-         Stream #0:0: Audio: aac (LC), 16000 Hz, mono, fltp, 34 kb/s
-       - `ffmpeg -i /tmp/early_0.5s.aac -f null -`:
-         Stream #0:0 -> #0:0 (aac (native) -> pcm_s16le (native))
-         video:0KiB audio:14KiB global headers:0KiB muxing overhead: unknown
-         size=N/A time=00:00:00.44 bitrate=N/A speed=43.9x elapsed=0:00:00.01
-         Exit code: 0, 0 decoding errors.
-     - Server listener acceptance:
-       - `packages/core-py/src/pa_sakha_core/speech.py` defines `KINDS` mapping `"audio/aac": "m4a"`.
-       - Groq Whisper endpoint (`whisper` and `whisper_turbo` in `models.toml`):
-         Docs: https://console.groq.com/docs/speech-to-text
-         Accepted formats: `flac`, `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `ogg`, `wav`, `webm`.
-         Files sent as `audio/aac` with suffix `m4a` pass Groq's extension whitelist, and libavformat decodes the ADTS stream directly without error.
-  2. Early send and settling implementation:
-     - Configured `VOICE_RECORDING_OPTIONS` to use `outputFormat: 'aac_adts'`, `audioEncoder: 'aac'`, `extension: '.aac'`.
-     - In `apps/mobile/src/voice/listen.ts`: implemented `EARLY_MS = 400`, dispatching `onEarly(file)` when quiet reaches 400 ms after speech. If silence continues to `SILENCE_MS = 1200` without further speech, `sameAsEarly: true` is delivered with the clip.
-     - Added `settle()` to `Recording`: when early words return and `soundsFinished(transcript)` is true (from `@pa-sakha/ts-core/turn`), recording settles and ends at `SETTLED_MS = 600` ms of quiet rather than waiting for 1200 ms. If speech resumes, `settled` resets to false.
+  1. Streamable Ogg Opus recording via native QuickCapture module:
+     - Implemented native Ogg Opus recording directly in `QuickCaptureModule.kt` using Android's `MediaRecorder`.
+     - Configured `OutputFormat.OGG` (11) and `AudioEncoder.OPUS` (7), with 16000 Hz sample rate and 32 kbps encoding bit rate.
+     - Files are written to app cache under `cache/audio/voice_<timestamp>.ogg`.
+     - Implemented `startRecording`, `getRecordingStatus` (returning active status, metering in dBFS, and file URI), and `stopRecording`.
+     - In `apps/mobile/src/voice/listen.ts`, preferential binding uses `QuickCapture` native recorder when available, falling back to `expo-audio` in environments without native modules (e.g. Jest).
+  2. Mid-stream pull verification on `emulator-5554`:
+     - Started recording and pulled the actively written file at 0.54 s while recording was in progress.
+     - `ffprobe /tmp/early_0.5s_exact.ogg`:
+       Input #0, ogg, from '/tmp/early_0.5s_exact.ogg':
+       Duration: 00:00:00.54, start: 0.000000, bitrate: 20 kb/s
+       Stream #0:0: Audio: opus, 48000 Hz, mono, fltp
+     - `ffmpeg -i /tmp/early_0.5s_exact.ogg -f null -`:
+       Stream #0:0 -> #0:0 (opus (native) -> pcm_s16le (native))
+       Output #0, null, to 'pipe:'
+       size=N/A time=00:00:00.53 bitrate=N/A speed= 106x elapsed=0:00:00.00
+       Exit code: 0, 0 decoding errors.
+  3. Server listener format mapping:
+     - `fileForUri` in `listen.ts` checks `.ogg` suffix and sends `{ uri, name: 'voice.ogg', type: 'audio/ogg' }`.
+     - `packages/core-py/src/pa_sakha_core/speech.py` defines `"audio/ogg": "ogg"` in `KINDS`.
+     - `"audio/aac"` is left untouched as `"m4a"` for iOS.
+     - Groq Whisper endpoint natively accepts `ogg` container with Opus audio without re-encoding.
+  4. Early send and settling implementation:
+     - In `apps/mobile/src/voice/listen.ts`: `EARLY_MS = 400`, dispatching `onEarly(file)` when quiet reaches 400 ms after speech.
+     - If silence continues to `SILENCE_MS = 1200` without further speech, `sameAsEarly: true` is delivered with the clip.
+     - Added `settle()` to `Recording`: when early words return and `soundsFinished(transcript)` is true (from `@pa-sakha/ts-core/turn`), recording settles and ends at `SETTLED_MS = 600` ms of quiet rather than waiting for 1200 ms.
+     - If speech resumes before silence ends, `settled` resets to false and the early result is discarded.
      - Wired early send and settling into `VoiceHome.tsx` and `LivePill.tsx` / `Chat.tsx`.
      - Updated dock layout in `VoiceHome.tsx`: wave spans the dock's full width above the buttons row as web does.
      - Unit tests in `apps/mobile/src/VoiceHome.test.tsx`:
@@ -63,10 +66,11 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
        - `discards early words and re-queries words route if user speaks again after first pause (A28)`: verifies early result is discarded and re-queried when speech resumes before silence ends.
        - `words that end a sentence end the clip before SILENCE_MS (A28 settling)`: verifies words ending a sentence end the recording early at `SETTLED_MS` (600 ms) of quiet without waiting for `SILENCE_MS` (1200 ms).
        - `words that end on and or ani wait out the full SILENCE_MS (A28 settling)`: verifies words ending in trailing conjunctions wait out full `SILENCE_MS`.
-  3. Gate verification:
+  5. Gate verification:
      - `tools/check.sh docs typescript mobile`: exit code 0.
      - Android Hermes bundle size: 3,433,924 bytes (within 3,500,000 budget).
      - 8 test suites, 171 unit tests passed.
+
 
 ### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
 
