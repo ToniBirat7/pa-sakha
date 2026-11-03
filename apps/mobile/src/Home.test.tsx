@@ -989,8 +989,57 @@ describe('Chat', () => {
       .mocked(session.conversation)
       .mockResolvedValue([message('u1', 'user', 'chat', 'When is Sita turning 30?'), reply])
     render(<Home session={session} />)
-    expect(await screen.findByText(/Sita birthday 12 October/)).toBeOnTheScreen()
+    expect(await screen.findByText('Sita turns 30 on 12 October.')).toBeOnTheScreen()
     expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    // The facts it used are behind Sources, not written under the reply (report 40, A32).
+    expect(screen.queryByText(/Sita birthday 12 October/)).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Sources' }))
+    expect(screen.getByText('What Sakha used')).toBeOnTheScreen()
+    expect(screen.getByText('Sita birthday 12 October')).toBeOnTheScreen()
+  })
+
+  it('shows no Sources button under a reply that cited nothing', async () => {
+    const session = fakeSession(signedIn)
+    jest
+      .mocked(session.conversation)
+      .mockResolvedValue([
+        message('u1', 'user', 'chat', 'Hello'),
+        message('a1', 'assistant', 'chat', 'Namaste.'),
+      ])
+    render(<Home session={session} />)
+    expect(await screen.findByText('Namaste.')).toBeOnTheScreen()
+    expect(screen.queryByRole('button', { name: 'Sources' })).toBeNull()
+  })
+
+  it('lists two cited facts, corrects one and forgets the other after a second tap', async () => {
+    const session = fakeSession(signedIn)
+    const reply = {
+      ...message('a1', 'assistant', 'chat', 'Sita turns 30 on 12 October, in Pokhara.'),
+      citations: [
+        { fact_id: 'f1', subject: 'Sita', predicate: 'birthday', value: '12 October' },
+        { fact_id: 'f2', subject: 'Sita', predicate: 'lives in', value: 'Pokhara' },
+      ],
+    }
+    jest
+      .mocked(session.conversation)
+      .mockResolvedValue([message('u1', 'user', 'chat', 'When is Sita turning 30?'), reply])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Sources' }))
+    expect(screen.getByText('Sita birthday 12 October')).toBeOnTheScreen()
+    expect(screen.getByText('Sita lives in Pokhara')).toBeOnTheScreen()
+
+    fireEvent.press(screen.getByRole('button', { name: 'Correct Sita birthday 12 October' }))
+    fireEvent.changeText(screen.getByLabelText('New value for Sita birthday'), '14 October')
+    fireEvent.press(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Sita birthday 14 October')).toBeOnTheScreen()
+    expect(session.correct).toHaveBeenCalledWith('f1', '14 October')
+
+    fireEvent.press(screen.getByRole('button', { name: 'Forget Sita lives in Pokhara' }))
+    expect(session.deleteFact).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: 'Forget it' }))
+    await waitFor(() => expect(session.deleteFact).toHaveBeenCalled())
+    expect(screen.queryByText('Sita lives in Pokhara')).toBeNull()
+    expect(session.deleteFact).toHaveBeenCalledWith('f2')
   })
 
   it('says at once that a message from days ago will not be answered', async () => {

@@ -15,6 +15,7 @@ import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { VOICE_UPDATED } from '../voice/VoiceHome'
+import { Sources } from './Sources'
 
 type Message = Schemas['MessageOut']
 type Card = Schemas['ActionCard']
@@ -56,6 +57,7 @@ export function Chat() {
   const [error, setError] = useState('')
   const [reported, setReported] = useState<string[]>([])
   const [reporting, setReporting] = useState<string | null>(null)
+  const [sources, setSources] = useState<Citation[] | null>(null)
   const [reason, setReason] = useState<ReportReason | ''>('')
   const [note, setNote] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
@@ -356,12 +358,18 @@ export function Chat() {
             <time className="chat-time ps-small" dateTime={m.at}>
               {sentAt(m.at)}
             </time>
-            {m === last && m.role !== 'user' && shownCitations.length ? (
-              <p className="ps-muted ps-small">
-                From what you told me:{' '}
-                {shownCitations.map((c) => `${c.subject} ${c.predicate} ${c.value}`).join('; ')}
-              </p>
-            ) : null}
+            {(() => {
+              const used = m === last ? shownCitations : (m.citations ?? [])
+              return m.role !== 'user' && used.length ? (
+                <button
+                  type="button"
+                  className="chat-report-action"
+                  onClick={() => setSources(used)}
+                >
+                  Sources
+                </button>
+              ) : null
+            })()}
             {m.role !== 'user' ? (
               reported.includes(m.id) ? (
                 <span className="chat-report-action">
@@ -403,6 +411,7 @@ export function Chat() {
           {reportError}
         </p>
       ) : null}
+      {sources ? <Sources citations={sources} onClose={() => setSources(null)} /> : null}
       {reporting ? (
         <div className="report-backdrop">
           <section

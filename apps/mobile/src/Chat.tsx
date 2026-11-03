@@ -29,6 +29,7 @@ import {
 } from 'react-native'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import { Icon } from './Icon'
+import { Sources } from './Sources'
 import type { Session } from './session'
 import { useTheme } from './theme'
 import { LivePill } from './voice/LivePill'
@@ -47,6 +48,8 @@ export type ChatSession = Pick<
   | 'debugSharing'
   | 'reportReply'
   | 'withdrawReplyReport'
+  | 'correct'
+  | 'deleteFact'
 > & {
   cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
@@ -123,6 +126,7 @@ export function Chat({
   const [error, setError] = useState('')
   const [reported, setReported] = useState<string[]>([])
   const [reporting, setReporting] = useState<string | null>(null)
+  const [sources, setSources] = useState<Schemas['CitationOut'][] | null>(null)
   const [reason, setReason] = useState<ReportReason | ''>('')
   const [note, setNote] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
@@ -748,15 +752,6 @@ export function Chat({
                     </Text>
                   ) : null}
 
-                  {m === last && shownCitations.length ? (
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                      From what you told me:{' '}
-                      {shownCitations
-                        .map((c) => `${c.subject} ${c.predicate} ${c.value}`)
-                        .join('; ')}
-                    </Text>
-                  ) : null}
-
                   {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
                   {(() => {
                     const lastReply = [...messages]
@@ -788,6 +783,27 @@ export function Chat({
                         >
                           <Icon name="copy" size={16} color={color.textMuted} />
                         </Pressable>
+
+                        {(() => {
+                          const used = m === last ? shownCitations : (m.citations ?? [])
+                          if (!used.length) return null
+                          return (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Sources"
+                              onPress={() => setSources(used)}
+                              hitSlop={8}
+                              style={{
+                                padding: space.xs,
+                                borderRadius: radius.sm,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Icon name="book" size={16} color={color.textMuted} />
+                            </Pressable>
+                          )
+                        })()}
 
                         <Pressable
                           accessibilityRole="button"
@@ -925,6 +941,10 @@ export function Chat({
           </Text>
         ) : null}
       </ScrollView>
+
+      {sources ? (
+        <Sources citations={sources} session={session} onClose={() => setSources(null)} />
+      ) : null}
 
       {/* Report Modal */}
       <Modal
