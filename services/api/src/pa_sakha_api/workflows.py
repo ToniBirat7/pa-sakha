@@ -15,6 +15,7 @@ status code, and step errors are replaced by their type name before DBOS stores 
 import asyncio
 import contextlib
 import logging
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -163,42 +164,56 @@ async def warm_memory(user_id: str) -> None:
 # Filing runs on the decider tier, Qwen on Groq first, whose 8,000 tokens a minute hold about
 # one chat request: it waits until a minute has passed since the person's last message, so it
 # does not spend the minute their next turn needs (report 45, I10), and never longer than
-# QUIET_MOST_S in all while they keep talking.
+# QUIET_MOST_S in all while they keep talking. The wait is a workflow of its own on
+# WAIT_QUEUE: asleep in the memory queue, eight people talking would hold its eight places
+# and stop everyone else's captures.
 QUIET_S = 60.0
 QUIET_MOST_S = 180.0
 
 
-async def quiet_minute(sessions: async_sessionmaker[AsyncSession], user_id: UUID) -> float:
-    """Wait until `QUIET_S` has passed since the person's last message; the seconds waited."""
-    waited = 0.0
-    while waited < QUIET_MOST_S:
-        async with user_session(sessions, user_id) as db:
-            last = await db.scalar(
-                select(func.max(Message.created_at)).where(
-                    Message.user_id == user_id, Message.role == "user"
-                )
+@DBOS.step()
+async def quiet_left(user_id: str) -> int:
+    """Whole seconds until `QUIET_S` has passed since the person's last message; 0 when it
+    has."""
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        last = await db.scalar(
+            select(func.max(Message.created_at)).where(
+                Message.user_id == UUID(user_id), Message.role == "user"
             )
-        left = QUIET_S - (datetime.now(UTC) - last).total_seconds() if last else 0.0
-        if left <= 0:
-            break
-        pause = min(left, QUIET_MOST_S - waited)
-        await asyncio.sleep(pause)
-        waited += pause
-    return waited
+        )
+    left = QUIET_S - (datetime.now(UTC) - last).total_seconds() if last else 0.0
+    return max(math.ceil(left), 0)
 
 
 @DBOS.step()
 async def file_facts(user_id: str) -> int:
-    """File the person's new facts under life areas (ADR 0029), before the index is built,
-    once the person has been quiet for a minute. Best effort: unfiled facts only show under
-    "About you" until the next capture."""
+    """File the person's new facts under life areas (ADR 0029), before the index is built.
+    Best effort: unfiled facts only show under "About you" until the next capture."""
     deps = _get()
     try:
-        await quiet_minute(deps.sessions, UUID(user_id))
         return await label_areas(deps.runtime, deps.sessions, deps.keyring, UUID(user_id))
     except Exception as exc:
         log.warning("filing facts failed: %s", type(exc).__name__)
         return 0
+
+
+@DBOS.workflow()
+async def file_when_quiet(user_id: str, event_id: str) -> int:
+    """Wait for a quiet minute, then file the person's facts in their memory partition; the
+    seconds waited."""
+    waited = 0
+    while waited < QUIET_MOST_S and (left := await quiet_left(user_id)) > 0:
+        pause = min(left, math.ceil(QUIET_MOST_S) - waited)
+        await DBOS.sleep_async(pause)
+        waited += pause
+    await _enqueue_memory(f"file-{event_id}", user_id, file_and_warm, user_id)
+    return waited
+
+
+@DBOS.workflow()
+async def file_and_warm(user_id: str) -> None:
+    await file_facts(user_id)
+    await warm_memory(user_id)
 
 
 @DBOS.workflow()
@@ -211,7 +226,13 @@ async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     if status == "done":
         # A step added to a workflow that may be in flight at a deploy goes behind a patch.
         if await DBOS.patch_async("file-facts-under-areas"):
-            await file_facts(user_id)
+            if await DBOS.patch_async("file-facts-when-quiet"):
+                with SetWorkflowID(f"quiet-{event_id}"), _theirs(user_id):
+                    await DBOS.enqueue_workflow_async(
+                        WAIT_QUEUE, file_when_quiet, user_id, event_id
+                    )
+            else:
+                await file_facts(user_id)
         await warm_memory(user_id)
     return status
 
