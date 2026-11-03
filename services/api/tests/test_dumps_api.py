@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx2
 import pytest
 from api_harness import Api
-from dbos import DBOS
+from dbos import DBOS, WorkflowHandleAsync
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -390,6 +390,42 @@ async def test_a_chat_message_is_sorted_for_memory_after_its_turn(dumps: DumpApi
     assert (done["status"], done["message"]) == ("done", "Got it. Nothing to sort out.")
     async with user_session(dumps.sessions, user) as db:
         assert list(await db.scalars(select(Item.id))) == []
+
+
+async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
+    dumps: DumpApi, owner_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Filing waits out the minute after the person's last message on a queue of its own, then
+    files in their own partition of the memory queue (report 45, I10); asleep in the memory
+    queue it would hold one of that queue's eight places."""
+    monkeypatch.setattr(workflows, "QUIET_S", 5.0)  # the turn and the sorting take about 3 s
+    headers = await dumps.api.adult("user_who_pauses")
+    started = time.monotonic()
+    response = await dumps.api.client.post(
+        "/v1/chat", headers=headers, json={"text": DUMP, "timezone": KTM}
+    )
+    assert response.status_code == 200, response.text
+    user = await find_identity(dumps.sessions, PROVIDER, "user_who_pauses")
+    assert user is not None
+    async with user_session(dumps.sessions, user) as db:
+        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+    await _settled(dumps.api, headers, str(said))
+    for _ in range(50):  # the capture reads as sorted a step before the wait is queued
+        if await DBOS.get_workflow_status_async(f"quiet-{said}") is not None:
+            break
+        await asyncio.sleep(0.1)
+    quiet: WorkflowHandleAsync[int] = await DBOS.retrieve_workflow_async(f"quiet-{said}")
+    waited = await quiet.get_result()
+    await (await DBOS.retrieve_workflow_async(f"file-{said}")).get_result()
+    assert 0 < waited <= 5 and time.monotonic() - started >= 4.5
+    async with owner_engine.connect() as connection:
+        rows = await connection.execute(
+            text("SELECT workflow_uuid, queue_name FROM dbos.workflow_status "
+                 "WHERE workflow_uuid IN (:quiet, :file)"),
+            {"quiet": f"quiet-{said}", "file": f"file-{said}"},
+        )  # fmt: skip
+        placed = {str(row[0]): str(row[1]) for row in rows}
+    assert placed == {f"quiet-{said}": "quiet", f"file-{said}": "memory"}
 
 
 async def test_consolidation_is_swept_every_fifteen_minutes(dumps: DumpApi) -> None:

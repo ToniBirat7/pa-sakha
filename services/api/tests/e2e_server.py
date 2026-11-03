@@ -438,6 +438,7 @@ def main() -> None:
     _model["thinks"] = args.thinks
     models.ALLOW_MODEL_REQUESTS = False  # only the fake model below may answer
     workflows.LATE_EVERY = 2.0  # a held chat message is tried again within seconds
+    workflows.QUIET_S = 0.0  # facts are filed at once, so a spec sees them under their area
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",

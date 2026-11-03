@@ -38,3 +38,26 @@ async def test_the_index_and_the_pages_are_built_after_a_capture_not_by_the_next
         assert await db.get(IndexSegment, user) is not None
         kinds = set(await db.scalars(select(Page.kind).where(Page.user_id == user)))
     assert "core" in kinds  # compiled here (report 29, G7)
+
+
+async def test_filing_is_not_queued_for_an_account_deleted_during_its_wait(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await create_account(sessions, keyring)
+    deps = workflows.Deps(None, sessions, keyring, provider=None)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(workflows, "_deps", deps)
+    assert await workflows.still_here(str(user))
+    assert not await workflows.still_here(str(uuid7()))
+    assert await workflows.quiet_left(str(user)) == 0  # nothing said yet
+
+
+async def test_a_quiet_minute_that_cannot_be_read_lets_filing_go_ahead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Broken:
+        def __call__(self) -> None:
+            raise TimeoutError
+
+    deps = workflows.Deps(None, Broken(), None, provider=None)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(workflows, "_deps", deps)
+    assert await workflows.quiet_left(str(uuid7())) == 0
