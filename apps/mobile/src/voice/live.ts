@@ -16,6 +16,8 @@ export type Streamed = {
   id: string
   /** About 100 ms of 16 kHz mono 16-bit PCM. */
   frame: (pcm: ArrayBuffer) => void
+  /** Speech was heard: what was kept is sent, and each frame from here as it comes. */
+  speaking: () => void
   /** At a pause: hear what was said so far while the silence is waited out. */
   peek: () => void
   /** The utterance is over: its words, and with `turn` a chat turn on them at once. */
@@ -35,6 +37,7 @@ export function streamed(live: LiveVoice, id: string, onEarly: (text: string) =>
       kept.push(pcm)
       said.frame(pcm)
     },
+    speaking: () => said.speaking(),
     peek: () => said.peek(),
     end: async (turn) => {
       try {

@@ -166,6 +166,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    In `ts-core`'s `LiveVoice`, used by the web as well: an opening that never says `ready` now fails after 10 s and is tried again, words that never come fail after 30 s so the clip routes are tried, the late close of a socket already replaced no longer opens a third, and a reply still owed is asked for again even while a new utterance is open.
    Left as they are, for the device test to judge: Live opens the socket and sends `start` for each listening cycle even when nobody speaks; the Settings switch shows on if the secure store refuses the write; `close()` leaves a waiting caller unsettled (only at unmount).
    An e2e run failed once on account deletion with "Sakha is unreachable" while two other projects' test containers churned the network; the full run passed twice after it.
+54. Two of those three settled without the device: an utterance on the socket now keeps its frames on the device until its level first passes the speech threshold, or the person ends it, and only then sends `start` and what was kept (`speaking()` on `LiveVoice.begin`'s handle, called by the web's and the phone's recorders); the socket still opens when listening starts, so the first word does not wait for it.
+   A listen that hears nobody sent the whole room to the server before; it now sends nothing, as the clip routes send no clip of silence, and what is heard once someone speaks is the same audio as before.
+   The two Settings switches on the phone go back and say so when the secure store refuses the write.
+   `close()` still leaves a waiting caller unsettled, now on purpose and said in its comment: it is called only when the page goes, and a rejection there would send the clip by the other routes after the page had gone.
 
 ### Where to resume
 

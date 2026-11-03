@@ -503,7 +503,7 @@ export function VoiceHome({
           }
         },
         undefined,
-        said ? { frame: said.frame, pause: said.peek } : undefined,
+        said ? { frame: said.frame, pause: said.peek, speech: said.speaking } : undefined,
       )
       if (mine !== listens.current || !mounted.current) {
         rec.cancel()

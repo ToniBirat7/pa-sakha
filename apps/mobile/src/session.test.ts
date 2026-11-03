@@ -1089,7 +1089,7 @@ describe('the live voice socket', () => {
     const { vault, sockets, session } = await signedIn()
     vault.set(LIVE_KEY, 'on')
     const live = await session.live()
-    live?.begin('0192f0c0-0000-7000-8000-000000000042')
+    live?.begin('0192f0c0-0000-7000-8000-000000000042').speaking()
     const socket = sockets[0]
     expect(socket?.url).toBe('ws://api.test/v1/voice/live')
     expect(socket?.headers).toEqual({ Authorization: 'Bearer access-1' })
@@ -1107,7 +1107,7 @@ describe('the live voice socket', () => {
       const { api, vault, sockets, session } = await signedIn()
       vault.set(LIVE_KEY, 'on')
       const live = await session.live()
-      live?.begin('0192f0c0-0000-7000-8000-000000000043')
+      live?.begin('0192f0c0-0000-7000-8000-000000000043').speaking()
       sockets[0]?.drop(4401)
       await jest.advanceTimersByTimeAsync(300)
       expect(api.calls.at(-1)?.path).toBe('/v1/auth/native/refresh')

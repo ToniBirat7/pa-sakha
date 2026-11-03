@@ -1654,6 +1654,18 @@ describe('Settings', () => {
     expect(screen.queryByText(/never readable/)).toBeNull()
   })
 
+  it('puts the voice switch back and says so when the phone cannot keep the setting', async () => {
+    const write = jest
+      .spyOn(devicePlatform.vault, 'set')
+      .mockRejectedValueOnce(new Error('keystore locked'))
+    await openSettings()
+    const toggle = await screen.findByLabelText('Send voice as you speak')
+    fireEvent(toggle, 'valueChange', true)
+    expect(await screen.findByText(/could not be saved on this phone/)).toBeOnTheScreen()
+    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', false)
+    write.mockRestore()
+  })
+
   it('starts and stops debug sharing with explicit buttons', async () => {
     const session = fakeSession(signedIn)
     await openSettings(session)

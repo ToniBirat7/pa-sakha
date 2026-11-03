@@ -509,6 +509,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
           if (mine === listens.current) setLong(true)
         },
         said ? (pcm) => said.frame(pcm) : undefined,
+        () => said?.speaking(),
       )
       if (mine !== listens.current) return started.cancel()
       recording.current = started

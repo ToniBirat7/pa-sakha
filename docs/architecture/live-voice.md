@@ -59,6 +59,7 @@ From the server:
 - A `peek` keeps today's head start of the clip routes' early words (A28): when `end` names the same number of frames, its words are used and nothing is heard twice; when more was said, the whole utterance is heard.
   Without it the socket would hear only after the silence and be slower than the clip it replaces.
 - Audio stays in memory for one utterance and is dropped once it is heard; it is never written, logged or traced (ADR 0035).
+- Nothing of a listen leaves the device before speech is heard there: the socket opens when listening starts, but `start` and the frames kept so far go only when the device's level first passes its speech threshold (or the person ends the utterance), so a listen that hears nobody sends no audio, as the clip routes send no clip of silence.
 - An utterance holds at most `speech.MAX_BYTES` (2 MB, about 65 s of this PCM); a longer one is refused with 413, as a clip is.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.

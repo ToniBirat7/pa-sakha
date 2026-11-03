@@ -154,6 +154,7 @@ describe('LiveVoice', () => {
     await tick()
     expect(refresh).toHaveBeenCalledTimes(1)
     last().accept()
+    said.speaking()
     said.frame(pcm())
     expect(last().sent.at(-1)).toEqual({ frame: 0, bytes: 3200 })
 
@@ -181,6 +182,36 @@ describe('LiveVoice', () => {
   })
 })
 
+describe('LiveVoice before speech', () => {
+  it('opens the socket but sends nothing of a listen that hears nobody', async () => {
+    const voice = live()
+    const said = voice.begin('m14')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    said.frame(pcm())
+    said.cancel()
+    expect(last().sent).toEqual([{ type: 'hello', timezone: 'Asia/Kathmandu' }])
+  })
+
+  it('sends what was kept once speech is heard, then each frame as it comes', async () => {
+    const voice = live()
+    const said = voice.begin('m15')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    said.speaking()
+    said.speaking()
+    said.frame(pcm())
+    expect(last().sent).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm15' },
+      { frame: 0, bytes: 3200 },
+      { frame: 1, bytes: 3200 },
+    ])
+  })
+})
+
 describe('LiveVoice close', () => {
   it('closes a socket still opening, so none outlives the page', async () => {
     const voice = live()
@@ -205,7 +236,7 @@ describe('LiveVoice on a connection that goes quiet', () => {
 
   it('tries again when a socket opens but never says ready', async () => {
     const voice = live(undefined, { openMs: 10 })
-    voice.begin('m10')
+    voice.begin('m10').speaking()
     await tick()
     const silent = last()
     await after(30)
@@ -222,6 +253,7 @@ describe('LiveVoice on a connection that goes quiet', () => {
     const first = last()
     first.accept()
     first.readyState = 2 // closing, its close not yet come
+    said.speaking()
     said.frame(pcm())
     await tick()
     const second = last()
@@ -244,6 +276,7 @@ describe('LiveVoice on a connection that goes quiet', () => {
     const reply = voice.answer('m12', 'Plan my day', () => {})
     const next = voice.begin('m13') // a tap to talk while the reply is still coming
     next.frame(pcm())
+    next.speaking()
     last().drop()
     await tick()
     last().accept()
