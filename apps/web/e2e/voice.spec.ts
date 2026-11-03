@@ -264,6 +264,30 @@ test('a reply is said sentence by sentence while the rest is still written', asy
   expect(said[0]?.shown).not.toContain('that is all')
 })
 
+test("a spoken turn's stages are sent once it is said, with no words in them", async ({ page }) => {
+  await installFakeVoice(page)
+  await newUser(page)
+  await openLive(page)
+  await expect(page.getByRole('status')).toHaveText('Listening')
+  await say(page, 'Read it aloud')
+  const sent = page.waitForRequest((r) => r.url().endsWith('/v1/voice/timings'))
+  await page.getByRole('button', { name: 'Done speaking' }).click()
+  const body = (await sent).postDataJSON() as Record<string, unknown>
+  expect(Object.keys(body).sort()).toEqual([
+    'heard_ms',
+    'platform',
+    'sounded_ms',
+    'total_ms',
+    'written_ms',
+  ])
+  expect(body.platform).toBe('web')
+  type Stages = { heard_ms: number; written_ms: number; sounded_ms: number; total_ms: number }
+  const { heard_ms, written_ms, sounded_ms, total_ms } = body as Stages
+  expect(heard_ms).toBeLessThanOrEqual(written_ms)
+  expect(written_ms).toBeLessThanOrEqual(sounded_ms)
+  expect(sounded_ms).toBeLessThanOrEqual(total_ms)
+})
+
 test('the words are heard at the first pause, and used when nothing follows it', async ({
   page,
 }) => {

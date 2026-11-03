@@ -386,3 +386,24 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError, match="permission denied"):
             await connection.execute(text("SELECT status FROM extractions LIMIT 1"))
+
+
+async def test_voice_timings_read_as_p50_and_p95_per_stage(db: Db) -> None:
+    """Report 43 step 1: what the reporting role sees of spoken turns, with no one in it."""
+    from pa_sakha_core import ops
+    from pa_sakha_core.db.models import VoiceTiming
+
+    async with db.sessions() as session:
+        session.add_all(
+            VoiceTiming(id=uuid7(), platform="android", heard_ms=ms, sounded_ms=ms * 2)
+            for ms in (1000, 2000, 3000, 4000, 5000)
+        )
+        await session.commit()
+    async with db.reporting.connect() as connection:
+        found = {(s.platform, s.stage): s for s in await ops.voice(connection, 24)}
+    heard = found[("android", "heard_ms")]
+    assert (heard.turns, heard.p50_ms, heard.p95_ms) == (5, 3000, 4800)
+    assert found[("android", "sounded_ms")].p50_ms == 6000
+    assert ("android", "written_ms") not in found
+    shown = "\n".join(ops.voice_lines(list(found.values()), 24))
+    assert "words back: p50 3000 ms, p95 4800 ms (5 turns)" in shown

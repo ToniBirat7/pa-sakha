@@ -190,6 +190,25 @@ class ProviderAttempt(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
+class VoiceTiming(Base):
+    """How long each stage of one spoken turn took on the device, from the end of speech
+    (migration 0058, report 43 step 1): no user, no content, no device."""
+
+    __tablename__ = "voice_timings"
+    __table_args__ = (
+        Index("ix_voice_timings_at", "at"),
+        CheckConstraint("platform IN ('android', 'web')", name="ck_voice_timings_platform"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    platform: Mapped[str] = mapped_column(Text)
+    heard_ms: Mapped[int | None] = mapped_column(Integer)
+    written_ms: Mapped[int | None] = mapped_column(Integer)
+    sounded_ms: Mapped[int | None] = mapped_column(Integer)
+    total_ms: Mapped[int | None] = mapped_column(Integer)
+
+
 class UserDailySpend(Base):
     __tablename__ = "user_daily_spend"
 

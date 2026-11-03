@@ -1081,6 +1081,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/timings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voice Timings
+         * @description How long a spoken turn took, stage by stage (report 43, step 1). Kept with no user, no
+         *     content and no device, so the only thing it says is how fast voice is (`ops voice`).
+         */
+        post: operations["voice_timings_v1_voice_timings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voice/words": {
         parameters: {
             query?: never;
@@ -2132,6 +2153,37 @@ export interface components {
              * @description IANA time zone of the device
              */
             timezone: string;
+        };
+        /**
+         * TimingsIn
+         * @description One spoken turn, each stage measured on the device from the end of speech.
+         */
+        TimingsIn: {
+            /**
+             * Heard Ms
+             * @description Until the words came back
+             */
+            heard_ms?: number | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "android" | "web";
+            /**
+             * Sounded Ms
+             * @description Until the reply was first heard
+             */
+            sounded_ms?: number | null;
+            /**
+             * Total Ms
+             * @description Until the reply had been said
+             */
+            total_ms?: number | null;
+            /**
+             * Written Ms
+             * @description Until the reply began to show
+             */
+            written_ms?: number | null;
         };
         /** TokenIn */
         TokenIn: {
@@ -4555,6 +4607,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    voice_timings_v1_voice_timings_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

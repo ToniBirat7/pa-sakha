@@ -571,6 +571,10 @@ async def purge_attempts() -> int:
             text("DELETE FROM provider_attempts WHERE at < now() - :kept RETURNING 1"),
             {"kept": ATTEMPTS_KEPT},
         )
+        # Voice timings (migration 0058) are kept as long as attempts.
+        await db.execute(
+            text("DELETE FROM voice_timings WHERE at < now() - :kept"), {"kept": ATTEMPTS_KEPT}
+        )
         await db.commit()
     return len(gone.all())
 

@@ -16,6 +16,8 @@ import {
   type Schemas,
   STILL_COMING,
   sentAt,
+  type VoiceClock,
+  voiceClock,
   withEarlier,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -59,6 +61,7 @@ export type ChatSession = Pick<
   cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
+  timings?: (clock: VoiceClock) => void
   today?: () => Promise<{
     rituals: Schemas['RitualOut'][]
     items: Schemas['ItemOut'][]
@@ -141,6 +144,8 @@ export function Chat({
   const [liveState, setLiveState] = useState<LightState | undefined>(undefined)
   const wordBeatRef = useRef<(() => void) | null>(null)
   const speakingRef = useRef<Speaking | null>(null)
+  // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
+  const timingRef = useRef<VoiceClock | null>(null)
   // One voice at a time: a reply read aloud, or Live's reply as it is written. Without this a
   // tap on Read aloud while Live was speaking, or a second tap, added another voice saying the
   // same text (the founder, 2026-11-03).
@@ -148,8 +153,10 @@ export function Chat({
   const quiet = useCallback(() => {
     speakingRef.current?.stop()
     speakingRef.current = null
+    if (timingRef.current) session.timings?.(timingRef.current)
+    timingRef.current = null
     setReadingId(null)
-  }, [])
+  }, [session])
   useEffect(() => quiet, [quiet])
   useEffect(() => {
     if (!live) quiet()
@@ -276,7 +283,7 @@ export function Chat({
     }
   }
 
-  const send = async (explicitText?: string) => {
+  const send = async (explicitText?: string, timing?: VoiceClock) => {
     const said = (explicitText ?? text).trim()
     if (!said || busy) return
     setBusy(true)
@@ -289,6 +296,10 @@ export function Chat({
     let voiceQueue: ReturnType<typeof openVoice> | null = null
     let readHandler: ReturnType<typeof readAlong> | null = null
     quiet()
+    if (timing) timingRef.current = timing
+    const timed = () => {
+      if (timing) session.timings?.(timing)
+    }
     if (live) {
       setLiveState('thinking')
       const cloud = session.cloudSpeech
@@ -297,9 +308,12 @@ export function Chat({
         : undefined
       voiceQueue = openVoice(
         () => {
+          timing?.mark('sounded_ms')
           wordBeatRef.current?.()
         },
         () => {
+          timing?.mark('total_ms')
+          timed()
           if (speakingRef.current === voiceQueue) speakingRef.current = null
           setLiveState(undefined)
         },
@@ -322,6 +336,7 @@ export function Chat({
       const turn = await session.say(
         said,
         (chunk) => {
+          if (chunk.trim()) timing?.mark('written_ms')
           setWriting(chunk)
           if (live && readHandler) {
             readHandler.show(plainText(readReply(chunk, false)))
@@ -334,8 +349,16 @@ export function Chat({
       if (live && turn?.reply && readHandler) {
         readHandler.end(plainText(readReply(turn.reply)))
       }
+      // No more sentences: once the last is said, Live listens again. Without this the pill
+      // stayed on Speaking after the first reply and never listened again.
+      voiceQueue?.close()
+      if (!voiceQueue) {
+        timing?.mark('total_ms')
+        timed()
+      }
       await shown(turn)
     } catch (e) {
+      timed()
       setError(message(e))
       unsent.current = { said, id }
       if (!explicitText) setText(said)
@@ -350,6 +373,7 @@ export function Chat({
   // Live voice input turn from LivePill
   const handleLiveTurn = async (clipFile: DeviceFile, earlyPromise?: Promise<string | null>) => {
     if (!session.words && !session.voice) return
+    const timing = voiceClock('android')
     setLiveState('thinking')
     try {
       let transcript = ''
@@ -366,7 +390,8 @@ export function Chat({
         }
       }
       if (transcript) {
-        await send(transcript)
+        timing.mark('heard_ms')
+        await send(transcript, timing)
       } else {
         setLiveState(undefined)
       }

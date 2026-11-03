@@ -483,3 +483,33 @@ export async function cloudSpeech(
     return { audio: null, off: false }
   }
 }
+
+/** A stage of one spoken turn, in milliseconds from the end of speech (report 43, step 1). */
+export type VoiceStage = 'heard_ms' | 'written_ms' | 'sounded_ms' | 'total_ms'
+// The longest stage the API keeps; a longer one is left out rather than sent and refused.
+const LONGEST_STAGE_MS = 120_000
+
+/** How long one spoken turn took on this device: started at the end of speech, each stage
+ * marked once when it first happens, and sent once with no words in it. `send` does nothing
+ * before the words came back, and a failed send is let go: a timing is never worth a retry. */
+export type VoiceClock = { mark: (stage: VoiceStage) => void; send: (api: ApiClient) => void }
+
+export function voiceClock(
+  platform: 'android' | 'web',
+  now: () => number = () => performance.now(),
+): VoiceClock {
+  const start = now()
+  const found: Partial<Record<VoiceStage, number>> = {}
+  let sent = false
+  return {
+    mark: (stage) => {
+      const ms = Math.round(now() - start)
+      if (found[stage] === undefined && ms <= LONGEST_STAGE_MS) found[stage] = ms
+    },
+    send: (api) => {
+      if (sent || found.heard_ms === undefined) return
+      sent = true
+      api.POST('/v1/voice/timings', { body: { platform, ...found } }).catch(() => {})
+    },
+  }
+}

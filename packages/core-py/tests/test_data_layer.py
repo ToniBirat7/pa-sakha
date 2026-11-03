@@ -150,8 +150,9 @@ async def test_delete_account_removes_user_keys_and_events(
             assert count == 0, table
 
 
-# Tables that hold no per-person rows (counts and provider health), what is still owed at
-# the sign-in provider for someone already deleted, or are Alembic's own.
+# Tables that hold no per-person rows (counts, provider health and how long spoken turns
+# took, with no user in them), what is still owed at the sign-in provider for someone already
+# deleted, or are Alembic's own.
 SHARED_TABLES = {
     "alembic_version",
     "crisis_activations_daily",
@@ -159,6 +160,7 @@ SHARED_TABLES = {
     "pilot_crisis_daily",
     "provider_attempts",
     "usage_daily_global",
+    "voice_timings",
 }
 # `identities` is read before any user is known, through the SECURITY DEFINER lookup
 # `identity_user_id()` that runs as the table's owner, so its row security is not forced

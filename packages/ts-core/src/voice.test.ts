@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { isSpokenApprovalYes, parseSpokenChoice, spokenTurnText, voiceLangForText } from './voice'
+import { createApi } from './api'
+import {
+  isSpokenApprovalYes,
+  parseSpokenChoice,
+  spokenTurnText,
+  voiceClock,
+  voiceLangForText,
+} from './voice'
 
 const TWO_OPTIONS = ['The dentist on Tuesday', 'The review with Prakash'] as const
 const FIVE_OPTIONS = [
@@ -167,5 +174,51 @@ describe('voiceLangForText and spokenTurnText', () => {
     expect(out).toContain(
       'Approval needed for forget fact: Remove stored fact. Tap Approve to confirm, or Reject to cancel.',
     )
+  })
+})
+
+describe('voiceClock', () => {
+  function posts() {
+    const sent: unknown[] = []
+    const api = createApi({
+      baseUrl: 'http://api.test',
+      fetch: (async (input: Request) => {
+        sent.push({ path: new URL(input.url).pathname, body: await input.json() })
+        return new Response(null, { status: 204 })
+      }) as unknown as typeof fetch,
+    })
+    return { api, sent }
+  }
+
+  it('sends each stage once, from the end of speech, with no words in it', async () => {
+    const { api, sent } = posts()
+    let at = 1000
+    const clock = voiceClock('web', () => at)
+    at = 1900
+    clock.mark('heard_ms')
+    at = 2500
+    clock.mark('written_ms')
+    at = 2600
+    clock.mark('written_ms') // a later piece of the reply does not move it
+    at = 3200
+    clock.mark('sounded_ms')
+    at = 130_000
+    clock.mark('total_ms') // longer than the API keeps: left out
+    clock.send(api)
+    clock.send(api)
+    await new Promise((done) => setTimeout(done, 0))
+    expect(sent).toEqual([
+      {
+        path: '/v1/voice/timings',
+        body: { platform: 'web', heard_ms: 900, written_ms: 1500, sounded_ms: 2200 },
+      },
+    ])
+  })
+
+  it('sends nothing before the words came back', async () => {
+    const { api, sent } = posts()
+    voiceClock('android', () => 0).send(api)
+    await new Promise((done) => setTimeout(done, 0))
+    expect(sent).toEqual([])
   })
 })

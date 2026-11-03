@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.db.accounts import find_identity
-from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.models import ModelCall, VoiceTiming
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
 from pa_sakha_core.speaking import Said
@@ -210,3 +210,22 @@ async def test_nothing_is_said_past_the_daily_cap(
     response = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
     assert response.status_code == 429
     assert given == []
+
+
+async def test_a_spoken_turns_timings_are_kept_with_no_one_in_them(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_timed")
+    times = {"platform": "android", "heard_ms": 1800, "written_ms": 2600, "sounded_ms": 3900}
+    response = await api.client.post("/v1/voice/timings", headers=headers, json=times)
+    assert response.status_code == 204
+    async with sessions() as db:
+        kept = (await db.scalars(select(VoiceTiming))).all()
+    assert [(t.platform, t.heard_ms, t.written_ms, t.sounded_ms, t.total_ms) for t in kept] == [
+        ("android", 1800, 2600, 3900, None)
+    ]
+    # A clock that jumped, a platform it does not know, or no one signed in: nothing kept.
+    for wrong in [{**times, "heard_ms": 200_000}, {**times, "platform": "ios"}]:
+        response = await api.client.post("/v1/voice/timings", headers=headers, json=wrong)
+        assert response.status_code == 422
+    assert (await api.client.post("/v1/voice/timings", json=times)).status_code in (401, 403)

@@ -2259,6 +2259,80 @@
         "title": "StreamedTurnIn",
         "type": "object"
       },
+      "TimingsIn": {
+        "description": "One spoken turn, each stage measured on the device from the end of speech.",
+        "properties": {
+          "heard_ms": {
+            "anyOf": [
+              {
+                "maximum": 120000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until the words came back",
+            "title": "Heard Ms"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "web"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "sounded_ms": {
+            "anyOf": [
+              {
+                "maximum": 120000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until the reply was first heard",
+            "title": "Sounded Ms"
+          },
+          "total_ms": {
+            "anyOf": [
+              {
+                "maximum": 120000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until the reply had been said",
+            "title": "Total Ms"
+          },
+          "written_ms": {
+            "anyOf": [
+              {
+                "maximum": 120000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until the reply began to show",
+            "title": "Written Ms"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "title": "TimingsIn",
+        "type": "object"
+      },
       "TokenIn": {
         "properties": {
           "code": {
@@ -6412,6 +6486,59 @@
           }
         },
         "summary": "Voice Speech",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/timings": {
+      "post": {
+        "description": "How long a spoken turn took, stage by stage (report 43, step 1). Kept with no user, no\ncontent and no device, so the only thing it says is how fast voice is (`ops voice`).",
+        "operationId": "voice_timings_v1_voice_timings_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Timings",
         "tags": [
           "voice"
         ]

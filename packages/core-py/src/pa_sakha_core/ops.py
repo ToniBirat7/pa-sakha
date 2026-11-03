@@ -252,6 +252,77 @@ def lines(endpoints: list[EndpointHealth], slots: list[SlotUse], hours: int) -> 
     return out
 
 
+# The stages of a spoken turn, each from the end of speech (migration 0058, report 43 step 1).
+VOICE_STAGES = {
+    "heard_ms": "words back",
+    "written_ms": "reply begins to show",
+    "sounded_ms": "reply first heard",
+    "total_ms": "reply said",
+}
+
+
+@dataclass(frozen=True)
+class VoiceStage:
+    platform: str
+    stage: str
+    turns: int
+    p50_ms: int | None
+    p95_ms: int | None
+
+
+async def voice(db: AsyncConnection | AsyncSession, hours: int = 168) -> list[VoiceStage]:
+    """p50 and p95 of each stage per platform over the last `hours`."""
+    out: list[VoiceStage] = []
+    for stage in VOICE_STAGES:
+        rows = await db.execute(
+            text(
+                # `stage` is one of VOICE_STAGES, never input.
+                f"SELECT platform, count({stage}) AS turns,"
+                f" percentile_cont(0.5) WITHIN GROUP (ORDER BY {stage}) AS p50,"
+                f" percentile_cont(0.95) WITHIN GROUP (ORDER BY {stage}) AS p95"
+                " FROM voice_timings WHERE at > now() - make_interval(hours => :hours)"
+                f" AND {stage} IS NOT NULL GROUP BY platform ORDER BY platform"
+            ),
+            {"hours": hours},
+        )
+        out += [
+            VoiceStage(
+                r.platform,
+                stage,
+                r.turns,
+                None if r.p50 is None else round(r.p50),
+                None if r.p95 is None else round(r.p95),
+            )
+            for r in rows
+        ]
+    return out
+
+
+def voice_lines(found: list[VoiceStage], hours: int) -> list[str]:
+    out = [f"Spoken turns, last {hours} hours, from the end of speech"]
+    if not found:
+        return [*out, "  none measured"]
+    for platform in sorted({s.platform for s in found}):
+        out.append(f"  {platform}")
+        for s in (s for s in found if s.platform == platform):
+            out.append(
+                f"    {VOICE_STAGES[s.stage]}: p50 {s.p50_ms} ms, p95 {s.p95_ms} ms"
+                f" ({s.turns} turns)"
+            )
+    return out
+
+
+async def _voice(hours: int) -> int:
+    engine = reporting_engine(Settings())
+    try:
+        async with engine.connect() as db:
+            found = await voice(db, hours)
+    finally:
+        await engine.dispose()
+    print("\n".join(voice_lines(found, hours)))
+    return 0
+
+
 async def _main(hours: int, check: bool) -> int:
     settings = Settings()
     engine = reporting_engine(settings)
@@ -297,7 +368,11 @@ def main() -> None:
     service = commands.add_parser("levels", help="three service levels against their targets")
     service.add_argument("--hours", type=int, default=24)
     service.add_argument("--check", action="store_true", help="exit 1 when one is below target")
+    spoken = commands.add_parser("voice", help="how long spoken turns take, stage by stage")
+    spoken.add_argument("--hours", type=int, default=168)
     args = parser.parse_args()
+    if args.command == "voice":
+        sys.exit(asyncio.run(_voice(args.hours)))
     if args.command == "levels":
         sys.exit(asyncio.run(_levels(args.hours, args.check)))
     if args.command == "prompts":

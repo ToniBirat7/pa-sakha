@@ -9,6 +9,8 @@ import {
   readReply,
   soundsFinished,
   spokenTurnText,
+  type VoiceClock,
+  voiceClock,
   watchTurn,
 } from '@pa-sakha/ts-core'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
@@ -99,6 +101,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   // The words of the clip so far, asked for at the first pause; used if nothing follows it.
   const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
+  // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
+  const clock = useRef<VoiceClock | null>(null)
   const choiceTimer = useRef(0)
   const holdRef = useRef<HTMLButtonElement>(null)
   const askedRef = useRef<Asked[]>([])
@@ -107,6 +111,11 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   pendingRef.current = pending
   // Set below; lets the end of speech start listening for a choice without a cycle of hooks.
   const listenRef = useRef<() => void>(() => {})
+
+  const sendTimings = useCallback(() => {
+    clock.current?.send(api)
+    clock.current = null
+  }, [])
 
   const quietNow = useCallback(() => {
     speaking.current?.stop()
@@ -237,7 +246,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
    * step 1), and the cards it leaves are read out after the reply. */
   const chat = useCallback(
-    async (text: string) => {
+    async (text: string, timing?: VoiceClock) => {
       quietNow()
       setLight('thinking')
       setReply('')
@@ -248,10 +257,13 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       const voice = maySpeak()
         ? openVoice(
             (at) => {
+              timing?.mark('sounded_ms')
               if (at < shown.length) setWordAt(at)
               wave.current?.beat()
             },
             () => {
+              timing?.mark('total_ms')
+              timing?.send(api)
               speaking.current = null
               setWordAt(Number.POSITIVE_INFINITY)
               if (then === 'listen') listenRef.current()
@@ -271,6 +283,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         () => voice?.hush(),
       )
       const show = (written: string) => {
+        if (written.trim()) timing?.mark('written_ms')
         shown = written
         setReply(written)
         aloud.show(plainText(readReply(written, false)))
@@ -289,6 +302,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         )
         if (!turn) {
           voice?.stop()
+          timing?.send(api)
           return trouble('Sakha has not answered yet. The answer will appear in Chat.')
         }
         const { cards, questions } = await loadCards()
@@ -304,11 +318,14 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         if (cardsAloud) voice?.add({ text: cardsAloud, at: turn.reply.length })
         if (voice) voice.close()
         else {
+          timing?.mark('total_ms')
+          timing?.send(api)
           setQuiet(turn.reply.trim() !== '' && maySpeak())
           rest()
         }
       } catch (e) {
         voice?.stop()
+        timing?.send(api)
         speaking.current = null
         setTyped((now) => now || text)
         trouble(errorText(e))
@@ -320,23 +337,25 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string) => {
+    async (text: string, timing?: VoiceClock) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
       const option = question ? parseSpokenChoice(text, question.options) : null
       if (question && option) {
+        timing?.send(api)
         choose(question, option)
         setLight('choosing')
         return
       }
       if (pendingRef.current[0] && isSpokenApprovalYes(text)) {
+        timing?.send(api)
         setApproveLit(true)
         holdRef.current?.focus()
         say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
         return
       }
-      await chat(text)
+      await chat(text, timing)
     },
     [chat, choose, say],
   )
@@ -349,18 +368,23 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       const early = sameAsEarly ? earlyWords.current : null
       earlyWords.current = null
       if (!heardSpeech) return trouble('I did not hear anything. Tap to try again.')
+      sendTimings()
+      const timing = voiceClock('web')
+      clock.current = timing
       setLight('thinking')
       try {
         const out = (await early) ?? (await must(hearWords(api, blob)))
-        await take(out.transcript)
+        timing.mark('heard_ms')
+        await take(out.transcript, timing)
       } catch (e) {
         trouble(errorText(e))
       }
     },
-    [take, trouble],
+    [sendTimings, take, trouble],
   )
 
   const listen = useCallback(async () => {
+    sendTimings()
     quietNow()
     recording.current?.cancel()
     recording.current = null
@@ -399,7 +423,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       recording.current = null
       trouble('The microphone is not available. Allow it for this site, or type instead.')
     }
-  }, [onClip, quietNow, trouble])
+  }, [onClip, quietNow, sendTimings, trouble])
   listenRef.current = () => void listen()
 
   const press = () => {
@@ -435,6 +459,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     })()
     return () => {
       current = false
+      clock.current?.send(api)
       recording.current?.cancel()
       speaking.current?.stop()
       window.clearTimeout(choiceTimer.current)

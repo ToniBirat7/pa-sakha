@@ -11,6 +11,7 @@ import {
   sendVoice,
   tomorrowMorning,
   uploadDocument,
+  type VoiceClock,
   watchTurn,
 } from '@pa-sakha/ts-core'
 
@@ -404,6 +405,11 @@ export class Session {
     const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
     refuseClip(result.response.status)
     return need(result)
+  }
+
+  /** How long a spoken turn's stages took, sent with no words in it (report 43, step 1). */
+  timings(clock: VoiceClock): void {
+    clock.send(this.api)
   }
 
   /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3). */

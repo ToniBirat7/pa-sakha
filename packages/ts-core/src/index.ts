@@ -97,5 +97,8 @@ export {
   parseSpokenChoice,
   sendVoice,
   spokenTurnText,
+  type VoiceClock,
+  type VoiceStage,
+  voiceClock,
   voiceLangForText,
 } from './voice'

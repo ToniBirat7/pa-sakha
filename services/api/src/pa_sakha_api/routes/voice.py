@@ -2,8 +2,8 @@
 same turn typed words take, or come back alone when the client answers an open card with them.
 The audio is never stored."""
 
-from typing import Annotated, Any
-from uuid import UUID
+from typing import Annotated, Any, Literal
+from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
@@ -18,6 +18,7 @@ from pa_sakha_api.deps import (
     SessionsDep,
 )
 from pa_sakha_api.routes.chat import TurnOut, run_turn
+from pa_sakha_core.db.models import VoiceTiming
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.speaking import KIND, MAX_CHARS, NoSpeakerError, NotSaidError, say
 from pa_sakha_core.speech import (
@@ -152,3 +153,30 @@ async def _hear(
     if not heard.text:
         raise HTTPException(status_code=422, detail="nothing was heard")
     return heard
+
+
+# A stage longer than two minutes is a clock that jumped (the phone slept), not a measurement.
+Stage = Annotated[int, Field(ge=0, le=120_000)]
+
+
+class TimingsIn(BaseModel):
+    """One spoken turn, each stage measured on the device from the end of speech."""
+
+    platform: Literal["android", "web"]
+    heard_ms: Stage | None = Field(default=None, description="Until the words came back")
+    written_ms: Stage | None = Field(default=None, description="Until the reply began to show")
+    sounded_ms: Stage | None = Field(default=None, description="Until the reply was first heard")
+    total_ms: Stage | None = Field(default=None, description="Until the reply had been said")
+
+
+@router.post("/v1/voice/timings", status_code=204, response_class=Response)
+async def voice_timings(
+    body: TimingsIn, principal: AdultPrincipalDep, sessions: SessionsDep
+) -> Response:
+    """How long a spoken turn took, stage by stage (report 43, step 1). Kept with no user, no
+    content and no device, so the only thing it says is how fast voice is (`ops voice`)."""
+    del principal  # signed in to send, but not kept
+    async with sessions() as db:
+        db.add(VoiceTiming(id=uuid7(), **body.model_dump()))
+        await db.commit()
+    return Response(status_code=204)

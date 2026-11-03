@@ -2194,6 +2194,41 @@ describe('A29 Chat layout and shell', () => {
     await devicePlatform.vault.remove('open_in_live')
   })
 
+  it('listens again once a Live reply has been said, and sends how long its stages took', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    type Said = { onDone?: () => void }
+    const speakSpy = jest.requireMock<{ speak: jest.Mock<void, [string, Said?]> }>(
+      'expo-speech',
+    ).speak
+    speakSpy.mockClear()
+    const timings = jest.fn()
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: 'What first?', language: 'english' })),
+      timings,
+    })
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///c.ogg', name: 'c.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    await waitFor(() => expect(speakSpy).toHaveBeenCalled())
+    expect(speakSpy.mock.calls[0]?.[0]).toContain('Pay rent first.')
+    expect(recordSpy).toHaveBeenCalledTimes(1) // never while Sakha speaks
+    await act(async () => speakSpy.mock.calls[0]?.[1]?.onDone?.())
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
+    expect(timings).toHaveBeenCalledTimes(1)
+    recordSpy.mockRestore()
+  })
+
   it('changes the chat ground when palette is chosen in Settings and keeps it after restart', async () => {
     const saved: Record<string, string> = {
       'pa-sakha-palette': 'classic',
