@@ -1,4 +1,5 @@
 import {
+  type CloudSaid,
   clientId,
   type DeviceFile,
   decisionText,
@@ -26,7 +27,7 @@ import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
 import { vh } from './palette'
-import { openVoice, type Speaking, speak, warmVoices } from './speak'
+import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
 export type VoiceSession = Pick<
@@ -35,6 +36,7 @@ export type VoiceSession = Pick<
 > & {
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
+  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -178,7 +180,10 @@ export function VoiceHome({
       }
       setWordSpan({ from: 0, to: 0 })
       setLight('speaking')
-      const voice = speak(readout, onWord, done)
+      const cloud: Cloud | undefined = session.cloudSpeech
+        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
+      const voice = speak(readout, onWord, done, cloud)
       if (!mounted.current) {
         voice?.stop()
         return
@@ -277,6 +282,9 @@ export function VoiceHome({
       let then: 'listen' | 'rest' = 'rest'
       let shown = ''
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+      const cloud: Cloud | undefined = session.cloudSpeech
+        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
       const voice = openVoice(
         (at) => {
           if (at < shown.length) setWordSpan({ from: at, to: at + 4 })
@@ -289,6 +297,7 @@ export function VoiceHome({
           else rest()
         },
         () => setQuiet(true),
+        cloud,
       )
       speaking.current = voice
       const read = voice

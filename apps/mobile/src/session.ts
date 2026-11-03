@@ -1,6 +1,8 @@
 import {
   type ApiClient,
+  type CloudSaid,
   clientId,
+  cloudSpeech,
   createApi,
   type DeviceFile,
   hearWords,
@@ -400,6 +402,11 @@ export class Session {
     const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
     refuseClip(result.response.status)
     return need(result)
+  }
+
+  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3). */
+  async cloudSpeech(text: string, signal?: AbortSignal): Promise<CloudSaid> {
+    return cloudSpeech(this.api, text, signal)
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */

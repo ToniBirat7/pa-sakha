@@ -1,0 +1,177 @@
+import type { CloudSaid } from '@pa-sakha/ts-core'
+import * as ExpoAudio from 'expo-audio'
+import * as Speech from 'expo-speech'
+import { type Cloud, openVoice, speak } from './speak'
+
+describe('mobile openVoice with cloudSpeech (A34)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  test('sentences play in order while later ones are still being fetched', async () => {
+    const words: number[] = []
+    let ended = false
+
+    const audioBlob1 = {
+      size: 1024,
+      arrayBuffer: async () => new ArrayBuffer(1024),
+    } as unknown as Blob
+    const audioBlob2 = {
+      size: 2048,
+      arrayBuffer: async () => new ArrayBuffer(2048),
+    } as unknown as Blob
+
+    let resolveSentence2Audio: (val: CloudSaid) => void = () => {}
+    const sentence2Promise = new Promise<CloudSaid>((resolve) => {
+      resolveSentence2Audio = resolve
+    })
+
+    const calls: string[] = []
+    const cloud: Cloud = jest.fn(async (text: string) => {
+      calls.push(text)
+      if (text === 'First sentence.') {
+        return { audio: audioBlob1, off: false }
+      }
+      return sentence2Promise
+    })
+
+    const voice = openVoice(
+      (at) => words.push(at),
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+
+    // Add first sentence and second sentence
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second sentence.', at: 16 })
+    voice.close()
+
+    // Both should have been requested immediately in parallel
+    expect(calls).toEqual(['First sentence.', 'Second sentence.'])
+
+    // Wait for first sentence player to start
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(1)
+
+    // Resolve second sentence while first is playing or finished
+    resolveSentence2Audio?.({ audio: audioBlob2, off: false })
+
+    // Wait for second sentence to play and finish
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
+    expect(ended).toBe(true)
+  })
+
+  test('a missing audio falls to the device voice', async () => {
+    let ended = false
+    const cloud: Cloud = jest.fn(async () => {
+      return { audio: null, off: false }
+    })
+
+    // Mock Speech.speak to trigger onDone so queue advances
+    jest.mocked(Speech.speak).mockImplementationOnce((_text, options) => {
+      options?.onStart?.()
+      setTimeout(() => options?.onDone?.(), 10)
+    })
+
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+
+    voice.add({ text: 'Hello device fallback.', at: 0 })
+    voice.close()
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    expect(cloud).toHaveBeenCalledTimes(1)
+    expect(Speech.speak).toHaveBeenCalledWith(
+      'Hello device fallback.',
+      expect.objectContaining({
+        language: expect.any(String),
+      }),
+    )
+    expect(ended).toBe(true)
+  })
+
+  test('off: true stops further requests to cloud', async () => {
+    let ended = false
+    const calls: string[] = []
+    const cloud: Cloud = jest.fn(async (text: string) => {
+      calls.push(text)
+      // First sentence hits rate limit or voice unavailable
+      return { audio: null, off: true }
+    })
+
+    // Mock Speech.speak to trigger onDone
+    jest.mocked(Speech.speak).mockImplementation((_text, options) => {
+      options?.onStart?.()
+      setTimeout(() => options?.onDone?.(), 10)
+    })
+
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+
+    voice.add({ text: 'Sentence one.', at: 0 })
+
+    await new Promise((resolve) => setTimeout(resolve, 25))
+
+    // First sentence returned off: true
+    expect(calls).toEqual(['Sentence one.'])
+
+    // Add second sentence after off: true took effect
+    voice.add({ text: 'Sentence two.', at: 14 })
+    voice.close()
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    // Second sentence should NOT have called cloud, but spoken via device
+    expect(calls).toEqual(['Sentence one.'])
+    expect(Speech.speak).toHaveBeenCalledWith(
+      'Sentence two.',
+      expect.objectContaining({
+        language: expect.any(String),
+      }),
+    )
+    expect(ended).toBe(true)
+  })
+
+  test('speak helper queues sentences and closes', async () => {
+    let ended = false
+    const cloud: Cloud = jest.fn(async () => ({
+      audio: null,
+      off: false,
+    }))
+
+    jest.mocked(Speech.speak).mockImplementation((_text, options) => {
+      options?.onStart?.()
+      setTimeout(() => options?.onDone?.(), 10)
+    })
+
+    const speaking = speak(
+      'One. Two.',
+      () => {},
+      () => {
+        ended = true
+      },
+      cloud,
+    )
+
+    expect(speaking).not.toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(ended).toBe(true)
+  })
+})

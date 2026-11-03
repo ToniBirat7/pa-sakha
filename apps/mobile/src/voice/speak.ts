@@ -1,4 +1,4 @@
-import { type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
+import { type CloudSaid, type Sentence, sentencesFrom, voiceLangForText } from '@pa-sakha/ts-core'
 import type { Voice as SpeechVoice } from 'expo-speech'
 
 let Speech: typeof import('expo-speech') | null = null
@@ -6,6 +6,20 @@ try {
   Speech = require('expo-speech')
 } catch {
   Speech = null
+}
+
+let ExpoAudio: typeof import('expo-audio') | null = null
+try {
+  ExpoAudio = require('expo-audio')
+} catch {
+  ExpoAudio = null
+}
+
+let FileSystem: typeof import('expo-file-system') | null = null
+try {
+  FileSystem = require('expo-file-system')
+} catch {
+  FileSystem = null
 }
 
 let cachedVoices: SpeechVoice[] | null = null
@@ -56,28 +70,62 @@ export type Voice = Speaking & {
   close: () => void
 }
 
-/** A queue of sentences said through a voice on this device (report 36, step 1), each in a
- * voice for its own script; a sentence with none is skipped and `onSkip` called. `onWord`
- * gets the character offset in the whole reply of the word being said (from boundary events,
- * or each sentence's start where the voice sends none). */
+/** Asks the server's voice for one sentence (`cloudSpeech`); null audio means the device says
+ * it, and `off` that later sentences need not ask. */
+export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
+
+/** The words of `text`, each with where it starts. */
+function wordStarts(text: string): number[] {
+  return [...text.matchAll(/\S+/g)].map((m) => m.index ?? 0)
+}
+
+/** A queue of sentences said through the server's voice (Gemini under A-92, A34) when `cloud`
+ * is given and has one, else by a voice on this device for its own script; a sentence with
+ * neither is skipped and `onSkip` called. `onWord` gets the character offset in the whole
+ * reply of the word being said (from boundary events, or audio progress share where none exist). */
 export function openVoice(
   onWord: (at: number) => void,
   onEnd: () => void,
   onSkip: () => void = () => {},
+  cloud?: Cloud,
 ): Voice {
-  const queue: Sentence[] = []
+  type Part = Sentence & { audio: Promise<CloudSaid> | null }
+  const queue: Part[] = []
+  let asking = cloud ? new AbortController() : null
+  let activePlayer: { pause?: () => void; release?: () => void; remove?: () => void } | null = null
+  let activeTempFile: { delete?: () => void } | null = null
+  let activeSub: { remove?: () => void } | null = null
   let busy = false
   let closed = false
   let stopped = false
+  let round = 0
 
-  const next = async () => {
-    if (stopped) return
-    const part = queue.shift()
-    if (!part) {
-      busy = false
-      if (closed && !stopped) onEnd()
-      return
+  const quiet = () => {
+    asking?.abort()
+    if (asking) asking = new AbortController()
+    activeSub?.remove?.()
+    activeSub = null
+    if (activePlayer) {
+      try {
+        activePlayer.pause?.()
+        activePlayer.release?.()
+        activePlayer.remove?.()
+      } catch {}
+      activePlayer = null
     }
+    if (activeTempFile) {
+      try {
+        activeTempFile.delete?.()
+      } catch {}
+      activeTempFile = null
+    }
+    try {
+      if (Speech) void Speech.stop()
+    } catch {}
+  }
+
+  const onDevice = async (part: Part) => {
+    if (stopped) return
     if (!cachedVoices) {
       try {
         cachedVoices = Speech ? await Speech.getAvailableVoicesAsync() : []
@@ -89,19 +137,21 @@ export function openVoice(
     const voice = pickDeviceVoice(cachedVoices, voiceLangForText(part.text))
     if (!voice || !Speech) {
       onSkip()
-      void next()
+      busy = false
+      next()
       return
     }
     busy = true
+    const mine = round
     try {
       Speech.speak(part.text, {
         voice: voice.identifier,
         language: voice.language,
         onStart: () => {
-          if (!stopped) onWord(part.at)
+          if (!stopped && mine === round) onWord(part.at)
         },
         onBoundary: (event: unknown) => {
-          if (stopped) return
+          if (stopped || mine !== round) return
           const boundary = event as { charIndex?: number } | null
           if (typeof boundary?.charIndex === 'number') {
             onWord(part.at + boundary.charIndex)
@@ -109,37 +159,153 @@ export function openVoice(
         },
         onDone: () => {
           busy = false
-          void next()
+          if (mine === round) next()
         },
         onStopped: () => {
           busy = false
         },
         onError: () => {
           busy = false
-          void next()
+          if (mine === round) next()
         },
       })
     } catch {
       busy = false
-      if (closed && queue.length === 0) onEnd()
+      if (mine === round) next()
     }
+  }
+
+  const play = async (part: Part, audio: Blob) => {
+    const mine = round
+    try {
+      let tempFile: { uri: string; delete?: () => void } | null = null
+      let uri = ''
+
+      if (FileSystem?.Paths?.cache && FileSystem.File) {
+        const buffer = await audio.arrayBuffer()
+        const bytes = new Uint8Array(buffer)
+        const name = `speech_${Date.now()}_${Math.random().toString(36).slice(2)}.wav`
+        const f = new FileSystem.File(FileSystem.Paths.cache, name)
+        f.write(bytes)
+        tempFile = f
+        uri = f.uri
+      }
+
+      if (!uri && typeof FileReader !== 'undefined') {
+        uri = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onloadend = () => resolve(reader.result as string)
+          reader.onerror = reject
+          reader.readAsDataURL(audio)
+        })
+      }
+
+      if (stopped || mine !== round) {
+        try {
+          tempFile?.delete?.()
+        } catch {}
+        return
+      }
+
+      if (!ExpoAudio?.createAudioPlayer || !uri) {
+        void onDevice(part)
+        return
+      }
+
+      const player = ExpoAudio.createAudioPlayer(uri)
+      activePlayer = player
+      activeTempFile = tempFile
+      const starts = wordStarts(part.text)
+      let said = -1
+
+      const cleanup = () => {
+        activeSub?.remove?.()
+        activeSub = null
+        try {
+          player.pause?.()
+          player.release?.()
+          player.remove?.()
+        } catch {}
+        try {
+          tempFile?.delete?.()
+        } catch {}
+        if (activePlayer === player) activePlayer = null
+        if (activeTempFile === tempFile) activeTempFile = null
+      }
+
+      const sub = player.addListener?.('playbackStatusUpdate', (status: unknown) => {
+        if (stopped || mine !== round || activePlayer !== player) return
+        const st = status as {
+          duration?: number
+          currentTime?: number
+          didJustFinish?: boolean
+        } | null
+        if (st?.duration && st.duration > 0 && typeof st.currentTime === 'number') {
+          const share = st.currentTime / st.duration
+          while (said + 1 < starts.length && (starts[said + 1] ?? 0) <= share * part.text.length) {
+            said += 1
+            onWord(part.at + (starts[said] ?? 0))
+          }
+        }
+        if (st?.didJustFinish) {
+          cleanup()
+          busy = false
+          next()
+        }
+      })
+      activeSub = sub
+
+      player.play()
+    } catch {
+      if (mine === round) {
+        void onDevice(part)
+      }
+    }
+  }
+
+  function next() {
+    if (stopped) return
+    const part = queue.shift()
+    if (!part) {
+      busy = false
+      if (closed && !stopped) onEnd()
+      return
+    }
+    busy = true
+    if (!part.audio) {
+      void onDevice(part)
+      return
+    }
+    const mine = round
+    part.audio.then(
+      (got) => {
+        if (stopped || mine !== round) return
+        if (got.off) cloud = undefined
+        if (got.audio && got.audio.size > 0) {
+          void play(part, got.audio)
+        } else {
+          void onDevice(part)
+        }
+      },
+      () => {
+        if (stopped || mine !== round) return
+        void onDevice(part)
+      },
+    )
   }
 
   return {
     add: (sentence: Sentence) => {
       if (stopped || !sentence.text.trim()) return
-      queue.push(sentence)
-      if (!busy) {
-        busy = true
-        void next()
-      }
+      const audio = cloud && asking ? cloud(sentence.text, asking.signal) : null
+      queue.push({ ...sentence, audio })
+      if (!busy) next()
     },
     hush: () => {
       queue.length = 0
+      round += 1
       busy = false
-      try {
-        if (Speech) void Speech.stop()
-      } catch {}
+      quiet()
     },
     close: () => {
       closed = true
@@ -149,9 +315,7 @@ export function openVoice(
       stopped = true
       queue.length = 0
       busy = false
-      try {
-        if (Speech) void Speech.stop()
-      } catch {}
+      quiet()
     },
   }
 }
@@ -161,9 +325,10 @@ export function speak(
   text: string,
   onWord: (at: number) => void,
   onEnd: () => void,
+  cloud?: Cloud,
 ): Speaking | null {
   if (!text.trim()) return null
-  const voice = openVoice(onWord, onEnd)
+  const voice = openVoice(onWord, onEnd, undefined, cloud)
   for (const sentence of sentencesFrom(text, 0, true)) voice.add(sentence)
   voice.close()
   return voice
