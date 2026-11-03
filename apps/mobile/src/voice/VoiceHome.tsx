@@ -310,11 +310,17 @@ export function VoiceHome({
           )
         : null
       try {
-        const turn = await session.say(text, (written) => {
-          shown = written
-          setReply(written)
-          read?.show(written)
-        })
+        // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
+        const turn = await session.say(
+          text,
+          (written) => {
+            shown = written
+            setReply(written)
+            read?.show(written)
+          },
+          undefined,
+          true,
+        )
         if (!turn) {
           voice?.stop()
           speaking.current = null

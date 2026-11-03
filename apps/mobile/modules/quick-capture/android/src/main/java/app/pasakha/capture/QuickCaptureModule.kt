@@ -1,6 +1,7 @@
 package app.pasakha.capture
 
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -15,6 +16,10 @@ import kotlin.math.max
  * streamable Ogg Opus recording via Android MediaRecorder (A28).
  */
 class QuickCaptureModule : Module() {
+  private companion object {
+    const val CLIP_KEPT_MS = 10 * 60 * 1000L
+  }
+
   private var mediaRecorder: MediaRecorder? = null
   private var outputFile: File? = null
   private var isRecording = false
@@ -39,6 +44,10 @@ class QuickCaptureModule : Module() {
       stopInternal()
 
       val dir = File(context.cacheDir, "audio").apply { mkdirs() }
+      // Clips are the person's voice: none outlives its upload by long (a clip still being
+      // sent is minutes younger than this).
+      val stale = System.currentTimeMillis() - CLIP_KEPT_MS
+      dir.listFiles()?.forEach { if (it.name.startsWith("voice_") && it.lastModified() < stale) it.delete() }
       val file = File(dir, "voice_${System.currentTimeMillis()}.ogg")
       outputFile = file
 
@@ -62,7 +71,7 @@ class QuickCaptureModule : Module() {
 
       mediaRecorder = recorder
       isRecording = true
-      file.absolutePath
+      uriOf(file)
     }
 
     Function("getRecordingStatus") {
@@ -88,12 +97,12 @@ class QuickCaptureModule : Module() {
       mapOf(
         "isRecording" to active,
         "metering" to db,
-        "uri" to outputFile?.absolutePath
+        "uri" to outputFile?.let(::uriOf)
       )
     }
 
     Function("stopRecording") {
-      val path = outputFile?.absolutePath
+      val path = outputFile?.let(::uriOf)
       stopInternal()
       path
     }
@@ -111,6 +120,10 @@ class QuickCaptureModule : Module() {
       }
     }
   }
+
+  // A file:// URI, not a bare path: React Native's upload opens a FormData part through the
+  // content resolver, which finds no provider for a path with no scheme and sends nothing.
+  private fun uriOf(file: File): String = Uri.fromFile(file).toString()
 
   private fun stopInternal() {
     isRecording = false

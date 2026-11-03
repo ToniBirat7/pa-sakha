@@ -119,7 +119,12 @@ describe('VoiceHome on Android', () => {
 
     await waitFor(() => {
       expect(session.words).toHaveBeenCalledTimes(1)
-      expect(session.say).toHaveBeenCalledWith('What should I do first?', expect.any(Function))
+      expect(session.say).toHaveBeenCalledWith(
+        'What should I do first?',
+        expect.any(Function),
+        undefined,
+        true,
+      )
       expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       expect(screen.getByTestId('voice-reply')).toHaveTextContent(
         'Start with the first thing on your list.',

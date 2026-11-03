@@ -316,6 +316,7 @@ export function Chat({
           }
         },
         id,
+        live,
       )
       unsent.current = null
       if (live && turn?.reply && readHandler) {

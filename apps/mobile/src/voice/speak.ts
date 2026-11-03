@@ -74,6 +74,18 @@ export type Voice = Speaking & {
  * it, and `off` that later sentences need not ask. */
 export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
 
+/** The bytes of `blob`. React Native's `Blob` has no `arrayBuffer` (0.86), so on a phone they
+ * are read through its `FileReader`, which has `readAsArrayBuffer`. */
+export function bytesOf(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () =>
+      reader.result instanceof ArrayBuffer ? resolve(reader.result) : reject(reader.error)
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
 /** The words of `text`, each with where it starts. */
 function wordStarts(text: string): number[] {
   return [...text.matchAll(/\S+/g)].map((m) => m.index ?? 0)
@@ -182,7 +194,7 @@ export function openVoice(
       let uri = ''
 
       if (FileSystem?.Paths?.cache && FileSystem.File) {
-        const buffer = await audio.arrayBuffer()
+        const buffer = await bytesOf(audio)
         const bytes = new Uint8Array(buffer)
         const name = `speech_${Date.now()}_${Math.random().toString(36).slice(2)}.wav`
         const f = new FileSystem.File(FileSystem.Paths.cache, name)

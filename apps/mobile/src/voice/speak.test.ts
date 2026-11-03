@@ -1,7 +1,7 @@
 import type { CloudSaid } from '@pa-sakha/ts-core'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
-import { type Cloud, openVoice, speak } from './speak'
+import { bytesOf, type Cloud, openVoice, speak } from './speak'
 
 describe('mobile openVoice with cloudSpeech (A34)', () => {
   beforeEach(() => {
@@ -147,6 +147,41 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
       }),
     )
     expect(ended).toBe(true)
+  })
+
+  test("a blob with no arrayBuffer, as React Native's, is read through FileReader", async () => {
+    const read: unknown[] = []
+    class NativeReader {
+      result: ArrayBuffer | null = null
+      error = null
+      onloadend: (() => void) | null = null
+      readAsArrayBuffer(blob: unknown) {
+        read.push(blob)
+        this.result = new ArrayBuffer(8)
+        setTimeout(() => this.onloadend?.(), 0)
+      }
+    }
+    const saved = globalThis.FileReader
+    globalThis.FileReader = NativeReader as unknown as typeof FileReader
+    try {
+      const nativeBlob = { size: 8 } as unknown as Blob
+      await expect(bytesOf(nativeBlob)).resolves.toBeInstanceOf(ArrayBuffer)
+      expect(read).toEqual([nativeBlob])
+
+      const voice = openVoice(
+        () => {},
+        () => {},
+        () => {},
+        async () => ({ audio: nativeBlob, off: false }),
+      )
+      voice.add({ text: 'Said in Sakha voice.', at: 0 })
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(1)
+      expect(Speech.speak).not.toHaveBeenCalled()
+      voice.stop()
+    } finally {
+      globalThis.FileReader = saved
+    }
   })
 
   test('speak helper queues sentences and closes', async () => {

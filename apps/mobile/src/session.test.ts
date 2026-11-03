@@ -884,6 +884,17 @@ describe('chat', () => {
     expect(api.calls.find((c) => c.path === '/v1/chat/stream')?.body?.id).toBe('kept-id')
   })
 
+  it('marks a turn whose reply is read aloud as spoken, and a typed one not', async () => {
+    const { api, session, show } = await signedIn(true)
+    await session.say('What first?', show, 'typed-id')
+    await session.say('What first?', show, 'said-id', true)
+    const bodies = api.calls.filter((c) => c.path === '/v1/chat/stream').map((c) => c.body)
+    expect(bodies.map((b) => [b?.id, b?.spoken])).toEqual([
+      ['typed-id', false],
+      ['said-id', true],
+    ])
+  })
+
   it('uses the plain route on a device that cannot stream', async () => {
     const { api, session, shown, show } = await signedIn(false)
     expect(await session.say('What first?', show)).toEqual(TURN)
