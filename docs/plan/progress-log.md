@@ -167,7 +167,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
-- On the phone: a new APK from `main` (the live socket's phone half, item 52, is not in the one built at 90561bc), the web fixes of item 38 by hand, then "Send voice as you speak" on and `python -m pa_sakha_core.ops voice` to compare the socket with the clip.
+- On the phone: the release APK built at bfa7099 (with item 52, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
 - For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, report 46), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3

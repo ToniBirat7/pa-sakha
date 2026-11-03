@@ -12,6 +12,7 @@ Later steps change one side each: interim words from a live transcriber (step 3)
   It streams the microphone through `expo-audio`'s `AudioStream` (report 43 section 8.1), asks for 16 kHz mono 16-bit and resamples whatever rate each buffer says it has (`apps/mobile/src/voice/pcm.ts`).
   Android gives an app one microphone capture at a time, so no clip is recorded beside the stream: the utterance's frames are kept in memory until its words come back, and a socket that cannot be had again sends them as a WAV clip to the clip routes.
   It has not yet been tried on a device.
+  Read from `expo-audio` 57.0.5's Android source (`AudioStream.kt`, 2026-11-04): it records from `AudioSource.MIC` with no echo cancellation (barge-in on the loudspeaker needs `VOICE_COMMUNICATION`, report 43 section 8.1), keeps the 16 kHz asked for whenever `AudioRecord` gives that rate a buffer size, and emits 100 ms buffers in the device's byte order, so on most phones each buffer is one frame and nothing is resampled.
 - `LiveVoice` in `ts-core` is the client both apps share.
 
 ## The route
