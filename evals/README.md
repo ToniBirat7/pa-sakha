@@ -221,6 +221,10 @@ The same command times a whole chat turn with a stand-in model that answers at o
 First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 database statements on 6 connections a turn; a test holds a plain turn to 30 statements on 6 connections.
 On 2026-11-04 it read p50 101 ms and p95 151 ms, and 51 ms and 58 ms with the name index.
 
+With the local embedding model installed (ADR 0036, `try/vectors`), the suite first embeds the facts as the memory queue would, and each question's empty places are filled from the vectors.
+Same laptop, 2026-11-04, the second of two back-to-back pairs (the first ran under a load average near 10): without the model and with it, warm p95 4.7 ms and 6.5 ms at 2,000 facts and 38 ms and 43 ms at 20,000; from the segment 19 ms and 25 ms (0.5 MB and 1.5 MB sealed) and 95 ms and 142 ms (5.0 MB and 15.2 MB), 99 ms and 153 ms with 50 facts changed since; a turn outside the model p50 55 ms both ways.
+Embedding took 6.9 s for 2,000 facts and 60 s for 20,000; the vectors are the segment's added weight, since a cold process decodes them with the rest.
+
 ## Retrieval recall (report 45, I12 to I15)
 
 Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 53 questions names the facts a right answer needs.
@@ -237,6 +241,10 @@ The misses: "study" against "studies", since the stemmer makes only the second "
 `evals/tests/test_recall.py` holds these figures as a floor.
 Four more questions in other words than their facts' (p7 to p10) were added on 2026-11-04, after p1 to p6 had shaped a table of words for the same thing and before it was built, so they say how far such a table reaches past the questions it was written for; of them only "Mero ghar kaha ho?" for "lives in" missed on main.
 Ten more (m1 to m10, kind `meaning`) were written the same night before any embedding model was tried: about the person or her family, naming nobody, in words their facts do not use ("When do I exercise?" for "walks in Jawalakhel at 6", "Mero bihe kosanga bhayo?" for her husband); all ten miss, which is the gap a vector index (I14) would have to close.
+With the local embedding model (ADR 0036, on `try/vectors`; `python -m pa_sakha_core.memory.embed fetch` puts its two files where the evals look), the facts nearest a question in meaning fill the places among the eight that the words leave empty, after them and never fused, never a highly sensitive fact, and for a question in the first person only the person's own facts; `--no-vectors` gives the words alone.
+On 2026-11-04: `meaning` recall at eight 0.90 and MRR 0.49 alone, 0.60 and 0.37 among 2,000 and among 20,000 facts about other people, and every other kind as without it, with nothing shown that must not be (report 46 had 0.90 and 0.44, 0.60 and 0.33).
+Alone the one miss is "What does my kid enjoy doing?", which is in the first person and so looks only among her own facts; in the crowd "What do I like to eat?", "What is my position at work?" and "Ma kati baje hidna janchhu?" miss too (the last is not in the first person to `asks_about_self`, so other people's walks come first).
+`test_recall.py` holds 0.90 and 0.49 as the floor when the model's files are there.
 
 With `--noise N` the same questions are asked around N facts about up to 300 other people (none about the person, none with a first name the questions use), written straight into the table as the latency suite writes them, as recent and as sure as the person's own.
 At 2,000 (2026-11-04 at c3f94b1) no answer found alone was lost and nothing was shown that must not be, and `test_recall.py` holds that; kin MRR fell from 0.79 to 0.57, because the relation fact (SELF, "brother", "Hari") came first and the answer second, and earlier values from 0.50 to 0.38.

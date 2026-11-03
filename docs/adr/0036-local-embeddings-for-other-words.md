@@ -33,7 +33,8 @@ Proposed: option 4.
 ## Consequences
 
 - Questions in other words find their facts without a second search; romanised Nepali still rests on the phonetic keys (one of two found).
-- Each API process holds about 177 MB more, and the first turn after a start loads the model (about 2 s from a warm disk).
+- Each API process holds about 215 MB more, measured on `try/vectors` in a process holding the API's code: 29 MB for numpy and onnxruntime, 66 MB for the tokenizer (its vocabulary read in a child process), about 110 MB for the session once the heap loading freed is given back, and about 10 MB more after indexing 2,000 facts and asking 200 questions; report 46's 177 MB added up parts measured apart, and its 73 MB for the session was 125 MB here.
+- The first question after a start loads the model, about 1.2 s from a warm disk.
 - Indexing 20,000 facts takes about a minute on two threads, off the request path; a model change re-embeds everyone's facts on the memory queue.
 - onnxruntime and numpy join the API's dependencies, both under licenses ADR 0014 allows; the model file is reviewed as a file, as ADR 0014 asks for weights.
 - A cloud machine without AVX2 would need the generic int8 file, measured again.
