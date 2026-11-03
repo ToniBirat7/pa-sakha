@@ -423,11 +423,13 @@ def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
 
 
 def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
-    """Free tiers may train on what they get: real users' words never reach them."""
+    """Free tiers may train on what they get: real users' words never reach them, except in a
+    tier the founder named a decision for (A-92: dumps to Gemini's free keys)."""
     build = provider_builder(_settings())
     app = Router(FREE, _settings(), build)
-    for tier in FREE.tiers:
-        assert not any(FREE.endpoints[n].trains for n in app.chain(tier, intimate=False)), tier
+    for tier, config in FREE.tiers.items():
+        trains = [n for n in app.chain(tier, intimate=False) if FREE.endpoints[n].trains]
+        assert not trains or config.allowed_by == "A-92", tier
     assert app.chain("fast", intimate=False) == [
         "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"
     ]  # fmt: skip

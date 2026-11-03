@@ -13,7 +13,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, HttpUrl, NonNegativeInt, PositiveInt, model_validator
 from pydantic_ai.usage import RequestUsage, RunUsage
 
-type Tier = Literal["decider", "fast", "agent", "deep", "batch", "vision"]
+type Tier = Literal["decider", "fast", "agent", "deep", "batch", "vision", "extract"]
 type ProviderName = Literal[
     "anthropic",
     "openai",
@@ -26,7 +26,7 @@ type ProviderName = Literal[
     "cerebras",
     "nvidia",
 ]
-TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch", "vision")
+TIERS: tuple[Tier, ...] = ("decider", "fast", "agent", "deep", "batch", "vision", "extract")
 _MILLION = Decimal(1_000_000)
 # Providers may report a dated snapshot of a model, for example claude-sonnet-5-20260901.
 _DATED_SUFFIX = r"(-\d{4}-?\d{2}-?\d{2})?"
@@ -125,6 +125,10 @@ class TierConfig(BaseModel, frozen=True):
     # Endpoints on trial, tried ahead of the chain only when `model_trials` is on; the chain
     # behind them takes every step they hand off or fail, so a trial is never load-bearing.
     trial: list[str] = []
+    # The founder's decision that lets this tier use endpoints which train on what they get,
+    # for this tier only ("A-92": a person's brain dumps and chat captures go to Gemini's free
+    # keys). An intimate request still takes only zdr endpoints.
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
 
 
 class Budget(BaseModel, frozen=True):
@@ -155,6 +159,18 @@ class Registry(BaseModel, frozen=True):
     listeners: dict[str, Listener] = {}
     # Text to speech, tried in order; only a speaker that keeps nothing says a reply.
     speakers: dict[str, Speaker] = {}
+
+    @model_validator(mode="after")
+    def _allowed_training_is_gemini(self) -> Self:
+        """A tier's `allowed_by` lets in only Gemini's free endpoints: the decision named them."""
+        for tier, config in self.tiers.items():
+            if config.allowed_by is None:
+                continue
+            for name in config.chain:
+                endpoint = self.endpoints[name]
+                if endpoint.trains and endpoint.provider != "google":
+                    raise ValueError(f"tier {tier} lets {name} train under {config.allowed_by}")
+        return self
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

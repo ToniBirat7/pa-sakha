@@ -275,7 +275,11 @@ class Router:
         config = self.registry.tiers[tier]
         chain = [*config.trial, *config.chain] if self._trials else config.chain
         if not self._allow_training:
-            chain = [name for name in chain if not self.registry.endpoints[name].trains]
+            chain = [
+                name
+                for name in chain
+                if not self.registry.endpoints[name].trains or config.allowed_by is not None
+            ]
             if not chain:
                 raise TrainingOnlyError(f"every endpoint of tier {tier} trains on content")
         else:

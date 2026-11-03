@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, ClassVar, cast
 
 import pytest
@@ -28,6 +29,7 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm import registry
 from pa_sakha_core.llm.decisions import TURN_ROUTE_DEFAULT, TurnRoute
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt, KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
@@ -80,6 +82,24 @@ def test_tiers_build_fallback_chains_in_registry_order() -> None:
     assert router.chain("agent", intimate=False) == ["sonnet5", "gpt6_sol"]
     chain = cast(Steady, router.model("fast", intimate=False)).wrapped
     assert isinstance(chain, FallbackModel)
+
+
+def test_only_the_extract_tier_takes_gemini_free_keys_under_a92() -> None:
+    free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+    app = Router(free, _settings(), _builder())
+    # Dumps and captures go to Gemini's free keys first (A-92); other tiers still drop every
+    # endpoint that trains, and an intimate dump still goes only where nothing is kept.
+    assert app.chain("extract", intimate=False)[:2] == ["flash_lite", "flash_31_lite"]
+    assert not [n for n in app.chain("fast", intimate=False) if free.endpoints[n].trains]
+    assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b"]
+
+
+def test_a_tier_may_not_let_a_non_gemini_endpoint_train() -> None:
+    free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+    raw = free.model_dump(mode="json")
+    raw["tiers"]["extract"]["chain"].append("deepseek_flash")
+    with pytest.raises(ValueError, match="lets deepseek_flash train under A-92"):
+        type(free).model_validate(raw)
 
 
 class Reply(BaseModel):

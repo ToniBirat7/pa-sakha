@@ -63,7 +63,7 @@ from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve
 from pa_sakha_core.memory.text import normalize, tokens
 from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
 
-EXTRACT_TIER = "fast"
+EXTRACT_TIER = "extract"  # its own tier, so A-92 (Gemini's free keys) reaches dumps only
 # What the call says besides its instructions: the shape it must answer in (`prompt_hash`).
 EXTRACT_WORDS = (schema_words(DumpExtraction),)
 # Held (no route, no key, budget, busy) and failed extractions run again; the rest are final.
