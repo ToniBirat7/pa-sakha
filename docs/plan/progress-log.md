@@ -114,6 +114,23 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    It changes which model hears a clip, so it waits on the speech sheet's recordings (`pa_sakha_evals.speech stt`), which do not exist yet: none are in `recordings/speech/`.
 40. Report 45's order step 3: `test_context_budget.py` holds the fixed part of a chat request under ceilings 5 percent above today's (instructions 3,627 characters, 17 tools 11,002, the reply's schema 545), so a new tool or rule shows its cost in review; characters, not tiktoken, which fetches its encoding over the network.
    I20 (warming a turn's reads while the person speaks) was weighed and left: outside the model a turn takes 63 ms at the median, so it would save tens of milliseconds of a voice turn that takes seconds.
+41. A retrieval benchmark with no model (`python -m pa_sakha_evals.recall`, b7534c9 and 235929a): one synthetic person's 44 facts written straight into memory and 39 questions that name the facts a right answer needs, scored by recall at eight and MRR by kind of question ([evals README](../../evals/README.md#retrieval-recall-report-45-i12-to-i15)).
+   The memory readings score a model's answers after extraction, so they could not tell a retrieval change from the models' spread; report 45's I12 to I15 waited on this.
+   First run: direct 1.00, kin 0.86, another script 0.80, follow-ups 0.60, after a change of topic 1.00, other words 0.67, earlier values 0.50, sensitive 1.00, nothing shown that must not be; its test holds these as a floor.
+   It found two faults no reading had named: "studies" and "study" stem apart, so a fact rated highly sensitive for "Hospital" was never shown for "What does my sister study?", and the phonetic key drops the chandrabindu, so "gaun" never met "गाउँ".
+42. Three branches from it, each pushed and measured, none merged, since each changes what a model is given (ADR 0027):
+   `try/recall-words` (a0d55ca): a final y after a consonant stems to i, and the chandrabindu is n as the anusvara is; kin 0.86 to 1.00, another script 0.80 to 1.00.
+   `try/follow-up-query` (1d0fc10, I12): retrieval also reads the person's message before, if it came within 30 minutes, at half weight; only the message itself shows a highly sensitive fact, and a message with someone else's words gives its clean form or nothing; follow-ups 0.60 to 1.00, a change of topic still 1.00.
+   `try/earlier-values` (740e6e9, I15): a message that asks about before (before, used to, pahile, purano, पहिले and others) is shown what each fact replaced and until when, through the formatter `search_memory` uses; without such a word the prompt is unchanged; earlier values 0.50 to 1.00.
+   `try/retrieval-bundle` merges the three for one memory reading instead of three: every kind of question at 1.00 except other words (0.67), which needs I14's embeddings.
+
+### Where to resume
+
+- The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
+- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, and one memory reading of `try/retrieval-bundle`; a pass merges the bundle, or the benchmark says which of its three parts to drop.
+- `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
+- On the phone: the APK built at 90561bc, the web fixes of item 38 by hand, and the phone half of the live socket (a recorder that sends PCM frames as it hears them) with a device to test it on.
+- For the founder: Q-73, Q-74, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
