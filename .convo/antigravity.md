@@ -23,8 +23,35 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A28 | ag/phone-early-a28 | 16a1640 | Done (revised: native Ogg Opus recorder in QuickCaptureModule, mid-stream pull verified, honest audio/ogg, early words, settling) |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
+| A34 | ag/phone-voice-a34 | 09420fc | Done |
 
 ## Reports
+
+### Report: A34 speak in Sakha's voice using cloudSpeech with expo-audio
+
+- Branch: `ag/phone-voice-a34`
+- Commit: `09420fc`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-voice-a34`
+- Deliverables:
+  1. Speech playback architecture with Gemini voice streaming:
+     - Extended `apps/mobile/src/voice/speak.ts` with `Cloud` type calling `cloudSpeech` (`/v1/voice/speech`).
+     - Queued sentences fetch audio ahead of time so subsequent sentences are buffered while the current one plays.
+     - Written audio chunks to cache using `expo-file-system.File` with unique temp names and played via `expo-audio.createAudioPlayer`.
+     - Integrated status listener tracking `playbackStatusUpdate` for continuous progress word offset mapping and cleanup on finish.
+     - Automatic temp file and player release when finished, hushed, or stopped.
+  2. Fallback to device speech and daily quota cutoff handling:
+     - When `cloudSpeech` returns no audio, fails, or cannot play, cleanly falls back to on-device TTS (`expo-speech`) via `pickDeviceVoice`.
+     - When `cloudSpeech` responds with `off: true` (daily cap reached or voice endpoint unavailable), turns off cloud querying for remaining sentences without failing user playback.
+     - Missing speech synthesizers trigger `onSkip` cleanly.
+  3. Integration in mobile session and chat:
+     - Added `cloudSpeech(text, signal)` method to `Session` in `apps/mobile/src/session.ts` calling `@pa-sakha/ts-core.cloudSpeech`.
+     - Wired `session.cloudSpeech` through `ChatSession` into `Chat.tsx` and `VoiceHome.tsx`.
+     - Read aloud action button in chat and Live voice replies both speak with Sakha's cloud voice.
+  4. Unit test suite and verification:
+     - Added comprehensive unit tests in `apps/mobile/src/voice/speak.test.ts` covering sequential sentence audio playback, pipelined cloud fetching, fallback to local TTS, `off: true` quota honoring, and full sentence iteration.
+     - Mocked `expo-audio` and `expo-file-system` cleanly in `apps/mobile/jest.setup.ts`.
+     - All 9 mobile test suites passed (175 tests passed).
+     - Gate verification `tools/check.sh docs typescript mobile` passed cleanly with 0 errors.
 
 ### Report: A28 words at the first pause on Android, from a file that can be read while it is written
 
