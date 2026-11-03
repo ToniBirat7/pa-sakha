@@ -123,6 +123,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    `try/follow-up-query` (1d0fc10, I12): retrieval also reads the person's message before, if it came within 30 minutes, at half weight; only the message itself shows a highly sensitive fact, and a message with someone else's words gives its clean form or nothing; follow-ups 0.60 to 1.00, a change of topic still 1.00.
    `try/earlier-values` (740e6e9, I15): a message that asks about before (before, used to, pahile, purano, पहिले and others) is shown what each fact replaced and until when, through the formatter `search_memory` uses; without such a word the prompt is unchanged; earlier values 0.50 to 1.00.
    `try/retrieval-bundle` merges the three for one memory reading instead of three: every kind of question at 1.00 except other words (0.67), which needs I14's embeddings.
+43. Report 45's I10: filing a capture's facts under life areas (the decider tier, Qwen on Groq first) waits until a minute has passed since the person's last message, three minutes at most while they keep talking, so it no longer spends the minute their next turn needs; the wait is inside the step, so the workflow's steps are unchanged, and the e2e server files at once.
+   It changes no prompt and no route, only when a background call is made, so it is on `main`.
 
 ### Where to resume
 

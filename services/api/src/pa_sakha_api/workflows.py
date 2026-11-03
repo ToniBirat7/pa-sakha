@@ -22,7 +22,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from dbos import DBOS, DBOSContextSetAuth, SetEnqueueOptions, SetWorkflowID
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
@@ -40,7 +40,7 @@ from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import RitualKind
+from pa_sakha_core.db.models import Message, RitualKind
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.documents import BlobStore
@@ -160,12 +160,41 @@ async def warm_memory(user_id: str) -> None:
         log.warning("warming memory failed: %s", type(exc).__name__)
 
 
+# Filing runs on the decider tier, Qwen on Groq first, whose 8,000 tokens a minute hold about
+# one chat request: it waits until a minute has passed since the person's last message, so it
+# does not spend the minute their next turn needs (report 45, I10), and never longer than
+# QUIET_MOST_S in all while they keep talking.
+QUIET_S = 60.0
+QUIET_MOST_S = 180.0
+
+
+async def quiet_minute(sessions: async_sessionmaker[AsyncSession], user_id: UUID) -> float:
+    """Wait until `QUIET_S` has passed since the person's last message; the seconds waited."""
+    waited = 0.0
+    while waited < QUIET_MOST_S:
+        async with user_session(sessions, user_id) as db:
+            last = await db.scalar(
+                select(func.max(Message.created_at)).where(
+                    Message.user_id == user_id, Message.role == "user"
+                )
+            )
+        left = QUIET_S - (datetime.now(UTC) - last).total_seconds() if last else 0.0
+        if left <= 0:
+            break
+        pause = min(left, QUIET_MOST_S - waited)
+        await asyncio.sleep(pause)
+        waited += pause
+    return waited
+
+
 @DBOS.step()
 async def file_facts(user_id: str) -> int:
-    """File the person's new facts under life areas (ADR 0029), before the index is built.
-    Best effort: unfiled facts only show under "About you" until the next capture."""
+    """File the person's new facts under life areas (ADR 0029), before the index is built,
+    once the person has been quiet for a minute. Best effort: unfiled facts only show under
+    "About you" until the next capture."""
     deps = _get()
     try:
+        await quiet_minute(deps.sessions, UUID(user_id))
         return await label_areas(deps.runtime, deps.sessions, deps.keyring, UUID(user_id))
     except Exception as exc:
         log.warning("filing facts failed: %s", type(exc).__name__)
