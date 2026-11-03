@@ -38,3 +38,13 @@ def test_only_what_the_founder_approved_is_scored() -> None:
     drafts = [s for s in SCENARIOS if s.reference.status == "draft"]
     assert len(drafts) + len(approved()) == len(SCENARIOS)
     assert all(s.reference.note for s in drafts)  # a draft says what to look at
+
+
+def test_a_reason_in_german_or_spanish_is_counted_and_english_or_nepali_is_not() -> None:
+    from pa_sakha_evals.plans.run import foreign
+
+    assert foreign("Heute fällig (20. Oktober)")
+    assert foreign("Vence hoy, para el cliente")
+    assert not foreign("due today, for the portfolio goal")
+    assert not foreign("aaja nai tirnu parne")
+    assert not foreign("आज तिर्नुपर्छ")

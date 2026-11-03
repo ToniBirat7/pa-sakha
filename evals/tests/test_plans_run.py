@@ -102,6 +102,7 @@ def test_the_report_keeps_labels_and_drafts_apart() -> None:
     assert report[1] == "hard constraints kept: 2 of 3"
     assert any("(labels), 2 scenarios" in line and "same items 1" in line for line in report)
     assert any("drafts, a reading only), 1 scenarios" in line for line in report)
+    assert report[-1] == "reasons in a language the person does not write: 0 of 5"
     assert any(
         line.startswith("against draft references") and line.endswith(": none")
         for line in lines([good])

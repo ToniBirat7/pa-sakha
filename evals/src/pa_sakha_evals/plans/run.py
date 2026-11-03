@@ -14,6 +14,7 @@ has no input for how the person feels, so a reference that turns on it (a short 
 sick day) cannot be matched today; the report says how often the lengths differ.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid7
@@ -164,6 +165,19 @@ async def plan(
     )
 
 
+# Letters and words of the European languages a model drifted into, none of which these people
+# write: German reasons came back in 3 of 31 plans of Maya's six weeks (2026-11-03).
+FOREIGN = re.compile(
+    r"[äöüßàâçéèêëîïôûùñ¿¡]|\b(?:der|das|und|ist|nicht|für|heute|bereits|los|las|que|para|hoy)\b",
+    re.IGNORECASE,
+)
+
+
+def foreign(why: str) -> bool:
+    """A reason written in a language the person does not use."""
+    return FOREIGN.search(why) is not None
+
+
 def lines(planned: list[Planned]) -> list[str]:
     """The report: the hard constraints over all, then agreement for labels and for drafts."""
     out: list[str] = []
@@ -193,4 +207,9 @@ def lines(planned: list[Planned]) -> list[str]:
             for p in group
             if not p.same
         ]
+    reasons = [why for p in planned for why in p.why if why]
+    out.append(
+        f"reasons in a language the person does not write: "
+        f"{sum(map(foreign, reasons))} of {len(reasons)}"
+    )
     return out
