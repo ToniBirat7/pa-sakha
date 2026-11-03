@@ -41,7 +41,9 @@ function useShowing(): boolean {
   return shown
 }
 
-export function Chat() {
+/** The conversation, home of the app. `onLive` opens the voice home by a tap (report 39 section
+ * 3.3: with nothing typed, the composer's last button is Live; with text, it is Send). */
+export function Chat({ onLive }: { onLive?: () => void } = {}) {
   const [messages, setMessages] = useState<Message[]>([])
   const [loaded, setLoaded] = useState(false)
   // Whether there is more of the conversation further back than what is shown (report 29, G9).
@@ -512,9 +514,17 @@ export function Chat() {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
         />
-        <Button onClick={() => void send()} disabled={busy || !text.trim()}>
-          {busy ? 'Thinking' : 'Send'}
-        </Button>
+        {onLive && !busy && !text.trim() ? (
+          <button type="button" className="chat-live" aria-label="Live" onClick={onLive}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12c2-5 3-5 4.5 0s2.5 5 4.5 0 3-5 4.5 0 2 4 4.5 0" />
+            </svg>
+          </button>
+        ) : (
+          <Button onClick={() => void send()} disabled={busy || !text.trim()}>
+            {busy ? 'Thinking' : 'Send'}
+          </Button>
+        )}
       </div>
     </>
   )

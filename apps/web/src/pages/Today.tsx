@@ -272,7 +272,7 @@ export function Today() {
           {waits.chat ? (
             <p>
               {waits.chat}{' '}
-              <Link className="app-link" to="/chat">
+              <Link className="app-link" to="/">
                 Answer in Chat
               </Link>
             </p>

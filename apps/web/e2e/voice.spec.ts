@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, newUser, test } from './helpers'
+import { expect, go, newUser, openLive, test } from './helpers'
 
 type Win = {
   __nextUtterance: string
@@ -150,14 +150,15 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await page.getByLabel('Capture').press('Enter')
   await expect(page.getByRole('region', { name: 'Last capture' })).toBeVisible()
 
-  // Talk is in the bar on every page and opens the voice home, listening at once.
-  for (const name of ['Chat', 'Knowledge', 'Settings', 'Today']) {
-    await page.getByRole('link', { name, exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Talk', exact: true })).toBeVisible()
-  }
+  // Live is the composer's last button while nothing is typed (Send once something is), and
+  // opens the voice home listening at once (report 39 section 3.3).
+  await go(page, 'Chat')
+  await page.getByLabel('Message').fill('Hello')
+  await expect(page.getByRole('button', { name: 'Live', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible()
   await holdSpeech(page, true)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await openLive(page)
+  await expect(page).toHaveURL(/\/live$/)
   const state = page.getByRole('status')
   await expect(state).toHaveText('Listening')
   const overflow = () =>
@@ -246,7 +247,7 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
 test('a reply is said sentence by sentence while the rest is still written', async ({ page }) => {
   await installFakeVoice(page)
   await newUser(page)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   await page.getByRole('button', { name: 'Type instead' }).click()
   await page.getByLabel('Type to Sakha').fill('Read it aloud (slowly)')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -272,7 +273,7 @@ test('the words are heard at the first pause, and used when nothing follows it',
   page.on('request', (r) => {
     if (r.url().endsWith('/v1/voice/words')) heard += 1
   })
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   await expect(page.getByRole('status')).toHaveText('Listening')
   await say(page, 'Read it aloud')
   // The person stops talking: at 0.4 s the clip so far is heard, at 1.2 s the clip ends.
@@ -288,7 +289,7 @@ test('words that sound finished end the wait sooner; words that lead on do not',
 }) => {
   await installFakeVoice(page)
   await newUser(page)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   const state = page.getByRole('status')
   // From the start of the quiet to the end of listening, on the page's own clock.
   const wait = async (words: string) => {
@@ -347,7 +348,7 @@ test("the server's voice says what it can and the device the rest", async ({ pag
     window.Audio = FakeAudio as unknown as typeof Audio
   })
   await newUser(page)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   await page.getByRole('button', { name: 'Type instead' }).click()
   await page.getByLabel('Type to Sakha').fill('Say it in your own voice')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -363,7 +364,7 @@ test('silence alone is not sent', async ({ page }) => {
   await installFakeVoice(page)
   await newUser(page)
   await level(page, 0)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   await expect(page.getByRole('status')).toHaveText('I did not hear anything. Tap to try again.', {
     timeout: 12_000,
   })
@@ -377,7 +378,7 @@ test('time from the end of speech to the first sound', async ({ page }, info) =>
   await page.request.post(`http://127.0.0.1:8011/e2e/rituals/thinks?seconds=${thinks}`)
   await installFakeVoice(page)
   await newUser(page)
-  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await openLive(page)
   const state = page.getByRole('status')
   const took: number[] = []
   for (let turn = 0; turn < 10; turn += 1) {

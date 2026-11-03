@@ -1,4 +1,4 @@
-import { DUMP, expect, newUser, test } from './helpers'
+import { DUMP, expect, go, newUser, test } from './helpers'
 
 // What a person sees when a request fails (report 29, track R7). Routes are failed in the
 // browser, so the API behind them is the same one the other specs use.
@@ -59,7 +59,7 @@ test('a capture sent again after a lost connection goes under the id it had', as
 
 test('a message sent again after a lost connection goes under the id it had', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   const ids: string[] = []
   await page.route('**/v1/chat/stream', async (route) => {
     ids.push(route.request().postDataJSON().id)
@@ -155,7 +155,7 @@ test('an approval is decided once, and how it ended is said', async ({ page }) =
     waiting = []
     await route.fulfill({ json: { status: 'failed', reason: 'ValueError', result: null } })
   })
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   const approve = page.getByRole('button', { name: 'Approve' })
   await approve.click()
   // While the decision is on its way neither button can decide again.
@@ -176,7 +176,7 @@ test('Enter that picks a word while composing does not send, and a page says its
 }) => {
   await newUser(page)
   await expect(page).toHaveTitle('Today - Sakha')
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await expect(page).toHaveTitle('Chat - Sakha')
   await expect(page.getByRole('main')).toBeFocused()
 
@@ -260,7 +260,7 @@ test('a long conversation can be read back past its latest page', async ({ page 
     const count = before ? 2 : 50
     await route.fulfill({ json: Array.from({ length: count }, (_, i) => said(from + i)) })
   })
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   const log = page.getByRole('list', { name: 'Conversation' })
   await expect(log.getByRole('listitem')).toHaveCount(50)
   await expect(log.getByText('message 2', { exact: true })).toHaveCount(0)
@@ -286,7 +286,7 @@ test('an action Sakha was refused says why', async ({ page }) => {
     reason: 'rejected by you',
   }
   await page.route('**/v1/audit*', (route) => route.fulfill({ json: [row] }))
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   const did = page.getByRole('region', { name: 'What Sakha did' })
   await expect(did.getByText('add task')).toBeVisible()
   await expect(did.getByText(/^denied, .+: rejected by you$/)).toBeVisible()

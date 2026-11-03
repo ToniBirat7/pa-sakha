@@ -1,8 +1,8 @@
-import { expect, newUser, test } from './helpers'
+import { expect, go, newUser, test } from './helpers'
 
 test('a reply can be reported, listed in Settings, and withdrawn', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('What should I do first?')
   await page.getByLabel('Message').press('Enter')
   const log = page.getByRole('list', { name: 'Conversation' })
@@ -23,7 +23,7 @@ test('a reply can be reported, listed in Settings, and withdrawn', async ({ page
   await expect(page.getByRole('status')).toHaveText('Reported.')
   await expect(reply.getByText('Reported')).toBeVisible()
 
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   const card = page.getByRole('region', { name: 'Help fix a problem' })
   const reports = card.getByRole('region', { name: 'Your reports' })
   await expect(reports.getByText(/Wrong - /)).toBeVisible()
@@ -33,7 +33,7 @@ test('a reply can be reported, listed in Settings, and withdrawn', async ({ page
 
 test('an already reported reply is shown and a failed send keeps the note', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('What should I do first?')
   await page.getByLabel('Message').press('Enter')
   const reply = page.getByRole('list', { name: 'Conversation' }).locator('.chat-sakha').last()

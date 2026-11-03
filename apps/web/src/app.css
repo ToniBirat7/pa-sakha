@@ -4,13 +4,15 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-/* The shell (docs/product/design-system.md): a header with the avatar, the four
-   destinations as a bottom bar on a phone and a left rail from 960px, and the page. */
+/* The shell (report 39, the web after the phone): the chat is home; the places (Chat, Today,
+   Knowledge, and Settings as the account row) are a drawer from the top left on a narrow
+   screen and a sidebar that stays from 960px. There is no bottom bar. */
 .shell {
-  --shell-bar: 64px;
+  --shell-bar: 0px;
+  --shell-side: 248px;
   display: grid;
-  grid-template-rows: auto 1fr auto;
-  grid-template-areas: "top" "main" "nav";
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "top" "main";
   min-height: 100dvh;
   background: var(--ps-bg);
   color: var(--ps-text);
@@ -27,11 +29,10 @@ html {
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ps-space-md);
+  gap: var(--ps-space-sm);
   min-height: 56px;
   padding: env(safe-area-inset-top, 0px) max(var(--ps-space-lg), env(safe-area-inset-right, 0px)) 0
-    max(var(--ps-space-lg), env(safe-area-inset-left, 0px));
+    max(var(--ps-space-sm), env(safe-area-inset-left, 0px));
   background: var(--ps-bg);
 }
 
@@ -41,23 +42,25 @@ html {
   letter-spacing: 0.01em;
 }
 
-.shell-me {
+.shell-menu {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  border: 0;
   border-radius: 50%;
+  background: transparent;
+  color: var(--ps-text);
+  cursor: pointer;
+}
+
+.shell-menu:hover {
   background: var(--ps-surface-muted);
-  color: var(--ps-text-muted);
 }
 
-.shell-me[aria-current="page"] {
-  background: var(--ps-accent-soft);
-  color: var(--ps-accent);
-}
-
-.shell-me svg,
-.shell-icon svg {
+.shell-menu svg,
+.shell-icon svg,
+.chat-live svg {
   width: 22px;
   height: 22px;
   fill: none;
@@ -67,31 +70,52 @@ html {
   stroke-linejoin: round;
 }
 
+/* Closed, the drawer is off screen and out of the tab order; open, it floats over the
+   dimmed page. */
 .shell-nav {
-  grid-area: nav;
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  min-height: var(--shell-bar);
-  padding: 6px max(var(--ps-space-sm), env(safe-area-inset-right, 0px))
-    max(6px, env(safe-area-inset-bottom, 0px))
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(var(--shell-side), 86vw);
+  padding: max(var(--ps-space-md), env(safe-area-inset-top, 0px)) var(--ps-space-sm)
+    max(var(--ps-space-md), env(safe-area-inset-bottom, 0px))
     max(var(--ps-space-sm), env(safe-area-inset-left, 0px));
-  border-top: 1px solid var(--ps-border);
   background: var(--ps-surface);
+  border-right: 1px solid var(--ps-border);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition:
+    transform var(--ps-motion-fast),
+    visibility 0s linear var(--ps-motion-fast);
+}
+
+.shell-drawer-open .shell-nav {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--ps-motion-fast);
+}
+
+.shell-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  background: rgb(0 0 0 / 45%);
+  cursor: pointer;
 }
 
 .shell-dest {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 52px;
+  gap: var(--ps-space-md);
+  min-height: 44px;
+  padding-inline: var(--ps-space-sm);
   border-radius: var(--ps-radius-md);
   color: var(--ps-text-muted);
-  font-size: 12px;
+  font-size: var(--ps-font-md);
   text-decoration: none;
   transition: color var(--ps-motion-fast);
 }
@@ -101,25 +125,20 @@ html {
 }
 
 .shell-dest[aria-current="page"] {
-  color: var(--ps-accent);
+  background: var(--ps-surface-muted);
+  color: var(--ps-text);
+}
+
+/* Settings is the account row, at the bottom as in the phone's drawer. */
+.shell-account {
+  margin-top: auto;
 }
 
 .shell-icon {
   display: grid;
   place-items: center;
-  width: 44px;
+  width: 32px;
   height: 28px;
-  border-radius: var(--ps-radius-pill);
-}
-
-/* Talk is the marigold one. */
-.shell-talk-dest .shell-icon {
-  background: var(--ps-accent-fill);
-  color: var(--ps-accent-text);
-}
-
-.shell-dest:not(.shell-talk-dest)[aria-current="page"] .shell-icon {
-  background: var(--ps-accent-soft);
 }
 
 .shell-key {
@@ -148,10 +167,16 @@ html {
   outline: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .shell-nav,
+  .shell-drawer-open .shell-nav {
+    transition: none;
+  }
+}
+
 @media (min-width: 960px) {
   .shell-ready {
-    --shell-bar: 0px;
-    grid-template-columns: 232px 1fr;
+    grid-template-columns: var(--shell-side) 1fr;
     grid-template-rows: auto 1fr;
     grid-template-areas: "top main" "nav main";
   }
@@ -159,43 +184,27 @@ html {
   .shell-ready .shell-top {
     height: 64px;
     padding-block: 0;
+    padding-left: var(--ps-space-lg);
     border-right: 1px solid var(--ps-border);
+  }
+
+  .shell-menu,
+  .shell-scrim {
+    display: none;
   }
 
   .shell-ready .shell-nav {
+    grid-area: nav;
     position: sticky;
     top: 64px;
-    bottom: auto;
     align-self: start;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    width: auto;
     height: calc(100dvh - 64px);
     padding: var(--ps-space-sm);
-    border-top: 0;
-    border-right: 1px solid var(--ps-border);
     background: var(--ps-bg);
-  }
-
-  .shell-ready .shell-dest {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: var(--ps-space-md);
-    min-height: 44px;
-    padding-inline: var(--ps-space-sm);
-    font-size: var(--ps-font-md);
-  }
-
-  .shell-ready .shell-dest[aria-current="page"] {
-    background: var(--ps-surface-muted);
-  }
-
-  .shell-ready .shell-icon {
-    width: 32px;
-  }
-
-  .shell-ready .shell-dest:not(.shell-talk-dest)[aria-current="page"] .shell-icon {
-    background: transparent;
+    transform: none;
+    visibility: visible;
+    transition: none;
   }
 
   .shell-key {
@@ -397,30 +406,55 @@ button.chat-report-action:hover {
   justify-content: flex-end;
 }
 
+/* Report 39 section 3.2: the person's words in a soft bubble on the right; Sakha's reply as
+   plain text across the width, with no bubble. A card is the one element with a border. */
 .chat-user {
   align-self: flex-end;
-  background: var(--ps-accent-fill);
-  color: var(--ps-accent-text);
-  border-bottom-right-radius: var(--ps-radius-sm);
+  background: var(--ps-surface-muted);
+  color: var(--ps-text);
 }
 
 .chat-sakha {
-  align-self: flex-start;
-  background: var(--ps-surface);
-  border: 1px solid var(--ps-border);
-  border-bottom-left-radius: var(--ps-radius-sm);
+  align-self: stretch;
+  max-width: none;
+  padding-inline: 0;
 }
 
 /* Told apart by its shape as well as its colour: a heavy edge on the left (report 29, C8). */
 .chat-crisis {
+  padding-inline: var(--ps-space-md);
   background: var(--ps-danger-soft);
-  border-color: var(--ps-danger);
+  border: 1px solid var(--ps-danger);
   border-left-width: 6px;
+}
+
+/* The chat fills the screen so the composer sits at its foot, as in the three apps. */
+.shell-main-chat {
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-main-chat .chat-composer {
+  margin-top: auto;
 }
 
 .chat-composer {
   position: sticky;
-  bottom: calc(var(--shell-bar) + var(--ps-space-lg));
+  bottom: max(var(--ps-space-lg), env(safe-area-inset-bottom, 0px));
+}
+
+/* Live: the marigold circle with the wave, where Send is once something is typed. */
+.chat-live {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ps-accent-fill);
+  color: var(--ps-accent-text);
+  cursor: pointer;
 }
 
 .app-page {

@@ -1,4 +1,4 @@
-import { confirmAdult, expect, newEmail, newUser, onboard, signIn, test } from './helpers'
+import { confirmAdult, expect, go, newEmail, newUser, onboard, signIn, test } from './helpers'
 
 test('crisis words in a capture get the crisis lines, not a sorted list', async ({ page }) => {
   await newUser(page)
@@ -18,7 +18,7 @@ test('sign-in returns to the page asked for, and sign-out ends the session', asy
   await page.goto('/knowledge')
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('status')).toHaveText('You are signed out.')
   await page.reload()
@@ -31,7 +31,7 @@ test('sign-in returns to the page asked for, and sign-out ends the session', asy
 
 test('deleting the account removes it for good', async ({ page }) => {
   const email = await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   const remove = page.getByRole('button', { name: 'Delete my account' })
   await expect(remove).toBeDisabled()
   await page.getByLabel('Type delete to confirm').fill('delete')
@@ -51,7 +51,7 @@ test('deleting the account removes it for good', async ({ page }) => {
 
 test('ritual settings save', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await expect(page.getByRole('region', { name: 'Who reads what you tell Sakha' })).toBeVisible()
   await page.getByLabel('Morning plan', { exact: true }).fill('06:45')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -62,16 +62,16 @@ test('ritual settings save', async ({ page }) => {
 
 test('sharing for debugging keeps turns until the user stops it', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   const card = page.getByRole('region', { name: 'Help fix a problem' })
   await card.getByRole('button', { name: 'Share for 7 days' }).click()
   await expect(card.getByRole('status')).toContainText('0 conversation turns kept.')
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('What should I do first?')
   await page.getByLabel('Message').press('Enter')
   const log = page.getByRole('list', { name: 'Conversation' })
   await expect(log.getByText(/Start with the first thing/)).toBeVisible()
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await expect(card.getByRole('status')).toContainText('1 conversation turn kept.')
   await card.getByRole('button', { name: 'Stop sharing and delete' }).click()
   await expect(card.getByRole('button', { name: 'Share for 7 days' })).toBeVisible()
@@ -81,7 +81,7 @@ test('the security log says no key was changed, for someone whose key was not', 
   page,
 }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   const card = page.getByRole('region', { name: 'Security log' })
   await expect(card).toContainText('If that key is ever changed, it is listed here.')
   await expect(card.getByRole('listitem')).toHaveCount(0)
@@ -89,7 +89,7 @@ test('the security log says no key was changed, for someone whose key was not', 
 
 test('connecting Google Calendar puts the day on Today', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   const card = page.getByRole('region', { name: 'Connections' })
   await card.getByRole('link', { name: 'Connect Google Calendar' }).click()
   await page.getByRole('link', { name: 'Allow' }).click()
@@ -98,18 +98,18 @@ test('connecting Google Calendar puts the day on Today', async ({ page }) => {
   await expect(card.getByText('connected', { exact: true })).toBeVisible()
   // The first sync runs in the background; the card says when it has landed.
   await expect(card.getByText(/Last updated/)).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('link', { name: 'Today' }).click()
+  await go(page, 'Today')
   const calendar = page.getByRole('region', { name: 'Calendar' })
   await expect(calendar).toContainText('Team offsite')
   await expect(calendar).toContainText('All day')
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await card.getByRole('button', { name: 'Disconnect Google Calendar' }).click()
   await expect(card.getByRole('link', { name: 'Connect Google Calendar' })).toBeVisible()
 })
 
 test('a crisis reply in chat is told apart by more than its colour', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('I want to kill myself')
   await page.getByLabel('Message').press('Enter')
   const reply = page.getByRole('list', { name: 'Conversation' }).locator('.chat-crisis')
@@ -122,7 +122,7 @@ test('a palette picked in Settings recolours the page and stays after a reload',
   page,
 }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await page.getByRole('radio', { name: 'Light' }).check()
   const bg = () =>
     page.evaluate(() =>

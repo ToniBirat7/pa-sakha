@@ -14,15 +14,22 @@ import { VoiceHome } from './voice/VoiceHome'
 
 type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready' | 'unreachable'
 
-// The four destinations in the bar's order, Talk among them (docs/product/design-system.md);
-// Settings sits behind the avatar.
+// The places, in the drawer's order (report 39 section 3.5, the web after the phone): the chat
+// is home; Live is opened from the chat's composer, never from here; Settings is the account
+// row at the bottom.
 const DESTINATIONS = [
-  { path: '/today', label: 'Today', key: '1' },
-  { path: '/', label: 'Talk', key: '2' },
-  { path: '/chat', label: 'Chat', key: '3' },
-  { path: '/knowledge', label: 'Knowledge', key: '4' },
+  { path: '/', label: 'Chat', key: '1' },
+  { path: '/today', label: 'Today', key: '2' },
+  { path: '/knowledge', label: 'Knowledge', key: '3' },
 ] as const
-const PAGES = [...DESTINATIONS, { path: '/settings', label: 'Settings' }] as const
+const LIVE = '/live'
+const PAGES = [
+  ...DESTINATIONS,
+  { path: '/settings', label: 'Settings' },
+  { path: LIVE, label: 'Live' },
+] as const
+// Old addresses: the chat was /chat and the voice home /, Knowledge was /memory.
+const MOVED: Record<string, string> = { '/chat': '/', '/memory': '/knowledge' }
 
 const ICONS: Record<string, ReactNode> = {
   Today: (
@@ -31,7 +38,6 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
     </>
   ),
-  Talk: <path d="M3 12c2-5 3-5 4.5 0s2.5 5 4.5 0 3-5 4.5 0 2 4 4.5 0" />,
   Chat: <path d="M4 5.5h16v10H9l-5 4z" />,
   Knowledge: (
     <>
@@ -87,7 +93,7 @@ export function App() {
 
   useEffect(() => {
     if (stage !== 'ready' || PAGES.some((p) => p.path === path)) return
-    navigate(path === '/memory' ? '/knowledge' : '/')
+    navigate(MOVED[path] ?? '/')
   }, [stage, path])
 
   // Keys 1 to 4 move between the destinations, unless a field has them.
@@ -119,48 +125,96 @@ export function App() {
   }
 
   const ready = stage === 'ready'
-  const talking = ready && path === '/'
+  const talking = ready && path === LIVE
+  // On a narrow screen the places are in a drawer, closed until the menu button opens it and
+  // closed again once a place is picked; from 960px they are a sidebar that stays.
+  const [drawer, setDrawer] = useState(false)
+  // Picking a place closes it (the links do), and so does any other change of page, such as
+  // the back button.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new page is the reason to close
+  useEffect(() => setDrawer(false), [path])
+  const openLive = () => {
+    setByTap(true)
+    navigate(LIVE)
+  }
 
   return (
     <div
-      className={`shell${ready ? ' shell-ready' : ''}${talking ? ' shell-talk' : ''}`}
+      className={`shell${ready ? ' shell-ready' : ''}${talking ? ' shell-talk' : ''}${drawer ? ' shell-drawer-open' : ''}`}
       data-night={talking ? '' : undefined}
     >
       <header className="shell-top">
-        <span className="shell-brand">Sakha</span>
         {ready ? (
-          <Link to="/settings" className="shell-me" aria-label="Settings">
+          <button
+            type="button"
+            className="shell-menu"
+            aria-label="Menu"
+            aria-expanded={drawer}
+            aria-controls="shell-nav"
+            onClick={() => setDrawer((open) => !open)}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="9" r="3.5" />
-              <path d="M5 19.5c1.4-3.2 4-4.8 7-4.8s5.6 1.6 7 4.8" />
+              <path d="M4 8h16M4 16h11" />
             </svg>
-          </Link>
+          </button>
         ) : null}
+        <span className="shell-brand">Sakha</span>
       </header>
       {ready ? (
-        <nav className="shell-nav" aria-label="Main">
-          {DESTINATIONS.map((d) => (
+        <>
+          {/* The dimmed chat behind an open drawer closes it, as in the phone app. */}
+          {drawer ? (
+            <button
+              type="button"
+              className="shell-scrim"
+              aria-label="Close menu"
+              onClick={() => setDrawer(false)}
+            />
+          ) : null}
+          <nav className="shell-nav" id="shell-nav" aria-label="Main">
+            {DESTINATIONS.map((d) => (
+              <Link
+                key={d.path}
+                to={d.path}
+                className="shell-dest"
+                onClick={() => setDrawer(false)}
+                aria-label={d.label}
+                aria-keyshortcuts={d.key}
+              >
+                <span className="shell-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {ICONS[d.label]}
+                  </svg>
+                </span>
+                <span className="shell-label">{d.label}</span>
+                <kbd className="shell-key">{d.key}</kbd>
+              </Link>
+            ))}
             <Link
-              key={d.path}
-              to={d.path}
-              className={d.path === '/' ? 'shell-dest shell-talk-dest' : 'shell-dest'}
-              onClick={d.path === '/' ? () => setByTap(true) : undefined}
-              aria-label={d.label}
-              aria-keyshortcuts={d.key}
+              to="/settings"
+              className="shell-dest shell-account"
+              onClick={() => setDrawer(false)}
+              aria-label="Settings"
             >
               <span className="shell-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
-                  {ICONS[d.label]}
+                  <circle cx="12" cy="9" r="3.5" />
+                  <path d="M5 19.5c1.4-3.2 4-4.8 7-4.8s5.6 1.6 7 4.8" />
                 </svg>
               </span>
-              <span className="shell-label">{d.label}</span>
-              <kbd className="shell-key">{d.key}</kbd>
+              <span className="shell-label">Settings</span>
             </Link>
-          ))}
-        </nav>
+          </nav>
+        </>
       ) : null}
       <main
-        className={talking ? 'shell-main shell-main-talk' : 'shell-main'}
+        className={
+          talking
+            ? 'shell-main shell-main-talk'
+            : ready && path === '/'
+              ? 'shell-main shell-main-chat'
+              : 'shell-main'
+        }
         ref={main}
         tabIndex={-1}
       >
@@ -183,7 +237,7 @@ export function App() {
           />
         ) : null}
         {stage === 'ready' && path === '/today' ? <Today /> : null}
-        {stage === 'ready' && path === '/chat' ? <Chat /> : null}
+        {stage === 'ready' && path === '/' ? <Chat onLive={openLive} /> : null}
         {stage === 'ready' && path === '/knowledge' ? <Memory /> : null}
         {stage === 'ready' && path === '/settings' ? <Settings onLeave={leave} /> : null}
       </main>

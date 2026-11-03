@@ -1,4 +1,4 @@
-import { confirmAdult, expect, newEmail, onboard, signIn, test } from './helpers'
+import { confirmAdult, expect, go, newEmail, onboard, signIn, test } from './helpers'
 
 const SCREENSHOT_DIR =
   '/home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots'
@@ -50,7 +50,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-02-dump-sorted.png`, fullPage: true })
 
   // 4. Chat with a question card and an approval card
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await expect(page.getByRole('heading', { name: 'Chat' })).toBeVisible()
 
   // 4a. Question card
@@ -90,7 +90,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   })
 
   // 5. Upload a PDF
-  await page.getByRole('link', { name: 'Today' }).click()
+  await go(page, 'Today')
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await page.getByLabel('I wrote this').check()
   await page.getByLabel('Add a file').setInputFiles({
@@ -108,7 +108,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
 
   // 6. Export
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()
@@ -121,7 +121,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   expect(download.suggestedFilename()).toBeTruthy()
 
   // 7. Sign out
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'settings')
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-08-settings.png`, fullPage: true })
@@ -167,7 +167,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-02-dump-sorted.png`, fullPage: true })
 
   // 4. Chat with a question card and an approval card
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await expect(page.getByRole('heading', { name: 'Chat' })).toBeVisible()
 
   // 4a. Question card
@@ -207,7 +207,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   })
 
   // 5. Upload a PDF
-  await page.getByRole('link', { name: 'Today' }).click()
+  await go(page, 'Today')
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await page.getByLabel('I wrote this').check()
   await page.getByLabel('Add a file').setInputFiles({
@@ -225,7 +225,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
 
   // 6. Export
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()
@@ -238,7 +238,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   expect(download.suggestedFilename()).toBeTruthy()
 
   // 7. Sign out
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await go(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'settings')
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-08-settings.png`, fullPage: true })

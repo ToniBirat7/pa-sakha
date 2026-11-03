@@ -603,7 +603,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
             {light === 'trouble' ? note : LABELS[light]}
           </p>
         </div>
-        <Link to="/chat" className="vh-side" aria-label="Conversation so far">
+        <Link to="/" className="vh-side" aria-label="Conversation so far">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 5.5h16v10H9l-5 4z" />
             <path d="M8 9.5h8M8 12.5h5" />

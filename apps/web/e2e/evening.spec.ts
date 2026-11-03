@@ -1,4 +1,4 @@
-import { expect, newUser, test } from './helpers'
+import { expect, go, newUser, test } from './helpers'
 
 // The evening's "Did I get these right?" comes with a card of the same facts (#121): a tap
 // keeps the chosen ones as true, with no turn, and the rest wait in Memory as before.
@@ -19,13 +19,13 @@ test('a fact tapped on the evening card is kept, the other still waits', async (
   await expect(needs.getByText('Which of these are right?')).toBeVisible()
   await expect(needs.getByText(/^The ones you choose are kept as true\./)).toBeVisible()
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   const card = page.getByRole('region', { name: 'Question: Is this right?' })
   await card.getByLabel('Dai: birthday Kartik 4').check()
   await card.getByRole('button', { name: 'Answer' }).click()
   await expect(card).toHaveCount(0)
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   const unsure = page.getByRole('region', { name: 'To confirm' })
   await expect(unsure.getByText('Nepa Wholesale')).toBeVisible()
   await expect(unsure.getByText('Kartik 4')).toHaveCount(0)

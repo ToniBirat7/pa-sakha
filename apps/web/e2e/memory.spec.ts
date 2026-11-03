@@ -1,4 +1,4 @@
-import { expect, newUser, test } from './helpers'
+import { expect, go, newUser, test } from './helpers'
 
 // What Sakha read and is not sure of waits on the memory page (A-61, A-62): a health fact is
 // kept only from a step that shows it in full, and a value against one the person told sits
@@ -13,7 +13,7 @@ test('a health fact is kept from its own step, and a value against a told one wa
   await page.getByLabel('Capture').press('Enter')
   await expect(page.getByRole('textbox', { name: 'Capture' })).toHaveValue('')
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   await expect(page.getByRole('region', { name: 'About you', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Days you told Sakha about' })).toContainText(
     'No days kept yet.',
@@ -51,7 +51,7 @@ test('a card put off leaves Today and stays in Memory', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText(/^Put off\. It comes back \w+day /)
   await expect(needs).toHaveCount(0)
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   const unsure = page.getByRole('region', { name: 'To confirm' })
   await expect(unsure.getByText('a bad back')).toBeVisible()
 })

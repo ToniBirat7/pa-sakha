@@ -46,6 +46,32 @@ export function newEmail(): string {
 }
 
 /** Through the (fake) WorkOS page and back, signed in as `email`. */
+/** Goes to one of the places in the menu: a sidebar on a wide screen, a drawer opened from the
+ * Menu button on a narrow one (report 39). */
+export async function go(
+  page: Page,
+  name: 'Chat' | 'Today' | 'Knowledge' | 'Settings',
+): Promise<void> {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const link = nav.getByRole('link', { name, exact: true })
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  const narrow = await menu.isVisible()
+  if (narrow && (await menu.getAttribute('aria-expanded')) !== 'true') await menu.click()
+  await link.click()
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  // The drawer closes once a place is picked; wait until it has, so the next step starts
+  // from a closed one.
+  if (narrow) await expect(menu).toHaveAttribute('aria-expanded', 'false')
+  if (narrow) await expect(link).toBeHidden()
+}
+
+/** Opens Live from the chat's composer, by a tap, as a person does (report 39 section 3.3). */
+export async function openLive(page: Page): Promise<void> {
+  await go(page, 'Chat')
+  await page.getByLabel('Message').fill('')
+  await page.getByRole('button', { name: 'Live', exact: true }).click()
+}
+
 export async function signIn(page: Page, email: string): Promise<void> {
   await page.getByRole('link', { name: 'Sign in' }).click()
   await page.getByLabel('Email').fill(email)

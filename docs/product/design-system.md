@@ -82,6 +82,6 @@ Only `transform` and `opacity` animate; under `prefers-reduced-motion` a change 
 ## Structure
 
 On the phone since A29: the chat is home, with a drawer for Today, Knowledge, Documents, Connections and Settings, and voice as Live over the chat ([report 39](../research/39-chat-app-layout.md)).
-On the web, four destinations: Today, Talk (the voice home), Chat and Knowledge, with Talk in the middle; Settings sits behind the avatar.
-On a narrow web page they are a bottom bar; on a screen 960 px or wider, a left rail, with the keys 1 to 4 to move between them.
+On the web since 2026-11-03, the same: the chat is home (`/`), and Chat, Today and Knowledge, with Settings as the account row at the bottom, are a drawer from the Menu button on a narrow page and a sidebar that stays on a screen 960 px or wider, with the keys 1 to 3 to move between them.
+The voice home (`/live`) opens only from the Live button, the composer's last button while nothing is typed (Send once something is).
 Every journey is tested at 400 px and on a desktop before it ships.

@@ -1,4 +1,4 @@
-import { DUMP, expect, newUser, test } from './helpers'
+import { DUMP, expect, go, newUser, test } from './helpers'
 
 // #87 acceptance: a new user signs in, confirms 18+, dumps, sees sorted items, chats and
 // deletes a memory, all in the browser.
@@ -18,7 +18,7 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
   await open.getByRole('button', { name: 'Done: Call Sita didi tomorrow at 9' }).click()
   await expect(open.getByText('Call Sita didi tomorrow at 9')).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('What should I do first?')
   await page.getByLabel('Message').press('Enter')
   const log = page.getByRole('list', { name: 'Conversation' })
@@ -28,7 +28,7 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
   // Each message says when it was sent (report 29, C9).
   await expect(log.locator('time').first()).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/)
 
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   await expect(page.getByRole('heading', { name: 'What Sakha knows' })).toBeVisible()
   // The coverage map (ADR 0029): what was told, and what Sakha does not look at.
   const seen = page.getByRole('region', { name: 'What Sakha can see' })
@@ -65,7 +65,7 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
     page.getByRole('region', { name: 'Open items' }).getByText('Call Sita didi'),
   ).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   await page.getByRole('button', { name: 'Correct you, goal this month' }).click()
   await page.getByRole('textbox', { name: 'Correct you, goal this month' }).fill('Ship the pilot')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -75,7 +75,7 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
 
 test('compiled pages show what Sakha knows, and a delete leaves them at once', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Knowledge' }).click()
+  await go(page, 'Knowledge')
   const pages = page.getByRole('region', { name: 'Your pages' })
   await pages.getByText('core.md', { exact: true }).click()
   await expect(pages.getByText(/- name: Asha/)).toBeVisible()
@@ -92,7 +92,7 @@ test('an unclear request is asked as a card, and the answer picked is acted on',
   page,
 }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('Move my meeting to Friday')
   await page.getByLabel('Message').press('Enter')
   const card = page.getByRole('region', { name: 'Question: Which meeting' })
@@ -111,17 +111,17 @@ test('an unclear request is asked as a card, and the answer picked is acted on',
   await page.getByLabel('Message').fill('Move my meeting, please')
   await page.getByLabel('Message').press('Enter')
   await expect(card).toBeVisible()
-  await page.getByRole('link', { name: 'Today' }).click()
+  await go(page, 'Today')
   const needs = page.getByRole('region', { name: 'Needs you' })
   await expect(needs.getByText(/1 question\./)).toBeVisible()
   await needs.getByRole('link', { name: 'Answer in Chat' }).click()
   await card.getByLabel('The dentist on Tuesday').check()
   await card.getByRole('button', { name: 'Answer' }).click()
   await expect(log.getByText('Done: The dentist on Tuesday.')).toBeVisible()
-  await page.getByRole('link', { name: 'Today' }).click()
+  await go(page, 'Today')
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await expect(needs).toHaveCount(0)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
 
   // In their own words, and a card can be skipped.
   await page.getByLabel('Message').fill('Move my meeting again')
@@ -139,7 +139,7 @@ test('an unclear request is asked as a card, and the answer picked is acted on',
 
 test('a message held while every model is busy is answered on the page later', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   // Unique per run: the fake model is busy for a few seconds per message text.
   await page.getByLabel('Message').fill(`What now, ${Date.now()}? (all models busy)`)
   await page.getByLabel('Message').press('Enter')
@@ -152,7 +152,7 @@ test('a message held while every model is busy is answered on the page later', a
 
 test('a reply shows while it is being written', async ({ page }) => {
   await newUser(page)
-  await page.getByRole('link', { name: 'Chat' }).click()
+  await go(page, 'Chat')
   await page.getByLabel('Message').fill('What should I do first? (slowly)')
   await page.getByLabel('Message').press('Enter')
   const log = page.getByRole('list', { name: 'Conversation' })
@@ -165,7 +165,8 @@ test('a reply shows while it is being written', async ({ page }) => {
   await expect(log.getByText(/I will keep the rest in mind\.$/)).toBeVisible()
   // The stored conversation has replaced both: the morning greeting, the message, the reply.
   await expect(log.getByRole('listitem')).toHaveCount(3)
-  await expect(page.getByRole('button', { name: 'Send' })).toBeVisible()
+  // The turn is over and nothing is typed: the composer offers Live again.
+  await expect(page.getByRole('button', { name: 'Live', exact: true })).toBeVisible()
 })
 
 test('a link is kept as the page a visitor reads', async ({ page }) => {

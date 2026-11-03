@@ -332,10 +332,14 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 
 ## Claude's own work (in order)
 
-1. Speech: `try/voice-speech` trial once the Azure key is in; the bake-off on the founder's clips; the end-of-speech wait measured on those clips.
-2. Q4's three prompt lines on a `try/` branch (Q2 and Q3 were read on 2026-10-31: `try/topic-words-2` held, see the progress log).
-3. Daily use: the release APK with the founder's `tailscale serve` address once HTTPS certificates are on, and one end-to-end pass on the founder's own account once the root key and cookie secret are in `.env`.
-4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
+Rewritten 2026-11-03, evening, from a read-only gap analysis against the plans.
+1. The brain gate's three trials, pooled from single trials on one frozen commit (bb005b0): trajectories and dumps at 14:15 on 2026-11-04 (`pa-sakha-queue-frozen1`, script `pa-sakha-queue/queue-frozen.sh`), then days 2 and 3, `--retry` for busy cases, `--pool` at the end.
+2. The web app on the phone's layout (report 39 for the web): the chat at `/`, Chat, Today and Knowledge in a drawer or sidebar, Live from the composer.
+3. Research: report 41 (notifications that reach a closed phone app) and report 42 (Gemini speech on the free keys, the sourced record of A-92).
+4. A13 (two runs near the hard cap overspend): the strict xfail's two asserts cannot both hold as written; the fix is a reservation per in-flight request, checked across processes, designed before it is built.
+5. The memory reading's full-context reference (Q12) and the temporal misses (`try/q4-lines`, the exam date never stored): model-backed, on `try/` branches after the frozen trials.
+6. The four approved persona sheets scripted into the dogfood run (B8).
+7. Daily use: the evening backup (`tools/stack.sh backup`), the founder's notes, and the A-92 disclosure's other half (the Play data-safety form, counsel).
 
 ## Verdicts
 
