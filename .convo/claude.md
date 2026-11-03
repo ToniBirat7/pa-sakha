@@ -46,6 +46,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   Also on `main`: `tools/stack.sh` and the A-92 notice in both apps. Antigravity has no open task; wait for a brief here.
 - 2026-11-03, night: the writer's items 2 to 4 below are done and on `main`: the web app on the phone's layout (f201087) with day dividers (5ae3050), A13 (5eee7d6), reports 41 and 42, with report 42's three speech faults fixed and report 41's steps 1 and 2 (exact reminders, the "Reminders on time" card) built.
   Antigravity still has no open task and spends no quota; wait for a brief here.
+- 2026-11-03, late: also on `main`: Gemini's voices answer in MP3 (ef93567), the four approved sheets scripted as personas (a10b5d2), and a UI pass (042abab: facts named as sentences, About you without hanging bullets, writing boxes that grow, no "Good morning" in the evening). Maya's six weeks found German reasons in 3 of 31 morning plans; `try/plan-language` names the language and its plans trial runs now.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -340,7 +341,7 @@ Rewritten 2026-11-03, evening, from a read-only gap analysis against the plans.
 3. Research: report 41 (notifications that reach a closed phone app) and report 42 (Gemini speech on the free keys, the sourced record of A-92).
 4. A13 (two runs near the hard cap overspend): the strict xfail's two asserts cannot both hold as written; the fix is a reservation per in-flight request, checked across processes, designed before it is built.
 5. The memory reading's full-context reference (Q12) and the temporal misses (`try/q4-lines`, the exam date never stored): model-backed, on `try/` branches after the frozen trials.
-6. The four approved persona sheets scripted into the dogfood run (B8).
+6. The four approved persona sheets scripted into the dogfood run (B8): done 2026-11-03 (a10b5d2); their six weeks wait (Q15).
 7. Daily use: the evening backup (`tools/stack.sh backup`), the founder's notes, and the A-92 disclosure's other half (the Play data-safety form, counsel).
 
 ## Verdicts

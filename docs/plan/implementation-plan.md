@@ -390,12 +390,14 @@ What shapes the order:
 | Q5 | Pooling for the baseline: a trajectories trial of `main` on each day the queue has room, the same commit where possible | Written to the baseline once three trials of one commit exist (B0, #112) | Nothing; fills empty nights | Each night from 2026-10-30 |
 | Q6 | The streamed latency reading, alone on the machine | p95 of a turn with the stream | No Codex run and no other eval that night | Owed since Day 14 |
 | Q7 | The twelve itemised bills on Flash-Lite (`pa_sakha_evals.documents --itemised`, X9) | Every misread bill caught, no false alarm | Nothing | Owed |
-| Q8 | Maya's simulated six weeks (`pa_sakha_evals.dogfood --persona maya`) | B8's third persona, read like Aarav's and Sunita's | Q1 to Q3 merged, so it runs the code the founder will use | Waits |
+| Q8 | Maya's simulated six weeks (`pa_sakha_evals.dogfood --persona maya`) | B8's third persona, read like Aarav's and Sunita's | Q1 to Q3 merged, so it runs the code the founder will use | Read 2026-11-03 on the app's route: 5 of 8 questions answered, both store bars held, 9 of 40 plans fell back on Groq's 413 and 429, 3 of 31 plans with German reasons (Q14) |
 | Q9 | The cache share of a long conversation (B4, #116) | The share each suite reports, first reading | Nothing | Owed |
 | Q10 | The listening reply's unsure verdict (U6's last piece) | The listening suite and the crisis cases unchanged | K8's table; a `try/` branch | Waits |
 | Q11 | The model-backed consolidation pass (#101) | A suite of duplicates and divergences first, then a trial | A design note; K10 | After Q8 |
 | Q12 | The full-context reference on the long history, then the S7 rerun with the founder's labels | The reading the memory gate item compares with | A night with Groq unspent; the request may still be too large | When a night is free |
 | Q13 | Pooled dumps trials (`-m pa_sakha_evals.gate --suite dumps`), the same commit as Q5 where possible | #28's precision bar (0.90, lower bound 0.85) and the gate's hallucinated-memory bar need three trials, and only trajectories were being pooled | Nothing; shares Q5's nights | Each night from 2026-10-30 |
+| Q14 | The plans trial of `try/plan-language` (the prompt names the reasons' language) | The 30 scenarios on `main`, then on the branch: no reason in another language, hard constraints no worse | Its gate | Running 2026-11-03, night |
+| Q15 | The four new personas' six weeks (`--persona` prabin, anjali, dolma, sarita) | Read like Maya's: answers, store bars, plans | Q14 read | Waits |
 
 Not in the queue on purpose: gpt-oss for Groq caching (it needs its own day and was a dead end twice), the decider's model (waits on a Jev key, Q-15), screenshots through the vision tier (waits on a route that keeps nothing and reads images, A-58).
 
@@ -681,7 +683,7 @@ Founder actions, in order:
 1. Free space on the home partition (it had 502 MB left; `~/.cache/pa-sakha/cargo-target` is 3.5 GB of rebuildable cache).
 2. A-30: billing on one Google AI Studio project, a budget alert, and its key in `.env` under the paid Gemini setting.
 3. Nothing to do for Cerebras (declined, A-30).
-4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git. Done in another form: the four drafts in `evals/src/pa_sakha_evals/dogfood/sheets/` and the 30 reference plans were approved as written (A-57), and since 2026-11-03 each sheet is a scripted persona (`--persona prabin|anjali|dolma|sarita`).
+4. Four persona sheets drawn from people you know (fictionalised), for S17; they can stay outside git. Done in another form: the four drafts in `evals/src/pa_sakha_evals/dogfood/sheets/` and the 30 reference plans were approved as written (A-57), and since 2026-11-03 each sheet is a scripted persona (`--persona` prabin, anjali, dolma, sarita).
 5. Let the baseline run on fresh quota (Gemini's free quota resets at 13:45 Kathmandu time).
 6. Start daily use on the local stack for the two-week verdict.
 7. Done 2026-10-02: ADRs 0028 to 0031 read and Q-39 to Q-42 answered (A-39 to A-42).

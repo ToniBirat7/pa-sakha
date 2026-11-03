@@ -299,6 +299,22 @@ body {
   flex-wrap: wrap;
 }
 
+/* On a phone every row puts its buttons under its text, so a row with three buttons and one
+   with two line up alike instead of one wrapping and the other not. */
+@media (max-width: 600px) {
+  .ps-item,
+  .ps-fact {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--ps-space-sm);
+  }
+
+  .ps-item-text,
+  .ps-fact-text {
+    min-width: 0;
+  }
+}
+
 ul.ps-list {
   margin: 0;
   padding: 0;
