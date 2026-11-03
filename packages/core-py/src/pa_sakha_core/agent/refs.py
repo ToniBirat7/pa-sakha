@@ -122,10 +122,13 @@ def model_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]
         )
         | ({"default": said["default"]} if "default" in said else {})
         if name in ids
-        else {key: value for key, value in said.items() if key != "refs"}
+        else {key: value for key, value in said.items() if key not in ("refs", "title")}
         for name, said in properties.items()
     }
-    return schema | {"properties": shown}, ids | lists
+    # Pydantic names every field and the model again ("title": "Due"): about a tenth of the
+    # tools' characters in every request, and nothing a model reads (report 45, I3).
+    lean = {key: value for key, value in schema.items() if key != "title"}
+    return lean | {"properties": shown}, ids | lists
 
 
 def _is_id(said: dict[str, Any]) -> bool:
