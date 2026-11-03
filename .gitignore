@@ -21,7 +21,8 @@ __pycache__/
 .mypy_cache/
 
 # JS / TS
-node_modules/
+# No slash: a worktree links node_modules to the main tree, and the link must be ignored too.
+node_modules
 dist/
 build/
 .turbo/
