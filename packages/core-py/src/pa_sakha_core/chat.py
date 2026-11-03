@@ -644,7 +644,7 @@ def _context(
         )
         or "(nothing relevant)"
     )
-    earlier = "\n".join(f"{m.role}: {later_text(m.content)}" for m in past)
+    earlier = "\n".join(f"{m.role}: {_said(m)}" for m in _lean(past))
     earlier = earlier or "(no earlier messages)"
     # Laid out by how often each block changes (B4, #116): what stays the same for a user from
     # turn to turn comes first, so a provider can reuse the prefix it has already read; the
@@ -843,6 +843,29 @@ WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may
 # No turn runs longer than this: past it the turn is held, like one that found every model
 # busy. The sweep for unanswered messages waits longer, so it never answers a live turn.
 TURN_DEADLINE = timedelta(seconds=180)
+
+
+# The earlier conversation was about 1,050 tokens of a 6,300 token request, and on Maya's day 10
+# twelve of its sixteen messages were morning plans and evening check-ins (report 45, I4). A
+# turn reads the newest of those Sakha sent unasked and none older, and any one message up to
+# `EARLIER_CHARS`; nothing is cut from the start, which stays where the window's step put it.
+EARLIER_CHARS = 600
+CUT = " [...]"
+
+
+def _unasked(m: ChatMessage) -> bool:
+    return m.role == "assistant" and (m.kind.startswith("ritual:") or m.kind == "reminder")
+
+
+def _lean(past: list[ChatMessage]) -> list[ChatMessage]:
+    """The earlier conversation without the older messages Sakha sent unasked."""
+    newest = max((i for i, m in enumerate(past) if _unasked(m)), default=None)
+    return [m for i, m in enumerate(past) if i == newest or not _unasked(m)]
+
+
+def _said(m: ChatMessage) -> str:
+    text = later_text(m.content)
+    return text if len(text) <= EARLIER_CHARS else text[:EARLIER_CHARS].rstrip() + CUT
 
 
 def _before(past: list[ChatMessage], late: bool) -> list[ChatMessage]:
