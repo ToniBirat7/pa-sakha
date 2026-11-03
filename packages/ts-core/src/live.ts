@@ -140,13 +140,16 @@ export class LiveVoice {
         spoken.peeked = spoken.frames.length
         this.sendText({ type: 'peek', frames: spoken.peeked })
       },
-      /** The utterance is over: its words, and with `turn` a chat turn on them at once. */
+      /** The utterance is over: its words, and with `turn` a chat turn on them at once; with
+       * no frames at all, a `LiveError` of status 0, as when the socket cannot be had. */
       end: (turn: boolean): Promise<LiveWords> => {
         if (mine() && !spoken.ended) {
           spoken.ended = { turn }
           if (spoken.frames.length === 0) {
+            // Nothing came to stream (the web's worklet would not load, say): the socket cannot
+            // hear it, but a clip recorded beside it can, so the clip routes are tried.
             this.spoken = null
-            heard(null)
+            fail(new LiveError(0, 'Nothing was streamed.'))
           } else {
             send()
             this.sendText({ type: 'end', frames: spoken.frames.length, turn })
