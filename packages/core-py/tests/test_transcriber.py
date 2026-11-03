@@ -143,3 +143,21 @@ def test_a_listener_that_trains_hears_only_with_a_recorded_decision() -> None:
         update={"listeners": {"gemini": gemini.model_copy(update={"allowed_by": None})}}
     )
     assert listeners(stripped, gemini_settings(["g1"])) == []
+
+
+async def test_a_400_from_gemini_hands_the_clip_to_whisper() -> None:
+    # Google answers 400 for a bad or disabled key too, so it is not taken as the clip refused.
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(400), ok()], seen)
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1", "g2"], ["k1"]), http)(
+        b"clip", "audio/webm"
+    )
+    assert len(seen) == 2
+    assert (heard.call.endpoint, heard.call.fallback) == ("whisper", True)
+
+
+async def test_a_type_gemini_names_otherwise_goes_under_its_name() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([gemini_ok("Hello")], seen)
+    await create_transcriber(REGISTRY, gemini_settings(["g1"]), http)(b"clip", "audio/x-m4a")
+    assert '"mimeType":"audio/m4a"' in seen[0].read().decode().replace(" ", "")

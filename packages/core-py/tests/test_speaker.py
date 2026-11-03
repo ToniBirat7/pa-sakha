@@ -158,3 +158,30 @@ async def test_a_slow_voice_uses_up_its_share_and_the_next_one_says_it(
         "gemini-3.8-flash-lite-tts:generateContent",
     ]
     assert said.call.endpoint == "gemini_lite"
+
+
+async def test_a_wav_from_the_voice_is_not_wrapped_again() -> None:
+    import io
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"\x00\x01" * 240)
+    http = client([gemini_ok(out.getvalue())], [])
+    said = await create_speaker(REGISTRY, gemini_settings(["g1"]), http)("Hello.")
+    assert said.audio == out.getvalue()
+
+
+async def test_a_400_from_gemini_hands_the_sentence_to_the_next_voice() -> None:
+    # Google answers 400 for a bad key too, so it is not taken as the text refused.
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(400), gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)("Hello.")
+    assert [r.url.path.split("/")[-1] for r in seen] == [
+        "gemini-3.8-flash-tts:generateContent",
+        "gemini-3.8-flash-lite-tts:generateContent",
+    ]
+    assert said.call.endpoint == "gemini_lite"

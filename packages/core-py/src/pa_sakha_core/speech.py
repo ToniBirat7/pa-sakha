@@ -45,6 +45,8 @@ KINDS = {
     "audio/wav": "wav",
     "audio/x-wav": "wav",
 }
+# Gemini's names for the three of those not on its list of audio types (report 42 section 2.1).
+GEMINI_KINDS = {"audio/mp4": "audio/m4a", "audio/x-m4a": "audio/m4a", "audio/x-wav": "audio/wav"}
 
 # Words in each way of writing, given to Whisper as the text before the clip. Without them a
 # romanised Nepali utterance was taken for English and came back reworded ("Call Sita at
@@ -244,7 +246,12 @@ async def _gemini(
             {
                 "role": "user",
                 "parts": [
-                    {"inlineData": {"mimeType": kind, "data": base64.b64encode(audio).decode()}},
+                    {
+                        "inlineData": {
+                            "mimeType": GEMINI_KINDS.get(kind, kind),
+                            "data": base64.b64encode(audio).decode(),
+                        }
+                    },
                     {"text": HEAR},
                 ],
             }
@@ -266,7 +273,12 @@ async def _gemini(
         except httpx2.HTTPError as exc:
             log.warning("listener %s unreachable: %s", name, type(exc).__name__)
             continue
-        if response.status_code in (400, 413, 415, 422):
+        if response.status_code == 400:
+            # Google answers 400 for a bad or disabled key as well as for the clip, so the next
+            # listener hears it rather than nobody (report 42).
+            log.warning("listener %s answered 400", name)
+            return None
+        if response.status_code in (413, 415, 422):
             raise ValueError("the clip was refused")
         if response.status_code != 200:
             log.warning("listener %s answered %d", name, response.status_code)

@@ -132,6 +132,7 @@ vision = { chain = ["flash_lite"] }
 # Nepali almost exactly where Whisper did not, and it takes the phone's AAC as well. Its free
 # keys train on what they get and may be read by Google's reviewers; the founder accepted that
 # for every user, on condition that the app's privacy notice says so before anyone else joins.
+# Google may shut this model down from 2027-05-07, for gemini-3.5-flash-lite (report 42 section 2).
 [listeners.gemini]
 provider = "google"
 model = "gemini-3.1-flash-lite"

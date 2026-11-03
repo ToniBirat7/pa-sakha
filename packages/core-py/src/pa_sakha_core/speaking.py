@@ -180,7 +180,8 @@ async def say(
     return said
 
 
-# Gemini's voice comes back as 16-bit PCM at 24 kHz, mono; a WAV header makes it playable as is.
+# The 3.8 voices answer a whole WAV; earlier ones answered bare 16-bit PCM at 24 kHz, mono, which a
+# WAV header makes playable as is (report 42 section 2.2).
 PCM_RATE = 24_000
 # Each Gemini voice's share of one sentence (`speech.GEMINI_TRIES`): a sentence took 3 to 5 s on
 # 2026-11-03, and past this the lighter voice, then the device, says it.
@@ -229,7 +230,12 @@ async def _gemini(
         except httpx2.HTTPError as exc:
             log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
             continue
-        if response.status_code in (400, 415):
+        if response.status_code == 400:
+            # Google answers 400 for a bad or disabled key as well as for the text, so the
+            # next speaker says it rather than nobody (report 42).
+            log.warning("speaker %s answered 400", name)
+            return None
+        if response.status_code == 415:
             raise ValueError("the text was refused")
         if response.status_code != 200:
             log.warning("speaker %s answered %d", name, response.status_code)
@@ -239,8 +245,10 @@ async def _gemini(
         if not data:
             log.warning("speaker %s answered with no audio", name)
             continue
+        audio = base64.b64decode(data)
+        # The voice models answer a whole WAV file today and raw PCM before (report 42).
         return Said(
-            audio=_wav(base64.b64decode(data)),
+            audio=audio if audio[:4] == b"RIFF" else _wav(audio),
             kind="audio/wav",
             call=MeteredCall(
                 tier="tts",
