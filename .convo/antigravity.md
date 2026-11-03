@@ -20,10 +20,49 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
+| A28 | ag/phone-early-a28 | a314831 | Done |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
 
 ## Reports
+
+### Report: A28 words at the first pause on Android, from a file that can be read while it is written
+
+- Branch: `ag/phone-early-a28`
+- Commit: `a314831`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-early-a27`
+- Deliverables:
+  1. Format investigation:
+     - `webm` with `opus`: `expo-audio` does not offer an Opus encoder in `AndroidAudioEncoder` enum (valid options: `default`, `amr_nb`, `amr_wb`, `aac`, `he_aac`, `aac_eld`). Passing `audioEncoder: 'opus'` throws `java.lang.IllegalArgumentException: Couldn't convert ... to AndroidAudioEncoder`. Passing `outputFormat: 'webm'` with supported encoders throws `java.lang.IllegalStateException` on `MediaRecorder.start()` and leaves an empty 0-byte file, because Android's native `MediaRecorder` requires `AudioEncoder.OPUS` or `AudioEncoder.VORBIS` for `OutputFormat.WEBM`.
+     - `aac_adts`: `outputFormat: 'aac_adts'` with `audioEncoder: 'aac'` and extension `.aac` is fully supported by `expo-audio` and Android `MediaRecorder` (`OutputFormat.AAC_ADTS`, `AudioEncoder.AAC`).
+     - Mid-stream pull verification on `emulator-5554`:
+       Pulled actively recording file at 0.45 s of recording before calling stop:
+       - `ffprobe /tmp/early_0.5s.aac`:
+         Input #0, aac, from '/tmp/early_0.5s.aac':
+         Duration: 00:00:00.45, bitrate: 34 kb/s
+         Stream #0:0: Audio: aac (LC), 16000 Hz, mono, fltp, 34 kb/s
+       - `ffmpeg -i /tmp/early_0.5s.aac -f null -`:
+         Stream #0:0 -> #0:0 (aac (native) -> pcm_s16le (native))
+         video:0KiB audio:14KiB global headers:0KiB muxing overhead: unknown
+         size=N/A time=00:00:00.44 bitrate=N/A speed=43.9x elapsed=0:00:00.01
+         Exit code: 0, 0 decoding errors.
+     - Server listener acceptance:
+       - `packages/core-py/src/pa_sakha_core/speech.py` defines `KINDS` mapping `"audio/aac": "m4a"`.
+       - Groq Whisper endpoint (`whisper` and `whisper_turbo` in `models.toml`):
+         Docs: https://console.groq.com/docs/speech-to-text
+         Accepted formats: `flac`, `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `ogg`, `wav`, `webm`.
+         Files sent as `audio/aac` with suffix `m4a` pass Groq's extension whitelist, and libavformat decodes the ADTS stream directly without error.
+  2. Early send implementation:
+     - Configured `VOICE_RECORDING_OPTIONS` to use `outputFormat: 'aac_adts'`, `audioEncoder: 'aac'`, `extension: '.aac'`.
+     - In `apps/mobile/src/voice/listen.ts`: implemented `EARLY_MS = 400`, dispatching `onEarly(file)` when quiet reaches 400 ms after speech. If silence continues to `SILENCE_MS = 1200` without further speech, `sameAsEarly: true` is delivered with the clip.
+     - Wired early send handling into `VoiceHome.tsx` and `LivePill.tsx` / `Chat.tsx`: at 400 ms pause, `session.words(file)` is queried in the background; when the clip ends at 1200 ms with `sameAsEarly: true`, the early words result is awaited and used immediately without a second network call. If user resumes speech before 1200 ms, the early words promise is discarded.
+     - Unit tests:
+       - Added `uses early words from first pause so words route is called once (A28)` in `apps/mobile/src/VoiceHome.test.tsx`: verifies `session.words` is called at 400 ms pause and NOT called again when silence reaches 1200 ms (called exactly once).
+       - Added `discards early words and re-queries words route if user speaks again after first pause (A28)` in `apps/mobile/src/VoiceHome.test.tsx`: verifies early result is discarded and re-queried when speech resumes before silence ends.
+  3. Gate verification:
+     - `tools/check.sh docs typescript mobile`: exit code 0.
+     - Android Hermes bundle size: 3,425,706 bytes (within 3,500,000 budget).
+     - 8 test suites, 169 unit tests passed.
 
 ### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
 
