@@ -170,6 +170,14 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A listen that hears nobody sent the whole room to the server before; it now sends nothing, as the clip routes send no clip of silence, and what is heard once someone speaks is the same audio as before.
    The two Settings switches on the phone go back and say so when the secure store refuses the write.
    `close()` still leaves a waiting caller unsettled, now on purpose and said in its comment: it is called only when the page goes, and a rejection there would send the clip by the other routes after the page had gone.
+55. ADR 0036 built on `try/vectors` (4f6effd, on top of `try/own-facts`) by a subagent and reviewed by the writer, ready for Q-75: Granite R2 97M int8 on onnxruntime with `tiktoken`, the files fetched at a pinned revision and kept only at their pinned sha256 (`python -m pa_sakha_core.memory.embed fetch`), and the API uses it only when `embedding_dir` names them.
+   Facts are embedded on the memory queue inside the existing `warm_memory` step, with no transaction open, and their 384 int8 values are sealed in the index segment beside the tokens, with the model and code that made them; no column, no migration, and highly sensitive facts are never embedded.
+   A segment sealed by other retrieval code still gives its vectors to the facts unchanged since, so a deploy that touches retrieval does not re-embed everyone.
+   Only chat's retrieval fills the places the words leave empty, from the person's own facts for a question in the first person; `search_memory` is unchanged, and a failed model leaves the words alone.
+   `meaning` questions 0.90 recall and 0.48 MRR alone, 0.60 and 0.37 among 2,000 and among 20,000 other facts, against 0 on `main`; every other kind of question identical with and without the model.
+   Warm retrieval p95 6.5 ms at 2,000 facts and 42.5 ms at 20,000 (4.7 and 38.4 without), a cold load from the segment at 20,000 facts 142 ms against 95 ms (the segment 15 MB against 5 MB, the vectors as base64 in its JSON), a turn outside the model unchanged.
+   The memory is about 215 MB a process, not report 46's 177 MB: the session alone took 125 MB in the API's process against 73 MB measured apart; ADR 0036, report 46 and Q-75 now say so.
+   Not done: the web stage on the branch, the pilot bot (it installs no model), a similarity floor (a small memory fills all eight places), and "ma" as the first person in romanised Nepali (m7 misses for it).
 
 ### Where to resume
 
@@ -177,7 +185,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
 - On the phone: the release APK built at 75cf3d4 (with items 52 to 54, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
-- For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, report 46), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
+- For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, about 215 MB a process, built on `try/vectors`), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

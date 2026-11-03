@@ -15,7 +15,7 @@ The lexical ranking used is `try/own-facts`'s (the person's own facts first, eve
 
 A small multilingual model finds most of what the words cannot: with the best of the four tried, 9 of the 10 `meaning` answers are among its eight nearest facts, and 6 of the 10 when 2,000 facts about other people sit around them (measured).
 Used only to fill the places the lexical ranking leaves empty, and only from the person's own facts for a question in the first person, it changes nothing the benchmark already finds: every other kind of question keeps its recall and its MRR exactly (measured).
-It costs about 5 ms a question and 3 ms a fact to index, and memory: loaded as its makers ship it, most of the cost is the tokenizer's vocabulary rather than the model, but Granite R2's tokenizer is a pruned o200k and `tiktoken`, already installed with pydantic-ai, gives the same ids in a quarter of the memory, so the whole of it is about 177 MB in each API process (measured, section 3).
+It costs about 5 ms a question and 3 ms a fact to index, and memory: loaded as its makers ship it, most of the cost is the tokenizer's vocabulary rather than the model, but Granite R2's tokenizer is a pruned o200k and `tiktoken`, already installed with pydantic-ai, gives the same ids in a quarter of the memory, so the whole of it is about 215 MB in each API process (measured, section 3; corrected 2026-11-04 from 177 MB).
 The API process holds 215 MB today, so the memory is the price, and the founder's standing bar is low memory; the next step is a decision on that, not a build (my reading).
 
 ## 2. What was measured
@@ -57,7 +57,8 @@ Granite R2's own split is the same: its `tokenizer.json` adds 267 MB and the int
 That tokenizer is byte-level BPE with o200k's split pattern (the encoding gpt-oss uses), 179,934 tokens, and merges ignored for a whole word in the vocabulary, which is how `tiktoken` encodes.
 A `tiktoken.Encoding` built from its vocabulary (each token's bytes ranked by its id) and its split pattern gave the same ids as `tokenizer.json` on 20,103 strings: the benchmark's facts and questions, 20,000 random strings of Latin and Devanagari letters, digits and punctuation, and a few edge cases (measured).
 It adds 66 MB (measured), and `tiktoken` 0.14.0 is already in the lockfile and the API's environment as a dependency of pydantic-ai, so it brings nothing new.
-With numpy (19 MB) and onnxruntime (19 MB) imported, the model costs the API process about 177 MB in all, against about 350 MB loaded with `tokenizers` (measured, each part on its own in a fresh process).
+With numpy (19 MB) and onnxruntime (19 MB) imported, the parts measured each on its own in a fresh process added up to about 177 MB, against about 350 MB loaded with `tokenizers`.
+Corrected 2026-11-04: built into the API on `try/vectors` and measured in one process holding the API's code, the whole is about 205 MB at load and 214 to 217 MB after indexing 2,000 facts and asking 200 questions; the session alone took about 125 MB there (110 MB after `malloc_trim` gives back the heap loading freed), not 73 MB.
 
 ## 4. Romanised Nepali
 
