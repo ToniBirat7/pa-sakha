@@ -220,6 +220,8 @@ describe('Memory summary on mobile', () => {
 
     // After reload, line should no longer be present
     expect(screen.queryByLabelText('lives in: Pokhara')).toBeNull()
-    expect(screen.getByLabelText('job: Teacher')).toBeTruthy()
+    // job: Teacher is not among the loaded facts: it stays as text with nothing to open.
+    expect(screen.getByText('job: Teacher')).toBeTruthy()
+    expect(screen.queryByLabelText('job: Teacher')).toBeNull()
   })
 })
