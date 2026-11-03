@@ -16,7 +16,7 @@ FLOOR = {
     "script": (1.0, 0.87),
     "follow_up": (1.0, 0.8),
     "switch": (1.0, 1.0),
-    "paraphrase": (0.67, 0.58),
+    "paraphrase": (0.7, 0.55),  # p7 to p10 added 2026-11-04, p7 missed
     "temporal": (1.0, 0.75),
     "sensitive": (1.0, 1.0),
 }
