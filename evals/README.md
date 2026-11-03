@@ -220,7 +220,7 @@ First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 datab
 
 ## Retrieval recall (report 45, I12 to I15)
 
-Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 39 questions names the facts a right answer needs.
+Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 43 questions names the facts a right answer needs.
 `retrieve` is called as a chat turn calls it (eight facts, pending ones too, nothing highly sensitive for a draft to someone else) and scored by recall at eight and MRR by kind of question: direct, kin, another script, a follow-up that names nobody, a change of topic, other words for the same thing, earlier values, and highly sensitive facts asked about or near.
 The memory readings score a model's answers after extraction, so they cannot tell a retrieval change from the models' spread; this can.
 
@@ -232,6 +232,7 @@ The memory readings score a model's answers after extraction, so they cannot tel
 First run, 2026-11-03 at 5f7d14f: recall at eight 1.00 direct, 0.86 kin, 0.80 another script, 0.60 follow-ups, 1.00 after a change of topic, 0.67 other words, 0.50 earlier values, 1.00 sensitive, nothing shown that must not be.
 The misses: "study" against "studies", since the stemmer makes only the second "studi", and the fact was rated highly sensitive for "Hospital", so only its own words show it; "gaun" against "गाउँ", whose phonetic key drops the chandrabindu; follow-ups that name nobody (I12); "boss" for "manager" and "office" for "works at" (I14); and earlier values, which retrieval never returns once replaced (I15).
 `evals/tests/test_recall.py` holds these figures as a floor.
+Four more questions in other words than their facts' (p7 to p10) were added on 2026-11-04, after p1 to p6 had shaped a table of words for the same thing and before it was built, so they say how far such a table reaches past the questions it was written for; of them only "Mero ghar kaha ho?" for "lives in" missed on main.
 
 With `--noise N` the same questions are asked around N facts about up to 300 other people (none about the person, none with a first name the questions use), written straight into the table as the latency suite writes them, as recent and as sure as the person's own.
 At 2,000 (2026-11-04 at c3f94b1) no answer found alone was lost and nothing was shown that must not be, and `test_recall.py` holds that; kin MRR fell from 0.79 to 0.57, because the relation fact (SELF, "brother", "Hari") came first and the answer second, and earlier values from 0.50 to 0.38.

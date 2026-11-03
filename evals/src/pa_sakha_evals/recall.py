@@ -211,6 +211,12 @@ QUESTIONS: tuple[Question, ...] = (
     Question("p4", "paraphrase", "When do I go walking?", ("me_walk",)),
     Question("p5", "paraphrase", "What food do I love?", ("me_food",)),
     Question("p6", "paraphrase", "What is Hari's job?", ("hari_job",)),
+    # Written 2026-11-04 after p1 to p6 had shaped a table of words for the same thing, and
+    # before it was built, so they say how far such a table reaches past its own questions.
+    Question("p7", "paraphrase", "Mero ghar kaha ho?", ("me_city",)),
+    Question("p8", "paraphrase", "Where is Prakash's office?", ("prakash_work",)),
+    Question("p9", "paraphrase", "Who is Hari's employer?", ("hari_job",)),
+    Question("p10", "paraphrase", "When does my daughter's van leave?", ("aarya_bus",)),
     Question("t1", "temporal", "Where did I work before?", ("me_work_old",)),
     Question("t2", "temporal", "Where did I live before Lalitpur?", ("me_city_old",)),
     Question("t3", "temporal", "Where do I work now?", ("me_work",), forbid=("me_work_old",)),
