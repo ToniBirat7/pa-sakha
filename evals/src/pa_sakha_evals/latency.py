@@ -46,7 +46,7 @@ from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import SELF, FactContent
-from pa_sakha_core.memory.retrieve import CACHE, index_memory, retrieve, store_index
+from pa_sakha_core.memory.retrieve import CACHE, embed_facts, retrieve, snapshot, store_index
 from pa_sakha_core.memory.store import EntityContent, Sealer
 from pa_sakha_core.rights import knowledge
 from pa_sakha_core.settings import Settings
@@ -278,16 +278,18 @@ async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost, li
     turns: TurnCost | None = None
     for size in sizes:
         user_id, people = await seed(sessions, keyring, size)
-        if embed.current() is not None:  # vectors as the memory queue makes them
-            started = time.perf_counter()
-            await index_memory(sessions, keyring, user_id)
-            print(f"{size:>7} facts embedded in {time.perf_counter() - started:.1f} s")
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
+        cold = await measure(sessions, keyring, user_id, 1, cold=True)
+        async with user_session(sessions, user_id) as db:
+            memory = await snapshot(db, keyring, user_id)
+        if embed.current() is not None and memory is not None:  # as the memory queue does
+            started = time.perf_counter()
+            await embed_facts(memory)
+            print(f"{size:>7} facts embedded in {time.perf_counter() - started:.1f} s")
         warm = await measure(sessions, keyring, user_id, rounds)
         listed = await measure_knowledge(sessions, keyring, user_id, rounds)
         if turns is None:  # at the first size: a turn's own cost barely depends on it
             turns = await measure_turns(sessions, keyring, user_id, rounds)
-        cold = await measure(sessions, keyring, user_id, 1, cold=True)
         async with user_session(sessions, user_id) as db:
             assert await store_index(db, keyring, user_id)
             stored = await db.get(IndexSegment, user_id)

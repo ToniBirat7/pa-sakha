@@ -12,7 +12,7 @@ their vectors are sealed in the person's index segment beside their tokens; a qu
 embedded in its turn. The model is found in the directory the `embedding_dir` setting names;
 with no setting, or without both files there at their pinned checksums, no embedder is
 installed and retrieval is lexical alone, exactly as before. The model loads on first use
-(about 2 s), so a process that never asks pays nothing for it.
+(about a second), so a process that never asks pays nothing for it.
 
 `python -m pa_sakha_core.memory.embed fetch [--dir DIR]` downloads the two files at the
 pinned revision over HTTPS and keeps them only when each one's sha256 is the pinned one.
