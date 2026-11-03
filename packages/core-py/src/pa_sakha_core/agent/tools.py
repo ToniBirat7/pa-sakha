@@ -43,10 +43,11 @@ from pa_sakha_core.life import (
     parent_kind,
 )
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
-from pa_sakha_core.memory.retrieve import retrieve
+from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
     Sealer,
     confirm,
+    earlier_values,
     forget,
     load_facts,
     remember,
@@ -267,11 +268,28 @@ def user_tools(
                 db, keyring, user_id, args.query, limit=8, include_pending=True,
                 hide_sensitive=hide_sensitive,
             )  # fmt: skip
+            earlier = await earlier_values(
+                Sealer(db, keyring, user_id), db, [h.fact_id for h in hits]
+            )
         if not hits:
             return "Nothing in memory matches."
+
+        def until(ended: datetime | None) -> str:
+            return f" until {ended.astimezone(zone):%Y-%m-%d}" if ended else ""
+
+        def before(hit: Hit) -> str:
+            """What this fact replaced and until when, for a question about before a change.
+            A highly sensitive old value shows only beside a current one that showed."""
+            said = [
+                f"{old.content.predicate} {old.content.value}{until(old.row.valid_to)}"
+                for old in earlier[hit.fact_id]
+                if old.content.sensitivity != "high" or hit.content.sensitivity == "high"
+            ]
+            return f" (earlier: {'; then '.join(reversed(said))})" if said else ""
+
         return "\n".join(
             f"[fact {h.fact_id}] {'' if h.confirmed else '(unconfirmed) '}{h.content.subject}: "
-            f"{h.content.predicate} {h.content.value}"
+            f"{h.content.predicate} {h.content.value}{before(h)}"
             for h in hits
         )
 
@@ -612,7 +630,8 @@ def user_tools(
         )
 
     return [
-        Tool("search_memory", "Look up what the user has told Sakha.", "read",
+        Tool("search_memory", "Look up what the user has told Sakha. A fact that changed "
+             "shows its earlier values and until when, for questions about before.", "read",
              frozenset({"none"}), SearchMemory, search_memory),
         Tool("list_items", "List the user's open tasks, reminders, commitments and notes.",
              "read", frozenset({"none"}), ListItems, list_items),
