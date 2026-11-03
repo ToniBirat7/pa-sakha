@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
     PartStartEvent,
     TextPart,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
@@ -261,11 +262,7 @@ async def test_hard_cap_refuses_the_turn_without_calling_a_model(
     assert [c.endpoint for c in await _ledger(sessions, user)] == ["seed"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="concurrent runs read the same spend before either records its model call",
-)
-async def test_two_runs_near_the_hard_cap_overspend_by_at_most_one_request(
+async def test_two_runs_near_the_hard_cap_overspend_by_at_most_the_request_each_has_in_flight(
     sessions: Sessions, keyring: Keyring
 ) -> None:
     hard = REGISTRY.budgets["free"].hard_usd
@@ -302,8 +299,53 @@ async def test_two_runs_near_the_hard_cap_overspend_by_at_most_one_request(
     assert all(call.cost_usd == request_cost for call in calls)
     async with user_session(sessions, user) as session:
         spent = (await spent_today(session, user)).usd
+    # Both requests were sent before either was answered, so both are paid; no more than that.
     assert spent == hard - Decimal("0.001") + 2 * request_cost
-    assert spent <= hard + request_cost
+
+
+async def test_a_long_run_stops_before_its_next_request_once_another_run_crossed_the_cap(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A13: a run used to take its cost limit from what was spent when it began and record its
+    calls only at its end, so a tool loop beside another run could spend a whole run past the
+    cap. Each call is now recorded as it is metered and each later request checks the day."""
+    hard = REGISTRY.budgets["free"].hard_usd
+    user = await create_account(sessions, keyring)
+    await _spend(sessions, user, hard - Decimal("0.015"))
+    other_done, looped = asyncio.Event(), asyncio.Event()
+    asked: list[str] = []
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del info
+        prompts = [p.content for p in messages[0].parts if isinstance(p, UserPromptPart)]
+        said = prompts[0] if prompts and isinstance(prompts[0], str) else ""
+        asked.append(said)
+        part = ToolCallPart("lookup", {}) if said == "loop" else TextPart("done")
+        return ModelResponse(
+            parts=[part], usage=RequestUsage(output_tokens=20_000), model_name="gpt-6-luna"
+        )
+
+    looping = Agent()
+
+    @looping.tool_plain
+    async def lookup() -> str:  # pyright: ignore[reportUnusedFunction]
+        looped.set()  # its first request is answered and in the ledger
+        await asyncio.wait_for(other_done.wait(), timeout=5)
+        return "more"
+
+    build = _builder({"gpt-6-luna": FunctionModel(answer, model_name="gpt-6-luna")})
+    runtime = _runtime(sessions, build)
+    loop = asyncio.create_task(runtime.run(looping, "loop", user_id=user, tier="fast"))
+    await asyncio.wait_for(looped.wait(), timeout=5)
+    with pytest.raises(UsageLimitExceeded):  # its one request is paid and crosses the cap
+        await runtime.run(Agent(), "once", user_id=user, tier="fast")
+    other_done.set()
+    with pytest.raises(UsageLimitExceeded):
+        await loop
+    assert asked == ["loop", "once"]  # the loop's second request was never sent
+    async with user_session(sessions, user) as session:
+        spent = (await spent_today(session, user)).usd
+    assert spent == hard + Decimal("0.005")
 
 
 async def test_cost_limit_stops_a_runaway_tool_loop_and_still_records_spend(

@@ -12,6 +12,7 @@ from opentelemetry.trace import TracerProvider
 from pydantic_ai import Agent
 from pydantic_ai.agent import AgentRunResult, EventStreamHandler
 from pydantic_ai.capabilities import Hooks
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
@@ -226,7 +227,12 @@ class LlmRuntime:
             attempts: list[Attempt] = []
             collecting = ATTEMPTS.set(attempts)
 
-            def meter(
+            # Calls the ledger does not hold yet: each is written as soon as it is metered, so
+            # a run beside this one sees it before its next request (A13); one whose write
+            # failed is written with the rest when the run ends.
+            unrecorded: list[MeteredCall] = []
+
+            async def meter(
                 ctx: RunContext[Any], /, *, request_context: Any, response: ModelResponse
             ) -> ModelResponse:
                 del ctx
@@ -236,6 +242,14 @@ class LlmRuntime:
                     said = prompt_hash(asked[-1].instructions, *also)
                     call = dataclasses.replace(call, prompt=said)
                 calls.append(call)
+                try:
+                    async with user_session(self._sessions, user_id) as session:
+                        await record_calls(session, user_id, [call], self.registry.version)
+                        record_attempts(session, attempts)  # the tries that led to it
+                    attempts.clear()
+                except Exception as exc:  # the answer is not lost for a slow ledger write
+                    log.warning("model call not recorded yet: %s", type(exc).__name__)
+                    unrecorded.append(call)
                 # Our price, so `cost_limit` enforces the registry rather than genai-prices.
                 return dataclasses.replace(
                     response, usage=dataclasses.replace(response.usage, cost=call.cost_usd)
@@ -250,9 +264,27 @@ class LlmRuntime:
                 sent = masked_request(vault, request_context, masked)
                 return restored(vault, await handler(sent))
 
-            hooks = Hooks[None](after_model_request=meter)
+            async def within_budget(
+                ctx: RunContext[Any], request_context: ModelRequestContext, /
+            ) -> ModelRequestContext:
+                """The run's first request was checked when it began; each later one sees
+                what every run of this person has spent since, so runs side by side overspend
+                by at most the request each has in flight (A13)."""
+                del ctx
+                if calls:
+                    async with user_session(self._sessions, user_id) as session:
+                        now = await spent_today(session, user_id)
+                    if budget_state(now, budget) == "hard":
+                        raise UsageLimitExceeded("daily spend cap reached during the run")
+                return request_context
+
+            hooks = Hooks[None](before_model_request=within_budget, after_model_request=meter)
             if self._masking:
-                hooks = Hooks[None](after_model_request=meter, model_request=hidden)
+                hooks = Hooks[None](
+                    before_model_request=within_budget,
+                    after_model_request=meter,
+                    model_request=hidden,
+                )
             try:
                 result = await agent.run(
                     prompt,
@@ -279,9 +311,10 @@ class LlmRuntime:
                 ATTEMPTS.reset(collecting)
                 # Billed requests are recorded even when the run fails or hits its cost limit,
                 # and every attempt, answered or not, for the ops health report.
-                async with user_session(self._sessions, user_id) as session:
-                    await record_calls(session, user_id, calls, self.registry.version)
-                    record_attempts(session, attempts)
+                if unrecorded or attempts:  # most runs have written everything already
+                    async with user_session(self._sessions, user_id) as session:
+                        await record_calls(session, user_id, unrecorded, self.registry.version)
+                        record_attempts(session, attempts)
                 span.set_attributes(
                     {
                         "pa_sakha.calls": len(calls),
