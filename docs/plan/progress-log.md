@@ -177,10 +177,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    `meaning` questions 0.90 recall and 0.48 MRR alone, 0.60 and 0.37 among 2,000 and among 20,000 other facts, against 0 on `main`; every other kind of question identical with and without the model.
    Warm retrieval p95 6.5 ms at 2,000 facts and 42.5 ms at 20,000 (4.7 and 38.4 without), a cold load from the segment at 20,000 facts 142 ms against 95 ms (the segment 15 MB against 5 MB, the vectors as base64 in its JSON), a turn outside the model unchanged.
    The memory is about 215 MB a process, not report 46's 177 MB: the session alone took 125 MB in the API's process against 73 MB measured apart; ADR 0036, report 46 and Q-75 now say so.
-   Not done: the web stage on the branch, the pilot bot (it installs no model), and "ma" as the first person in romanised Nepali (m7 misses for it).
+   Not done: the web stage on the branch and the pilot bot (it installs no model).
 56. On the same branch, the vector side takes at most four places: it had filled every place the words left, 218 facts over the 53 questions of which 9 were answers.
    No similarity floor tells them apart, since Granite's cosines lie close together (answers 0.71 to 0.80, the other fills 0.74 at the median and up to 0.84), nor does a margin below the nearest; every answer it found was among its first four fills, alone and among 2,000 other facts.
    Four keep every answer (meaning 0.90 alone and 0.60 in the crowd, as before) and drop 29 percent of the other fills alone and 36 percent in the crowd, facts that only lengthened the prompt.
+57. Romanised "ma" ("I") counts as the first person when it is the first word, on `try/own-facts` (441310d); anywhere else it is mostly the postposition "in" ("ghar ma"), which never starts a sentence.
+   The benchmark among 2,000 other facts reads the same on that branch; merged into `try/vectors`, m7 ("Ma kati baje hidna janchhu?") now looks among the person's own facts and is found, so meaning questions among 2,000 facts go from 0.60 to 0.70.
 
 ### Where to resume
 
