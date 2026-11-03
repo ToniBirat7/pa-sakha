@@ -32,7 +32,7 @@ import sys
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid7
@@ -602,3 +602,49 @@ async def retrieve(
             .values(use_count=Fact.use_count + 1, last_used_at=now)
         )
     return hits
+
+
+# What the message before counts for, against the message itself (report 45, I12).
+BEFORE_WEIGHT = 0.5
+
+
+async def retrieve_following(
+    session: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    query: str,
+    before: str | None,
+    *,
+    now: datetime | None = None,
+    limit: int = 10,
+    hide_sensitive: bool = False,
+    include_pending: bool = False,
+    cache: MemoryCache = CACHE,
+) -> list[Hit]:
+    """`retrieve` for a message that may follow on from the person's message before it: "and
+    when is it due?" names nothing, the message before named the task (report 45, I12). Both
+    are asked, the earlier at `BEFORE_WEIGHT` of its score, and the best `limit` of the two
+    kept. Only the message itself shows a highly sensitive fact: its own words must ask."""
+    now = now or datetime.now(UTC)
+    found = await retrieve(
+        session, keyring, user_id, query, now=now, limit=limit, hide_sensitive=hide_sensitive,
+        include_pending=include_pending, mark_used=False, cache=cache,
+    )  # fmt: skip
+    if before:
+        earlier = await retrieve(
+            session, keyring, user_id, before, now=now, limit=limit, hide_sensitive=True,
+            include_pending=include_pending, mark_used=False, cache=cache,
+        )  # fmt: skip
+        scored = {h.fact_id: h for h in found}
+        for h in earlier:
+            mine = scored.get(h.fact_id)
+            weighed = (mine.score if mine else 0.0) + BEFORE_WEIGHT * h.score
+            scored[h.fact_id] = replace(mine or h, score=weighed)
+        found = sorted(scored.values(), key=lambda h: (-h.score, str(h.fact_id)))[:limit]
+    if found:
+        await session.execute(
+            update(Fact)
+            .where(Fact.id.in_([h.fact_id for h in found]))
+            .values(use_count=Fact.use_count + 1, last_used_at=now)
+        )
+    return found

@@ -15,7 +15,7 @@ FLOOR = {
     "direct": (1.0, 1.0),
     "kin": (1.0, 0.93),
     "script": (1.0, 0.87),
-    "follow_up": (0.6, 0.37),
+    "follow_up": (1.0, 0.8),
     "switch": (1.0, 1.0),
     "paraphrase": (0.67, 0.58),
     "temporal": (0.5, 0.5),

@@ -37,7 +37,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import FactKind
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, Candidate, EntityType, FactContent, Sensitivity
-from pa_sakha_core.memory.retrieve import Hit, retrieve
+from pa_sakha_core.memory.retrieve import Hit, retrieve_following
 from pa_sakha_core.memory.store import remember
 from pa_sakha_core.safety import is_sensitive
 
@@ -255,12 +255,13 @@ type Ask = Callable[[AsyncSession, Keyring, UUID, Question], Awaitable[list[Hit]
 
 
 async def ask_as_chat(db: AsyncSession, keyring: Keyring, user_id: UUID, q: Question) -> list[Hit]:
-    """As `chat._turn` asks today: the message alone, and no highly sensitive fact for a draft
-    to someone else unless the message names a health or money topic (S12)."""
+    """As `chat._turn` asks: the message, and the one before it at half weight (I12), and no
+    highly sensitive fact for a draft to someone else unless the message names a health or
+    money topic (S12)."""
     guarded = writes_for_others(q.text) and not is_sensitive(q.text)
-    return await retrieve(
-        db, keyring, user_id, q.text, now=NOW, limit=LIMIT, include_pending=True,
-        hide_sensitive=guarded, mark_used=False,
+    return await retrieve_following(
+        db, keyring, user_id, q.text, q.before, now=NOW, limit=LIMIT, include_pending=True,
+        hide_sensitive=guarded,
     )  # fmt: skip
 
 
