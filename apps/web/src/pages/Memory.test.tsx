@@ -267,7 +267,7 @@ describe('Memory episodes', () => {
   })
 })
 
-describe('What Sakha knows about you (summary)', () => {
+describe('About you (the summary of core.md)', () => {
   let container: HTMLDivElement
   let root: Root
   let pages: Schemas['PageOut'][]
@@ -333,7 +333,7 @@ describe('What Sakha knows about you (summary)', () => {
 
   const render = async () => {
     await act(async () => root.render(<Memory />))
-    const section = container.querySelector('[aria-label="What Sakha knows about you"]')
+    const section = container.querySelector('[aria-label="About you"]')
     if (!section) throw new Error(container.innerHTML)
     return section as HTMLElement
   }

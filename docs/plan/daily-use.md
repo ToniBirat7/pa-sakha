@@ -77,7 +77,7 @@ The one billed Gemini key (A-30) is still refused by Google (A-76), so it adds n
 
 - Google Calendar: no client id or secret is set, so the calendar card stays off.
 - Notifications that reach the phone when the app is closed: reminders are scheduled on the phone when it syncs, and a late answer shows at the next open; there is no push service.
-- The A-92 notice inside the apps (the privacy policy draft has it).
+- The Play data-safety form's answers for A-92 and counsel's review of the notice.
 
 ## What the two weeks produce
 

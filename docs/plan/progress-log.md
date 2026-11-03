@@ -4,7 +4,7 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
-## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, three phone branches returned
+## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
 
 1. The laptop restarted overnight, which ended the one-time timer and stopped Postgres, the API and `tailscale serve`.
    The busy-case rerun was started by hand; Postgres came back with `docker compose up -d`, then the API and `tailscale serve` as transient units after `alembic upgrade head`, and `/health` answers through the tailnet address.
@@ -26,6 +26,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     Ogg Opus is heard by both listeners, whole and cut at 60 percent of its bytes as a file still being written is; but the recorder hands back a bare path, which React Native's upload cannot open, and React Native's `Blob` has no `arrayBuffer`, so A34 would always fall to the device voice; jest runs on Node and passed both.
     A31 made up a low-sensitivity stand-in when a summary line's fact was not loaded, which would let a health line be forgotten in one step (A-61), and carried a worktree's `pythonpath` change.
     One Gemini key answered 402 during the check; the rotation passed over it.
+11. The founder asked the writer to take over Antigravity's tasks for now; the writer finished the three returned branches and A32 and merged them.
+    A28 and A34 (4a2f990): the recorder returns `file://` URIs and deletes clips older than ten minutes, spoken audio is read through `FileReader.readAsArrayBuffer`, and Live and the voice home send `spoken`; the merged tree also failed lint on a hook dependency Antigravity's report said passed, fixed in b70b7a1.
+    The release APK built (so the Kotlin compiles) and launched on the emulator to its sign-in screen; it is installed on the founder's phone and not opened. A spoken upload on a real phone is not yet seen: the emulator has no microphone input.
+    A31 (ac89098): a summary line whose fact is not loaded is text with no actions, and the worktree's path changes are gone.
+    A32 (401c7ea): the facts a reply used move from a line under it into a Sources sheet on phone and web, with correct and forget, forgetting always in two taps.
+12. A read-only gap analysis against the plans found, among other things, that no backup had ever been taken: the first is in `pa-sakha-backups/2026-11-03` (56 tables, checked with `pg_restore -l`), and `tools/stack.sh` now starts, checks, backs up and stops the daily-use stack.
+13. A-92's condition, first half: both apps say who reads what the person tells Sakha, before the first onboarding answer and in Settings (one text in `ts-core/privacy.ts`); the draft privacy policy now also names chat messages read for memory, which the `extract` tier sends to Gemini unless the text is about the most personal things. The Play data-safety form and counsel's review remain.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

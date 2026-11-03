@@ -363,7 +363,7 @@ export function Memory() {
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
       {known === null && !error ? <p className="ps-muted">Loading</p> : null}
-      <Card title="What Sakha knows about you" label="What Sakha knows about you">
+      <Card title="About you" label="About you">
         {!hasSummaryFacts ? (
           <p className="ps-muted">{SUMMARY_EMPTY}</p>
         ) : (

@@ -90,10 +90,10 @@ Written before the founder's answer to Q-72, so the trial can start as soon as i
 
 | Order | Item | Who | Waits for |
 |---|---|---|---|
-| 1 | A28 items 1 and 2 (the early words on the phone, recorded as Ogg Opus) | Antigravity | Returned 2026-11-03 for the upload path |
-| 1b | A34, the phone says replies in Gemini's voice (A-92, added 2026-11-03) | Antigravity | A28; returned 2026-11-03 for React Native's `Blob` |
-| 2 | Item 1, the summary on the phone | Antigravity (A31) | A28; returned 2026-11-03 for a made-up fact |
-| 3 | Item 3, what Sakha used | Antigravity (A32) | A31 |
+| 1 | A28 items 1 and 2 (the early words on the phone, recorded as Ogg Opus) | Antigravity, finished by the writer | Merged 2026-11-03 (4a2f990) |
+| 1b | A34, the phone says replies in Gemini's voice (A-92, added 2026-11-03) | Antigravity, finished by the writer | Merged 2026-11-03 (4a2f990) |
+| 2 | Item 1, the summary on the phone | Antigravity (A31), finished by the writer | Merged 2026-11-03 (ac89098) |
+| 3 | Item 3, what Sakha used | The writer (A32) | Merged 2026-11-03 (401c7ea) |
 | 4 | Item 2, "not this one" | Antigravity (A33) after the writer's spec | The founder's yes (Q-71) |
 | 5 | Item 4, bring what another assistant knows (spec in section 4) | The writer, `try/` branch | Q-72 (the fact-history trial passed, merged 2026-11-03) |
 | 6 | The web app on the phone's layout (the palette picker is on the web since 8aa06fd) | Antigravity | A31 to A33 |
