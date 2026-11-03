@@ -21,9 +21,11 @@ OTHERS = ("Ram", "Gita", "Bina", "Sunil", "Deepa", "Rekha", "Anil", "Priya", "Su
 
 def test_words_in_the_first_person() -> None:
     for asked in ("Where do I work?", "What is my blood group?", "Mero gaun kun ho?",
-                  "Malai ke man parchha?", "मेरो घर कहाँ हो?", "मैले के भनेको थिएँ?"):  # fmt: skip
+                  "Malai ke man parchha?", "मेरो घर कहाँ हो?", "मैले के भनेको थिएँ?",
+                  "Ma kati baje hidna janchhu?"):  # fmt: skip
         assert asks_about_self(asked), asked
-    for other in ("Where does Ram work?", "Main road ma jam chha?", "When is the exam?"):
+    for other in ("Where does Ram work?", "Main road ma jam chha?", "When is the exam?",
+                  "Hari ghar ma chha?"):  # fmt: skip
         assert not asks_about_self(other), other
 
 
