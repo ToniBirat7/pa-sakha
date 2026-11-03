@@ -119,6 +119,7 @@ source = "https://typesafe.ai/blog/introducing-system-one-models-and-jev"
 [tiers]
 decider = { chain = ["luna", "flash_lite"], trial = ["jev"] }
 fast = { chain = ["luna", "gemini_flash", "haiku45"] }
+extract = { chain = ["luna", "gemini_flash", "haiku45"] }
 agent = { chain = ["sonnet5", "gpt6_sol"] }
 deep = { chain = ["opus55", "sonnet5"] }
 batch = { chain = ["gemini_flash", "luna"] }
