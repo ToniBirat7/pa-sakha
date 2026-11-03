@@ -106,7 +106,16 @@ Tests: no button without citations, the sheet lists two facts, forget removes on
 
 #### A33: "Not this one" (waits for Q-71)
 
-The writer writes the server spec here when the founder answers; nothing to build yet.
+Spec written 2026-11-03 ahead of the answer; nothing to build until the founder says yes to Q-71.
+On `ag/not-kept-a33`:
+1. `POST /v1/chat` (and the streamed form) takes `keep: bool = True`; `MessageContent` gets `unkept: bool = False`, set on both the person's message and the reply.
+2. With `keep=False`, in `chat._turn`: no capture (skip `read_for_memory` and `record_queued`), and the turn gets the read-only tool set, the one a turn gets when `done_before` is not empty, so nothing can be added, changed or forgotten from it.
+   Crisis words still get the crisis care exactly as now (ADR 0011); a crisis turn is never unkept from the safety log.
+3. Later prompts never read an unkept message: `history` leaves both out once their turn is answered, and so do the episode and consolidation readers if they read messages (check, and list in your report what reads `messages`).
+4. A sweep deletes unkept messages 24 hours after they were sent, writing `db.undone.note` for each, with a branch in `erasures.replay_items` so a restored backup deletes them again (the Gotchas in CLAUDE.md).
+5. Phone and web: in the composer's + sheet, "Don't remember this one" makes the next message unkept; both messages show a muted "Not kept" label, and the composer shows the state until it is sent.
+Tests: no capture or extraction row for an unkept message; the tool set has no write tool; history leaves it out; the sweep deletes it and its undo note replays; the crisis path unchanged; the label on both clients.
+The reply's wording is the writer's: a prompt line so the reply never says "I will remember" goes on a `try/` branch with a trajectories trial after your merge.
 
 ### A30: finish A29 to the standard of the apps it follows (written 2026-11-01, night, before A28)
 
