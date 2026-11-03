@@ -279,7 +279,9 @@ async def test_compiled_pages_are_served_and_exported(
     pages = {p["path"]: p for p in response.json()}
     assert list(pages) == ["core.md", "recent.md", "people/sita.md", "index.md", "log.md"]
     assert pages["core.md"]["markdown"] == "# About you\n\n## Who you are\n- lives in: Pokhara\n"
+    assert pages["core.md"]["line_ids"] == [None, None, None, pages["core.md"]["cites"][0]]
     assert pages["people/sita.md"]["markdown"] == "# Sita\n\n- likes: mangoes\n"
+    assert pages["people/sita.md"]["line_ids"] == [None, None, pages["people/sita.md"]["cites"][0]]
     assert "knee" not in response.text  # highly sensitive, and pending: never in a page
     exported = (await api.client.get("/v1/export", headers=headers)).json()
     assert [p["path"] for p in exported["pages"]] == list(pages)

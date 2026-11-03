@@ -1791,6 +1791,11 @@ export interface components {
              * Format: date-time
              */
             compiled_at: string;
+            /**
+             * Line Ids
+             * @default []
+             */
+            line_ids?: (string | null)[];
             /** Markdown */
             markdown: string;
             /** Path */

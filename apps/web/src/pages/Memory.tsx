@@ -4,11 +4,13 @@ import {
   domainTitle,
   historyLine,
   needsSecondStep,
+  parseCorePage,
+  SUMMARY_EMPTY,
   seenLabel,
   sourceLine,
 } from '@pa-sakha/ts-core'
 import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 
 type Fact = Schemas['FactView']
@@ -185,12 +187,27 @@ export function Memory() {
   const [seen, setSeen] = useState<Seen[]>([])
   const [episodes, setEpisodes] = useState<Episode[]>([])
   const [why, setWhy] = useState<Why | null>(null)
+  const [openFactId, setOpenFactId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
   const [moreDays, setMoreDays] = useState(false)
   const [loadingDays, setLoadingDays] = useState(false)
   const daysShown = useRef(DAYS_PAGE)
+
+  const corePage = pages.find((p) => p.path === 'core.md')
+  const summaryLines = useMemo(() => parseCorePage(corePage), [corePage])
+  const hasSummaryFacts = summaryLines.some((l) => Boolean(l.factId))
+
+  const factById = useMemo(() => {
+    const map = new Map<string, Fact>()
+    if (!known) return map
+    for (const f of known.to_confirm) map.set(f.id, f)
+    for (const g of known.groups) {
+      for (const f of g.facts) map.set(f.id, f)
+    }
+    return map
+  }, [known])
 
   const load = useCallback(async () => {
     try {
@@ -302,6 +319,7 @@ export function Memory() {
         onDelete={() =>
           void run(() => {
             if (why?.fact.id === fact.id) setWhy(null)
+            if (openFactId === fact.id) setOpenFactId(null)
             return must(api.DELETE('/v1/memory/facts/{fact_id}', { params }))
           }, 'Deleted. Sakha no longer knows that.')
         }
@@ -345,6 +363,64 @@ export function Memory() {
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
       {known === null && !error ? <p className="ps-muted">Loading</p> : null}
+      <Card title="What Sakha knows about you" label="What Sakha knows about you">
+        {!hasSummaryFacts ? (
+          <p className="ps-muted">{SUMMARY_EMPTY}</p>
+        ) : (
+          <ul className="ps-list ps-summary-list">
+            {summaryLines.map((line) => {
+              if (line.heading) {
+                return (
+                  <li key={line.key} className="ps-summary-heading">
+                    <strong>{line.heading}</strong>
+                  </li>
+                )
+              }
+              if (!line.factId) return null
+              const factId = line.factId
+              const isOpen = openFactId === factId
+              // Only a fact that is loaded gets actions: its sensitivity and domain decide
+              // whether forgetting it takes a second step (A-61), so none is ever guessed.
+              const fact = factById.get(factId)
+              if (!fact) {
+                return (
+                  <li key={line.key} className="ps-summary-item">
+                    <span className="ps-summary-line">{line.text}</span>
+                  </li>
+                )
+              }
+              return (
+                <li key={line.key} className="ps-summary-item">
+                  {isOpen ? (
+                    <div>
+                      <Button
+                        variant="ghost"
+                        className="ps-summary-line"
+                        aria-expanded="true"
+                        aria-label={`Close ${line.text}`}
+                        onClick={() => setOpenFactId(null)}
+                      >
+                        {line.text}
+                      </Button>
+                      <ul className="ps-list">{row(fact)}</ul>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      className="ps-summary-line"
+                      aria-expanded="false"
+                      aria-label={line.text}
+                      onClick={() => setOpenFactId(factId)}
+                    >
+                      {line.text}
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Card>
       {why ? (
         <Card
           title="Why Sakha knows this"
