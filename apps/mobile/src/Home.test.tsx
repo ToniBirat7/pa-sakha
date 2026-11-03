@@ -1766,6 +1766,48 @@ describe('Settings', () => {
     )
   })
 
+  it('asks for alarms on the minute and sets the reminders again once they are allowed', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void)
+      return { remove: jest.fn() }
+    })
+    let exact = false
+    const notifier = {
+      sync: jest.fn(() => Promise.resolve()),
+      clear: jest.fn(() => Promise.resolve()),
+      onTime: jest.fn(() => ({ exact, background: false })),
+      askExact: jest.fn(),
+      openSettings: jest.fn(() => Promise.resolve()),
+    }
+    render(<Home session={fakeSession(signedIn)} initialScreen="settings" notifier={notifier} />)
+    await screen.findByRole('button', { name: 'Morning plan 06:30' })
+    expect(screen.getByText(/can ring up to an hour late/)).toBeOnTheScreen()
+    expect(screen.getByText(/may stop Sakha in the background/)).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Allow alarms and reminders' }))
+    expect(notifier.askExact).toHaveBeenCalledTimes(1)
+    fireEvent.press(screen.getByRole('button', { name: "Open Sakha's app settings" }))
+    expect(notifier.openSettings).toHaveBeenCalledTimes(1)
+    const synced = notifier.sync.mock.calls.length
+    exact = true
+    await act(async () => {
+      for (const listener of listeners) listener('active')
+    })
+    expect(await screen.findByText('Reminders ring on the minute.')).toBeOnTheScreen()
+    expect(screen.queryByRole('button', { name: 'Allow alarms and reminders' })).toBeNull()
+    await waitFor(() => expect(notifier.sync).toHaveBeenCalledTimes(synced + 1))
+  })
+
+  it('shows nothing about alarms where the phone has nothing to ask', async () => {
+    const notifier = {
+      sync: jest.fn(() => Promise.resolve()),
+      clear: jest.fn(() => Promise.resolve()),
+    }
+    render(<Home session={fakeSession(signedIn)} initialScreen="settings" notifier={notifier} />)
+    await screen.findByRole('button', { name: 'Morning plan 06:30' })
+    expect(screen.queryByText('Reminders on time')).toBeNull()
+  })
+
   it('shows a refused save and keeps the edits', async () => {
     const session = fakeSession(signedIn, {
       saveSettings: jest.fn(() => Promise.reject(new Error('Sakha refused that (422).'))),

@@ -76,7 +76,9 @@ The one billed Gemini key (A-30) is still refused by Google (A-76), so it adds n
 ## What is not there yet
 
 - Google Calendar: no client id or secret is set, so the calendar card stays off.
-- Notifications that reach the phone when the app is closed: reminders are scheduled on the phone when it syncs, and a late answer shows at the next open; there is no push service.
+- Notifications that reach the phone when the app is closed: reminders are scheduled on the phone when it syncs, and a late answer shows at the next open; there is no push service (Q-73, [report 41](../research/41-notifications-that-reach-the-phone.md)).
+  Reminders are exact alarms since 2026-11-03; on the Oppo, Settings, "Reminders on time" names the battery switches that keep Sakha running.
+  Once, to measure (report 41 step 0): set three reminders 10, 30 and 60 minutes ahead, swipe Sakha away, lock the phone, and note when each rings.
 - The Play data-safety form's answers for A-92 and counsel's review of the notice.
 
 ## What the two weeks produce

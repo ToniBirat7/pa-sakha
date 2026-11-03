@@ -33,6 +33,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     A32 (401c7ea): the facts a reply used move from a line under it into a Sources sheet on phone and web, with correct and forget, forgetting always in two taps.
 12. A read-only gap analysis against the plans found, among other things, that no backup had ever been taken: the first is in `pa-sakha-backups/2026-11-03` (56 tables, checked with `pg_restore -l`), and `tools/stack.sh` now starts, checks, backs up and stops the daily-use stack.
 13. A-92's condition, first half: both apps say who reads what the person tells Sakha, before the first onboarding answer and in Settings (one text in `ts-core/privacy.ts`); the draft privacy policy now also names chat messages read for memory, which the `extract` tier sends to Gemini unless the text is about the most personal things. The Play data-safety form and counsel's review remain.
+14. The web app is on the phone's layout of report 39 (f201087): the chat is home at `/`, Today and Knowledge are in a drawer that becomes a sidebar from 960 px, Live opens from the composer when it is empty, Sakha's replies are plain text, and the old `/chat` and `/memory` addresses move to the new ones.
+    The e2e specs reach a place through one helper that opens the drawer when it is closed, and each picked link closes it.
+15. Day dividers in the web conversation, from one `dayDivider` in `ts-core` that the phone now uses too ("Today", "Yesterday", "Fri 30 Oct"; 5ae3050).
+16. A13 (5eee7d6): two runs near the hard spending cap could both pass the budget check and both spend.
+    Each model call is now written to the ledger as it is metered, and a run checks the day's spend before each later request, so the overspend is at most the one request each concurrent run has in flight; the strict xfail is replaced by tests that fail on the old runtime.
+17. Reports 41 (notifications that reach the phone) and 42 (Gemini speech on the free keys) are in.
+    Report 42's code faults, each with a test that fails on the old code: a 3.8 voice answers a whole WAV, which the app wrapped in a second WAV header (seen live: a second `RIFF` at byte 44); a Gemini 400, which Google also gives for a bad or disabled key, ended hearing or speaking instead of passing to the next listener or voice; and three audio types are now sent under the names Google lists.
+    `temperature: 0` on the listener stays until a hearing trial; the policy's drafting notes now carry for counsel Google's own advice against personal information on the free tier, that its 55 days are only the abuse copy, that voice goes to Gemini whatever it is about, and that the free tier may not serve the EEA, Switzerland or the UK.
+18. Report 41 found every Sakha reminder an inexact alarm, which Android may ring up to an hour late: Expo sets an exact one only when the app may, and the app never declared `SCHEDULE_EXACT_ALARM`.
+    It is declared now, which on the founder's Android 13 is granted on install; on Android 14 and later a "Reminders on time" card in the phone's Settings asks for it with a reason, sets the reminders again once it is allowed, and says which battery switches let an Oppo phone keep Sakha running.
+    Push from the server (FCM) waits on Q-73.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

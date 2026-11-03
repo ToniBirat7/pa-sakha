@@ -174,6 +174,58 @@ function CalendarCard({ session }: { session: SettingsSession }) {
   )
 }
 
+/** What keeps reminders on time (report 41 steps 1 and 2): Android's alarms and reminders
+ * access, and the phone's battery limits, which on Oppo phones stop apps in the background.
+ * Read again whenever the person comes back from Android's settings. */
+function OnTimeCard({ notifier, resync }: { notifier: Notifier; resync: () => Promise<void> }) {
+  const { color, font } = useTheme()
+  const read = notifier.onTime
+  const [state, setState] = useState(() => read?.() ?? null)
+  const exact = useRef(state?.exact)
+
+  useEffect(() => {
+    if (!read) return
+    const sub = AppState.addEventListener('change', (app) => {
+      if (app !== 'active') return
+      const now = read()
+      setState(now)
+      // What was set while exact alarms were refused stays inexact until it is set again.
+      if (now.exact && exact.current === false) void resync().catch(() => {})
+      exact.current = now.exact
+    })
+    return () => sub.remove()
+  }, [read, resync])
+
+  if (!state) return null
+  return (
+    <Card title="Reminders on time">
+      <Text style={{ color: color.text, fontSize: font.size.md }}>
+        {state.exact
+          ? 'Reminders ring on the minute.'
+          : 'Reminders can ring up to an hour late. Allow alarms and reminders for Sakha so they ring on the minute.'}
+      </Text>
+      {!state.exact && notifier.askExact && (
+        <Button label="Allow alarms and reminders" onPress={notifier.askExact} />
+      )}
+      <Text style={{ color: color.text, fontSize: font.size.md }}>
+        {state.background
+          ? 'Your phone lets Sakha run in the background.'
+          : "Your phone may stop Sakha in the background, and a reminder then rings late or not at all. In Sakha's app settings, open Battery and allow background activity."}
+      </Text>
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+        On an Oppo phone, also turn on Auto launch there, and lock Sakha in recent apps.
+      </Text>
+      {notifier.openSettings && (
+        <Button
+          variant="secondary"
+          label="Open Sakha's app settings"
+          onPress={() => void notifier.openSettings?.()}
+        />
+      )}
+    </Card>
+  )
+}
+
 function SecurityLogCard({ session }: { session: SettingsSession }) {
   const { color, font, space } = useTheme()
   const [log, setLog] = useState<Schemas['SecurityOut'] | null>(null)
@@ -491,6 +543,10 @@ export function Settings({
     setNotice('')
   }
 
+  const resync = useCallback(async () => {
+    if (notifier) await notifier.sync(loaded, (await session.today()).items)
+  }, [notifier, loaded, session])
+
   const save = async () => {
     if (!loaded || busy) return
     setBusy(true)
@@ -659,6 +715,7 @@ export function Settings({
           />
           <Button label="Save" disabled={!loaded || busy} onPress={() => void save()} />
         </Card>
+        {notifier && <OnTimeCard notifier={notifier} resync={resync} />}
         <Card title="Appearance">
           <Text style={{ color: color.textMuted, fontSize: font.size.sm, marginBottom: space.xs }}>
             Palette

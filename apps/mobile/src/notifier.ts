@@ -1,5 +1,7 @@
 import type { Schemas } from '@pa-sakha/ts-core'
+import { requireOptionalNativeModule } from 'expo'
 import * as Notifications from 'expo-notifications'
+import { Linking } from 'react-native'
 import { type Planned, plan, type Trigger } from './notifications'
 import type { ItemAction } from './session'
 
@@ -14,7 +16,26 @@ export type Notifier = {
   sync: (settings: Schemas['SettingsIn'] | null, items: Schemas['ItemOut'][]) => Promise<void>
   /** Cancels everything, so a signed-out phone never shows someone's reminders. */
   clear: () => Promise<void>
+  /** What keeps reminders on time here (report 41); absent where there is nothing to ask. */
+  onTime?: () => OnTime
+  /** Android's page where the person allows alarms and reminders for Sakha. */
+  askExact?: () => void
+  /** Sakha's app settings, where the phone's battery limits on it are. */
+  openSettings?: () => Promise<void>
 }
+
+/** Whether a reminder rings on the minute (an exact alarm), and whether the phone may stop
+ * Sakha in the background, when it then rings late or not at all. */
+export type OnTime = { exact: boolean; background: boolean }
+
+type OnTimeModule = {
+  exactAlarms(): boolean
+  backgroundAllowed(): boolean
+  askExactAlarms(): void
+}
+
+// From modules/quick-capture; absent in tests and on platforms without it.
+const native = requireOptionalNativeModule<OnTimeModule>('QuickCapture')
 
 function trigger(t: Trigger): Notifications.NotificationTriggerInput {
   const T = Notifications.SchedulableTriggerInputTypes
@@ -88,6 +109,11 @@ export const deviceNotifier: Notifier = {
     if (await prepare()) await schedule(plan(rules, items))
   },
   clear: () => Notifications.cancelAllScheduledNotificationsAsync(),
+  ...(native && {
+    onTime: () => ({ exact: native.exactAlarms(), background: native.backgroundAllowed() }),
+    askExact: () => native.askExactAlarms(),
+    openSettings: () => Linking.openSettings(),
+  }),
 }
 
 /** Done or Later pressed on a reminder: act on the item, then clear the notification. */

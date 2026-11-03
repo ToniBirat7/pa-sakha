@@ -44,6 +44,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   The writer finishes the three returned branches from their pushed commits, then A32.
 - 2026-11-03, later: done. A28 and A34 merged (4a2f990, fixes da2b4f2 and b70b7a1: the merged tree failed `biome check` on a missing hook dependency, so "gate passed" in the A34 report was not true of the code as pushed); A31 merged (ac89098, fix d7828d2 and 5881d7d); A32 built by the writer and merged (401c7ea).
   Also on `main`: `tools/stack.sh` and the A-92 notice in both apps. Antigravity has no open task; wait for a brief here.
+- 2026-11-03, night: the writer's items 2 to 4 below are done and on `main`: the web app on the phone's layout (f201087) with day dividers (5ae3050), A13 (5eee7d6), reports 41 and 42, with report 42's three speech faults fixed and report 41's steps 1 and 2 (exact reminders, the "Reminders on time" card) built.
+  Antigravity still has no open task and spends no quota; wait for a brief here.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split

@@ -1,8 +1,12 @@
 package app.pasakha.capture
 
+import android.app.AlarmManager
+import android.content.Intent
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -13,7 +17,8 @@ import kotlin.math.max
  * Hands the app what arrived from outside it: text shared to Sakha from another app, or a tap
  * on the quick settings tile. Each arrival is taken once. Also registers [SakhaWaveView], the
  * hardware-accelerated four-harmonic listening wave (report 37 section 2, A24), and native
- * streamable Ogg Opus recording via Android MediaRecorder (A28).
+ * streamable Ogg Opus recording via Android MediaRecorder (A28), and what keeps reminders on
+ * time (report 41 steps 1 and 2).
  */
 class QuickCaptureModule : Module() {
   private companion object {
@@ -105,6 +110,30 @@ class QuickCaptureModule : Module() {
       val path = outputFile?.let(::uriOf)
       stopInternal()
       path
+    }
+
+    // Whether a reminder rings on the minute: Expo sets an exact alarm only when this is true,
+    // which Android 14 and later leave to the person (granted on install before that).
+    Function("exactAlarms") {
+      val context = appContext.reactContext ?: throw IllegalStateException("React context is null")
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    }
+
+    // Whether the phone leaves Sakha alone in the background (no battery limit on it).
+    Function("backgroundAllowed") {
+      val context = appContext.reactContext ?: throw IllegalStateException("React context is null")
+      context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    // Android's own page where the person allows alarms and reminders for Sakha.
+    Function("askExactAlarms") {
+      val activity = appContext.currentActivity ?: throw IllegalStateException("No activity")
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        activity.startActivity(
+          Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${activity.packageName}"))
+        )
+      }
     }
 
     // The app was already open (singleTask): tell it something is waiting.
