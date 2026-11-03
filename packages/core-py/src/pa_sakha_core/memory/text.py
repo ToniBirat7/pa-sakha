@@ -207,7 +207,7 @@ def _romanise_devanagari(token: str) -> str:
                 continue
             if j < n and any(c in _DEVA_CONSONANTS or c in _DEVA_VOWELS for c in token[j:]):
                 out.append("a")
-        elif ch == "ं":
+        elif ch in "ंँ":  # anusvara and chandrabindu: romanised Nepali writes both "n" (gaun)
             out.append("n")
     return "".join(out)
 
@@ -264,6 +264,8 @@ def stem(token: str) -> str:
             break
     if token in _ROMANISED_E or token.endswith(("je", "he")):
         return token
+    if len(token) > 3 and token.endswith("y") and token[-2] not in "aeiou":
+        return token[:-1] + "i"  # "study", "studies" and "studied" meet as "studi"
     return token.rstrip("e") if len(token) > 3 else token
 
 
