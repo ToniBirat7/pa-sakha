@@ -1,6 +1,6 @@
 import { type DeviceFile, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
 import { type Clip, type Recording, record } from './listen'
@@ -29,7 +29,7 @@ export function LivePill({
   onEarlyWords?: ((file: DeviceFile) => Promise<string | null>) | undefined
   waitForTap?: boolean
 }) {
-  const { color, radius, space } = useTheme()
+  const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
   const [internalLight, setInternalLight] = useState<LightState>(
     waitForTap ? 'resting' : 'listening',
@@ -37,6 +37,8 @@ export function LivePill({
   const answering = useRef(externalState)
   answering.current = externalState
   const [muted, setMuted] = useState(false)
+  // The person has talked long enough that this is a dump: only a long quiet or a tap ends it.
+  const [long, setLong] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const earlyWords = useRef<Promise<string | null> | null>(null)
@@ -63,6 +65,7 @@ export function LivePill({
     if (!mounted.current || muted || busy.current || answering.current) return
     stopRecording()
     setInternalLight('listening')
+    setLong(false)
     earlyWords.current = null
     try {
       const rec = await record(
@@ -105,6 +108,9 @@ export function LivePill({
             })
           }
         },
+        () => {
+          if (mounted.current) setLong(true)
+        },
       )
       if (mounted.current) {
         recording.current = rec
@@ -143,70 +149,80 @@ export function LivePill({
   }
 
   return (
-    <View
-      accessibilityLabel="Live voice mode"
-      style={[
-        styles.pill,
-        {
-          backgroundColor: color.surface,
-          borderColor: color.border,
-          borderRadius: radius.pill,
-          paddingHorizontal: space.md,
-          paddingVertical: space.xs,
-          gap: space.sm,
-        },
-      ]}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={muted ? 'Unmute' : 'Mute'}
-        onPress={toggleMute}
+    <View style={{ gap: space.xs }}>
+      {long && light === 'listening' ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: color.textMuted, fontSize: font.size.sm, textAlign: 'center' }}
+        >
+          Take your time. Tap the wave when you're done.
+        </Text>
+      ) : null}
+      <View
+        accessibilityLabel="Live voice mode"
         style={[
-          styles.actionButton,
+          styles.pill,
           {
-            backgroundColor: muted ? color.accentFill : color.surfaceMuted,
+            backgroundColor: color.surface,
+            borderColor: color.border,
             borderRadius: radius.pill,
+            paddingHorizontal: space.md,
+            paddingVertical: space.xs,
+            gap: space.sm,
           },
         ]}
       >
-        <Icon
-          name={muted ? 'microphone-off' : 'microphone'}
-          size={20}
-          color={muted ? color.accentText : color.text}
-        />
-      </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+          onPress={toggleMute}
+          style={[
+            styles.actionButton,
+            {
+              backgroundColor: muted ? color.accentFill : color.surfaceMuted,
+              borderRadius: radius.pill,
+            },
+          ]}
+        >
+          <Icon
+            name={muted ? 'microphone-off' : 'microphone'}
+            size={20}
+            color={muted ? color.accentText : color.text}
+          />
+        </Pressable>
 
-      <View style={styles.waveContainer}>
-        <Wave
-          ref={wave}
-          state={light}
-          label={
-            !armed || muted ? 'Tap to talk' : light === 'listening' ? 'Done talking' : 'Live wave'
-          }
-          style={styles.waveButton}
-          canvasStyle={styles.waveCanvas}
-          onPress={() => {
-            if (muted) toggleMute()
-            else if (!armed) setArmed(true)
-            else if (light === 'listening') recording.current?.finish()
-          }}
-        />
+        <View style={styles.waveContainer}>
+          <Wave
+            ref={wave}
+            state={light}
+            label={
+              !armed || muted ? 'Tap to talk' : light === 'listening' ? 'Done talking' : 'Live wave'
+            }
+            style={styles.waveButton}
+            canvasStyle={styles.waveCanvas}
+            onPress={() => {
+              if (muted) toggleMute()
+              else if (!armed) setArmed(true)
+              else if (light === 'listening') recording.current?.finish()
+            }}
+          />
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="End voice mode"
+          onPress={end}
+          style={[
+            styles.actionButton,
+            {
+              backgroundColor: color.surfaceMuted,
+              borderRadius: radius.pill,
+            },
+          ]}
+        >
+          <Icon name="x" size={20} color={color.text} />
+        </Pressable>
       </View>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="End voice mode"
-        onPress={end}
-        style={[
-          styles.actionButton,
-          {
-            backgroundColor: color.surfaceMuted,
-            borderRadius: radius.pill,
-          },
-        ]}
-      >
-        <Icon name="x" size={20} color={color.text} />
-      </Pressable>
     </View>
   )
 }

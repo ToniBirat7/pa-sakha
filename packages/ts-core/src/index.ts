@@ -82,7 +82,13 @@ export {
   sharingIntro,
   trustWhen,
 } from './trust'
-export { SETTLED_MS, soundsFinished } from './turn'
+export {
+  DUMP_QUIET_MS,
+  DUMPING_AFTER_MS,
+  quietToEnd,
+  SETTLED_MS,
+  soundsFinished,
+} from './turn'
 export {
   type CloudSaid,
   cloudSpeech,

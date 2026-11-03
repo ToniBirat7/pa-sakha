@@ -7,6 +7,19 @@
  * silence wait. */
 export const SETTLED_MS = 600
 
+/** Talking this long is a brain dump, not a request (report 43 section 5.3): from then on a
+ * pause is taken as thinking, so the clip ends only on `DUMP_QUIET_MS` of quiet or a tap. */
+export const DUMPING_AFTER_MS = 20_000
+export const DUMP_QUIET_MS = 3000
+
+/** The quiet that ends the clip, `spokenMs` after the person began to talk: the full silence
+ * wait, `SETTLED_MS` after words that sound finished, or a dump's longer wait, which no
+ * finished-sounding sentence shortens. */
+export function quietToEnd(spokenMs: number, settled: boolean, silenceMs: number): number {
+  if (spokenMs >= DUMPING_AFTER_MS) return DUMP_QUIET_MS
+  return settled ? SETTLED_MS : silenceMs
+}
+
 // Words a sentence does not end on in English, romanised Nepali and Nepali, and fillers.
 // Nepali particles that can close a sentence ("ki" in a question, "pani", "chai") are not here.
 const LEADS_ON = new Set([

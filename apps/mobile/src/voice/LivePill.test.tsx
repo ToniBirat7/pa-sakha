@@ -54,4 +54,21 @@ describe('LivePill', () => {
     expect(recordSpy).toHaveBeenCalledTimes(2)
     recordSpy.mockReset()
   })
+
+  it('says how a long dump ends, and a tap on the wave ends it', async () => {
+    let onLong: () => void = () => {}
+    const finish = jest.fn()
+    recordSpy.mockImplementation(async (_level, _clip, _early, long) => {
+      onLong = long ?? (() => {})
+      return { finish, cancel: () => {}, settle: () => {} }
+    })
+    render(pill())
+    await act(async () => {})
+    expect(screen.queryByText(/Tap the wave when you're done/)).toBeNull()
+    await act(async () => onLong())
+    expect(screen.getByText("Take your time. Tap the wave when you're done.")).toBeOnTheScreen()
+    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    expect(finish).toHaveBeenCalledTimes(1)
+    recordSpy.mockReset()
+  })
 })

@@ -1,4 +1,4 @@
-import { type DeviceFile, SETTLED_MS } from '@pa-sakha/ts-core'
+import { type DeviceFile, DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
 import { type NativeModule, requireOptionalNativeModule } from 'expo'
 import type { RecordingOptions } from 'expo-audio'
 
@@ -179,12 +179,14 @@ export async function askMicrophone(): Promise<boolean> {
 
 /** Starts the microphone. `level` gets 0 to 1 without touching React state; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
- * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`.
- * Throws when microphone permission is denied or recording cannot start. */
+ * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`; `onLong` is
+ * told once the person has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the
+ * clip early. Throws when microphone permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
   onEarly: (file: DeviceFile) => void = () => {},
+  onLong: () => void = () => {},
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -204,6 +206,9 @@ export async function record(
   let quietSince = 0
   let early: 'none' | 'delivered' = 'none'
   let settled = false
+  // When the person began to talk, and whether it has become a dump.
+  let spokeSince = 0
+  let long = false
   const started = Date.now()
   let meterTimer: ReturnType<typeof setInterval> | null = null
   let noSpeechTimer: ReturnType<typeof setTimeout> | null = null
@@ -254,11 +259,11 @@ export async function record(
         if (m <= -100) {
           if (heardSpeech) {
             if (quietSince === 0) quietSince = now
-            else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
+            else if (now - quietSince >= quietToEnd(now - spokeSince, settled, SILENCE_MS)) {
               void end(false)
               return
             }
-            if (early === 'none' && now - quietSince >= EARLY_MS) {
+            if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
               const earlyUri = recorder.uri ?? recorder.getStatus().url
               const earlyFile = fileForUri(earlyUri)
               if (earlyFile) {
@@ -280,6 +285,11 @@ export async function record(
         const silenceThreshold = Math.max(MOBILE_SILENCE_THRESHOLD_DB, currentFloor + 4)
         if (m >= speechThreshold) {
           heardSpeech = true
+          spokeSince ||= now
+          if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
+            long = true
+            onLong()
+          }
           quietSince = 0
           early = 'none'
           settled = false
@@ -290,11 +300,11 @@ export async function record(
         } else if (heardSpeech && m < silenceThreshold) {
           if (quietSince === 0) {
             quietSince = now
-          } else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
+          } else if (now - quietSince >= quietToEnd(now - spokeSince, settled, SILENCE_MS)) {
             void end(false)
             return
           }
-          if (early === 'none' && now - quietSince >= EARLY_MS) {
+          if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
             const earlyUri = recorder.uri ?? recorder.getStatus().url
             const earlyFile = fileForUri(earlyUri)
             if (earlyFile) {

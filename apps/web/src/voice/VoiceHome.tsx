@@ -48,6 +48,9 @@ const LABELS: Record<LightState, string> = {
   trouble: '',
 }
 
+// After 20 s of talking (a brain dump), pauses no longer end the turn: say how it ends.
+const LONG_LABEL = "Take your time. Tap when you're done."
+
 const PRESS: Record<LightState, string> = {
   resting: 'Talk to Sakha',
   listening: 'Done speaking',
@@ -78,6 +81,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   const [reply, setReply] = useState('')
   const [wordAt, setWordAt] = useState(Number.POSITIVE_INFINITY)
   const [quiet, setQuiet] = useState(false)
+  // The person has talked long enough that this is a dump: only a long quiet or a tap ends it.
+  const [long, setLong] = useState(false)
   const [asked, setAsked] = useState<Asked[]>([])
   const [pending, setPending] = useState<Card[]>([])
   const [picked, setPicked] = useState<string[]>([])
@@ -362,6 +367,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     window.clearTimeout(choiceTimer.current)
     setNote('')
     setQuiet(false)
+    setLong(false)
     // Starting the microphone takes a moment: a second start meanwhile (a double tap, or React
     // mounting the page twice in development) must not leave two recordings running.
     const mine = ++listens.current
@@ -381,6 +387,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
             if (out && earlyWords.current === heard && soundsFinished(out.transcript))
               recording.current?.settle()
           })
+        },
+        () => {
+          if (mine === listens.current) setLong(true)
         },
       )
       if (mine !== listens.current) return started.cancel()
@@ -602,7 +611,11 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         <div className="vh-center">
           <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
           <p className="vh-state" role="status">
-            {light === 'trouble' ? note : LABELS[light]}
+            {light === 'trouble'
+              ? note
+              : light === 'listening' && long
+                ? LONG_LABEL
+                : LABELS[light]}
           </p>
         </div>
         <Link to="/" className="vh-side" aria-label="Conversation so far">

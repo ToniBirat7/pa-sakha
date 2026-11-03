@@ -1,4 +1,4 @@
-import { type Schemas, SETTLED_MS } from '@pa-sakha/ts-core'
+import { DUMP_QUIET_MS, DUMPING_AFTER_MS, type Schemas, SETTLED_MS } from '@pa-sakha/ts-core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
@@ -298,6 +298,35 @@ describe('VoiceHome on Android', () => {
         expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       })
       expect(LONGEST_MS).toBe(55_000)
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('waits out a pause in a long dump, and ends it on the longer quiet', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-10) // talking
+      const session = makeVoiceSession()
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+      await act(async () => {
+        jest.advanceTimersByTime(DUMPING_AFTER_MS + 1000)
+      })
+      // A pause past the usual wait is a breath in a dump, not its end.
+      Ctor.setMockMetering(-60)
+      await act(async () => {
+        jest.advanceTimersByTime(SILENCE_MS + 400)
+      })
+      expect(session.words).not.toHaveBeenCalled()
+      await act(async () => {
+        jest.advanceTimersByTime(DUMP_QUIET_MS - SILENCE_MS)
+      })
+      await waitFor(() => expect(session.words).toHaveBeenCalledTimes(1))
     } finally {
       Ctor.setMockMetering(-10)
       jest.useRealTimers()

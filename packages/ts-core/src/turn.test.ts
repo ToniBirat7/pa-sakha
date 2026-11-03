@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { soundsFinished } from './turn'
+import { DUMP_QUIET_MS, quietToEnd, SETTLED_MS, soundsFinished } from './turn'
 
 describe('soundsFinished', () => {
   it('takes a sentence that ends', () => {
@@ -23,5 +23,15 @@ describe('soundsFinished', () => {
     expect(soundsFinished('Remind me to call Sita...')).toBe(false)
     expect(soundsFinished('')).toBe(false)
     expect(soundsFinished(' . ')).toBe(false)
+  })
+})
+
+describe('quietToEnd', () => {
+  it('waits the full silence, less after finished words, and longer in a dump', () => {
+    expect(quietToEnd(4000, false, 1200)).toBe(1200)
+    expect(quietToEnd(4000, true, 1200)).toBe(SETTLED_MS)
+    // After 20 s of talking a finished sentence is a pause in a dump, not the end of it.
+    expect(quietToEnd(20_000, true, 1200)).toBe(DUMP_QUIET_MS)
+    expect(quietToEnd(45_000, false, 1200)).toBe(DUMP_QUIET_MS)
   })
 })

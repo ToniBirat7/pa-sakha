@@ -1,4 +1,4 @@
-import { SETTLED_MS } from '@pa-sakha/ts-core'
+import { DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
 
 // One recording: the microphone, a level for the light, and the end of speech found by
 // silence. The level never goes through React state: it is written to a CSS variable, so the
@@ -36,12 +36,14 @@ function recorderType(): string {
 
 /** Starts the microphone. `level` gets 0 to 1 about sixty times a second; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, or at the longest length; `onEarly`
- * gets what was recorded so far at each pause of `EARLY_MS`. Throws when the microphone cannot
- * be had (denied, missing, or no MediaRecorder). */
+ * gets what was recorded so far at each pause of `EARLY_MS`; `onLong` is told once the person
+ * has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the clip early. Throws
+ * when the microphone cannot be had (denied, missing, or no MediaRecorder). */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
   onEarly: (blob: Blob) => void = () => {},
+  onLong: () => void = () => {},
 ): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new Error('no microphone')
@@ -99,6 +101,9 @@ export async function record(
     const started = performance.now()
     let floor = 0.02
     let quietSince = 0
+    // When the person began to talk, and whether it has become a dump.
+    let spokeSince = 0
+    let long = false
     const tick = () => {
       const now = performance.now()
       let rms: number
@@ -117,13 +122,20 @@ export async function record(
       level(Math.min(1, rms * 6))
       if (speaking) {
         heardSpeech = true
+        spokeSince ||= now
+        if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
+          long = true
+          onLong()
+        }
         quietSince = 0
         early = 'none'
         settled = false
       } else if (heardSpeech) {
         quietSince ||= now
-        if (now - quietSince > (settled ? SETTLED_MS : SILENCE_MS)) return end(false)
+        if (now - quietSince > quietToEnd(now - spokeSince, settled, SILENCE_MS)) return end(false)
+        // In a dump no early words are asked for: its pauses are not the end.
         if (
+          !long &&
           early === 'none' &&
           now - quietSince > EARLY_MS &&
           recorder.state === 'recording' &&
