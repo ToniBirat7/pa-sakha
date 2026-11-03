@@ -94,29 +94,38 @@ def _busy(exc: BaseException) -> bool:
     return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
 
 
+# What Groq's 400 says when the model answered but broke its tool call, or answered in text
+# where the typed reply is a forced tool call (gpt-oss in Maya's run, report 45 section 3.2).
+FUMBLES = ("tool_use_failed", "Tool call validation failed", "Tool choice is required")
+
+
 def _fumbled(exc: BaseException) -> bool:
-    """The model answered but broke its tool call (Groq's 400 "tool_use_failed"): the same
-    request usually works on another try."""
+    """The model answered but broke its tool call: the same request usually works on another
+    try."""
     return (
         isinstance(exc, ModelHTTPError)
         and exc.status_code == 400
-        and ("tool_use_failed" in str(exc.body) or "Tool call validation failed" in str(exc.body))
+        and any(f in str(exc.body) for f in FUMBLES)
     )
 
 
 def _shut(exc: BaseException) -> bool:
     """The provider refuses the key itself (401, 402, 403): it rests a day and answers nothing
-    until then, whatever was asked."""
-    return isinstance(exc, ModelHTTPError) and exc.status_code in (401, 402, 403)
+    until then, whatever was asked. Or the request is larger than the endpoint takes in a minute
+    (Groq's 413 "Request too large ... on tokens per minute"): that endpoint cannot answer it,
+    but another one may later."""
+    return isinstance(exc, ModelHTTPError) and exc.status_code in (401, 402, 403, 413)
 
 
 def out_of_capacity(exc: BaseException) -> bool:
     """Every model the request tried was rate limited, overloaded or timed out on its side
-    (429, 503, 504, 529), or at least one was and the rest fumbled a tool call or had their key
-    refused: the same request works later, so work that can wait is held rather than failed.
+    (429, 503, 504, 529), or at least one was and the rest fumbled a tool call, had their key
+    refused or found the request too large: the same request works later, so work that can
+    wait is held rather than failed.
     (In the Sunita run a dump was lost for good when gpt-oss fumbled while every other model
     was out of quota; on 2026-10-20 a year's memory reading ended on a dump whose last route,
-    the billed Gemini key Google blocks, answered 403.)"""
+    the billed Gemini key Google blocks, answered 403; in Maya's run on 2026-11-03 two chat
+    turns raised on Qwen's 413, gpt-oss's text answer and a resting key.)"""
     leaves = _leaves(exc)
     return any(_busy(e) for e in leaves) and all(
         _busy(e) or _fumbled(e) or _shut(e) for e in leaves

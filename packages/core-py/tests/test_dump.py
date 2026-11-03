@@ -943,6 +943,14 @@ def test_only_rate_limits_overload_and_timeouts_count_as_busy() -> None:
     refused = ModelHTTPError(403, "gemini", {"error": {"status": "PERMISSION_DENIED"}})
     assert out_of_capacity(ExceptionGroup("all tried", [limited, fumbled, refused]))
     assert not out_of_capacity(ExceptionGroup("all tried", [refused, refused]))
+    # Maya's days 10 and 14 (report 45): Qwen's request was larger than Groq takes in a minute,
+    # gpt-oss answered in text where a tool call was required, and every Gemini key rested.
+    too_large = ModelHTTPError(413, "qwen", {"message": "Request too large for model `qwen`"})
+    in_text = ModelHTTPError(
+        400, "gpt-oss", {"message": "Tool choice is required, but model did not call a tool"}
+    )
+    assert out_of_capacity(ExceptionGroup("all tried", [too_large, in_text, limited]))
+    assert not out_of_capacity(ExceptionGroup("all tried", [too_large, in_text]))
 
 
 async def test_a_paused_dump_stays_paused_even_if_the_screen_changes(
