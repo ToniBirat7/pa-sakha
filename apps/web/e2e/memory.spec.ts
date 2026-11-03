@@ -20,13 +20,13 @@ test('a health fact is kept from its own step, and a value against a told one wa
   )
   const unsure = page.getByRole('region', { name: 'To confirm' })
   await expect(unsure.getByText('knee problem')).toBeVisible()
-  await unsure.getByRole('button', { name: 'Confirm Ama, health' }).click()
+  await unsure.getByRole('button', { name: "Confirm Ama's health" }).click()
   await expect(unsure.getByText('Keep this as true?')).toBeVisible()
   await unsure.getByRole('button', { name: 'Keep this' }).click()
   await expect(page.getByRole('status')).toHaveText('Confirmed.')
 
   await expect(unsure.getByText('Instead of: Finish the grant report')).toBeVisible()
-  await expect(unsure.getByRole('button', { name: 'Confirm you, goal this month' })).toHaveText(
+  await expect(unsure.getByRole('button', { name: 'Confirm Goal this month' })).toHaveText(
     'Keep new',
   )
   await unsure.getByRole('button', { name: 'Keep Finish the grant report' }).click()
@@ -45,9 +45,9 @@ test('a card put off leaves Today and stays in Memory', async ({ page }) => {
   await page.reload()
 
   const needs = page.getByRole('region', { name: 'Needs you' })
-  await expect(needs.getByText('Dai, health: a bad back')).toBeVisible()
+  await expect(needs.getByText("Dai's health: a bad back")).toBeVisible()
   await expect(needs.getByText(/^Confirmed, Sakha holds it as true\./)).toBeVisible()
-  await needs.getByRole('button', { name: 'Not now: Dai, health: a bad back' }).click()
+  await needs.getByRole('button', { name: "Not now: Dai's health: a bad back" }).click()
   await expect(page.getByRole('status')).toHaveText(/^Put off\. It comes back \w+day /)
   await expect(needs).toHaveCount(0)
 

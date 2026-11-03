@@ -11,6 +11,9 @@
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@pa-sakha/ts-core": "workspace:*"
+  },
   "peerDependencies": {
     "react": "^19.2.0"
   },

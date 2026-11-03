@@ -145,6 +145,17 @@ async def _messages(sessions: Sessions, user: UUID) -> list[str]:
         return list(await db.scalars(select(Message.kind).order_by(Message.created_at)))
 
 
+async def test_a_plan_made_in_the_evening_does_not_say_good_morning(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # The first plan comes with sign-up, whatever the hour.
+    user = await _user(sessions, keyring)
+    runtime = _runtime(sessions, Planner([]).model)
+    await run_ritual(runtime, sessions, keyring, user, "morning", DAY, _at("18:22"))
+    ((_, plan),) = await _rituals(sessions, keyring, user)
+    assert plan.text.startswith("Good evening. Nothing is on your list yet")
+
+
 async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyring: Keyring) -> None:
     user = await _user(sessions, keyring)
     rent = await _item(sessions, keyring, user, "Pay rent", due_at=_at("18:00"))

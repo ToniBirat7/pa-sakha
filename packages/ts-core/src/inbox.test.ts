@@ -52,8 +52,8 @@ describe('inboxEntries', () => {
       { kind: 'question', id: 'q1', text: 'Which meeting should I move?', where: 'chat' },
       { kind: 'approval', id: 'a1', text: 'Approve: forget fact (Aama, health)', where: 'chat' },
       { kind: 'approval', id: 'a2', text: 'Approve: send message', where: 'chat' },
-      { kind: 'fact', id: 'f1', text: 'you, may prefer: mornings', where: 'memory' },
-      { kind: 'fact', id: 'f2', text: 'you, lives in: Butwal', where: 'memory' },
+      { kind: 'fact', id: 'f1', text: 'May prefer: mornings', where: 'memory' },
+      { kind: 'fact', id: 'f2', text: 'Lives in: Butwal', where: 'memory' },
     ])
   })
 

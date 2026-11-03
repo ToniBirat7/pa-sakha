@@ -2,6 +2,7 @@ import {
   auditLine,
   dayLabel,
   domainTitle,
+  factLabel,
   historyLine,
   needsSecondStep,
   parseCorePage,
@@ -520,7 +521,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
             actions={<Button variant="secondary" label="Close" onPress={() => setWhy(null)} />}
           >
             <Text style={{ ...body, fontWeight: '600' }}>
-              {why.fact.subject}, {why.fact.predicate}: {why.fact.value}
+              {factLabel(why.fact.subject, why.fact.predicate)}: {why.fact.value}
             </Text>
             {why.sources.map((s) => (
               <View

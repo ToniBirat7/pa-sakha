@@ -180,6 +180,15 @@ body {
   padding: var(--ps-space-sm);
 }
 
+/* The box a person writes in has no drag handle inside its rounded edge: it grows with what is
+   written, up to a third of the screen, then scrolls. */
+.ps-capture-input {
+  resize: none;
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--ps-space-sm));
+  max-height: 33vh;
+}
+
 .ps-input {
   min-height: 40px;
   border: 1px solid var(--ps-border);

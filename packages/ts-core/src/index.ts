@@ -58,6 +58,7 @@ export {
   type CoreLine,
   dayLabel,
   domainTitle,
+  factLabel,
   historyLine,
   needsSecondStep,
   parseCorePage,

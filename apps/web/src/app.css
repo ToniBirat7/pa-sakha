@@ -635,3 +635,36 @@ button.chat-report-action:hover {
     padding-bottom: 0;
   }
 }
+
+/* About you: a heading per part of core.md and its lines under it, no bullets. A line is a
+   button when its fact is loaded and plain text when not; both sit at the same place, the
+   button's hit area reaching past the text, and a long line wraps instead of running off. */
+.ps-summary-list {
+  list-style: none;
+  display: grid;
+  gap: var(--ps-space-xs);
+}
+
+.ps-summary-heading:not(:first-child) {
+  margin-top: var(--ps-space-sm);
+}
+
+.ps-summary-line {
+  display: block;
+  width: calc(100% + 2 * var(--ps-space-sm));
+  margin-inline: calc(-1 * var(--ps-space-sm));
+  padding: var(--ps-space-xs) var(--ps-space-sm);
+  text-align: left;
+  white-space: normal;
+  color: var(--ps-text-muted);
+}
+
+.ps-summary-line.ps-button {
+  border-radius: var(--ps-radius-sm);
+  min-height: 36px;
+}
+
+/* core.md's lines start with the predicate ("name: Asha"); shown as a sentence. */
+.ps-summary-line::first-letter {
+  text-transform: uppercase;
+}

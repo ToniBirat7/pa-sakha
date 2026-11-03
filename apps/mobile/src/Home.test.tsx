@@ -1146,12 +1146,12 @@ describe('Questions', () => {
 
   it('puts a card off with Not now, until it comes back', async () => {
     const { session } = await openToday()
-    const notNow = await screen.findByRole('button', { name: 'Not now: you, runs on: Saturdays' })
+    const notNow = await screen.findByRole('button', { name: 'Not now: Runs on: Saturdays' })
     expect(screen.getByText(/^Confirmed, Sakha holds it as true\./)).toBeOnTheScreen()
     fireEvent.press(notNow)
     expect(await screen.findByText(/^Put off\. It comes back Sunday /)).toBeOnTheScreen()
     expect(session.later).toHaveBeenCalledWith('fact', 'f2')
-    await waitFor(() => expect(screen.queryByText('you, runs on: Saturdays')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Runs on: Saturdays')).toBeNull())
     expect(screen.queryByRole('button', { name: 'Check in Knowledge' })).toBeNull()
   })
 
@@ -1349,7 +1349,7 @@ describe('Memory', () => {
 
   it('confirms a guess', async () => {
     const session = await openMemory()
-    fireEvent.press(screen.getByRole('button', { name: 'Confirm you, runs on' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Confirm Runs on' }))
     expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
     expect(session.confirm).toHaveBeenCalledWith('f2', false)
     expect(screen.queryByText('Is this right?')).toBeNull()
@@ -1361,7 +1361,7 @@ describe('Memory', () => {
       knowledge: jest.fn(() => Promise.resolve({ groups: [], to_confirm: [knee] })),
     })
     await openMemory(session)
-    fireEvent.press(screen.getByRole('button', { name: 'Confirm Ama, runs on' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Confirm Ama runs on' }))
     expect(session.confirm).not.toHaveBeenCalled()
     expect(screen.getByText(/Keep this as true\?/)).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Keep this' }))
@@ -1399,14 +1399,12 @@ describe('Memory', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Keep Pokhara' }))
     expect(await screen.findByText('Kept Pokhara.')).toBeOnTheScreen()
     expect(session.deleteFact).toHaveBeenCalledWith('f4')
-    expect(screen.getByRole('button', { name: 'Confirm you, runs on' })).toHaveTextContent(
-      'Keep new',
-    )
+    expect(screen.getByRole('button', { name: 'Confirm Runs on' })).toHaveTextContent('Keep new')
   })
 
   it('shows the words a fact came from', async () => {
     await openMemory()
-    fireEvent.press(screen.getByRole('button', { name: 'Why you, works at' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Why Works at' }))
     expect(await screen.findByText('Why Sakha knows this')).toBeOnTheScreen()
     expect(screen.getByText('I started at Nepa Wholesale in June')).toBeOnTheScreen()
     expect(screen.getByText(/\(android\)$/)).toBeOnTheScreen()
@@ -1417,8 +1415,8 @@ describe('Memory', () => {
 
   it('corrects a fact in place', async () => {
     const session = await openMemory()
-    fireEvent.press(screen.getByRole('button', { name: 'Correct you, works at' }))
-    fireEvent.changeText(screen.getByLabelText('Correct you, works at'), 'Nepa Retail')
+    fireEvent.press(screen.getByRole('button', { name: 'Correct Works at' }))
+    fireEvent.changeText(screen.getByLabelText('Correct Works at'), 'Nepa Retail')
     fireEvent.press(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Corrected.')).toBeOnTheScreen()
     expect(session.correct).toHaveBeenCalledWith('f1', 'Nepa Retail')
@@ -1427,9 +1425,9 @@ describe('Memory', () => {
 
   it('deletes a fact, and closes its why card', async () => {
     const session = await openMemory()
-    fireEvent.press(screen.getByRole('button', { name: 'Why you, works at' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Why Works at' }))
     await screen.findByText('Why Sakha knows this')
-    fireEvent.press(screen.getByRole('button', { name: 'Delete you, works at' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Delete Works at' }))
     expect(await screen.findByText('Deleted. Sakha no longer knows that.')).toBeOnTheScreen()
     expect(session.deleteFact).toHaveBeenCalledWith('f1')
     expect(screen.queryByText('Nepa Wholesale')).toBeNull()

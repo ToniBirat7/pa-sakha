@@ -36,11 +36,11 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
   await expect(seen.getByText(/1 goal\./)).toBeVisible()
   await expect(seen.getByText(/I do not read WhatsApp, Viber, Messenger, SMS/)).toBeVisible()
   await expect(page.getByText('Asha', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Why you, name' }).click()
+  await page.getByRole('button', { name: 'Why Name' }).click()
   await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toContainText(
-    'you, name: Asha',
+    'Name: Asha',
   )
-  await page.getByRole('button', { name: 'Delete you, name' }).click()
+  await page.getByRole('button', { name: 'Delete Name' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted. Sakha no longer knows that.')
   await expect(page.getByText('Asha', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toHaveCount(0)
@@ -66,8 +66,8 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
   ).toHaveCount(0)
 
   await go(page, 'Knowledge')
-  await page.getByRole('button', { name: 'Correct you, goal this month' }).click()
-  await page.getByRole('textbox', { name: 'Correct you, goal this month' }).fill('Ship the pilot')
+  await page.getByRole('button', { name: 'Correct Goal this month' }).click()
+  await page.getByRole('textbox', { name: 'Correct Goal this month' }).fill('Ship the pilot')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Ship the pilot', { exact: true })).toBeVisible()
   await expect(page.getByText('Finish the grant report', { exact: true })).toHaveCount(0)
@@ -79,7 +79,7 @@ test('compiled pages show what Sakha knows, and a delete leaves them at once', a
   const pages = page.getByRole('region', { name: 'Your pages' })
   await pages.getByText('core.md', { exact: true }).click()
   await expect(pages.getByText(/- name: Asha/)).toBeVisible()
-  await page.getByRole('button', { name: 'Delete you, name' }).click()
+  await page.getByRole('button', { name: 'Delete Name' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted. Sakha no longer knows that.')
   // The page stays open while it is rebuilt without the deleted fact.
   await expect(pages.getByText(/goal this month: Finish the grant report/)).toBeVisible()

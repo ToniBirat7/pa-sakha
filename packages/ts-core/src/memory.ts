@@ -35,6 +35,19 @@ export function sourceLine(source: Schemas['Why']['sources'][number]): string {
 
 /** A health, money or other highly sensitive fact is never confirmed with one tap: the client
  * shows it in full first and sends `deliberate` from that second step (A-39, A-61). */
+/** How a remembered fact is named on screen, never as the stored triple "you, name": for the
+ * person themselves (the API's subject "you") the predicate alone, "Name" or "Lives in"; for
+ * anyone else "Sita is" or "Gita lives in" when the predicate is a verb, and "Dai's health"
+ * when it is a noun. The value follows after a colon. */
+export function factLabel(subject: string, predicate: string): string {
+  if (subject === 'you') return predicate.charAt(0).toUpperCase() + predicate.slice(1)
+  const first = predicate.split(' ', 1)[0] ?? ''
+  const verb = VERBS.has(first) || (first.endsWith('s') && !first.endsWith('ss'))
+  return verb ? `${subject} ${predicate}` : `${subject}'s ${predicate}`
+}
+
+const VERBS = new Set(['may', 'can', 'will', 'was', 'were', 'had', 'did', 'used'])
+
 export const needsSecondStep = (fact: Pick<Schemas['FactView'], 'sensitivity' | 'domain'>) =>
   fact.sensitivity === 'high' || fact.domain === 'health' || fact.domain === 'money'
 

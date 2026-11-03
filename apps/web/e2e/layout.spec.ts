@@ -13,6 +13,8 @@ const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 
 test('no page scrolls sideways, at any width', async ({ page }) => {
+  // PA_SAKHA_SHOTS=<dir> saves each page; PA_SAKHA_SHOTS_DARK=1 does it in the dark theme.
+  if (process.env.PA_SAKHA_SHOTS_DARK) await page.emulateMedia({ colorScheme: 'dark' })
   await newUser(page)
   await page.getByLabel('Capture').fill(DUMP)
   await page.getByLabel('Capture').press('Enter')

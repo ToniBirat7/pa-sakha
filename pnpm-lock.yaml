@@ -376,6 +376,10 @@ importers:
         version: 5.0.1(@types/node@26.6.3)(jsdom@20.0.3(supports-color@10.2.2))(vite@8.3.1(@types/node@26.6.3))
 
   packages/ui:
+    dependencies:
+      '@pa-sakha/ts-core':
+        specifier: workspace:*
+        version: link:../ts-core
     devDependencies:
       '@types/react':
         specifier: 19.3.0

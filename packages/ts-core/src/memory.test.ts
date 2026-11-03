@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   auditLine,
   domainTitle,
+  factLabel,
   historyLine,
   needsSecondStep,
   parseCorePage,
@@ -69,5 +70,17 @@ describe('memory text', () => {
     expect(SUMMARY_EMPTY).toBe(
       'Sakha has nothing about you yet. Tell it about your day, or add a document.',
     )
+  })
+})
+
+describe('factLabel', () => {
+  it('names the person by what is said of them, and anyone else by name', () => {
+    expect(factLabel('you', 'likes help that is')).toBe('Likes help that is')
+    expect(factLabel('you', 'name')).toBe('Name')
+    expect(factLabel('Sita', 'is')).toBe('Sita is')
+    expect(factLabel('Gita', 'lives in')).toBe('Gita lives in')
+    expect(factLabel('Dai', 'health')).toBe("Dai's health")
+    expect(factLabel('Sita', 'address')).toBe("Sita's address")
+    expect(factLabel('Ama', 'may prefer')).toBe('Ama may prefer')
   })
 })

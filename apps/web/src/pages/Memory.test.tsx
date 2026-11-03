@@ -481,7 +481,7 @@ describe('About you (the summary of core.md)', () => {
     await act(async () => rowButton?.click())
 
     const deleteButton = section.querySelector(
-      'button[aria-label="Delete you, lives in"]',
+      'button[aria-label="Delete Lives in"]',
     ) as HTMLButtonElement
     expect(deleteButton).not.toBeNull()
 

@@ -2,6 +2,7 @@ import {
   auditLine,
   dayLabel,
   domainTitle,
+  factLabel,
   historyLine,
   needsSecondStep,
   parseCorePage,
@@ -434,7 +435,7 @@ export function Memory() {
         >
           <p>
             <strong>
-              {why.fact.subject}, {why.fact.predicate}: {why.fact.value}
+              {factLabel(why.fact.subject, why.fact.predicate)}: {why.fact.value}
             </strong>
           </p>
           {why.sources.map((s) => (

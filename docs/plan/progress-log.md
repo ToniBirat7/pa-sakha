@@ -46,7 +46,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     It is declared now, which on the founder's Android 13 is granted on install; on Android 14 and later a "Reminders on time" card in the phone's Settings asks for it with a reason, sets the reminders again once it is allowed, and says which battery switches let an Oppo phone keep Sakha running.
     Push from the server (FCM) waits on Q-73.
 19. The four persona sheets the founder approved (A-57) are scripted as simulated users, written by four agents from the sheets and checked by the writer: Prabin, Anjali, Dolma and Sarita, each 16 dumps over six weeks in the sheet's own ways of writing, 11 or 12 questions, a pasted instruction from someone else, and health and money said in passing; S17 now has seven of its twelve.
-    Maya's six weeks (queue Q8) run tonight on the app's route.
+    Maya's six weeks (queue Q8) ran on the app's route: 5 of 8 questions answered, no pasted instruction stored and no health or money fact below high sensitivity; 9 of 40 morning plans fell back to the code's plan when Groq answered 413 (a request larger than the free tier takes in a minute) or 429, and 3 of the 31 model plans gave their reasons in German, since the prompt says only "in the user's language" (`try/plan-language` names the language).
+20. A visual pass over the web app at phone and desktop width, light and dark, from the e2e pages: About you's bullets hung outside the card and a long line could not wrap; facts read as stored triples ("you, likes help that is: brief", "Sita, is: sister") on both apps and in the inbox, now "Likes help that is: brief", "Sita is: sister", "Dai's health: a bad back" (one `factLabel` in `ts-core`); the writing boxes lose their drag handle and grow with the text; and a first plan made at sign-up in the evening no longer says "Good morning".
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

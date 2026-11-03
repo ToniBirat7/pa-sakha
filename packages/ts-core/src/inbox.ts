@@ -1,4 +1,5 @@
 import type { Schemas } from './api'
+import { factLabel } from './memory'
 
 // What waits for the person (ADR 0031), said the same way on every client.
 
@@ -66,7 +67,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
     ...inbox.to_confirm.map((f) => ({
       kind: 'fact' as const,
       id: f.id,
-      text: `${f.subject}, ${f.predicate}: ${f.value}`,
+      text: `${factLabel(f.subject, f.predicate)}: ${f.value}`,
       outcome: f.replaces ? instead(f.replaces) : UNSURE,
       where: 'memory' as const,
     })),

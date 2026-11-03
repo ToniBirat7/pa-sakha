@@ -208,7 +208,7 @@ describe('Memory summary on mobile', () => {
     })
 
     // Find and press Delete button in summary
-    const deleteButton = screen.getAllByLabelText('Delete me, lives in')[0]
+    const deleteButton = screen.getAllByLabelText('Delete me lives in')[0]
     if (!deleteButton) throw new Error('Delete button missing')
     expect(deleteButton).toBeTruthy()
 

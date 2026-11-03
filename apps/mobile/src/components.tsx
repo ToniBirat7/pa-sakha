@@ -1,5 +1,5 @@
 import type { Schemas } from '@pa-sakha/ts-core'
-import { itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
+import { factLabel, itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { useTheme } from './theme'
@@ -212,7 +212,7 @@ export function FactRow({
   const [editing, setEditing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [draft, setDraft] = useState(fact.value)
-  const label = `${fact.subject}, ${fact.predicate}`
+  const label = factLabel(fact.subject, fact.predicate)
   const conflict = fact.replaces != null
   if (checking && onConfirm) {
     // A-61: a health, money or highly sensitive fact is shown in full before it is kept.

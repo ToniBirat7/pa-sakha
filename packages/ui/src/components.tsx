@@ -1,3 +1,4 @@
+import { factLabel } from '@pa-sakha/ts-core'
 import {
   type ButtonHTMLAttributes,
   type KeyboardEvent,
@@ -376,7 +377,7 @@ export function FactRow(props: FactRowProps) {
   const [editing, setEditing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [draft, setDraft] = useState(props.value)
-  const label = `${props.subject}, ${props.predicate}`
+  const label = factLabel(props.subject, props.predicate)
   const conflict = props.replaces != null
   if (checking && props.onConfirm) {
     const confirm = props.onConfirm

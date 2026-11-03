@@ -343,7 +343,13 @@ def _picked(refs: Refs, ref: str | None) -> UUID | None:
         return None
 
 
-def _render(kind: RitualKind, priorities: list[Priority], extra: str = "") -> str:
+def _greeting(hour: int) -> str:
+    """The plan's first words by the person's clock: a first plan made at sign-up in the
+    evening said "Good morning" (seen 2026-11-03)."""
+    return "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+
+
+def _render(kind: RitualKind, priorities: list[Priority], extra: str = "", hour: int = 8) -> str:
     lines = [
         f"{n}. {p.title}" + (f" ({p.why})" if p.why else "")
         for n, p in enumerate(priorities, start=1)
@@ -353,10 +359,10 @@ def _render(kind: RitualKind, priorities: list[Priority], extra: str = "") -> st
             calendar = f"\nOn your calendar:\n{extra}" if extra else ""
             if not lines:
                 return (
-                    "Good morning. Nothing is on your list yet; tell me what today is for."
+                    f"{_greeting(hour)}. Nothing is on your list yet; tell me what today is for."
                     + calendar
                 )
-            return "Good morning. Your plan for today:\n" + "\n".join(lines) + calendar
+            return f"{_greeting(hour)}. Your plan for today:\n" + "\n".join(lines) + calendar
         case "evening":
             if not lines:
                 return "Evening check-in: how did today go? Anything to carry to tomorrow?"
@@ -451,6 +457,7 @@ async def run_ritual(
             else []
         )
     open_ids = {i.id for i, _ in items}
+    hour = now.astimezone(zone).hour
     match kind:
         case "morning":
             priorities = await _morning(
@@ -461,7 +468,7 @@ async def run_ritual(
         case "weekly":
             priorities = []
     content = RitualContent(
-        text=_render(kind, priorities, extra) + confirm_text(to_confirm),
+        text=_render(kind, priorities, extra, hour) + confirm_text(to_confirm),
         priorities=priorities,
         confirm=[f.row.id for f in to_confirm],
         calendar=bool(calendar),
@@ -471,7 +478,7 @@ async def run_ritual(
     clean = None
     if calendar or (earlier is not None and earlier.calendar and priorities):
         bare = [Priority(item_id=p.item_id, title=p.title) for p in priorities]
-        clean = _render(kind, bare, "" if calendar else extra) + confirm_text(to_confirm)
+        clean = _render(kind, bare, "" if calendar else extra, hour) + confirm_text(to_confirm)
     ritual_id = uuid7()
     async with user_session(sessions, user_id) as db:
         sealer = Sealer(db, keyring, user_id)
