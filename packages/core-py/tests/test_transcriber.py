@@ -90,3 +90,56 @@ def test_a_short_clip_is_billed_as_ten_seconds() -> None:
     paid = load_registry().listeners["whisper"]
     assert paid.cost(3) == paid.cost(10) == Decimal("0.111") * 10 / 3600
     assert paid.cost(60) == Decimal("0.111") * 60 / 3600
+
+
+def gemini_settings(gemini: list[str], groq: list[str] = []) -> Settings:  # noqa: B006
+    return Settings(_env_file=None, environment="test", gemini_api_keys=gemini, groq_api_keys=groq)  # pyright: ignore[reportCallIssue]
+
+
+def gemini_ok(text: str) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        json={
+            "candidates": [{"content": {"parts": [{"text": text}]}}],
+            "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 14},
+        },
+    )
+
+
+async def test_gemini_hears_first_and_a_busy_key_hands_on() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), gemini_ok(" भोलि Sita lai call ")], seen)
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1", "g2"], ["k1"]), http)(
+        b"clip", "audio/aac"
+    )
+    assert heard.text == "भोलि Sita lai call"
+    assert seen[0].url.path == "/v1beta/models/gemini-3.1-flash-lite:generateContent"
+    assert {r.headers["x-goog-api-key"] for r in seen} == {"g1", "g2"}
+    body = seen[1].read().decode()
+    # The clip goes as inline audio with its own type, and the instruction is fixed text.
+    assert '"mimeType":"audio/aac"' in body.replace(" ", "")
+    assert PRIMER in body
+    assert (heard.call.endpoint, heard.call.fallback) == ("gemini", False)
+
+
+async def test_when_every_gemini_try_is_busy_whisper_hears_it() -> None:
+    seen: list[httpx2.Request] = []
+    answers = [httpx2.Response(429)] * 4 + [ok()]
+    keys = [f"g{i}" for i in range(6)]
+    heard = await create_transcriber(
+        REGISTRY, gemini_settings(keys, ["k1"]), client(answers, seen)
+    )(b"clip", "audio/webm")
+    # A few keys, not all of them, before the next listener: the person is waiting.
+    assert len(seen) == 5
+    assert (heard.call.endpoint, heard.call.fallback) == ("whisper", True)
+
+
+def test_a_listener_that_trains_hears_only_with_a_recorded_decision() -> None:
+    gemini = REGISTRY.listeners["gemini"]
+    assert gemini.trains and gemini.allowed_by == "A-92"
+    names = [n for n, _, _ in listeners(REGISTRY, gemini_settings(["g1"], ["k1"]))]
+    assert names == ["gemini", "whisper", "whisper_turbo"]
+    stripped = REGISTRY.model_copy(
+        update={"listeners": {"gemini": gemini.model_copy(update={"allowed_by": None})}}
+    )
+    assert listeners(stripped, gemini_settings(["g1"])) == []

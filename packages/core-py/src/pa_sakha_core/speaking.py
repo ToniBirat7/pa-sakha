@@ -1,12 +1,15 @@
 """Sakha's reply aloud in a voice from the cloud (report 36, step 3): one sentence at a time to a
-speaker in the registry that keeps nothing, in the voice for the sentence's script. The text and
-the audio live in memory for the request and are never stored or logged; a person with no such
-speaker hears the voice on their device instead."""
+speaker in the registry (`may_say`: one that keeps nothing, or Gemini's free voice under A-92),
+in the voice for the sentence's script. The text and the audio live in memory for the request
+and are never stored or logged by us; a person with no speaker hears the device voice."""
 
+import base64
+import io
 import logging
 import re
+import wave
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -17,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Registry, Speaker
+from pa_sakha_core.llm.router import api_keys
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     MeteredCall,
@@ -26,6 +30,7 @@ from pa_sakha_core.llm.runtime import (
 )
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
+from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, rotated
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +50,14 @@ class NotSaidError(RuntimeError):
 
 
 class NoSpeakerError(NotSaidError):
-    """No speaker that keeps nothing has a key: replies are said by the device."""
+    """No speaker a reply may go to has a key: replies are said by the device."""
 
 
 @dataclass(frozen=True)
 class Said:
     audio: bytes
     call: MeteredCall
+    kind: str = KIND
 
 
 type Speak = Callable[[str], Awaitable[Said]]
@@ -71,12 +77,25 @@ def ssml(speaker: Speaker, text: str) -> str:
     )
 
 
+def may_say(speaker: Speaker) -> bool:
+    """Only a speaker that keeps nothing and does not train, or one the founder allowed by a
+    recorded decision, says a reply (as `speech.may_hear`)."""
+    return (speaker.zdr and not speaker.trains) or speaker.allowed_by is not None
+
+
+def _keys(speaker: Speaker, settings: Settings) -> list[str]:
+    if speaker.provider == "google":
+        return api_keys(settings, "google")
+    return list(dict.fromkeys(k.get_secret_value() for k in settings.azure_speech_api_keys))
+
+
 def speakers(registry: Registry, settings: Settings) -> list[tuple[str, Speaker, list[str]]]:
-    """The speakers a reply may go to, in order, each with its keys: only those that keep
-    nothing."""
-    keys = list(dict.fromkeys(k.get_secret_value() for k in settings.azure_speech_api_keys))
+    """The speakers a reply may go to, in order, each with its keys (`may_say`)."""
     return [
-        (name, speaker, keys) for name, speaker in registry.speakers.items() if speaker.zdr and keys
+        (name, speaker, keys)
+        for name, speaker in registry.speakers.items()
+        if may_say(speaker)
+        if (keys := _keys(speaker, settings))
     ]
 
 
@@ -87,8 +106,13 @@ def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncCli
 
     async def speak(text: str) -> Said:
         if not chain:
-            raise NoSpeakerError("no zero-retention speaker has a key")
+            raise NoSpeakerError("no speaker has a key")
         for name, speaker, keys in chain:
+            if speaker.provider == "google":
+                said = await _gemini(http, name, speaker, rotated(name, keys), text)
+                if said is not None:
+                    return replace(said, call=replace(said.call, fallback=name != chain[0][0]))
+                continue
             body = ssml(speaker, text).encode()
             for key in keys:
                 try:
@@ -153,3 +177,74 @@ async def say(
     async with user_session(sessions, user_id) as session:
         await record_calls(session, user_id, [said.call], registry.version)
     return said
+
+
+# Gemini's voice comes back as 16-bit PCM at 24 kHz, mono; a WAV header makes it playable as is.
+PCM_RATE = 24_000
+
+
+def _wav(pcm: bytes) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(PCM_RATE)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+async def _gemini(
+    http: httpx2.AsyncClient, name: str, speaker: Speaker, keys: list[str], text: str
+) -> Said | None:
+    """One sentence said by a Gemini voice (A-92), in the speaker's `style`; None when no key
+    answered. The text is put in the part and the style beside it, never in the text, which a
+    voice reads out (2026-11-03)."""
+    voice = speaker.voices[script(text)]
+    part: dict[str, object] = {"text": text}
+    if speaker.style:
+        part["speechMetadata"] = {"style": speaker.style}
+    body = {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    for key in keys[:GEMINI_TRIES]:
+        try:
+            response = await http.post(
+                f"{GEMINI}/models/{speaker.model}:generateContent",
+                headers={"x-goog-api-key": key},
+                json=body,
+                timeout=speaker.timeout_s,
+            )
+        except httpx2.HTTPError as exc:
+            log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
+            continue
+        if response.status_code in (400, 415):
+            raise ValueError("the text was refused")
+        if response.status_code != 200:
+            log.warning("speaker %s answered %d", name, response.status_code)
+            continue
+        answer = GeminiAnswer.model_validate(response.json())
+        data = next((p.inline.data for p in answer.parts if p.inline and p.inline.data), None)
+        if not data:
+            log.warning("speaker %s answered with no audio", name)
+            continue
+        return Said(
+            audio=_wav(base64.b64decode(data)),
+            kind="audio/wav",
+            call=MeteredCall(
+                tier="tts",
+                endpoint=name,
+                model=speaker.model,
+                input_tokens=0,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                output_tokens=0,
+                cost_usd=speaker.cost(len(text)).quantize(Decimal("0.00000001")),
+                fallback=False,
+                zdr=speaker.zdr,
+            ),
+        )
+    return None

@@ -1,14 +1,17 @@
 """What the person said aloud, as text (ADR 0035): one utterance's audio to a listener in the
-registry that keeps nothing. The audio lives in memory for the request and is never stored or
-logged; the words go on as the person's own, through the same turn as typed words."""
+registry (`may_hear`: one that keeps nothing, or Gemini under A-92). The audio lives in memory
+for the request and is never stored or logged by us; the words go on as the person's own,
+through the same turn as typed words."""
 
+import base64
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
 
 import httpx2
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.session import user_session
@@ -49,12 +52,37 @@ KINDS = {
 PRIMER = "Bholi bihana Sita didi lai phone garnu chha. भोलि बिहान। Kal subah call karna hai."
 
 
+GEMINI = "https://generativelanguage.googleapis.com/v1beta"
+# Gemini hears the clip as a request with this instruction (A-92). Fixed text, never the
+# person's own; the same scripts as the primer.
+HEAR = (
+    "Transcribe this recording exactly as it was said, and nothing else. Write Nepali said in "
+    "Nepali in Devanagari, English words in Latin letters, and Nepali said in Latin letters as it "
+    "was said, for example: " + PRIMER + " If nothing was said, answer with nothing."
+)
+# Where the next request starts in a listener's keys: free keys are limited per project, so
+# turns are spread over them rather than spending the first key's quota first.
+_turn: dict[str, int] = {}
+
+
+def rotated(name: str, keys: list[str]) -> list[str]:
+    start = _turn.get(name, 0) % len(keys)
+    _turn[name] = start + 1
+    return keys[start:] + keys[:start]
+
+
+def may_hear(listener: Listener) -> bool:
+    """Only a listener that keeps nothing and does not train, or one the founder allowed by a
+    recorded decision, takes a person's voice."""
+    return (listener.zdr and not listener.trains) or listener.allowed_by is not None
+
+
 class NotHeardError(RuntimeError):
     """No listener could be reached; the person is told to try again or type."""
 
 
 class NoListenerError(NotHeardError):
-    """No listener that keeps nothing has a key: the microphone is off."""
+    """No listener the person's voice may go to has a key: the microphone is off."""
 
 
 @dataclass(frozen=True)
@@ -69,12 +97,12 @@ type Transcribe = Callable[[bytes, str], Awaitable[Heard]]
 
 
 def listeners(registry: Registry, settings: Settings) -> list[tuple[str, Listener, list[str]]]:
-    """The listeners a person's voice may go to, in order, each with its keys: only those that
-    keep nothing and do not train, whatever the settings allow the evals."""
+    """The listeners a person's voice may go to, in order, each with its keys (`may_hear`),
+    whatever the settings allow the evals."""
     return [
         (name, listener, keys)
         for name, listener in registry.listeners.items()
-        if listener.zdr and not listener.trains
+        if may_hear(listener)
         if (keys := api_keys(settings, listener.provider))
     ]
 
@@ -88,9 +116,14 @@ def create_transcriber(
 
     async def transcribe(audio: bytes, kind: str) -> Heard:
         if not chain:
-            raise NoListenerError("no zero-retention listener has a key")
+            raise NoListenerError("no listener has a key")
         suffix = KINDS[kind]
         for name, listener, keys in chain:
+            if listener.provider == "google":
+                heard = await _gemini(http, name, listener, rotated(name, keys), audio, kind)
+                if heard is not None:
+                    return replace(heard, call=replace(heard.call, fallback=name != chain[0][0]))
+                continue
             base = BASE_URLS.get(listener.provider)
             if base is None:
                 continue
@@ -158,3 +191,96 @@ async def listen(
     async with user_session(sessions, user_id) as session:
         await record_calls(session, user_id, [heard.call], registry.version)
     return heard
+
+
+class _Inline(BaseModel):
+    data: str = ""
+
+
+class _Part(BaseModel):
+    text: str = ""
+    inline: _Inline | None = Field(default=None, alias="inlineData")
+
+
+class _Content(BaseModel):
+    parts: list[_Part] = []
+
+
+class _Candidate(BaseModel):
+    content: _Content = _Content()
+
+
+class _Usage(BaseModel):
+    prompt: int = Field(default=0, alias="promptTokenCount")
+    written: int = Field(default=0, alias="candidatesTokenCount")
+
+
+class GeminiAnswer(BaseModel):
+    """What `generateContent` answers, as much of it as speech reads."""
+
+    candidates: list[_Candidate] = []
+    usage: _Usage = Field(default_factory=_Usage, alias="usageMetadata")
+
+    @property
+    def parts(self) -> list[_Part]:
+        return self.candidates[0].content.parts if self.candidates else []
+
+
+# A busy free key answers 429 or 503; a few more are tried before the next listener, so one
+# request never walks all of them while the person waits.
+GEMINI_TRIES = 4
+
+
+async def _gemini(
+    http: httpx2.AsyncClient, name: str, listener: Listener, keys: list[str], audio: bytes,
+    kind: str,
+) -> Heard | None:  # fmt: skip
+    """The clip heard by a Gemini model through `generateContent`; None when no key answered."""
+    body = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"inlineData": {"mimeType": kind, "data": base64.b64encode(audio).decode()}},
+                    {"text": HEAR},
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": 0},
+    }
+    for key in keys[:GEMINI_TRIES]:
+        try:
+            response = await http.post(
+                f"{GEMINI}/models/{listener.model}:generateContent",
+                headers={"x-goog-api-key": key},
+                json=body,
+                timeout=listener.timeout_s,
+            )
+        except httpx2.HTTPError as exc:
+            log.warning("listener %s unreachable: %s", name, type(exc).__name__)
+            continue
+        if response.status_code in (400, 413, 415, 422):
+            raise ValueError("the clip was refused")
+        if response.status_code != 200:
+            log.warning("listener %s answered %d", name, response.status_code)
+            continue
+        answer = GeminiAnswer.model_validate(response.json())
+        text = "".join(p.text for p in answer.parts)
+        return Heard(
+            text=visible(text)[0].strip(),
+            language=None,
+            seconds=0.0,
+            call=MeteredCall(
+                tier="stt",
+                endpoint=name,
+                model=listener.model,
+                input_tokens=answer.usage.prompt,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                output_tokens=answer.usage.written,
+                cost_usd=Decimal(0),
+                fallback=False,
+                zdr=listener.zdr,
+            ),
+        )
+    return None

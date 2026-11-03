@@ -85,6 +85,9 @@ class Listener(BaseModel, frozen=True):
     timeout_s: PositiveInt
     zdr: bool
     trains: bool = False
+    # The founder's decision that lets an endpoint which keeps or trains on what it hears take
+    # a person's voice anyway ("A-92"); without one only zdr endpoints that do not train may.
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
     retention_days: NonNegativeInt
     checked: date
     source: HttpUrl
@@ -96,14 +99,19 @@ class Listener(BaseModel, frozen=True):
 
 class Speaker(BaseModel, frozen=True):
     """A text-to-speech endpoint (report 36, step 3), billed by the characters it is given;
-    a voice for each way of writing, picked by the sentence's script."""
+    a voice for each way of writing, picked by the sentence's script. Azure is reached by
+    `region`; Gemini by `model`, with `style` as the way the voice speaks."""
 
-    provider: Literal["azure"]
-    region: str
+    provider: Literal["azure", "google"]
+    region: str = ""
+    model: str = ""
+    style: str = ""
     voices: dict[Literal["deva", "latn"], str]
     usd_per_million_chars: Decimal = Field(ge=0)
     timeout_s: PositiveInt
     zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")  # as for a listener
     retention_days: NonNegativeInt
     checked: date
     source: HttpUrl

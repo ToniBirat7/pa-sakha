@@ -22,7 +22,8 @@ type Card = Schemas['ActionCard']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
 
-/** The server's voice, which keeps nothing; without one the device voice speaks. */
+/** The server's voice (Gemini under A-92, or one that keeps nothing); without one the device
+ * voice speaks. */
 const cloud: Cloud = (text, signal) => cloudSpeech(api, text, signal)
 
 /** Today and Chat load again when a voice turn has changed something. */

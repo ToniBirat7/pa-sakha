@@ -90,3 +90,54 @@ async def test_only_a_speaker_that_keeps_nothing_says_a_reply() -> None:
     assert speakers(REGISTRY, settings()) == []  # no key, the device speaks
     with pytest.raises(NoSpeakerError):
         await create_speaker(REGISTRY, settings(), httpx2.AsyncClient())("Hello.")
+
+
+def gemini_settings(gemini: list[str], azure: list[str] = []) -> Settings:  # noqa: B006
+    return Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        gemini_api_keys=gemini,
+        azure_speech_api_keys=azure,
+    )
+
+
+def gemini_ok(pcm: bytes = b"\x00\x01" * 240) -> httpx2.Response:
+    import base64
+
+    data = base64.b64encode(pcm).decode()
+    return httpx2.Response(
+        200, json={"candidates": [{"content": {"parts": [{"inlineData": {"data": data}}]}}]}
+    )
+
+
+async def test_gemini_says_it_as_wav_with_the_style_beside_the_text() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)(
+        "Aaja teen ota kaam cha."
+    )
+    assert said.kind == "audio/wav" and said.audio.startswith(b"RIFF")
+    assert seen[0].url.path == "/v1beta/models/gemini-3.8-flash-tts:generateContent"
+    body = seen[1].read().decode()
+    # The voice reads its text aloud, so the style is never in it (2026-11-03).
+    assert '"text":"Aaja teen ota kaam cha."' in body.replace(": ", ":")
+    assert '"speechMetadata"' in body and "Kathmandu" in body
+    assert '"voiceName":"Aoede"' in body.replace(": ", ":")
+    assert (said.call.tier, said.call.endpoint, said.call.fallback) == ("tts", "gemini", False)
+
+
+async def test_when_the_voice_model_is_busy_the_lighter_one_says_it() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503)] * 4 + [gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings([f"g{i}" for i in range(6)]), http)(
+        "ठिक छ।"
+    )
+    assert seen[-1].url.path == "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent"
+    assert (said.call.endpoint, said.call.fallback) == ("gemini_lite", True)
+
+
+async def test_no_gemini_answer_and_no_azure_key_leaves_it_to_the_device() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429)] * 8, seen)
+    with pytest.raises(NotSaidError):
+        await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)("Hello.")

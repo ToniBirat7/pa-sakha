@@ -458,7 +458,7 @@ export async function hearWords(
  * server has no cloud voice at all (or none left today), so later sentences need not ask. */
 export type CloudSaid = { audio: Blob | null; off: boolean }
 
-/** One sentence said by `POST /v1/voice/speech`, a voice that keeps nothing (report 36,
+/** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36,
  * step 3). Without audio the device voice says the sentence instead. */
 export async function cloudSpeech(
   api: ApiClient,

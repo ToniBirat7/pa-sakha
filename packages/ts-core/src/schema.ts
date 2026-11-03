@@ -1071,8 +1071,8 @@ export interface paths {
         put?: never;
         /**
          * Voice Speech
-         * @description One sentence of Sakha's reply in a voice that keeps nothing (report 36, step 3). The
-         *     text and the audio go no further than this request.
+         * @description One sentence of Sakha's reply in the server's voice (report 36, step 3; A-92). The
+         *     app stores neither the text nor the audio.
          */
         post: operations["voice_speech_v1_voice_speech_post"];
         delete?: never;
@@ -4515,6 +4515,7 @@ export interface operations {
                 };
                 content: {
                     "audio/mpeg": unknown;
+                    "audio/wav": unknown;
                 };
             };
             /** @description Nothing to say, or more than one sentence's worth */
