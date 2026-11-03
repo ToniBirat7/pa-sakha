@@ -174,6 +174,11 @@ REASONS_IN: dict[Language, str] = {
 }
 
 
+# Before the person has written a message: a Devanagari writer's reasons came back in English
+# when English was the default (the plans trial of 2026-11-03).
+ITEMS_LANGUAGE = "the language the items are written in, never another"
+
+
 @dataclass(frozen=True)
 class RosterRow:
     user_id: UUID
@@ -298,7 +303,7 @@ async def _morning(
     local_now: datetime,
     calendar: list[DayEvent],
     above: dict[UUID, Serves],
-    language: Language = "English",
+    language: Language | None = None,
 ) -> list[Priority]:
     today_end = datetime.combine(local_now.date() + timedelta(days=1), time(), zone)
     ranked = plannable(db_items, today_end, above)
@@ -321,7 +326,7 @@ async def _morning(
     refs = Refs()
     prompt = refs.shorten(
         f"Today: {local_now:%Y-%m-%d (%A)}.\n\nOpen items:\n{listed}\n\nCalendar:\n{busy}"
-        f"\n\nWrite the reasons in {REASONS_IN[language]}."
+        f"\n\nWrite the reasons in {REASONS_IN[language] if language else ITEMS_LANGUAGE}."
     )
     agent: Agent[None, PlanOut] = Agent(output_type=PlanOut, instructions=PLAN_INSTRUCTIONS)
     intimate = any(is_personal(c.title) for _, _, c in shown) or any(
@@ -462,7 +467,7 @@ async def run_ritual(
             else None
         )
         planned = earlier.priorities if earlier else []
-        wrote = await _last_wrote_in(db, keyring, user_id) if kind == "morning" else "English"
+        wrote = await _wrote_in(db, keyring, user_id) if kind == "morning" else None
         to_confirm = (
             await facts_to_confirm(db, keyring, user_id, now)
             if kind in ("evening", "weekly")
@@ -535,6 +540,11 @@ async def _ask_with_the_plan(
 
 async def _last_wrote_in(db: AsyncSession, keyring: Keyring, user_id: UUID) -> Language:
     """The way of writing of the person's latest message; English before they wrote any."""
+    return await _wrote_in(db, keyring, user_id) or "English"
+
+
+async def _wrote_in(db: AsyncSession, keyring: Keyring, user_id: UUID) -> Language | None:
+    """The way of writing of the person's latest message; None before they wrote any."""
     row = await db.scalar(
         select(Message)
         .where(Message.user_id == user_id, Message.role == "user")
@@ -542,7 +552,7 @@ async def _last_wrote_in(db: AsyncSession, keyring: Keyring, user_id: UUID) -> L
         .limit(1)
     )
     if row is None:
-        return "English"
+        return None
     said = await Sealer(db, keyring, user_id).open(MessageContent, "messages", row.id, row.content)
     return language_of(own_words(said.text))
 

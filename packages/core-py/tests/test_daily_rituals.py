@@ -184,7 +184,9 @@ async def test_the_morning_plan_picks_real_items_once(sessions: Sessions, keyrin
     )
     assert str(rent) not in planner.prompts[0] and str(call) not in planner.prompts[0]
     # The reasons' language is named, not left to the model (Maya's plans came back in German).
-    assert planner.prompts[0].endswith("Write the reasons in English.")
+    assert planner.prompts[0].endswith(
+        "Write the reasons in the language the items are written in, never another."
+    )
     assert await _messages(sessions, user) == ["ritual:morning"]
 
 
@@ -651,3 +653,31 @@ async def test_the_mornings_question_is_in_the_way_the_person_last_wrote(
     async with user_session(sessions, user) as db:
         (card,) = await open_questions(db, keyring, user, now=_at("07:32"))
     assert (card.header, card.question) == ("Tapaiko kaam", "Ahile tapaiko kaam kasto chha?")
+
+
+async def test_the_plans_reasons_are_asked_for_in_the_way_the_person_last_wrote(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await _user(sessions, keyring)
+    await _item(sessions, keyring, user, "Pay rent")
+    async with user_session(sessions, user) as db:
+        message_id = uuid7()
+        sealed = await Sealer(db, keyring, user).seal(
+            "messages", message_id, MessageContent(text="Bholi bank jaanu parcha")
+        )
+        db.add(
+            Message(
+                id=message_id,
+                user_id=user,
+                role="user",
+                created_at=_at("07:00"),
+                content=sealed,
+            )
+        )
+    planner = Planner([{"item_id": "r1", "title": "Pay rent", "why": "aaja"}])
+    await run_ritual(
+        _runtime(sessions, planner.model), sessions, keyring, user, "morning", DAY, _at("07:31")
+    )
+    assert planner.prompts[0].endswith(
+        "Write the reasons in romanised Nepali (Nepali in Latin letters), as the user writes."
+    )
