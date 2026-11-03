@@ -104,6 +104,16 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A request larger than a whole minute (Groq's 8,000) fails over as a 413 without the round trip, one that only does not fit this minute as a 429; both are capacity under I1, so the turn moves on or is held, and an eval that waits for resting keys now waits for room as well.
    It changes which model answers, so it is not merged: one Maya reading on the app route decides it after the frozen trial; seven tests of its own, and the whole suite (3,042) passes on the branch.
 37. Storage: the Docker build cache (5.2 GB, then 3.6 GB more as another project rebuilt), dangling images, three merged Antigravity worktrees and the dirty fourth's `node_modules` were cleared; `/` went from 6.6 GB free to 14 GB. Volumes, running containers and other projects' worktrees were left alone.
+38. A screenshot pass over every web page, at desktop and phone size, in light and dark, found four faults, fixed in b6d90b7.
+   The composer covered the "Sakha is an AI assistant, not a person." line by 8 px whenever the chat was a little taller than the screen; the line, an error and the composer are now one sticky block across the gutters, and what scrolls beneath fades behind it.
+   In the light theme the voice home set its night colours but painted no night behind them, so its light words sat on the light page and the microphone notice could not be read.
+   A page change scrolled the top of the page under the sticky bar, because focus moved to it; focus now moves without scrolling and the page opens at its top.
+   The five palettes wrapped "Sky" alone onto a second row inside one tall pill; on a phone the choices now fit one row, and a row that does wrap fills the width.
+39. Report 45's I19 on `try/hedged-hearing` (096e102, pushed, not merged): a clip the first listener has not heard in 2.5 s goes to the rest of the chain as well, and the first words back are taken; when both are back Gemini's win, a refused clip ends the wait, and an answer that came back unused is metered.
+   Gemini took 2 to 8 s on a clip (report 42) and Whisper about one, so a slow Gemini no longer holds the turn for its whole 12 s budget; six tests of its own, and the whole suite (3,041) passes on the branch.
+   It changes which model hears a clip, so it waits on the speech sheet's recordings (`pa_sakha_evals.speech stt`), which do not exist yet: none are in `recordings/speech/`.
+40. Report 45's order step 3: `test_context_budget.py` holds the fixed part of a chat request under ceilings 5 percent above today's (instructions 3,627 characters, 17 tools 11,002, the reply's schema 545), so a new tool or rule shows its cost in review; characters, not tiktoken, which fetches its encoding over the network.
+   I20 (warming a turn's reads while the person speaks) was weighed and left: outside the model a turn takes 63 ms at the median, so it would save tens of milliseconds of a voice turn that takes seconds.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
