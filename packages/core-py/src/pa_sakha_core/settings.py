@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     blob_dir: Path = Path.home() / ".local" / "share" / "pa-sakha" / "blobs"
     blob_bucket: str | None = None  # an S3 bucket instead; required in staging and production
 
+    # The local embedding model's directory (ADR 0036), as `python -m
+    # pa_sakha_core.memory.embed fetch` fills it; unset, retrieval is lexical alone.
+    embedding_dir: Path | None = None
+
     # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
     # headers as "Authorization=<write token>". Unset means no export.
     otlp_endpoint: str | None = None
