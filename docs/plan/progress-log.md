@@ -128,11 +128,15 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 44. Report 45's I3, first part, on `try/lean-tools` (f163fdc): pydantic names every argument and every model again in the tools' schemas ("title": "Due"), 62 such names that no model reads; without them the fixed part of a chat request is 14,632 characters instead of 15,791, and its test's limit goes from 16,300 to 15,100.
    The `conflicts_with` description, sent three times, was left whole: the candor cases rest on its wording, and shortening it saves under 2 percent.
    It changes what a model is shown, so it waits on trajectories (ADR 0027).
+45. Report 45's I4 on `try/lean-history` (ef95345): the earlier conversation keeps only the newest message Sakha sent unasked (a plan, a check-in, a reminder) and cuts any one message at 600 characters with "[...]"; nothing is cut from its start, so the window's step still keeps the prefix a provider caches.
+   A budget for the whole block in tokens, as the report suggested, would cut the oldest line every turn and lose that prefix, so it was not built.
+   `try/lean-context` merges it with `try/lean-tools` for one trajectories run instead of two.
+46. For I7 (no call names a maximum output): the saved trajectories runs record output tokens by model and not by request, 1,646 a request on Gemini 3.5 Flash-Lite in the run of 2026-10-19 (327 requests), 1,370 on 2026-10-20 and 588 in the listening run, against about 4,000 in; a cap needs the longest single reply, which only the ledger (`model_calls`) holds, so it waits for a reading of the ledger by day.
 
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
-- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, and one memory reading of `try/retrieval-bundle`; a pass merges the bundle, or the benchmark says which of its three parts to drop.
+- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/retrieval-bundle` (a pass merges it, or the benchmark says which of its three parts to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
 - On the phone: the APK built at 90561bc, the web fixes of item 38 by hand, and the phone half of the live socket (a recorder that sends PCM frames as it hears them) with a device to test it on.
 - For the founder: Q-73, Q-74, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
