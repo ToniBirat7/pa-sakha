@@ -166,6 +166,8 @@ Your A27 finding stands: an `.m4a` has no `moov` atom until the recorder stops, 
    Also say whether the server's `listeners` accept the format (the registry's `formats`, or the provider docs with a URL); do not send it to any provider (A-50, no model calls).
 2. Only if one works: the early send as on the web (`EARLY_MS`, `sameAsEarly`), with that format for every clip, and a Jest test that the early words are used and `/v1/voice/words` is called once.
    If none works, report what you tried and stop; ship nothing for it.
+   Added 2026-11-03, with item 2 only: when the early words sound finished, end the clip at `SETTLED_MS` of quiet instead of the whole `SILENCE_MS`, as the web does since this commit (`soundsFinished` and `SETTLED_MS` in `@pa-sakha/ts-core`; the web's `Recording.settle()` in `apps/web/src/voice/listen.ts` is the pattern: settle only while nothing was said after the early clip, and only from the latest early request).
+   Jest: words that end a sentence end the clip before `SILENCE_MS`; words that end on "and" or "ani" do not.
 3. The wave's memory, measured again: A27's numbers for the filled wave were A26's line-wave numbers to the kilobyte, and its strip drew half its points (fixed in 59726ca: `drawVertices` counts values).
    Measure on the emulator or a debug build against your e2e server, never on the founder's phone: the app listens on arrival there, and a launch sent a real turn to the founder's account today.
 4. The wave is 220 dp wide between the two side buttons, a strip next to the web's; make it span the dock's width above the buttons as the web's does, within the same budget.
