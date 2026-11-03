@@ -66,7 +66,14 @@ from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.pages import MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve_following, told
-from pa_sakha_core.memory.store import Sealer, written_by
+from pa_sakha_core.memory.store import (
+    Sealer,
+    StoredFact,
+    asks_earlier,
+    earlier_values,
+    said_earlier,
+    written_by,
+)
 from pa_sakha_core.questions import QuestionContent, ask_tool
 from pa_sakha_core.safety import (
     crisis_message,
@@ -643,6 +650,7 @@ def _context(
     now: datetime,
     core: CorePage | None,
     hits: list[Hit],
+    replaced: dict[UUID, list[StoredFact]],
     items: list[str],
     past: list[ChatMessage],
     handles: list[str],
@@ -657,6 +665,7 @@ def _context(
         "\n".join(
             f"[{h.fact_id}] {'' if h.confirmed else '(unconfirmed) '}{h.content.subject}: "
             f"{h.content.predicate} {h.content.value}"
+            f"{said_earlier(h.content, replaced.get(h.fact_id, []), now.tzinfo or UTC)}"
             for h in hits
         )
         or "(nothing relevant)"
@@ -1093,6 +1102,13 @@ async def _turn(
                 db, keyring, user_id, text, said_before(past, now), now=now, limit=8,
                 include_pending=True, hide_sensitive=guarded,
             )  # fmt: skip
+            # Retrieval searches current values; a question about before a change also gets
+            # what each fact found replaced (report 45, I15), as search_memory shows it.
+            replaced = (
+                await earlier_values(Sealer(db, keyring, user_id), db, [h.fact_id for h in hits])
+                if hits and asks_earlier(text)
+                else {}
+            )
             areas = await told(db, keyring, user_id, now=now)
             done = (
                 await done_before(db, keyring, user_id, turn_id, tainted)
@@ -1157,7 +1173,8 @@ async def _turn(
         gaps = not_told(areas, complete)
         prompt = refs.shorten(
             _context(
-                local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done,
+                local_now, core, hits, replaced, items, earlier, handles, text, goal_lines, gaps,
+                done,
                 listening=listening, spoken=spoken,
             )
         )  # fmt: skip

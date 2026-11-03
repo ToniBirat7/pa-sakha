@@ -10,7 +10,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from decimal import Decimal
 from typing import Literal, cast
 from uuid import UUID, uuid7
@@ -160,6 +160,33 @@ async def load_facts(
 
 
 EARLIER_SHOWN = 3  # earlier values shown for one current fact, newest first
+
+
+# Words that ask about a value before it changed, in the three ways people write to Sakha
+# (report 45, I15): "Where did I work before?", "pahile kaha basthe?", "पहिले कहाँ".
+_EARLIER = frozenset(
+    "before earlier previously previous formerly former pahile pahila agadi purano purani "
+    "pehle पहिले पहिला अगाडि पुरानो पुरानी पहले".split()
+)
+
+
+def asks_earlier(text: str) -> bool:
+    """Whether a message asks about how something was before it changed."""
+    words = normalize(text).split()
+    return bool(_EARLIER.intersection(words)) or "used to" in " ".join(words)
+
+
+def said_earlier(current: FactContent, earlier: list[StoredFact], zone: tzinfo) -> str:
+    """What a fact replaced and until when, oldest first, as " (earlier: ...)", for a question
+    about before a change. A highly sensitive old value shows only beside a current one that
+    showed."""
+    said = [
+        f"{old.content.predicate} {old.content.value}"
+        + (f" until {old.row.valid_to.astimezone(zone):%Y-%m-%d}" if old.row.valid_to else "")
+        for old in earlier
+        if old.content.sensitivity != "high" or current.sensitivity == "high"
+    ]
+    return f" (earlier: {'; then '.join(reversed(said))})" if said else ""
 
 
 async def earlier_values(

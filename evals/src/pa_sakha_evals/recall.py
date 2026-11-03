@@ -38,7 +38,7 @@ from pa_sakha_core.db.models import FactKind
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, Candidate, EntityType, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve_following
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.store import Sealer, asks_earlier, earlier_values, remember
 from pa_sakha_core.safety import is_sensitive
 
 type Sessions = async_sessionmaker[AsyncSession]
@@ -302,7 +302,18 @@ async def evaluate(sessions: Sessions, keyring: Keyring, ask: Ask = ask_as_chat)
     async with user_session(sessions, user_id) as db:
         for q in QUESTIONS:
             hits = await ask(db, keyring, user_id, q)
-            scored.append(Scored(q, tuple(keys.get(h.fact_id, "?") for h in hits)))
+            # A question about before a change is shown what each fact replaced, beside it.
+            replaced = (
+                await earlier_values(Sealer(db, keyring, user_id), db, [h.fact_id for h in hits])
+                if hits and asks_earlier(q.text)
+                else {}
+            )
+            shown = [
+                keys.get(i, "?")
+                for h in hits
+                for i in (h.fact_id, *(old.row.id for old in replaced.get(h.fact_id, [])))
+            ]
+            scored.append(Scored(q, tuple(shown)))
     return scored
 
 
