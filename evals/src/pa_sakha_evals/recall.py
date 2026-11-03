@@ -309,7 +309,9 @@ OTHERS = ("Ram", "Gita", "Bina", "Sunil", "Deepa", "Rekha", "Anil", "Priya", "Su
 
 async def add_noise(sessions: Sessions, keyring: Keyring, user_id: UUID, count: int) -> None:
     """`count` facts about up to 300 other people, none about the user, written past the gate
-    as the latency suite writes them: what a year of use adds around the facts asked about."""
+    as the latency suite writes them: what a year of use adds around the facts asked about.
+    They are as new and as sure as the person's own (the last 200 days, confidence 1), so
+    recency and confidence cannot be what keeps the answers ahead."""
     rng = random.Random(NOISE_SEED)
     names = sorted({f"{rng.choice(OTHERS)} {rng.choice(latency.LAST)}" for _ in range(300)})
     people: list[tuple[UUID, str]] = []
@@ -331,9 +333,9 @@ async def add_noise(sessions: Sessions, keyring: Keyring, user_id: UUID, count: 
                 fact_id = uuid7()
                 db.add(
                     FactRow(id=fact_id, user_id=user_id, kind="biographical", trust="user_direct",
-                            status="active", confidence=Decimal("0.9"),
+                            status="active", confidence=Decimal("1"),
                             subject_entity_id=entity_id,
-                            recorded_at=NOW - timedelta(days=rng.uniform(0, 730)),
+                            recorded_at=NOW - timedelta(days=rng.uniform(0, 200)),
                             content=await sealer.seal("facts", fact_id, content))
                 )  # fmt: skip
 
