@@ -570,7 +570,7 @@ export function Settings({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.bg }}>
+    <View style={{ flex: 1 }}>
       <ScreenHeader title="Settings" onBack={onBack} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, gap: space.lg }}>
         {!loaded && !error ? (

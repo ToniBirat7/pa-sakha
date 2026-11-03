@@ -1,11 +1,11 @@
-import { type PaletteName, palettes, themeCss } from '@pa-sakha/ui'
+import { defaultPalette, type PaletteName, palettes, themeCss } from '@pa-sakha/ui'
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
 
 const KEY = 'pa-sakha-theme'
 const PALETTE_KEY = 'pa-sakha-palette'
-// Dusk until the person picks another (A-90, A-91).
-const FIRST: PaletteName = 'dusk'
+// Aurora until the person picks another (A-94).
+const FIRST: PaletteName = defaultPalette
 
 // A per-browser convenience only; storage can be blocked, so every access is guarded.
 export function savedTheme(): ThemeChoice {

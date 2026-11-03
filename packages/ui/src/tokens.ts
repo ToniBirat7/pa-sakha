@@ -28,6 +28,9 @@ const classic = {
     danger: '#B3261E',
     dangerSoft: '#FBE5E2',
     focus: '#0D0D0D',
+    accentFillEnd: '#3A3A3A',
+    glowA: '#DCE6FF99',
+    glowB: '#FFE3D699',
   },
   dark: {
     bg: '#212121',
@@ -47,6 +50,9 @@ const classic = {
     danger: '#F4978A',
     dangerSoft: '#3D2422',
     focus: '#ECECEC',
+    accentFillEnd: '#BDBDBD',
+    glowA: '#3B4A7A4D',
+    glowB: '#5A3B4A40',
   },
 } as const
 
@@ -70,6 +76,9 @@ const dusk = {
     danger: '#A8322A',
     dangerSoft: '#F9E3E0',
     focus: '#8F5300',
+    accentFillEnd: '#F28C7A',
+    glowA: '#F4B23E40',
+    glowB: '#8EC5EA4D',
   },
   dark: {
     bg: '#0E1320', // night blue
@@ -89,6 +98,9 @@ const dusk = {
     danger: '#F4978A',
     dangerSoft: '#3A2024',
     focus: '#F4B23E',
+    accentFillEnd: '#F28C7A',
+    glowA: '#F4B23E26',
+    glowB: '#3A5BA04D',
   },
 } as const
 
@@ -113,6 +125,9 @@ const midnight = {
     danger: '#F4978A',
     dangerSoft: '#2E1A18',
     focus: '#F5F5F5',
+    accentFillEnd: '#BDBDBD',
+    glowA: '#2A3A6A66',
+    glowB: '#1E4A5A4D',
   },
 } as const
 
@@ -136,6 +151,9 @@ const sky = {
     danger: '#B3261E',
     dangerSoft: '#FBE5E2',
     focus: '#2257C4',
+    accentFillEnd: '#2F6BD8',
+    glowA: '#BFD6FF99',
+    glowB: '#D7F0FF99',
   },
   dark: {
     bg: '#131416',
@@ -155,21 +173,75 @@ const sky = {
     danger: '#F4978A',
     dangerSoft: '#3A2024',
     focus: '#A9C4F5',
+    accentFillEnd: '#7FA8F0',
+    glowA: '#1F3A7A66',
+    glowB: '#16405A4D',
   },
 } as const
 
-export const palettes = { classic, dusk, midnight, sky } as const
+// "Aurora" (the default since 2026-11-03, the founder: "not plain white, gradients"): the wave's
+// marigold, rose and sky as soft glows behind every screen, a warm ground, and the main actions
+// in a marigold to rose gradient. `glowA` and `glowB` are decoration, never behind text alone.
+const aurora = {
+  light: {
+    bg: '#FBF8F4',
+    surface: '#FFFFFF',
+    surfaceMuted: '#F3EEE8',
+    text: '#1B1622',
+    textMuted: '#5E5668',
+    border: '#E7DFD6',
+    accent: '#9A4A1F',
+    accentFill: '#F4B23E',
+    accentText: '#241306',
+    accentSoft: '#FCEBD9',
+    success: '#1A6B44',
+    successSoft: '#E2F2E8',
+    warning: '#7A4F00',
+    warningSoft: '#F9EDD3',
+    danger: '#A8322A',
+    dangerSoft: '#FAE3DF',
+    focus: '#9A4A1F',
+    accentFillEnd: '#F28C7A',
+    glowA: '#F4B23E38',
+    glowB: '#8EC5EA4D',
+  },
+  dark: {
+    bg: '#110E1A',
+    surface: '#1A1626',
+    surfaceMuted: '#241F33',
+    text: '#F1ECF6',
+    textMuted: '#A9A1B8',
+    border: '#332C45',
+    accent: '#F6C06A',
+    accentFill: '#F4B23E',
+    accentText: '#1E1206',
+    accentSoft: '#3A2A1C',
+    success: '#7FD1A4',
+    successSoft: '#16302A',
+    warning: '#F2C66D',
+    warningSoft: '#352B16',
+    danger: '#F4978A',
+    dangerSoft: '#3D2226',
+    focus: '#F6C06A',
+    accentFillEnd: '#F28C7A',
+    glowA: '#F28C7A2E',
+    glowB: '#6C5CE740',
+  },
+} as const
+
+export const palettes = { aurora, classic, dusk, midnight, sky } as const
 export type PaletteName = keyof typeof palettes
 export const paletteLabels: Record<PaletteName, string> = {
+  aurora: 'Aurora',
   classic: 'Classic',
   dusk: 'Dusk',
   midnight: 'Midnight',
   sky: 'Sky',
 }
-export const defaultPalette: PaletteName = 'classic'
+export const defaultPalette: PaletteName = 'aurora'
 
-// The web's palette before the person picks one: Dusk, the look accepted for the web (A-90).
-export const colors = dusk
+// The web's palette before the person picks one: the default, Aurora.
+export const colors = aurora
 
 // The listening wave's three harmonics, the same in both themes (decoration, not text).
 export const wave = { marigold: '#F4B23E', rose: '#F28C7A', sky: '#8EC5EA' } as const
@@ -208,6 +280,7 @@ export const contrastPairs: ReadonlyArray<readonly [ColorToken, ColorToken]> = [
   ['accent', 'bg'],
   ['accent', 'surface'],
   ['accentText', 'accentFill'],
+  ['accentText', 'accentFillEnd'],
   ['accent', 'accentSoft'],
   ['success', 'successSoft'],
   ['warning', 'warningSoft'],

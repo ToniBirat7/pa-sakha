@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, Switch, Text, View } from 'react-native'
+import { Backdrop } from './Backdrop'
 import { Chat, type ChatSession } from './Chat'
 import { Connections, type ConnectionsSession } from './Connections'
 import { Button } from './components'
@@ -174,6 +175,7 @@ export function Home({
   if (view === 'main' && onboarded) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg }}>
+        <Backdrop />
         {screen === 'chat' ? (
           <Chat
             session={session}

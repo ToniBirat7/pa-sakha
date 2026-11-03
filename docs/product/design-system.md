@@ -36,13 +36,18 @@ Dusk, above, is one of four; the others share its token names, so a component re
 
 | Palette | Light | Dark | Accent |
 |---|---|---|---|
-| Classic (the default) | white ground, light grey surfaces | #212121 ground, #303030 surfaces | black in light, near-white in dark, as the leading chat apps ([report 39](../research/39-chat-app-layout.md)) |
+| Aurora (the default, A-94) | warm cream (#FBF8F4) with a marigold glow from the top right and a sky glow from the bottom left | #110E1A violet night with a coral and an indigo glow | marigold running into coral (#F4B23E to #F28C7A) on the main buttons and Live |
+| Classic | white ground, light grey surfaces | #212121 ground, #303030 surfaces | black in light, near-white in dark, as the leading chat apps ([report 39](../research/39-chat-app-layout.md)) |
 | Dusk | as above | as above | marigold |
 | Midnight | Classic's | true black (#000000) for OLED screens | near-white |
 | Sky | cool greys | #131416 ground | blue (#2257C4 in light, #A9C4F5 in dark) |
 
 Every palette passes every `contrastPairs` pair in both forms; the ui package's test loops over all of them.
-The phone has the picker (Settings, Appearance); the web keeps Dusk (`colors`) until it gets one.
+Both apps have the picker (Settings, Appearance) and start on `defaultPalette`.
+
+Three tokens are decoration and never carry text: `glowA` and `glowB`, the two translucent glows painted behind every page (fixed radial gradients on the web, the `Backdrop` SVG on the phone), and `accentFillEnd`, where the primary fill's gradient ends.
+`accentText` is held readable on both ends of that gradient.
+The founder asked on 2026-11-03 for a page that is not plain white, with gradients and animation everywhere (A-94); the glows and the gradient are how that is said without a second accent.
 
 ## The listening wave
 
@@ -77,7 +82,9 @@ Lines of running text stay under about 70 characters.
 
 Space steps of 4, 8, 12, 16, 24 and 32; radii of 6, 10, 16 and a pill.
 Durations of 120 ms (a press), 240 ms (a sheet or a change of page), 600 ms (a state of the wave) and 800 ms (the wave's slowest change), all on one easing, `cubic-bezier(0.22, 1, 0.36, 1)`.
-Only `transform` and `opacity` animate; under `prefers-reduced-motion` a change is instant.
+Only `transform` and `opacity` animate; under `prefers-reduced-motion` (the system's reduce-motion setting on the phone) a change is instant.
+Things arrive: a card or a chat message rises 6 px as it fades in from 40% (`ps-rise`, `Rise`), so a still frame still shows everything.
+A button gives way to a press (scale 0.97); the Live button breathes, a ring in `accentFillEnd` that widens and fades every 2.8 s.
 
 ## Structure
 

@@ -320,7 +320,7 @@ export function Today({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.bg }}>
+    <View style={{ flex: 1 }}>
       <ScreenHeader title="Today" onBack={onBack} />
       <ScrollView
         style={{ flex: 1 }}

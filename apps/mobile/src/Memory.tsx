@@ -390,7 +390,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
     known !== null && !known.to_confirm.length && !known.groups.length && !episodes.length
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.bg }}>
+    <View style={{ flex: 1 }}>
       <ScreenHeader title="Knowledge" onBack={onBack} />
       <ScrollView
         style={{ flex: 1 }}

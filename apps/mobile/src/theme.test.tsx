@@ -72,5 +72,5 @@ it('draws the saved palette, Classic when none is saved, and keeps a new choice'
       <Probe />
     </ThemeProvider>,
   )
-  expect(await screen.findByText('classic #FFFFFF')).toBeOnTheScreen()
+  expect(await screen.findByText('aurora #FBF8F4')).toBeOnTheScreen()
 })

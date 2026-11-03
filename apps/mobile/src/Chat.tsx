@@ -28,6 +28,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { AccentFill, Breathing, Rise } from './Backdrop'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import { Icon } from './Icon'
 import { Sources } from './Sources'
@@ -535,7 +536,7 @@ export function Chat({
   const last = messages.at(-1)
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.bg }}>
+    <View style={{ flex: 1 }}>
       {/* 3.1 Top Bar: Drawer toggle, "Sakha", Today calendar icon */}
       <View
         style={{
@@ -545,7 +546,6 @@ export function Chat({
           paddingHorizontal: space.lg,
           paddingTop: space.md,
           paddingBottom: space.sm,
-          backgroundColor: color.bg,
         }}
       >
         <Pressable
@@ -686,125 +686,163 @@ export function Chat({
           const dividerLabel = dayDivider(m.at)
 
           return (
-            <View key={m.id} style={{ gap: space.sm }}>
-              {showDivider && dividerLabel ? (
-                <View style={{ alignItems: 'center', marginVertical: space.sm }}>
-                  <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                    {dividerLabel}
-                  </Text>
-                </View>
-              ) : null}
+            <Rise key={m.id}>
+              <View style={{ gap: space.sm }}>
+                {showDivider && dividerLabel ? (
+                  <View style={{ alignItems: 'center', marginVertical: space.sm }}>
+                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                      {dividerLabel}
+                    </Text>
+                  </View>
+                ) : null}
 
-              {mine ? (
-                /* 3.2 User message bubble: right aligned in surfaceMuted with radius.lg */
-                <Pressable
-                  accessibilityLabel={`You: ${m.text}`}
-                  onLongPress={() => setShowTimeId((cur) => (cur === m.id ? null : m.id))}
-                  style={{
-                    alignSelf: 'flex-end',
-                    maxWidth: '82%',
-                    backgroundColor: color.surfaceMuted,
-                    borderRadius: radius.lg,
-                    paddingHorizontal: space.lg,
-                    paddingVertical: space.md,
-                    gap: space.xs,
-                  }}
-                >
-                  <Text
+                {mine ? (
+                  /* 3.2 User message bubble: right aligned in surfaceMuted with radius.lg */
+                  <Pressable
+                    accessibilityLabel={`You: ${m.text}`}
+                    onLongPress={() => setShowTimeId((cur) => (cur === m.id ? null : m.id))}
                     style={{
-                      color: color.text,
-                      fontSize: font.size.md,
-                      lineHeight: font.size.md * font.lineHeight,
+                      alignSelf: 'flex-end',
+                      maxWidth: '82%',
+                      backgroundColor: color.surfaceMuted,
+                      borderRadius: radius.lg,
+                      paddingHorizontal: space.lg,
+                      paddingVertical: space.md,
+                      gap: space.xs,
                     }}
                   >
-                    {m.text}
-                  </Text>
-                  {showTimeId === m.id ? (
                     <Text
                       style={{
-                        color: color.textMuted,
-                        fontSize: font.size.sm,
-                        alignSelf: 'flex-end',
+                        color: color.text,
+                        fontSize: font.size.md,
+                        lineHeight: font.size.md * font.lineHeight,
                       }}
                     >
-                      {sentAt(m.at)}
+                      {m.text}
                     </Text>
-                  ) : null}
-                </Pressable>
-              ) : (
-                /* 3.2 Sakha reply: plain text across width, no bubble */
-                <Pressable
-                  accessibilityLabel={`Sakha: ${m.text}`}
-                  onLongPress={() => {
-                    setShowTimeId((cur) => (cur === m.id ? null : m.id))
-                    setShowActionsId((cur) => (cur === m.id ? null : m.id))
-                  }}
-                  style={{
-                    width: '100%',
-                    paddingVertical: space.xs,
-                    gap: space.xs,
-                  }}
-                >
-                  {m.kind === 'chat:late' ? (
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                      Answered later
-                    </Text>
-                  ) : null}
-                  <Text
-                    style={{
-                      color: color.text,
-                      fontSize: font.size.md,
-                      lineHeight: font.size.md * font.lineHeight,
-                    }}
-                  >
-                    {m.text}
-                  </Text>
-                  {showTimeId === m.id ? (
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                      {sentAt(m.at)}
-                    </Text>
-                  ) : null}
-
-                  {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
-                  {(() => {
-                    const lastReply = [...messages]
-                      .reverse()
-                      .find((item) => item.role === 'assistant')
-                    const isLatestReply = m.id === lastReply?.id
-                    const showActions = isLatestReply || showActionsId === m.id
-                    if (!showActions) return null
-                    return (
-                      <View
+                    {showTimeId === m.id ? (
+                      <Text
                         style={{
-                          flexDirection: 'row',
-                          gap: space.md,
-                          alignItems: 'center',
-                          marginTop: space.xs,
+                          color: color.textMuted,
+                          fontSize: font.size.sm,
+                          alignSelf: 'flex-end',
                         }}
                       >
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Copy reply"
-                          onPress={() => copyReply(m.text)}
-                          hitSlop={8}
+                        {sentAt(m.at)}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                ) : (
+                  /* 3.2 Sakha reply: plain text across width, no bubble */
+                  <Pressable
+                    accessibilityLabel={`Sakha: ${m.text}`}
+                    onLongPress={() => {
+                      setShowTimeId((cur) => (cur === m.id ? null : m.id))
+                      setShowActionsId((cur) => (cur === m.id ? null : m.id))
+                    }}
+                    style={{
+                      width: '100%',
+                      paddingVertical: space.xs,
+                      gap: space.xs,
+                    }}
+                  >
+                    {m.kind === 'chat:late' ? (
+                      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                        Answered later
+                      </Text>
+                    ) : null}
+                    <Text
+                      style={{
+                        color: color.text,
+                        fontSize: font.size.md,
+                        lineHeight: font.size.md * font.lineHeight,
+                      }}
+                    >
+                      {m.text}
+                    </Text>
+                    {showTimeId === m.id ? (
+                      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                        {sentAt(m.at)}
+                      </Text>
+                    ) : null}
+
+                    {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
+                    {(() => {
+                      const lastReply = [...messages]
+                        .reverse()
+                        .find((item) => item.role === 'assistant')
+                      const isLatestReply = m.id === lastReply?.id
+                      const showActions = isLatestReply || showActionsId === m.id
+                      if (!showActions) return null
+                      return (
+                        <View
                           style={{
-                            padding: space.xs,
-                            borderRadius: radius.sm,
+                            flexDirection: 'row',
+                            gap: space.md,
                             alignItems: 'center',
-                            justifyContent: 'center',
+                            marginTop: space.xs,
                           }}
                         >
-                          <Icon name="copy" size={16} color={color.textMuted} />
-                        </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Copy reply"
+                            onPress={() => copyReply(m.text)}
+                            hitSlop={8}
+                            style={{
+                              padding: space.xs,
+                              borderRadius: radius.sm,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon name="copy" size={16} color={color.textMuted} />
+                          </Pressable>
 
-                        {(() => {
-                          const used = m === last ? shownCitations : (m.citations ?? [])
-                          if (!used.length) return null
-                          return (
+                          {(() => {
+                            const used = m === last ? shownCitations : (m.citations ?? [])
+                            if (!used.length) return null
+                            return (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Sources"
+                                onPress={() => setSources(used)}
+                                hitSlop={8}
+                                style={{
+                                  padding: space.xs,
+                                  borderRadius: radius.sm,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Icon name="book" size={16} color={color.textMuted} />
+                              </Pressable>
+                            )
+                          })()}
+
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={readingId === m.id ? 'Stop reading' : 'Read aloud'}
+                            onPress={() => readAloud(m.id, m.text)}
+                            hitSlop={8}
+                            style={{
+                              padding: space.xs,
+                              borderRadius: radius.sm,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon
+                              name={readingId === m.id ? 'x' : 'volume'}
+                              size={16}
+                              color={readingId === m.id ? color.accent : color.textMuted}
+                            />
+                          </Pressable>
+
+                          {reported.includes(m.id) ? (
                             <Pressable
                               accessibilityRole="button"
-                              accessibilityLabel="Sources"
-                              onPress={() => setSources(used)}
+                              accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
+                              onPress={() => void withdrawReport(m.id)}
                               hitSlop={8}
                               style={{
                                 padding: space.xs,
@@ -813,67 +851,31 @@ export function Chat({
                                 justifyContent: 'center',
                               }}
                             >
-                              <Icon name="book" size={16} color={color.textMuted} />
+                              <Icon name="check" size={16} color={color.accent} />
                             </Pressable>
-                          )
-                        })()}
-
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={readingId === m.id ? 'Stop reading' : 'Read aloud'}
-                          onPress={() => readAloud(m.id, m.text)}
-                          hitSlop={8}
-                          style={{
-                            padding: space.xs,
-                            borderRadius: radius.sm,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Icon
-                            name={readingId === m.id ? 'x' : 'volume'}
-                            size={16}
-                            color={readingId === m.id ? color.accent : color.textMuted}
-                          />
-                        </Pressable>
-
-                        {reported.includes(m.id) ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
-                            onPress={() => void withdrawReport(m.id)}
-                            hitSlop={8}
-                            style={{
-                              padding: space.xs,
-                              borderRadius: radius.sm,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Icon name="check" size={16} color={color.accent} />
-                          </Pressable>
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
-                            onPress={() => openReport(m.id)}
-                            hitSlop={8}
-                            style={{
-                              padding: space.xs,
-                              borderRadius: radius.sm,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Icon name="flag" size={16} color={color.textMuted} />
-                          </Pressable>
-                        )}
-                      </View>
-                    )
-                  })()}
-                </Pressable>
-              )}
-            </View>
+                          ) : (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                              onPress={() => openReport(m.id)}
+                              hitSlop={8}
+                              style={{
+                                padding: space.xs,
+                                borderRadius: radius.sm,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Icon name="flag" size={16} color={color.textMuted} />
+                            </Pressable>
+                          )}
+                        </View>
+                      )
+                    })()}
+                  </Pressable>
+                )}
+              </View>
+            </Rise>
           )
         })}
 
@@ -1176,7 +1178,6 @@ export function Chat({
             paddingVertical: space.sm,
             borderTopColor: color.border,
             borderTopWidth: 1,
-            backgroundColor: color.bg,
           }}
         >
           <View
@@ -1259,11 +1260,11 @@ export function Chat({
                   width: 36,
                   height: 36,
                   borderRadius: radius.pill,
-                  backgroundColor: color.accentFill,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
+                <AccentFill radius={18} />
                 <Icon name="arrow-up" size={18} color={color.accentText} />
               </Pressable>
             ) : (
@@ -1275,11 +1276,12 @@ export function Chat({
                   width: 36,
                   height: 36,
                   borderRadius: radius.pill,
-                  backgroundColor: color.accentFill,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
+                <AccentFill radius={18} />
+                <Breathing size={36} />
                 <Icon name="audio-lines" size={18} color={color.accentText} />
               </Pressable>
             )}

@@ -2,6 +2,7 @@ import type { Schemas } from '@pa-sakha/ts-core'
 import { factLabel, itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
+import { AccentFill } from './Backdrop'
 import { useTheme } from './theme'
 
 // The web kit's components (packages/ui) redrawn with native views on the same tokens.
@@ -28,8 +29,8 @@ export function Button({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={{
-        backgroundColor: filled ? color.accentFill : 'transparent',
+      style={({ pressed }) => ({
+        backgroundColor: filled && disabled ? color.surfaceMuted : 'transparent',
         borderColor: variant === 'secondary' ? color.border : 'transparent',
         borderWidth: 1,
         borderRadius: radius.md,
@@ -39,11 +40,13 @@ export function Button({
         alignItems: 'center',
         minHeight: 44,
         justifyContent: 'center',
-      }}
+        transform: [{ scale: pressed && !disabled ? 0.97 : 1 }],
+      })}
     >
+      {filled && !disabled ? <AccentFill radius={radius.md} /> : null}
       <Text
         style={{
-          color: filled ? color.accentText : color.accent,
+          color: filled ? (disabled ? color.textMuted : color.accentText) : color.accent,
           fontSize: font.size.md,
           fontWeight: '600',
         }}

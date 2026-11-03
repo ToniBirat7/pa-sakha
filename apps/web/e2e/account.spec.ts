@@ -128,7 +128,7 @@ test('a palette picked in Settings recolours the page and stays after a reload',
     page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--ps-bg').trim(),
     )
-  expect(await bg()).toBe('#F4F5F8')
+  expect(await bg()).toBe('#FBF8F4')
   await page.getByRole('radio', { name: 'Classic' }).check()
   expect(await bg()).toBe('#FFFFFF')
   await page.reload()

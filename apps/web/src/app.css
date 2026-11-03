@@ -14,7 +14,6 @@ html {
   grid-template-rows: auto 1fr;
   grid-template-areas: "top" "main";
   min-height: 100dvh;
-  background: var(--ps-bg);
   color: var(--ps-text);
 }
 
@@ -33,13 +32,19 @@ html {
   min-height: 56px;
   padding: env(safe-area-inset-top, 0px) max(var(--ps-space-lg), env(safe-area-inset-right, 0px)) 0
     max(var(--ps-space-sm), env(safe-area-inset-left, 0px));
-  background: var(--ps-bg);
+  background: color-mix(in srgb, var(--ps-bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
 .shell-brand {
   font-size: var(--ps-font-lg);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: 0.01em;
+  background: linear-gradient(120deg, var(--ps-accent), var(--ps-accent-fill-end));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .shell-menu {
@@ -83,7 +88,9 @@ html {
   padding: max(var(--ps-space-md), env(safe-area-inset-top, 0px)) var(--ps-space-sm)
     max(var(--ps-space-md), env(safe-area-inset-bottom, 0px))
     max(var(--ps-space-sm), env(safe-area-inset-left, 0px));
-  background: var(--ps-surface);
+  background: color-mix(in srgb, var(--ps-surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
   border-right: 1px solid var(--ps-border);
   transform: translateX(-100%);
   visibility: hidden;
@@ -171,6 +178,12 @@ html {
   .shell-nav,
   .shell-drawer-open .shell-nav {
     transition: none;
+  }
+
+  .chat-bubble,
+  .chat-live,
+  .chat-live::after {
+    animation: none;
   }
 }
 
@@ -333,6 +346,7 @@ html {
   padding: var(--ps-space-sm) var(--ps-space-md);
   border-radius: var(--ps-radius-lg);
   overflow-wrap: anywhere;
+  animation: ps-rise var(--ps-motion-base) var(--ps-motion-ease) both;
 }
 
 .chat-bubble p {
@@ -418,8 +432,13 @@ button.chat-report-action:hover {
    plain text across the width, with no bubble. A card is the one element with a border. */
 .chat-user {
   align-self: flex-end;
-  background: var(--ps-surface-muted);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ps-accent-soft) 70%, var(--ps-surface)),
+    var(--ps-surface-muted)
+  );
   color: var(--ps-text);
+  border-bottom-right-radius: var(--ps-radius-sm);
 }
 
 .chat-sakha {
@@ -460,9 +479,39 @@ button.chat-report-action:hover {
   height: 44px;
   border: 0;
   border-radius: 50%;
-  background: var(--ps-accent-fill);
+  position: relative;
+  background: linear-gradient(135deg, var(--ps-accent-fill), var(--ps-accent-fill-end));
   color: var(--ps-accent-text);
   cursor: pointer;
+  transition: transform var(--ps-motion-fast) var(--ps-motion-ease);
+}
+
+/* The Live button breathes, a slow ring in its own colours, so voice reads as the way in. */
+.chat-live::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--ps-accent-fill-end);
+  opacity: 0;
+  animation: ps-breathe 2.8s var(--ps-motion-ease) infinite;
+  pointer-events: none;
+}
+
+.chat-live:active {
+  transform: scale(0.94);
+}
+
+@keyframes ps-breathe {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
 }
 
 .app-page {
