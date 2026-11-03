@@ -59,6 +59,7 @@ from pa_sakha_core.memory.text import (
     phonetic_key,
     tokens,
     with_relations,
+    with_same_words,
 )
 
 ENTITY_BONUS = 2.0
@@ -500,7 +501,15 @@ async def retrieve(
         return []
     facts = memory.columns
     query_tokens = set(tokens(query))
-    asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
+    # "dai" asks about a fact stored as "brother". A word no fact holds asks in everyday words
+    # for the same thing ("boss" about "my manager"); a word some fact holds asks only for
+    # itself, or a rare other word ("job title") would come before the facts in its own words
+    # ("works at") once the others' facts make those words common.
+    asked = with_relations(query_tokens)
+    unheard = {
+        t for t in asked if t not in facts.postings and f"~{phonetic_key(t)}" not in facts.postings
+    }
+    asked |= with_same_words(unheard)
     padded_query = f" {fold(query)} "
     mentioned = _named(memory.names, query)
     lexical: dict[int, float] = {}

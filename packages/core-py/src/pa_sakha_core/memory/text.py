@@ -318,6 +318,28 @@ for broad, groups in (("brother", _RELATIONS[:2]), ("sister", _RELATIONS[2:4])):
 _RELATED["bro"] = _RELATED["brother"]
 
 
+# Everyday words for the same thing, so that a question meets a fact said another way: the boss
+# is "my manager", the office is where she "works at", "ghar" is where she "lives in". Kept to
+# words that mean the same wherever they are said; anything wider waits for vectors (I14).
+_SAME = (
+    ("manager", "boss", "supervisor", "hakim", "हाकिम"),
+    ("work", "job", "office", "employer", "company", "kaam", "jagir", "काम", "जागिर", "अफिस"),
+    ("live", "home", "house", "ghar", "घर"),
+    ("doctor", "daktar", "डाक्टर"),
+)
+_SAME_WORDS = {
+    stemmed: group
+    for names in _SAME
+    for group in [frozenset(stem(w) for w in names)]
+    for stemmed in group
+}
+
+
+def with_same_words(words: set[str]) -> set[str]:
+    """The words of a question and the everyday words for the same things."""
+    return words.union(*(_SAME_WORDS.get(w, ()) for w in words))
+
+
 # Words by which a question is about the person who asks. They are stop words, since nearly
 # every message has one, so a question about her own work would otherwise rank everyone's
 # "works at" alike. "main" is left out for the English word.

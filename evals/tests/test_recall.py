@@ -8,15 +8,15 @@ from pa_sakha_evals.recall import FACTS, QUESTIONS, by_category, evaluate
 
 type Sessions = async_sessionmaker[AsyncSession]
 
-# Measured 2026-11-04 on try/retrieval-bundle (the word fixes, I12 and I15 together): recall at
-# eight and MRR by kind of question. The misses: other words for the same thing (p1, p2, I14).
+# Measured 2026-11-04 on try/own-facts (the word fixes, I12, I15, the person's own facts first
+# and everyday words for the same thing): every answer found; recall at eight and MRR by kind.
 FLOOR = {
     "direct": (1.0, 1.0),
     "kin": (1.0, 0.93),
     "script": (1.0, 0.87),
-    "follow_up": (1.0, 0.8),
+    "follow_up": (1.0, 0.9),
     "switch": (1.0, 1.0),
-    "paraphrase": (0.7, 0.55),  # p7 to p10 added 2026-11-04, p7 missed
+    "paraphrase": (1.0, 0.9),
     "temporal": (1.0, 0.75),
     "sensitive": (1.0, 1.0),
 }
@@ -42,10 +42,11 @@ async def test_retrieval_finds_at_least_what_it_found(sessions: Sessions, keyrin
 async def test_facts_about_other_people_take_no_answer_out(
     sessions: Sessions, keyring: Keyring
 ) -> None:
-    """Around 2,000 facts about other people every answer found alone is still found and only
-    ranks move (at 20,000 some are lost, evals/README.md)."""
+    """Around 20,000 facts about other people, as recent as the person's own, every answer found
+    alone is still found and only ranks move; before her own facts came first for a question in
+    the first person, the follow-up "Where does he work again?" lost its answer."""
     alone = {s.question.id: s.recall for s in await evaluate(sessions, keyring)}
-    crowded = await evaluate(sessions, keyring, noise=2_000)
+    crowded = await evaluate(sessions, keyring, noise=20_000)
     assert all(s.recall >= alone[s.question.id] and not s.leaked for s in crowded), [
         (s.question.id, s.found) for s in crowded if s.recall < alone[s.question.id] or s.leaked
     ]
