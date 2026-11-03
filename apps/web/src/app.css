@@ -320,6 +320,14 @@ html {
   gap: var(--ps-space-sm);
 }
 
+/* A day's first message has its day above it, centred and quiet (report 39 section 3.1). */
+.chat-day {
+  align-self: center;
+  margin-block: var(--ps-space-sm);
+  color: var(--ps-text-muted);
+  font-size: var(--ps-font-sm);
+}
+
 .chat-bubble {
   max-width: 85%;
   padding: var(--ps-space-sm) var(--ps-space-md);
@@ -434,13 +442,13 @@ button.chat-report-action:hover {
   flex-direction: column;
 }
 
-.shell-main-chat .chat-composer {
-  margin-top: auto;
-}
-
 .chat-composer {
   position: sticky;
   bottom: max(var(--ps-space-lg), env(safe-area-inset-bottom, 0px));
+}
+
+.shell-main-chat .chat-composer {
+  margin-top: auto;
 }
 
 /* Live: the marigold circle with the wave, where Send is once something is typed. */

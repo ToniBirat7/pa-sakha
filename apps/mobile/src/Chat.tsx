@@ -4,6 +4,7 @@ import {
   type CloudSaid,
   clientId,
   type DeviceFile,
+  dayDivider,
   decisionText,
   keepLooking,
   NOT_COMING,
@@ -76,22 +77,6 @@ function useInFront(): boolean {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-function dayDividerText(isoString: string): string {
-  const d = new Date(isoString)
-  if (Number.isNaN(d.getTime())) return ''
-  const now = new Date()
-  const isToday = d.toDateString() === now.toDateString()
-  if (isToday) return 'Today'
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday'
-  return new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  }).format(d)
-}
 
 function greetingText(): string {
   const hour = new Date().getHours()
@@ -669,8 +654,8 @@ export function Chat({
         {messages.map((m, index) => {
           const mine = m.role === 'user'
           const prev = messages[index - 1]
-          const showDivider = !prev || dayDividerText(m.at) !== dayDividerText(prev.at)
-          const dividerLabel = dayDividerText(m.at)
+          const showDivider = !prev || dayDivider(m.at) !== dayDivider(prev.at)
+          const dividerLabel = dayDivider(m.at)
 
           return (
             <View key={m.id} style={{ gap: space.sm }}>

@@ -1,6 +1,7 @@
 import {
   awaitsReply,
   CHAT_PAGE,
+  dayDivider,
   decisionText,
   keepLooking,
   NOT_COMING,
@@ -12,7 +13,7 @@ import {
   withEarlier,
 } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { VOICE_UPDATED } from '../voice/VoiceHome'
 import { Sources } from './Sources'
@@ -346,53 +347,65 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
         {loaded && messages.length === 0 ? (
           <li className="ps-muted">Ask about your day, or tell Sakha what you need.</li>
         ) : null}
-        {messages.map((m) => (
-          <li
-            key={m.id}
-            className={`chat-bubble chat-${m.role === 'user' ? 'user' : 'sakha'}${m.crisis ? ' chat-crisis' : ''}`}
-          >
-            <span className="app-visually-hidden">
-              {m.role === 'user' ? 'You' : 'Sakha'}
-              {m.crisis ? ', urgent' : ''}:{' '}
-            </span>
-            {m.kind === 'chat:late' ? <p className="ps-muted ps-small">Answered later</p> : null}
-            <p lang={scriptOf(m.text)}>{m.text}</p>
-            <time className="chat-time ps-small" dateTime={m.at}>
-              {sentAt(m.at)}
-            </time>
-            {(() => {
-              const used = m === last ? shownCitations : (m.citations ?? [])
-              return m.role !== 'user' && used.length ? (
-                <button
-                  type="button"
-                  className="chat-report-action"
-                  onClick={() => setSources(used)}
-                >
-                  Sources
-                </button>
-              ) : null
-            })()}
-            {m.role !== 'user' ? (
-              reported.includes(m.id) ? (
-                <span className="chat-report-action">
-                  Reported{' '}
-                  <Button variant="secondary" onClick={() => void withdrawReport(m.id)}>
-                    Withdraw
-                  </Button>
+        {messages.map((m, i) => {
+          const day = dayDivider(m.at)
+          const prev = messages[i - 1]
+          return (
+            <Fragment key={m.id}>
+              {!prev || dayDivider(prev.at) !== day ? (
+                <li className="chat-day" aria-hidden="true">
+                  {day}
+                </li>
+              ) : null}
+              <li
+                className={`chat-bubble chat-${m.role === 'user' ? 'user' : 'sakha'}${m.crisis ? ' chat-crisis' : ''}`}
+              >
+                <span className="app-visually-hidden">
+                  {m.role === 'user' ? 'You' : 'Sakha'}
+                  {m.crisis ? ', urgent' : ''}:{' '}
                 </span>
-              ) : (
-                <button
-                  type="button"
-                  className="chat-report-action"
-                  onClick={() => openReport(m.id)}
-                  aria-label={`Report Sakha reply: ${m.text.slice(0, 60)}`}
-                >
-                  Report
-                </button>
-              )
-            ) : null}
-          </li>
-        ))}
+                {m.kind === 'chat:late' ? (
+                  <p className="ps-muted ps-small">Answered later</p>
+                ) : null}
+                <p lang={scriptOf(m.text)}>{m.text}</p>
+                <time className="chat-time ps-small" dateTime={m.at}>
+                  {sentAt(m.at)}
+                </time>
+                {(() => {
+                  const used = m === last ? shownCitations : (m.citations ?? [])
+                  return m.role !== 'user' && used.length ? (
+                    <button
+                      type="button"
+                      className="chat-report-action"
+                      onClick={() => setSources(used)}
+                    >
+                      Sources
+                    </button>
+                  ) : null
+                })()}
+                {m.role !== 'user' ? (
+                  reported.includes(m.id) ? (
+                    <span className="chat-report-action">
+                      Reported{' '}
+                      <Button variant="secondary" onClick={() => void withdrawReport(m.id)}>
+                        Withdraw
+                      </Button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="chat-report-action"
+                      onClick={() => openReport(m.id)}
+                      aria-label={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                    >
+                      Report
+                    </button>
+                  )
+                ) : null}
+              </li>
+            </Fragment>
+          )
+        })}
         {/* Reading the conversation while the turn runs already brings the message back. */}
         {sent && !(last?.role === 'user' && last.text === sent) ? (
           <li className="chat-bubble chat-user">

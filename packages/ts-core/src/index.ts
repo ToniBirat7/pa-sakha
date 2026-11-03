@@ -13,6 +13,7 @@ export {
 export {
   awaitsReply,
   CHAT_PAGE,
+  dayDivider,
   keepLooking,
   LOOK_FIRST_MS,
   lookAgainIn,

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { awaitsReply, keepLooking, LOOK_FOR_MS, lookAgainIn, sentAt, withEarlier } from './chat'
+import {
+  awaitsReply,
+  dayDivider,
+  keepLooking,
+  LOOK_FOR_MS,
+  lookAgainIn,
+  sentAt,
+  withEarlier,
+} from './chat'
 
 const said = (role: 'user' | 'assistant', kind = 'chat') => ({ role, kind })
 
@@ -107,5 +115,15 @@ describe('withEarlier', () => {
   it('is the latest page alone when nothing was held, and empty when the conversation is', () => {
     expect(ids(withEarlier([], [m(1), m(2)]))).toEqual(['m1', 'm2'])
     expect(withEarlier([m(1)], [])).toEqual([])
+  })
+})
+
+describe('dayDivider', () => {
+  const now = new Date(2026, 10, 3, 9, 0)
+  it('names today and yesterday, and any other day by its weekday and date', () => {
+    expect(dayDivider(new Date(2026, 10, 3, 0, 5).toISOString(), now)).toBe('Today')
+    expect(dayDivider(new Date(2026, 10, 2, 23, 55).toISOString(), now)).toBe('Yesterday')
+    expect(dayDivider(new Date(2026, 9, 30, 12, 0).toISOString(), now)).toBe('Fri 30 Oct')
+    expect(dayDivider('not a time', now)).toBe('')
   })
 })

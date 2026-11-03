@@ -14,6 +14,20 @@ export const sentAt = (at: string): string =>
     new Date(at),
   )
 
+/** The divider above the first message of a day (report 39 section 3.1): "Today",
+ * "Yesterday", or the day as "Thu 30 Oct", in the device's own time zone. */
+export const dayDivider = (at: string, now: Date = new Date()): string => {
+  const day = new Date(at)
+  if (Number.isNaN(day.getTime())) return ''
+  if (day.toDateString() === now.toDateString()) return 'Today'
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  if (day.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    .format(day)
+    .replace(',', '')
+}
+
 /** How many messages one read of the conversation brings. */
 export const CHAT_PAGE = 50
 
