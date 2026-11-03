@@ -1,6 +1,7 @@
 import { type DeviceFile, DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
 import { type NativeModule, requireOptionalNativeModule } from 'expo'
-import type { RecordingOptions } from 'expo-audio'
+import type { AudioStreamBuffer, RecordingOptions } from 'expo-audio'
+import { framer, peakDb, RATE } from './pcm'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
 try {
@@ -67,6 +68,14 @@ export type Recording = {
   settle: () => void
 }
 
+/** The microphone as frames for the live voice socket (docs/architecture/live-voice.md). */
+export type Stream = {
+  /** About 100 ms of 16 kHz mono 16-bit little-endian PCM. */
+  frame: (pcm: ArrayBuffer) => void
+  /** A pause of `EARLY_MS` after speech, where a clip would give its early clip. */
+  pause: () => void
+}
+
 type QuickCaptureRecorder = NativeModule & {
   startRecording?: () => string
   getRecordingStatus?: () => { isRecording: boolean; metering: number; uri: string | null }
@@ -122,6 +131,45 @@ function createRecorder(): RecorderHandle {
     ...VOICE_RECORDING_OPTIONS.android,
     isMeteringEnabled: true,
   }) as unknown as RecorderHandle
+}
+
+/** The microphone through `expo-audio`'s AudioStream, as a recorder with no file: its
+ * metering is each buffer's loudest sample, held until the next buffer, the way Android's
+ * recorder reports the loudest since it was last asked. 16 kHz mono is asked for; the rate each
+ * buffer says it has is the one resampled from. */
+function createStreamRecorder(onFrame: (pcm: ArrayBuffer) => void): RecorderHandle {
+  const Ctor = ExpoAudio?.AudioModule?.AudioStream
+  if (!Ctor) throw new Error('AudioStream is not available on this device.')
+  const stream = new Ctor({ sampleRate: RATE, channels: 1, encoding: 'int16' })
+  const toFrames = framer(onFrame)
+  let running = false
+  let metering = -160
+  let fresh = false
+  const listening = stream.addListener('audioStreamBuffer', (buffer: AudioStreamBuffer) => {
+    if (!running) return
+    const db = peakDb(buffer.data)
+    metering = fresh ? Math.max(metering, db) : db
+    fresh = true
+    toFrames(buffer)
+  })
+  return {
+    prepareToRecordAsync: async () => {
+      running = true
+      await stream.start()
+    },
+    record: () => {},
+    stop: async () => {
+      running = false
+      listening.remove()
+      stream.stop()
+      stream.release()
+    },
+    getStatus: () => {
+      fresh = false
+      return { isRecording: running, metering, url: null }
+    },
+    uri: null,
+  }
 }
 
 function fileForUri(uri: string | null): DeviceFile | null {
@@ -181,12 +229,16 @@ export async function askMicrophone(): Promise<boolean> {
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
  * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`; `onLong` is
  * told once the person has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the
- * clip early. Throws when microphone permission is denied or recording cannot start. */
+ * clip early. With `stream` the microphone is streamed instead (Android allows one capture at
+ * a time, so there is no clip beside it): its frames go to `stream.frame`, a pause goes to
+ * `stream.pause` in place of `onEarly`, and `onClip` gets no file. Throws when microphone
+ * permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
   onEarly: (file: DeviceFile) => void = () => {},
   onLong: () => void = () => {},
+  stream?: Stream,
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -195,7 +247,7 @@ export async function record(
   if (ExpoAudio?.setAudioModeAsync) {
     await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
   }
-  const recorder = createRecorder()
+  const recorder = stream ? createStreamRecorder(stream.frame) : createRecorder()
   await recorder.prepareToRecordAsync()
   recorder.record()
 
@@ -246,6 +298,21 @@ export async function record(
     onClip({ file, heardSpeech: heardSpeech || !sawMetering, sameAsEarly })
   }
 
+  // At a pause: what was said so far, to be heard while the rest of the silence is waited out.
+  const giveEarly = () => {
+    if (stream) {
+      early = 'delivered'
+      stream.pause()
+      return
+    }
+    const earlyUri = recorder.uri ?? recorder.getStatus().url
+    const earlyFile = fileForUri(earlyUri)
+    if (earlyFile) {
+      early = 'delivered'
+      onEarly(earlyFile)
+    }
+  }
+
   const poll = () => {
     if (ended) return
     try {
@@ -263,14 +330,7 @@ export async function record(
               void end(false)
               return
             }
-            if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
-              const earlyUri = recorder.uri ?? recorder.getStatus().url
-              const earlyFile = fileForUri(earlyUri)
-              if (earlyFile) {
-                early = 'delivered'
-                onEarly(earlyFile)
-              }
-            }
+            if (!long && early === 'none' && now - quietSince >= EARLY_MS) giveEarly()
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
             return
@@ -304,14 +364,7 @@ export async function record(
             void end(false)
             return
           }
-          if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
-            const earlyUri = recorder.uri ?? recorder.getStatus().url
-            const earlyFile = fileForUri(earlyUri)
-            if (earlyFile) {
-              early = 'delivered'
-              onEarly(earlyFile)
-            }
-          }
+          if (!long && early === 'none' && now - quietSince >= EARLY_MS) giveEarly()
         } else if (heardSpeech) {
           quietSince = 0
         } else {

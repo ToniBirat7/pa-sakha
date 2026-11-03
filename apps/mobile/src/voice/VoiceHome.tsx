@@ -4,6 +4,9 @@ import {
   type DeviceFile,
   decisionText,
   isSpokenApprovalYes,
+  LiveError,
+  type LiveVoice,
+  type LiveWords,
   parseSpokenChoice,
   readAlong,
   type Schemas,
@@ -26,6 +29,7 @@ import { Icon } from '../Icon'
 import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
+import { replyOver, type Source, type Streamed, streamed } from './live'
 import { vh } from './palette'
 import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
@@ -37,6 +41,8 @@ export type VoiceSession = Pick<
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
+  /** The live voice socket when this phone has it on, else null (`Session.live`). */
+  live?: () => Promise<LiveVoice | null>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -115,6 +121,9 @@ export function VoiceHome({
   // The words of the clip so far, asked for at the first pause; used if nothing follows it (A28).
   const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
+  const live = useRef<LiveVoice | null>(null)
+  // The utterance the live socket is being sent.
+  const utterance = useRef<Streamed | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
   const askedRef = useRef<Asked[]>([])
@@ -272,9 +281,10 @@ export function VoiceHome({
   )
 
   /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
-   * step 1), and the cards it leaves are read out after the reply. */
+   * step 1), and the cards it leaves are read out after the reply. With `source` the reply
+   * comes from the live socket's turn instead of the stream route. */
   const chat = useCallback(
-    async (text: string) => {
+    async (text: string, source?: Source) => {
       quietNow()
       setLight('thinking')
       setReply('')
@@ -310,17 +320,15 @@ export function VoiceHome({
           )
         : null
       try {
+        const show = (written: string) => {
+          shown = written
+          setReply(written)
+          read?.show(written)
+        }
         // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
-        const turn = await session.say(
-          text,
-          (written) => {
-            shown = written
-            setReply(written)
-            read?.show(written)
-          },
-          undefined,
-          true,
-        )
+        const turn = source
+          ? await source.reply(show)
+          : await session.say(text, show, undefined, true)
         if (!turn) {
           voice?.stop()
           speaking.current = null
@@ -357,7 +365,7 @@ export function VoiceHome({
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string) => {
+    async (text: string, source?: Source) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
@@ -372,7 +380,7 @@ export function VoiceHome({
         await say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
         return
       }
-      await chat(text)
+      await chat(text, source)
     },
     [chat, choose, say],
   )
@@ -384,11 +392,46 @@ export function VoiceHome({
       if (!mounted.current) return
       const early = sameAsEarly ? earlyWords.current : null
       earlyWords.current = null
-      if (!heardSpeech || !file) {
+      const said = utterance.current
+      utterance.current = null
+      if (!heardSpeech || (!file && !said)) {
+        said?.cancel()
         trouble('I did not hear anything. Tap to try again.')
         return
       }
       setLight('thinking')
+      let clip = file
+      const socket = live.current
+      if (said && socket) {
+        // With no card open the words take their turn on the server at once; with one, they
+        // may be a choice, so only the words come back.
+        const turn = !askedRef.current[0] && !pendingRef.current[0]
+        let heard: LiveWords | undefined
+        try {
+          heard = await said.end(turn)
+        } catch (e) {
+          // A socket that could not be had again: the frames kept on the phone are the clip.
+          if (!(e instanceof LiveError && e.status === 0)) {
+            trouble(e instanceof Error ? e.message : String(e))
+            return
+          }
+          clip = said.clip()
+        }
+        if (heard !== undefined) {
+          const words = heard?.text.trim() ?? ''
+          setHeard(words)
+          if (!heard || !words) {
+            setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+            return
+          }
+          await take(words, replyOver(socket, said.id, heard.text, turn))
+          return
+        }
+      }
+      if (!clip) {
+        trouble('I did not hear anything. Tap to try again.')
+        return
+      }
       try {
         let words = ''
         if (early) {
@@ -397,10 +440,10 @@ export function VoiceHome({
         }
         if (!words) {
           if (session.words) {
-            const out = await session.words(file)
+            const out = await session.words(clip)
             words = (typeof out === 'string' ? out : out.transcript).trim()
           } else if (session.voice) {
-            const out = await session.voice(file, clientId())
+            const out = await session.voice(clip, clientId())
             words = out.transcript.trim()
           } else {
             trouble('Voice is not available right now. Type below instead.')
@@ -429,6 +472,15 @@ export function VoiceHome({
     setQuiet(false)
     setNeedsMicPrompt(false)
     earlyWords.current = null
+    utterance.current?.cancel()
+    const socket = live.current
+    const said = socket
+      ? streamed(socket, clientId(), (text) => {
+          // Words that sound finished end the wait sooner, unless more was said meanwhile.
+          if (soundsFinished(text)) recording.current?.settle()
+        })
+      : null
+    utterance.current = said
     const mine = ++listens.current
     try {
       setLight('listening')
@@ -451,6 +503,8 @@ export function VoiceHome({
             })
           }
         },
+        undefined,
+        said ? { frame: said.frame, pause: said.peek } : undefined,
       )
       if (mine !== listens.current || !mounted.current) {
         rec.cancel()
@@ -460,6 +514,8 @@ export function VoiceHome({
     } catch {
       if (mine !== listens.current) return
       recording.current = null
+      said?.cancel()
+      utterance.current = null
       trouble('The microphone is not available. Allow it in Settings, or type instead.')
     }
   }, [clearChoiceTimer, onClip, quietNow, session, trouble])
@@ -486,6 +542,8 @@ export function VoiceHome({
     if (!text || light === 'thinking') return
     recording.current?.cancel()
     recording.current = null
+    utterance.current?.cancel()
+    utterance.current = null
     quietNow()
     setTyped('')
     if (otherFor) {
@@ -505,6 +563,9 @@ export function VoiceHome({
     mounted.current = true
     void loadCards()
     void (async () => {
+      const socket = (await session.live?.().catch(() => null)) ?? null
+      if (!mounted.current) return socket?.close()
+      live.current = socket
       if (listenAtOnce || (await microphoneAllowed())) {
         if (mounted.current) void listen()
       } else if (mounted.current) {
@@ -515,6 +576,8 @@ export function VoiceHome({
       mounted.current = false
       recording.current?.cancel()
       recording.current = null
+      live.current?.close()
+      live.current = null
       speaking.current?.stop()
       speaking.current = null
       clearChoiceTimer()

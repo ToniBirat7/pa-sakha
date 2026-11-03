@@ -7,6 +7,7 @@ import {
   type DeviceFile,
   hearWords,
   keepLink,
+  LiveVoice,
   type Schemas,
   sendVoice,
   tomorrowMorning,
@@ -44,6 +45,8 @@ export type Platform = {
   clearDownloads: () => Promise<void>
   /** The bytes of a file on the device, read when it is sent. */
   readFile: (uri: string) => Promise<Uint8Array>
+  /** Opens a WebSocket with these headers on its upgrade; React Native's takes them. */
+  socket: (url: string, headers: Record<string, string>) => WebSocket
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -59,6 +62,10 @@ const POLL_MS = 600
 const AGAIN_MS = 800
 const OUTBOX = 'outbox'
 const ADULT = 'adult' // that the person confirmed 18+, for a start with no connection
+/** The live voice socket for spoken turns (docs/architecture/live-voice.md), while it is tried:
+ * on when this phone's store has it set to `on` (Settings, Voice), off by default, as the web's
+ * local storage key of the same name. */
+export const LIVE_KEY = 'pa-sakha-live'
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -387,7 +394,7 @@ export class Session {
   /** A file Expo's fetch can send: it takes a part's `bytes()` and refuses one with only a `uri`
    * ("Unsupported FormDataPart implementation"). */
   private sendable(file: DeviceFile): DeviceFile {
-    return { ...file, bytes: () => this.platform.readFile(file.uri) }
+    return { ...file, bytes: file.bytes ?? (() => this.platform.readFile(file.uri)) }
   }
 
   /** Sends one recorded audio clip to `POST /v1/voice` and returns the recognized transcript
@@ -405,6 +412,24 @@ export class Session {
     const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
     refuseClip(result.response.status)
     return need(result)
+  }
+
+  /** The live voice socket (docs/architecture/live-voice.md) when this phone has it on
+   * (`LIVE_KEY`), else null; nothing is opened until an utterance begins. The upgrade carries
+   * the access token as the API calls do, and one closed for an expired token (4401) is opened
+   * again after a refresh. */
+  async live(): Promise<LiveVoice | null> {
+    if ((await this.platform.vault.get(LIVE_KEY)) !== 'on') return null
+    return new LiveVoice({
+      url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/live`,
+      timezone: this.platform.timezone(),
+      // Read at each opening, so one opened after a refresh carries the new token; with none
+      // the server answers 4401 and the refresh below runs.
+      open: (url) => this.platform.socket(url, { Authorization: `Bearer ${this.access ?? ''}` }),
+      refresh: async () => {
+        if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
+      },
+    })
   }
 
   /** How long a spoken turn's stages took, sent with no words in it (report 43, step 1). */

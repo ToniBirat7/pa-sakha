@@ -248,16 +248,10 @@ def normalize(text: str) -> str:
     return re.sub(r"[^\wऀ-ॿ]+", " ", text).strip()
 
 
-def _pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
-    # A Latin term must start a word ("suicid" matches "suicidal", not "unsuicidal");
-    # Devanagari terms match anywhere because suffixes attach without spaces.
-    parts = [re.escape(t) if re.search(r"[ऀ-ॿ]", t) else rf"(?<![a-z]){re.escape(t)}" for t in terms]
-    return re.compile("|".join(parts))
-
-
 def _grouped_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
-    # Share the Latin word-start check across alternatives. The Devanagari terms
-    # still match anywhere, as in _pattern.
+    # A Latin term must start a word ("suicid" matches "suicidal", not "unsuicidal"), one check
+    # shared by all of them; Devanagari terms match anywhere because suffixes attach without
+    # spaces.
     # An empty group would match every text, so a script with no terms is left out.
     latin = [re.escape(t) for t in terms if not re.search(r"[ऀ-ॿ]", t)]
     devanagari = [re.escape(t) for t in terms if re.search(r"[ऀ-ॿ]", t)]
@@ -289,8 +283,10 @@ def _fold(text: str) -> str:
     return text.replace("़", "").replace("ँ", "ं")
 
 
+# Grouped: one word-start check for every Latin term, not one each, which was half of reading a
+# year of captures back (2026-11-04); `test_sensitive_speed.py` holds it equal to the old form.
 _CRISIS = re.compile(
-    "|".join((_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
+    "|".join((_grouped_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
 )
 _PERSONAL = _grouped_pattern(PERSONAL_TERMS)
 # Short words that start longer, harmless ones ("painting", "doctoral"): whole words only.

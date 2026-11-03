@@ -24,9 +24,37 @@ jest.mock('expo-audio', () => {
       mockMetering = db
     }
   }
+  // The live microphone: a test gives it buffers with `push`, as the phone would.
+  type MockBuffer = { data: ArrayBuffer; sampleRate: number; channels: number; timestamp: number }
+  type MockListener = (mockBuffer: MockBuffer) => void
+  class MockAudioStream {
+    static all: MockAudioStream[] = []
+    listeners = new Set<MockListener>()
+    streaming = false
+    mockOptions: { sampleRate: number; channels: number; encoding: string }
+    constructor(mockOptions: { sampleRate: number; channels: number; encoding: string }) {
+      this.mockOptions = mockOptions
+      MockAudioStream.all.push(this)
+    }
+    addListener = jest.fn((event: string, mockListener: MockListener) => {
+      if (event === 'audioStreamBuffer') this.listeners.add(mockListener)
+      return { remove: () => this.listeners.delete(mockListener) }
+    })
+    start = jest.fn(async () => {
+      this.streaming = true
+    })
+    stop = jest.fn(() => {
+      this.streaming = false
+    })
+    release = jest.fn()
+    push(mockBuffer: Omit<MockBuffer, 'timestamp'>) {
+      for (const mockListener of this.listeners) mockListener({ ...mockBuffer, timestamp: 0 })
+    }
+  }
   return {
     AudioModule: {
       AudioRecorder: MockAudioRecorder,
+      AudioStream: MockAudioStream,
     },
     RecordingPresets: {
       HIGH_QUALITY: {},
