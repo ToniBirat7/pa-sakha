@@ -91,6 +91,8 @@ test('compiled pages show what Sakha knows, and a delete leaves them at once', a
 test('an unclear request is asked as a card, and the answer picked is acted on', async ({
   page,
 }) => {
+  // 18 to 30 s on this laptop; the default 30 s limit failed it when the laptop was busy.
+  test.slow()
   await newUser(page)
   await go(page, 'Chat')
   await page.getByLabel('Message').fill('Move my meeting to Friday')

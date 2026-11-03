@@ -61,6 +61,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A new default palette for web and phone: a warm cream ground (violet night in dark) with two soft glows behind every page, a marigold to coral gradient on the main buttons, Send and Live, glassy cards and top bar, cards and messages that rise in, buttons that give to a press, and a Live button that breathes; all still under reduced motion.
    Every contrast pair holds on both ends of the gradient; the other four palettes stay in Settings.
    Checked from the e2e pages at phone and desktop width in light and dark; a disabled Send no longer casts the gradient's shadow.
+25. Reports 43 (real-time voice), 44 (rendering replies) and 45 (context, memory and latency) are in; report 43's open choices are Q-74.
+26. Report 45's I1 (75a8d9e): Maya's days 10 and 14 raised instead of being held, on Qwen's 413 (larger than Groq takes in a minute), gpt-oss answering in text where a tool call was required, and every Gemini key resting.
+   Both are now read as failures that clear later; a group with nothing busy still raises.
+27. Replies are laid out (report 44, steps 1 to 6): one parser in `ts-core` (`readReply`, marked's lexer) turns a reply into Sakha's own tree, and each app draws that tree: headings, lists, bold, quotes, tables that scroll sideways in their own region, code with a copy button.
+   A picture becomes a link to tap ("Picture: receipt (evil.example)") and is never fetched, HTML shows as text, only https, http, mailto and tel become links, and a link opens only after a sheet shows its full address.
+   While a reply streams, an open bold or code closes, a half link shows as its words and a bare list marker or table header waits; every prefix of three sample replies is tested for stray marks.
+   Read aloud, copy and the screen reader's label take the reply's plain text.
+   Two departures from the report: the whole reply is read again on each update and finished blocks are not redrawn (under 1 ms for 4 kB on the laptop), and remend is not used, since it exports only an `import` condition that Jest and Metro cannot resolve; a short closer of our own does its work.
+   Budgets raised with it: web JavaScript 115,602 bytes (limit 125,000) and the Android bundle 3,601,736 (limit 3,700,000).
+   The web app now resolves one React (`resolve.dedupe`): `packages/ui` keeps its own copy, and the Knowledge page's fact rows ran their hooks against it.
+   The browser test found a real fault on the way: a link tapped while a reply was still being written lost its sheet when the stored reply replaced the streamed one, so each chat screen now holds one link sheet for every reply.
+   Aurora's rise-in kept its last frame (`both`), which would hold a fixed sheet inside the element that rose; it now fills backwards only.
+   Step 7 (speed on the 2 GB emulator) and step 8 (telling typed turns which markdown to use, behind the eval bar) are still to do.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

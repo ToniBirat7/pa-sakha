@@ -4,7 +4,9 @@ import {
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,
+  plainText,
   readAlong,
+  readReply,
   soundsFinished,
   spokenTurnText,
   watchTurn,
@@ -266,7 +268,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       const show = (written: string) => {
         shown = written
         setReply(written)
-        aloud.show(written)
+        aloud.show(plainText(readReply(written, false)))
       }
       try {
         const turn = await sendOnce(
@@ -289,7 +291,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         setPicked([])
         setApproveLit(false)
         show(turn.reply)
-        aloud.end(turn.reply)
+        aloud.end(plainText(readReply(turn.reply)))
         // After a question is read out, listen for the answer: no tap needed.
         const q = questions[0]
         then = q && !q.multi ? 'listen' : 'rest'

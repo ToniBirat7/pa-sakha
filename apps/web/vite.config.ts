@@ -5,6 +5,9 @@ import { defineConfig } from 'vitest/config'
 // cookie is first-party and the sign-in callback lands on this origin (ADR 0019).
 export default defineConfig({
   plugins: [react()],
+  // packages/ui keeps its own React for its tests; the app and its tests use one copy, or a
+  // hook in a shared component (FactRow) runs against a React that is not rendering.
+  resolve: { dedupe: ['react', 'react-dom'] },
   server: {
     proxy: {
       '/v1': process.env.PA_SAKHA_API ?? 'http://127.0.0.1:8000',

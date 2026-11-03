@@ -346,7 +346,7 @@ html {
   padding: var(--ps-space-sm) var(--ps-space-md);
   border-radius: var(--ps-radius-lg);
   overflow-wrap: anywhere;
-  animation: ps-rise var(--ps-motion-base) var(--ps-motion-ease) both;
+  animation: ps-rise var(--ps-motion-base) var(--ps-motion-ease) backwards;
 }
 
 .chat-bubble p {
@@ -356,6 +356,131 @@ html {
 
 .chat-bubble p + p {
   margin-top: var(--ps-space-xs);
+}
+
+/* A reply drawn from its tree (report 44): blocks spaced alike, a wide table or code block
+   scrolls in its own region and never the page. */
+.reply {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ps-space-sm);
+}
+
+.reply ul,
+.reply ol,
+.reply blockquote {
+  margin: 0;
+  padding-left: var(--ps-space-xl);
+}
+
+.reply li + li {
+  margin-top: var(--ps-space-xs);
+}
+
+.reply li > p {
+  margin: 0;
+}
+
+.reply blockquote {
+  padding-left: var(--ps-space-md);
+  border-left: 3px solid var(--ps-accent-fill);
+  color: var(--ps-text-muted);
+}
+
+.reply-heading {
+  margin: var(--ps-space-xs) 0 0;
+  font-size: var(--ps-font-lg);
+  line-height: 1.35;
+}
+
+.reply hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--ps-border);
+}
+
+.reply code {
+  font-family: var(--ps-font-mono);
+  font-size: 0.9em;
+  padding: 0 0.25em;
+  border-radius: var(--ps-radius-sm);
+  background: var(--ps-surface-muted);
+}
+
+.reply-host {
+  color: var(--ps-text-muted);
+  font-size: var(--ps-font-sm);
+}
+
+.reply-table {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-radius-md);
+}
+
+.reply-table table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.reply-table th,
+.reply-table td {
+  padding: var(--ps-space-xs) var(--ps-space-md);
+  border-bottom: 1px solid var(--ps-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.reply-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.reply-table th {
+  background: var(--ps-surface-muted);
+  font-weight: 600;
+}
+
+.reply-code {
+  margin: 0;
+  border: 1px solid var(--ps-border);
+  border-radius: var(--ps-radius-md);
+  overflow: hidden;
+}
+
+.reply-code figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--ps-space-xs) var(--ps-space-sm) var(--ps-space-xs) var(--ps-space-md);
+  background: var(--ps-surface-muted);
+  color: var(--ps-text-muted);
+  font-family: var(--ps-font-mono);
+  font-size: var(--ps-font-sm);
+}
+
+.reply-copy {
+  min-height: 32px;
+  padding-block: 2px;
+}
+
+.reply-code pre {
+  margin: 0;
+  padding: var(--ps-space-md);
+  overflow-x: auto;
+}
+
+.reply-code pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+.reply-address {
+  overflow-wrap: anywhere;
+  font-family: var(--ps-font-mono);
+  font-size: var(--ps-font-sm);
 }
 
 /* The bubble's own colour: muted grey would not hold contrast on the person's bubble. */

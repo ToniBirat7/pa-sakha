@@ -16,6 +16,7 @@ import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { VOICE_UPDATED } from '../voice/VoiceHome'
+import { LinkSheet, ReplyText } from './ReplyText'
 import { Sources } from './Sources'
 
 type Message = Schemas['MessageOut']
@@ -57,6 +58,8 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
   // conversation is read again, which has both.
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
+  // The address of a link in a reply that was tapped, shown before it opens.
+  const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [reported, setReported] = useState<string[]>([])
   const [reporting, setReporting] = useState<string | null>(null)
@@ -367,7 +370,11 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
                 {m.kind === 'chat:late' ? (
                   <p className="ps-muted ps-small">Answered later</p>
                 ) : null}
-                <p lang={scriptOf(m.text)}>{m.text}</p>
+                {m.role === 'user' ? (
+                  <p lang={scriptOf(m.text)}>{m.text}</p>
+                ) : (
+                  <ReplyText text={m.text} onLink={setOpening} />
+                )}
                 <time className="chat-time ps-small" dateTime={m.at}>
                   {sentAt(m.at)}
                 </time>
@@ -416,7 +423,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
         {writing ? (
           <li className="chat-bubble chat-sakha">
             <span className="app-visually-hidden">Sakha: </span>
-            <p>{writing}</p>
+            <ReplyText text={writing} final={false} onLink={setOpening} />
           </li>
         ) : null}
       </ol>
@@ -427,6 +434,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
         </p>
       ) : null}
       {sources ? <Sources citations={sources} onClose={() => setSources(null)} /> : null}
+      {opening ? <LinkSheet href={opening} onClose={() => setOpening(null)} /> : null}
       {reporting ? (
         <div className="report-backdrop">
           <section

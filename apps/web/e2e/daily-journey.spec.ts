@@ -21,6 +21,8 @@ async function checkNoSidewaysScroll(page: import('@playwright/test').Page, step
 }
 
 test('the daily-use journey end to end on desktop', async ({ page }) => {
+  // A whole journey takes 15 to 30 s; the default 30 s limit failed it on a busy laptop.
+  test.slow()
   const prefix = 'desktop'
 
   // 1. Sign in
@@ -136,6 +138,8 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
 })
 
 test('the daily-use journey end to end at 400px phone width in dark mode', async ({ page }) => {
+  // A whole journey takes 15 to 30 s; the default 30 s limit failed it on a busy laptop.
+  test.slow()
   const prefix = 'phone-400px-dark'
   await page.setViewportSize({ width: 400, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })

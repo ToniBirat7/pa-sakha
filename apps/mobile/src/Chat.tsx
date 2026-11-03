@@ -8,7 +8,9 @@ import {
   decisionText,
   keepLooking,
   NOT_COMING,
+  plainText,
   readAlong,
+  readReply,
   reportConsent,
   reportReasons,
   type Schemas,
@@ -31,6 +33,7 @@ import {
 import { AccentFill, Breathing, Rise } from './Backdrop'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import { Icon } from './Icon'
+import { LinkSheet, ReplyText } from './ReplyText'
 import { Sources } from './Sources'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -112,6 +115,8 @@ export function Chat({
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState('')
   const [writing, setWriting] = useState('')
+  // The address of a link in a reply that was tapped, shown before it opens.
+  const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [reported, setReported] = useState<string[]>([])
   const [reporting, setReporting] = useState<string | null>(null)
@@ -319,7 +324,7 @@ export function Chat({
         (chunk) => {
           setWriting(chunk)
           if (live && readHandler) {
-            readHandler.show(chunk)
+            readHandler.show(plainText(readReply(chunk, false)))
           }
         },
         id,
@@ -327,7 +332,7 @@ export function Chat({
       )
       unsent.current = null
       if (live && turn?.reply && readHandler) {
-        readHandler.end(turn.reply)
+        readHandler.end(plainText(readReply(turn.reply)))
       }
       await shown(turn)
     } catch (e) {
@@ -537,6 +542,7 @@ export function Chat({
 
   return (
     <View style={{ flex: 1 }}>
+      <LinkSheet href={opening} onClose={() => setOpening(null)} />
       {/* 3.1 Top Bar: Drawer toggle, "Sakha", Today calendar icon */}
       <View
         style={{
@@ -735,7 +741,7 @@ export function Chat({
                 ) : (
                   /* 3.2 Sakha reply: plain text across width, no bubble */
                   <Pressable
-                    accessibilityLabel={`Sakha: ${m.text}`}
+                    accessibilityLabel={`Sakha: ${plainText(readReply(m.text))}`}
                     onLongPress={() => {
                       setShowTimeId((cur) => (cur === m.id ? null : m.id))
                       setShowActionsId((cur) => (cur === m.id ? null : m.id))
@@ -751,15 +757,7 @@ export function Chat({
                         Answered later
                       </Text>
                     ) : null}
-                    <Text
-                      style={{
-                        color: color.text,
-                        fontSize: font.size.md,
-                        lineHeight: font.size.md * font.lineHeight,
-                      }}
-                    >
-                      {m.text}
-                    </Text>
+                    <ReplyText text={m.text} onLink={setOpening} />
                     {showTimeId === m.id ? (
                       <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                         {sentAt(m.at)}
@@ -786,7 +784,7 @@ export function Chat({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Copy reply"
-                            onPress={() => copyReply(m.text)}
+                            onPress={() => copyReply(plainText(readReply(m.text)))}
                             hitSlop={8}
                             style={{
                               padding: space.xs,
@@ -822,7 +820,7 @@ export function Chat({
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={readingId === m.id ? 'Stop reading' : 'Read aloud'}
-                            onPress={() => readAloud(m.id, m.text)}
+                            onPress={() => readAloud(m.id, plainText(readReply(m.text)))}
                             hitSlop={8}
                             style={{
                               padding: space.xs,
@@ -907,18 +905,10 @@ export function Chat({
         {/* Writing placeholder */}
         {writing ? (
           <View
-            accessibilityLabel={`Sakha: ${writing}`}
+            accessibilityLabel={`Sakha: ${plainText(readReply(writing, false))}`}
             style={{ width: '100%', paddingVertical: space.xs }}
           >
-            <Text
-              style={{
-                color: color.text,
-                fontSize: font.size.md,
-                lineHeight: font.size.md * font.lineHeight,
-              }}
-            >
-              {writing}
-            </Text>
+            <ReplyText text={writing} final={false} onLink={setOpening} />
           </View>
         ) : null}
 

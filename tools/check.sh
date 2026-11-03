@@ -20,9 +20,9 @@ step() { printf '\n== %s\n' "$*"; }
 
 # Weight budgets (report 28): what a client downloads may not grow unseen.
 # Raise a limit in the same change that needs it, with the reason in its message.
-WEB_JS_GZIP=110000      # bytes of JavaScript, gzipped; 81,793 on 2026-10-02
+WEB_JS_GZIP=125000      # bytes of JavaScript, gzipped; 81,793 on 2026-10-02, 115,602 with the reply renderer (report 44)
 DESKTOP_JS_GZIP=95000   # the pill's page; 74,241 on 2026-10-02
-ANDROID_BUNDLE=3500000  # Hermes bytecode; 2,939,120 on 2026-10-02
+ANDROID_BUNDLE=3700000  # Hermes bytecode; 2,939,120 on 2026-10-02, 3,601,736 with the reply renderer (report 44)
 
 within() {  # within <what> <limit> <bytes>
   printf '%s: %s bytes (limit %s)\n' "$1" "$3" "$2"
