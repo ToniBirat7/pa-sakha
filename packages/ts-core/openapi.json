@@ -2133,6 +2133,22 @@
         "title": "Source",
         "type": "object"
       },
+      "SpeechIn": {
+        "properties": {
+          "text": {
+            "description": "One sentence of a reply",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SpeechIn",
+        "type": "object"
+      },
       "StoredOut": {
         "properties": {
           "event_id": {
@@ -6312,6 +6328,62 @@
           }
         },
         "summary": "Voice",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/speech": {
+      "post": {
+        "description": "One sentence of Sakha's reply in the server's voice (report 36, step 3; A-92). The\napp stores neither the text nor the audio.",
+        "operationId": "voice_speech_v1_voice_speech_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {},
+              "audio/wav": {}
+            },
+            "description": "The sentence, said"
+          },
+          "422": {
+            "description": "Nothing to say, or more than one sentence's worth"
+          },
+          "429": {
+            "description": "Today's spend cap is reached"
+          },
+          "503": {
+            "description": "No voice could be reached, or none is set up: the device says it"
+          }
+        },
+        "summary": "Voice Speech",
         "tags": [
           "voice"
         ]

@@ -9,6 +9,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
+from pa_sakha_core.speaking import Said
 from pa_sakha_core.speech import Heard
 
 KTM = "Asia/Kathmandu"
@@ -139,3 +140,73 @@ async def test_words_alone_start_no_turn_and_are_metered(
         "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}
     )
     assert silent.status_code == 422
+
+
+def speaks(api: Api, cost: str = "0.0002") -> list[str]:
+    """Puts a fake voice on the app; returns the sentences it was given."""
+    given: list[str] = []
+
+    async def speak(text: str) -> Said:
+        given.append(text)
+        return Said(
+            audio=b"ID3 " + text.encode(),
+            call=MeteredCall(
+                tier="tts", endpoint="azure", model="en-IN-NeerjaNeural", input_tokens=0,
+                cache_read_tokens=0, cache_write_tokens=0, output_tokens=0,
+                cost_usd=Decimal(cost), fallback=False, zdr=True,
+            ),
+        )  # fmt: skip
+
+    assert api.app is not None
+    api.app.state.speak = speak
+    return given
+
+
+async def test_a_sentence_comes_back_said_and_metered(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_listener")
+    given = speaks(api)
+    response = await api.client.post(
+        "/v1/voice/speech", headers=headers, json={"text": " Call Sita first.​ "}
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == b"ID3 Call Sita first."
+    assert given == ["Call Sita first."]  # invisible characters are not read out
+    identity = await find_identity(sessions, PROVIDER, "user_listener")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "tts"))).all()
+    assert [(c.endpoint, c.cost_usd) for c in calls] == [("azure", Decimal("0.0002"))]
+
+
+async def test_only_a_sentence_is_said(api: Api) -> None:
+    headers = await api.adult("user_long_reply")
+    given = speaks(api)
+    for text in ["", "​ ", "x" * 601]:
+        response = await api.client.post("/v1/voice/speech", headers=headers, json={"text": text})
+        assert response.status_code == 422, text
+    assert given == []
+
+
+async def test_without_a_voice_the_device_says_it(api: Api) -> None:
+    # The test settings carry no Azure key, so no speaker that keeps nothing is set up.
+    headers = await api.adult("user_no_voice")
+    response = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
+    assert (response.status_code, response.json()["detail"]) == (503, "no voice is set up")
+
+
+async def test_nothing_is_said_past_the_daily_cap(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_capped_voice")
+    given = speaks(api)
+    identity = await find_identity(sessions, PROVIDER, "user_capped_voice")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        await record_calls(db, identity, [heard("x", "5").call], 1)
+    response = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
+    assert response.status_code == 429
+    assert given == []

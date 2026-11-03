@@ -77,6 +77,8 @@ export {
 } from './trust'
 export { SETTLED_MS, soundsFinished } from './turn'
 export {
+  type CloudSaid,
+  cloudSpeech,
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,

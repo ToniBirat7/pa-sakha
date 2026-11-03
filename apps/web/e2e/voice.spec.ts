@@ -5,7 +5,7 @@ type Win = {
   __nextUtterance: string
   __level: number
   __holdSpeech: boolean
-  __spoken: { text: string; lang: string; voice: string; shown: string }[]
+  __spoken: { text: string; lang: string; voice: string; shown: string; at: number }[]
 }
 
 /** A fake microphone, level, recorder and speech in the page: a clip is `SAID:<words>` (the
@@ -110,7 +110,7 @@ async function installFakeVoice(page: Page) {
         speak(u: FakeUtterance) {
           const voice = (u.voice as { name?: string } | null)?.name ?? ''
           const shown = document.querySelector('[data-testid="voice-reply"]')?.textContent ?? ''
-          win.__spoken.push({ text: u.text, lang: u.lang, voice, shown })
+          win.__spoken.push({ text: u.text, lang: u.lang, voice, shown, at: performance.now() })
           u.onstart?.()
           if (!win.__holdSpeech) setTimeout(() => u.onend?.(), 30)
         },
@@ -169,7 +169,8 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await expect(page.getByTestId('voice-transcript')).toHaveText('What should I do first?')
   await expect(page.getByTestId('voice-reply')).toContainText('Start with the first thing')
   await expect(state).toHaveText('Speaking')
-  expect(await spoken(page)).toContain('Start with the first thing')
+  // Said once the server's voice has answered that it has none for this sentence.
+  await expect.poll(() => spoken(page)).toContain('Start with the first thing')
   const voices = await page.evaluate(() => (window as unknown as Win).__spoken.map((s) => s.voice))
   expect(new Set(voices)).toEqual(new Set(['Fake English']))
 
@@ -320,6 +321,44 @@ test('words that sound finished end the wait sooner; words that lead on do not',
   expect(finished).toBeLessThan(leadsOn - 200)
 })
 
+test("the server's voice says what it can and the device the rest", async ({ page }) => {
+  await installFakeVoice(page)
+  // A player that keeps what it is given and ends after 30 ms: the fake voice's bytes are not
+  // real audio.
+  await page.addInitScript(() => {
+    const win = window as unknown as { __played: string[] }
+    win.__played = []
+    class FakeAudio {
+      duration = 1
+      currentTime = 0
+      src: string
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(src: string) {
+        this.src = src
+      }
+      async play() {
+        win.__played.push(await (await fetch(this.src)).text())
+        this.currentTime = 1
+        setTimeout(() => this.onended?.(), 30)
+      }
+      pause() {}
+    }
+    window.Audio = FakeAudio as unknown as typeof Audio
+  })
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  await page.getByRole('button', { name: 'Type instead' }).click()
+  await page.getByLabel('Type to Sakha').fill('Say it in your own voice')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByTestId('voice-reply')).toHaveText('Ask Maya first. Then rest.')
+  await expect(page.getByRole('status')).toHaveText('Tap to talk')
+  const played = await page.evaluate(() => (window as unknown as { __played: string[] }).__played)
+  expect(played).toEqual(['ID3 Ask Maya first.'])
+  // The second sentence the server could not say is said by the device, after the first.
+  expect((await spoken(page)).trim()).toBe('Then rest.')
+})
+
 test('silence alone is not sent', async ({ page }) => {
   await installFakeVoice(page)
   await newUser(page)
@@ -329,4 +368,40 @@ test('silence alone is not sent', async ({ page }) => {
     timeout: 12_000,
   })
   await expect(page.getByTestId('voice-transcript')).toHaveCount(0)
+})
+
+// Opt in with PA_SAKHA_LATENCY=1 and one project: it sets how long the shared fake model thinks.
+test('time from the end of speech to the first sound', async ({ page }, info) => {
+  test.skip(!process.env.PA_SAKHA_LATENCY, 'a measurement, run on its own')
+  const thinks = Number(process.env.PA_SAKHA_LATENCY_THINKS ?? '0.8')
+  await page.request.post(`http://127.0.0.1:8011/e2e/rituals/thinks?seconds=${thinks}`)
+  await installFakeVoice(page)
+  await newUser(page)
+  await page.getByRole('link', { name: 'Talk', exact: true }).click()
+  const state = page.getByRole('status')
+  const took: number[] = []
+  for (let turn = 0; turn < 10; turn += 1) {
+    await expect(state).toHaveText('Listening')
+    await say(page, 'Read it aloud')
+    const before = await page.evaluate(() => (window as unknown as Win).__spoken.length)
+    const ended = await page.evaluate(() => performance.now())
+    await page.getByRole('button', { name: 'Done speaking' }).click()
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as Win).__spoken.length))
+      .toBeGreaterThan(before)
+    const first = await page.evaluate(
+      (i) => (window as unknown as Win).__spoken[i]?.at ?? 0,
+      before,
+    )
+    took.push(Math.round(first - ended))
+    await expect(state).toHaveText('Tap to talk')
+    await page.getByRole('button', { name: 'Talk to Sakha' }).click()
+  }
+  await page.request.post('http://127.0.0.1:8011/e2e/rituals/thinks?seconds=0')
+  const sorted = [...took].sort((a, b) => a - b)
+  info.annotations.push({
+    type: 'latency',
+    description: `model ${thinks} s; ms ${took.join(' ')}; median ${sorted[5]} p90 ${sorted[8]}`,
+  })
+  console.log(`latency ${info.project.name}: ${took.join(' ')} median ${sorted[5]}`)
 })

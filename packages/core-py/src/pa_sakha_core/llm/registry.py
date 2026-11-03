@@ -85,6 +85,9 @@ class Listener(BaseModel, frozen=True):
     timeout_s: PositiveInt
     zdr: bool
     trains: bool = False
+    # The founder's decision that lets an endpoint which keeps or trains on what it hears take
+    # a person's voice anyway ("A-92"); without one only zdr endpoints that do not train may.
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
     retention_days: NonNegativeInt
     checked: date
     source: HttpUrl
@@ -92,6 +95,29 @@ class Listener(BaseModel, frozen=True):
     def cost(self, seconds: float) -> Decimal:
         billed = Decimal(str(max(seconds, self.min_seconds)))
         return self.usd_per_hour * billed / 3600
+
+
+class Speaker(BaseModel, frozen=True):
+    """A text-to-speech endpoint (report 36, step 3), billed by the characters it is given;
+    a voice for each way of writing, picked by the sentence's script. Azure is reached by
+    `region`; Gemini by `model`, with `style` as the way the voice speaks."""
+
+    provider: Literal["azure", "google"]
+    region: str = ""
+    model: str = ""
+    style: str = ""
+    voices: dict[Literal["deva", "latn"], str]
+    usd_per_million_chars: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")  # as for a listener
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, chars: int) -> Decimal:
+        return self.usd_per_million_chars * chars / _MILLION
 
 
 class TierConfig(BaseModel, frozen=True):
@@ -127,6 +153,8 @@ class Registry(BaseModel, frozen=True):
     tiers: dict[Tier, TierConfig]
     # Speech to text, tried in order; only a listener that keeps nothing hears a person.
     listeners: dict[str, Listener] = {}
+    # Text to speech, tried in order; only a speaker that keeps nothing says a reply.
+    speakers: dict[str, Speaker] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

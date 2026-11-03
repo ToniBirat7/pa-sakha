@@ -453,3 +453,33 @@ export async function hearWords(
     bodySerializer: () => voiceForm(audio, {}),
   })
 }
+
+/** What `POST /v1/voice/speech` gave for one sentence: its audio, or none, and whether the
+ * server has no cloud voice at all (or none left today), so later sentences need not ask. */
+export type CloudSaid = { audio: Blob | null; off: boolean }
+
+/** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36,
+ * step 3). Without audio the device voice says the sentence instead. */
+export async function cloudSpeech(
+  api: ApiClient,
+  text: string,
+  signal?: AbortSignal,
+): Promise<CloudSaid> {
+  try {
+    const { data, error, response } = await api.POST('/v1/voice/speech', {
+      body: { text },
+      parseAs: 'blob',
+      signal: signal ?? null,
+    })
+    if (response.ok && data instanceof Blob && data.size > 0) return { audio: data, off: false }
+    const refusal: unknown = error
+    const detail =
+      refusal && typeof refusal === 'object' && 'detail' in refusal ? String(refusal.detail) : ''
+    return {
+      audio: null,
+      off: response.status === 429 || (response.status === 503 && detail === 'no voice is set up'),
+    }
+  } catch {
+    return { audio: null, off: false }
+  }
+}

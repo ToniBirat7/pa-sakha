@@ -1,0 +1,160 @@
+from decimal import Decimal
+
+import httpx2
+import pytest
+
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.settings import Settings
+from pa_sakha_core.speaking import (
+    NoSpeakerError,
+    NotSaidError,
+    create_speaker,
+    script,
+    speakers,
+    ssml,
+)
+
+REGISTRY = load_registry()
+AZURE = REGISTRY.speakers["azure"]
+
+
+def settings(*keys: str) -> Settings:
+    return Settings(_env_file=None, environment="test", azure_speech_api_keys=list(keys))  # pyright: ignore[reportCallIssue]
+
+
+def client(answers: list[httpx2.Response], seen: list[httpx2.Request]) -> httpx2.AsyncClient:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return answers.pop(0)
+
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+
+
+def ok() -> httpx2.Response:
+    return httpx2.Response(200, content=b"ID3 audio", headers={"content-type": "audio/mpeg"})
+
+
+def test_a_sentence_is_said_in_the_voice_for_its_script() -> None:
+    assert script("भोलि बिहान सीता दिदीलाई फोन गर्नु।") == "deva"
+    assert script("Bholi bihana Sita didi lai phone garnu chha.") == "latn"
+    # Mixed: any Devanagari takes the Nepali voice, which also reads Latin words.
+    assert script("Call सीता at 9.") == "deva"
+    said = ssml(AZURE, "Rent is <due> & paid.")
+    assert "en-IN-NeerjaNeural" in said
+    assert "Rent is &lt;due&gt; &amp; paid." in said
+    assert "ne-NP-HemkalaNeural" in ssml(AZURE, "ठिक छ।")
+
+
+async def test_a_busy_key_hands_the_sentence_to_the_next() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429), ok()], seen)
+    said = await create_speaker(REGISTRY, settings("k1", "k2"), http)("Call Sita first.")
+    assert said.audio == b"ID3 audio"
+    assert [r.headers["ocp-apim-subscription-key"] for r in seen] == ["k1", "k2"]
+    assert str(seen[0].url) == (
+        "https://centralindia.tts.speech.microsoft.com/cognitiveservices/v1"
+    )
+    assert seen[1].headers["x-microsoft-outputformat"] == "audio-24khz-48kbitrate-mono-mp3"
+    assert b"Call Sita first." in seen[1].content
+    call = said.call
+    assert (call.tier, call.endpoint, call.model, call.zdr) == (
+        "tts",
+        "azure",
+        "en-IN-NeerjaNeural",
+        True,
+    )
+    assert call.cost_usd == Decimal("0.000256")  # 16 characters at $16 a million
+
+
+async def test_a_refused_text_is_not_tried_again() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(400)], seen)
+    with pytest.raises(ValueError):
+        await create_speaker(REGISTRY, settings("k1", "k2"), http)("Hello.")
+    assert len(seen) == 1
+
+
+async def test_no_answer_anywhere_is_not_said() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), httpx2.Response(200)], seen)
+    with pytest.raises(NotSaidError):
+        await create_speaker(REGISTRY, settings("k1", "k2"), http)("Hello.")
+    assert len(seen) == 2  # an empty 200 is no answer either
+
+
+async def test_only_a_speaker_that_keeps_nothing_says_a_reply() -> None:
+    kept = REGISTRY.model_copy(
+        update={"speakers": {"azure": AZURE.model_copy(update={"zdr": False})}}
+    )
+    assert speakers(kept, settings("k1")) == []
+    assert speakers(REGISTRY, settings()) == []  # no key, the device speaks
+    with pytest.raises(NoSpeakerError):
+        await create_speaker(REGISTRY, settings(), httpx2.AsyncClient())("Hello.")
+
+
+def gemini_settings(gemini: list[str], azure: list[str] = []) -> Settings:  # noqa: B006
+    return Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        environment="test",
+        gemini_api_keys=gemini,
+        azure_speech_api_keys=azure,
+    )
+
+
+def gemini_ok(pcm: bytes = b"\x00\x01" * 240) -> httpx2.Response:
+    import base64
+
+    data = base64.b64encode(pcm).decode()
+    return httpx2.Response(
+        200, json={"candidates": [{"content": {"parts": [{"inlineData": {"data": data}}]}}]}
+    )
+
+
+async def test_gemini_says_it_as_wav_with_the_style_beside_the_text() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)(
+        "Aaja teen ota kaam cha."
+    )
+    assert said.kind == "audio/wav" and said.audio.startswith(b"RIFF")
+    assert seen[0].url.path == "/v1beta/models/gemini-3.8-flash-tts:generateContent"
+    body = seen[1].read().decode()
+    # The voice reads its text aloud, so the style is never in it (2026-11-03).
+    assert '"text":"Aaja teen ota kaam cha."' in body.replace(": ", ":")
+    assert '"speechMetadata"' in body and "Kathmandu" in body
+    assert '"voiceName":"Aoede"' in body.replace(": ", ":")
+    assert (said.call.tier, said.call.endpoint, said.call.fallback) == ("tts", "gemini", False)
+
+
+async def test_when_the_voice_model_is_busy_the_lighter_one_says_it() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503)] * 4 + [gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings([f"g{i}" for i in range(6)]), http)(
+        "ठिक छ।"
+    )
+    assert seen[-1].url.path == "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent"
+    assert (said.call.endpoint, said.call.fallback) == ("gemini_lite", True)
+
+
+async def test_no_gemini_answer_and_no_azure_key_leaves_it_to_the_device() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429)] * 8, seen)
+    with pytest.raises(NotSaidError):
+        await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)("Hello.")
+
+
+async def test_a_slow_voice_uses_up_its_share_and_the_next_one_says_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pa_sakha_core.speaking as speaking
+
+    clock = iter([0.0, 0.0, 9.0, 9.0, 9.0, 9.0])  # the first try takes 9 s of the 8 s share
+    monkeypatch.setattr(speaking.time, "monotonic", lambda: next(clock))
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2", "g3"]), http)("Hello.")
+    assert [r.url.path.split("/")[-1] for r in seen] == [
+        "gemini-3.8-flash-tts:generateContent",
+        "gemini-3.8-flash-lite-tts:generateContent",
+    ]
+    assert said.call.endpoint == "gemini_lite"

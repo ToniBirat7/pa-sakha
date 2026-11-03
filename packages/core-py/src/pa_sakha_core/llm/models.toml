@@ -127,6 +127,22 @@ batch = { chain = ["gemini_flash", "luna"] }
 vision = { chain = ["flash_lite"] }
 
 # Speech to text (ADR 0035), tried in order; a clip under 10 seconds is billed as 10.
+# Gemini hears first (A-92, 2026-11-03): on a mixed Nepali and English clip it wrote the
+# Nepali almost exactly where Whisper did not, and it takes the phone's AAC as well. Its free
+# keys train on what they get and may be read by Google's reviewers; the founder accepted that
+# for every user, on condition that the app's privacy notice says so before anyone else joins.
+[listeners.gemini]
+provider = "google"
+model = "gemini-3.1-flash-lite"
+usd_per_hour = "0"
+timeout_s = 20
+zdr = false
+trains = true
+allowed_by = "A-92"
+retention_days = 55
+checked = 2026-11-03
+source = "https://ai.google.dev/gemini-api/terms"
+
 [listeners.whisper]
 provider = "groq"
 model = "whisper-large-v3"
@@ -148,3 +164,50 @@ zdr = true
 retention_days = 0
 checked = 2026-10-31
 source = "https://console.groq.com/docs/speech-to-text"
+
+# Gemini says the replies first (A-92), in the founder's choice of voice, Aoede, for both
+# scripts: the model reads Nepali, English and the two mixed with no language code. The style
+# goes beside the text, never in it. Free keys, so `trains`, as for the listener above.
+[speakers.gemini]
+provider = "google"
+model = "gemini-3.8-flash-tts"
+style = "a warm, cheerful friend from Kathmandu, relaxed and natural"
+voices = { deva = "Aoede", latn = "Aoede" }
+usd_per_million_chars = "0"
+timeout_s = 15
+zdr = false
+trains = true
+allowed_by = "A-92"
+retention_days = 55
+checked = 2026-11-03
+source = "https://ai.google.dev/gemini-api/docs/speech-generation"
+
+# The lighter voice model when the first is busy ("high demand" answered half the tries on
+# 2026-11-03); its limits are its own.
+[speakers.gemini_lite]
+provider = "google"
+model = "gemini-3.8-flash-lite-tts"
+style = "a warm, cheerful friend from Kathmandu, relaxed and natural"
+voices = { deva = "Aoede", latn = "Aoede" }
+usd_per_million_chars = "0"
+timeout_s = 15
+zdr = false
+trains = true
+allowed_by = "A-92"
+retention_days = 55
+checked = 2026-11-03
+source = "https://ai.google.dev/gemini-api/docs/speech-generation"
+
+# Text to speech (report 36, step 3), tried in order; a sentence is spoken in the voice for its
+# script. Real-time synthesis keeps neither text nor audio. The price is report 34's: Azure's
+# pricing page showed no figure when it was checked on 2026-11-01.
+[speakers.azure]
+provider = "azure"
+region = "centralindia"
+voices = { deva = "ne-NP-HemkalaNeural", latn = "en-IN-NeerjaNeural" }
+usd_per_million_chars = "16"
+timeout_s = 10
+zdr = true
+retention_days = 0
+checked = 2026-11-01
+source = "https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security"
