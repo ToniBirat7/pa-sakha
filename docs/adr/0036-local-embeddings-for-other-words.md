@@ -10,7 +10,7 @@
 ADR 0026 plans sealed int8 vectors in each person's index segment and leaves the model to be chosen by measurement.
 Retrieval today is lexical with phonetic keys, the person's own facts first and a table of everyday words for the same thing (`try/own-facts`); it misses every question in words the facts do not use, ten of ten on the benchmark's `meaning` questions ([report 46](../research/46-embeddings-for-other-words.md)).
 Measured on the founder's laptop (report 46): Granite R2 97M (Apache-2.0) finds 9 of those 10 among the person's own facts and 6 among 2,000 facts about other people, in about 5 ms a question and 3 ms a fact to index.
-Loaded as shipped it adds about 350 MB to a process, most of it the tokenizer's vocabulary; its tokenizer is a pruned o200k, and `tiktoken` (already installed with pydantic-ai) gives the same ids on 20,103 strings, which brings the whole to about 177 MB.
+Loaded as shipped it adds about 350 MB to a process, most of it the tokenizer's vocabulary; its tokenizer is a pruned o200k, and `tiktoken` (already installed with pydantic-ai) gives the same ids on 20,103 strings, which brought the parts, measured apart, to about 177 MB; built on `try/vectors` and measured in a process holding the API's code, the whole is about 215 MB.
 Plain rank fusion of the two lists halved the rank of answers the words already find; letting the vector side only fill the places the lexical ranking leaves empty changed none of them.
 The API process holds about 215 MB today, and the founder's standing bar is low memory.
 
@@ -19,7 +19,7 @@ The API process holds about 215 MB today, and the founder's standing bar is low 
 1. No vectors: the model searches again when retrieval finds nothing; zero memory, a slower and less sure turn for these questions.
 2. A provider's embedding API: rejected, nothing personal leaves for this (ADR 0021), and the free routes train on what they get.
 3. multilingual-e5-small (MIT, Nepali listed): 8 of 10 alone, 6 of 10 in the crowd; about 235 MB with SentencePiece.
-4. Granite R2 97M (Apache-2.0, Nepali not listed but the best measured): 9 of 10 alone, 6 of 10 in the crowd; about 177 MB with `tiktoken`.
+4. Granite R2 97M (Apache-2.0, Nepali not listed but the best measured): 9 of 10 alone, 6 of 10 in the crowd; about 215 MB with `tiktoken` (measured on `try/vectors`).
 5. A larger model (bge-m3, Qwen3-Embedding-0.6B): better cited scores, over 550 MB.
 
 ## Decision

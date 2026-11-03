@@ -1,4 +1,6 @@
 import {
+  argLabel,
+  asSentence,
   type CloudSaid,
   clientId,
   type DeviceFile,
@@ -503,7 +505,7 @@ export function VoiceHome({
           }
         },
         undefined,
-        said ? { frame: said.frame, pause: said.peek } : undefined,
+        said ? { frame: said.frame, pause: said.peek, speech: said.speaking } : undefined,
       )
       if (mine !== listens.current || !mounted.current) {
         rec.cancel()
@@ -727,16 +729,16 @@ export function VoiceHome({
         {approval && !question ? (
           <View
             style={[styles.approval, approval.tainted ? styles.approvalTainted : null]}
-            accessibilityLabel={`Approve ${approval.tool}`}
+            accessibilityLabel={`Approve ${approval.tool.replaceAll('_', ' ')}`}
           >
             <Text style={styles.kicker}>This needs your OK</Text>
-            <Text style={styles.what}>{approval.reason}</Text>
+            <Text style={styles.what}>{asSentence(approval.reason)}</Text>
             <View style={styles.args}>
               {Object.entries(approval.args).map(([key, value]) => (
                 <View key={key} style={styles.argRow}>
-                  <Text style={styles.argKey}>{key.replaceAll('_', ' ')}</Text>
+                  <Text style={styles.argKey}>{argLabel(key)}</Text>
                   <Text style={styles.argVal}>
-                    {approval.names?.[String(value)] ??
+                    {approval.names?.[key] ??
                       (typeof value === 'string' ? value : JSON.stringify(value))}
                   </Text>
                   {approval.provenance[key] === 'untrusted' ? (

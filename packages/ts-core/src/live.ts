@@ -45,6 +45,8 @@ type Reply = {
 type Spoken = {
   id: string
   frames: Uint8Array<ArrayBuffer>[]
+  // Speech was heard, or the utterance ended: until then nothing of it leaves the device.
+  sent: boolean
   peeked: number
   ended: { turn: boolean } | null
   waiting: ReturnType<typeof setTimeout> | null
@@ -85,8 +87,10 @@ export class LiveVoice {
 
   constructor(private readonly options: LiveOptions) {}
 
-  /** A new utterance under the message id `id`; it replaces one not yet ended. Its words come
-   * from `end`; `onEarly` gets the words of each `peek`. */
+  /** A new utterance under the message id `id`; it replaces one not yet ended. Its frames are
+   * kept on the device until `speaking` (or `end`), so a listen that hears nobody sends nothing;
+   * the socket is opened meanwhile, ready for the first word. Its words come from `end`;
+   * `onEarly` gets the words of each `peek`. */
   begin(id: string, onEarly: (text: string) => void = () => {}) {
     this.spoken?.fail(new LiveError(0, 'replaced'))
     this.unclaimed = []
@@ -100,6 +104,7 @@ export class LiveVoice {
     const spoken: Spoken = {
       id,
       frames: [],
+      sent: false,
       peeked: 0,
       ended: null,
       waiting: null,
@@ -108,19 +113,30 @@ export class LiveVoice {
       fail,
     }
     this.spoken = spoken
-    this.sendText({ type: 'start', id })
+    if (!this.socket) void this.connect()
     const mine = () => this.spoken === spoken
+    const send = () => {
+      if (spoken.sent) return
+      spoken.sent = true
+      this.sendText({ type: 'start', id })
+      for (const data of spoken.frames) this.sendData(data)
+    }
     return {
       /** About 100 ms of 16 kHz mono 16-bit PCM. */
       frame: (pcm: ArrayBuffer) => {
         if (!mine() || spoken.ended) return
         const data = framed(spoken.frames.length, pcm)
         spoken.frames.push(data)
-        this.sendData(data)
+        if (spoken.sent) this.sendData(data)
+      },
+      /** Speech was heard: what was kept is sent, and each frame from here as it comes. */
+      speaking: () => {
+        if (mine() && !spoken.ended) send()
       },
       /** At a pause: hear what was said so far while the silence is waited out. */
       peek: () => {
         if (!mine() || spoken.ended || spoken.frames.length === 0) return
+        send()
         spoken.peeked = spoken.frames.length
         this.sendText({ type: 'peek', frames: spoken.peeked })
       },
@@ -132,6 +148,7 @@ export class LiveVoice {
             this.spoken = null
             heard(null)
           } else {
+            send()
             this.sendText({ type: 'end', frames: spoken.frames.length, turn })
             spoken.waiting = setTimeout(() => {
               if (!mine()) return
@@ -179,8 +196,11 @@ export class LiveVoice {
     return reply
   }
 
+  /** Ends the socket for good. A caller still waiting on words or a reply is left waiting: the
+   * page that asked is going, and a rejection would send its clip by the other routes. */
   close(): void {
     this.closed = true
+    if (this.spoken?.waiting) clearTimeout(this.spoken.waiting)
     this.socket?.close()
     this.connecting?.close() // still opening: it would outlive the page that wanted it
     this.socket = null
@@ -300,7 +320,7 @@ export class LiveVoice {
 
   private resend(): void {
     const spoken = this.spoken
-    if (spoken) {
+    if (spoken?.sent) {
       this.sendText({ type: 'start', id: spoken.id })
       for (const data of spoken.frames) this.sendData(data)
       if (spoken.peeked && !spoken.ended) this.sendText({ type: 'peek', frames: spoken.peeked })

@@ -74,6 +74,8 @@ export type Stream = {
   frame: (pcm: ArrayBuffer) => void
   /** A pause of `EARLY_MS` after speech, where a clip would give its early clip. */
   pause: () => void
+  /** Speech was first heard: from here the frames may leave the phone. */
+  speech: () => void
 }
 
 type QuickCaptureRecorder = NativeModule & {
@@ -355,6 +357,7 @@ export async function record(
         const speechThreshold = Math.max(MOBILE_SPEECH_THRESHOLD_DB, currentFloor + 8)
         const silenceThreshold = Math.max(MOBILE_SILENCE_THRESHOLD_DB, currentFloor + 4)
         if (m >= speechThreshold) {
+          if (!heardSpeech) stream?.speech()
           heardSpeech = true
           spokeSince ||= now
           if (!long && now - spokeSince >= DUMPING_AFTER_MS) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from './api'
-import { backLine, inboxEntries, seenLabel, waitingLines } from './inbox'
+import { argLabel, asSentence, backLine, inboxEntries, seenLabel, waitingLines } from './inbox'
 
 const inbox = (questions: number, approvals: number, facts: number) =>
   ({
@@ -84,5 +84,22 @@ describe('backLine', () => {
     expect(backLine('2026-10-11T15:15:00Z', 'Asia/Kathmandu')).toBe(
       'Put off. It comes back Sunday 9:00 PM.',
     )
+  })
+})
+
+describe('an action card in words a person reads', () => {
+  it('names an argument without its code name', () => {
+    expect(argLabel('fact_id')).toBe('Fact')
+    expect(argLabel('item_ids')).toBe('Item')
+    expect(argLabel('due_at')).toBe('Due at')
+    expect(argLabel('to')).toBe('To')
+  })
+
+  it('shows a reason as a sentence', () => {
+    expect(asSentence('sends, shares, deletes and payments need your approval')).toBe(
+      'Sends, shares, deletes and payments need your approval.',
+    )
+    expect(asSentence('Already a sentence.')).toBe('Already a sentence.')
+    expect(asSentence('')).toBe('')
   })
 })

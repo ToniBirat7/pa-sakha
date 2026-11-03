@@ -1115,7 +1115,7 @@ describe('Chat', () => {
     await openChat(session)
     expect(screen.getByText('Approve: forget fact')).toBeOnTheScreen()
     // The card says which fact, not its id.
-    expect(screen.getByText('fact_id: Sita: birthday 12 October')).toBeOnTheScreen()
+    expect(screen.getByText('Fact: Sita: birthday 12 October')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
     await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
     await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())
@@ -1652,6 +1652,18 @@ describe('Settings', () => {
     fireEvent.press(screen.getByRole('button', { name: /Withdraw Unsafe/ }))
     await waitFor(() => expect(session.withdrawReplyReport).toHaveBeenCalledWith('a1'))
     expect(screen.queryByText(/never readable/)).toBeNull()
+  })
+
+  it('puts the voice switch back and says so when the phone cannot keep the setting', async () => {
+    const write = jest
+      .spyOn(devicePlatform.vault, 'set')
+      .mockRejectedValueOnce(new Error('keystore locked'))
+    await openSettings()
+    const toggle = await screen.findByLabelText('Send voice as you speak')
+    fireEvent(toggle, 'valueChange', true)
+    expect(await screen.findByText(/could not be saved on this phone/)).toBeOnTheScreen()
+    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', false)
+    write.mockRestore()
   })
 
   it('starts and stops debug sharing with explicit buttons', async () => {

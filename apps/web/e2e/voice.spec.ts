@@ -228,7 +228,7 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   // 3. An approval: a spoken yes only lights the hold button; a tap does nothing; a hold does.
   await page.getByLabel('Type to Sakha').fill('Forget what you know about Asha')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  const approval = page.getByRole('region', { name: 'Approve forget_fact' })
+  const approval = page.getByRole('region', { name: 'Approve forget fact' })
   await expect(approval).toBeVisible()
   await expect(state).toHaveText('Tap to talk')
   await page.getByRole('button', { name: 'Talk to Sakha' }).click()

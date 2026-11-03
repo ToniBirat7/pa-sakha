@@ -136,7 +136,7 @@ export function LivePill({
         () => {
           if (mounted.current) setLong(true)
         },
-        said ? { frame: said.frame, pause: said.peek } : undefined,
+        said ? { frame: said.frame, pause: said.peek, speech: said.speaking } : undefined,
       )
       if (mounted.current) {
         recording.current = rec

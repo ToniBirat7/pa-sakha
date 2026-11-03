@@ -40,7 +40,8 @@ function recorderType(): string {
  * gets what was recorded so far at each pause of `EARLY_MS`; `onLong` is told once the person
  * has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the clip early; `onPcm`,
  * when given, gets the microphone as 100 ms frames of 16 kHz PCM for the live socket, beside
- * the clip, which stays the way back if the socket fails. Throws when the microphone cannot be
+ * the clip, which stays the way back if the socket fails; `onSpeech` is told when speech is
+ * first heard, from when those frames may leave the device. Throws when the microphone cannot be
  * had (denied, missing, or no MediaRecorder). */
 export async function record(
   level: (value: number) => void,
@@ -48,6 +49,7 @@ export async function record(
   onEarly: (blob: Blob) => void = () => {},
   onLong: () => void = () => {},
   onPcm?: (pcm: ArrayBuffer) => void,
+  onSpeech: () => void = () => {},
 ): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new Error('no microphone')
@@ -127,6 +129,7 @@ export async function record(
       if (!speaking || (now - started < 300 && rms < 0.15)) floor = floor * 0.95 + rms * 0.05
       level(Math.min(1, rms * 6))
       if (speaking) {
+        if (!heardSpeech) onSpeech()
         heardSpeech = true
         spokeSince ||= now
         if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
@@ -160,6 +163,7 @@ export async function record(
   } catch {
     // No level and no end of speech in this browser: the person ends the clip with a tap.
     heardSpeech = true
+    onSpeech()
   }
 
   recorder.start()

@@ -500,7 +500,10 @@ export function Settings({
     try {
       if (val) await devicePlatform.vault.set(LIVE_KEY, 'on')
       else await devicePlatform.vault.remove(LIVE_KEY)
-    } catch {}
+    } catch {
+      setStreamVoice(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
   }
 
   const toggleOpenInLive = async (val: boolean) => {
@@ -511,7 +514,10 @@ export function Settings({
       } else {
         await devicePlatform.vault.set('open_in_live', 'false')
       }
-    } catch {}
+    } catch {
+      setOpenInLive(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
   }
 
   const takeData = async (format: 'json' | 'markdown') => {
