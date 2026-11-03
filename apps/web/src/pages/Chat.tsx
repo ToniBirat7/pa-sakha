@@ -518,35 +518,37 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
           onSkip={() => void answer(card, [], null, true)}
         />
       ))}
-      <div ref={end} />
-      {notice ? <p className="ps-muted ps-small">{notice}</p> : null}
-      {error ? (
-        <p role="alert" className="app-error">
-          {error}
-        </p>
-      ) : null}
-      <div className="ps-capture chat-composer">
-        <textarea
-          aria-label="Message"
-          className="ps-capture-input"
-          placeholder="Message Sakha"
-          rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKey}
-        />
-        {onLive && !busy && !text.trim() ? (
-          <button type="button" className="chat-live" aria-label="Live" onClick={onLive}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 12c2-5 3-5 4.5 0s2.5 5 4.5 0 3-5 4.5 0 2 4 4.5 0" />
-            </svg>
-          </button>
-        ) : (
-          <Button onClick={() => void send()} disabled={busy || !text.trim()}>
-            {busy ? 'Thinking' : 'Send'}
-          </Button>
-        )}
+      <div className="chat-dock">
+        {notice ? <p className="ps-muted ps-small">{notice}</p> : null}
+        {error ? (
+          <p role="alert" className="app-error">
+            {error}
+          </p>
+        ) : null}
+        <div className="ps-capture chat-composer">
+          <textarea
+            aria-label="Message"
+            className="ps-capture-input"
+            placeholder="Message Sakha"
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKey}
+          />
+          {onLive && !busy && !text.trim() ? (
+            <button type="button" className="chat-live" aria-label="Live" onClick={onLive}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12c2-5 3-5 4.5 0s2.5 5 4.5 0 3-5 4.5 0 2 4 4.5 0" />
+              </svg>
+            </button>
+          ) : (
+            <Button onClick={() => void send()} disabled={busy || !text.trim()}>
+              {busy ? 'Thinking' : 'Send'}
+            </Button>
+          )}
+        </div>
       </div>
+      <div ref={end} />
     </>
   )
 }

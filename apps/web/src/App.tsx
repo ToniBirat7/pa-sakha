@@ -115,7 +115,12 @@ export function App() {
   useEffect(() => {
     const page = stage === 'ready' ? PAGES.find((p) => p.path === path) : undefined
     document.title = page ? `${page.label} - Sakha` : 'Sakha'
-    if (page && shown.current && shown.current !== page.path) main.current?.focus()
+    if (page && shown.current && shown.current !== page.path) {
+      // Focus alone scrolls main's top to the screen's top, under the sticky bar; a new page
+      // opens at its top instead (the chat then scrolls itself to the newest message).
+      main.current?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
     if (page) shown.current = page.path
   }, [stage, path])
 

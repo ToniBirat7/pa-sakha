@@ -21,6 +21,14 @@ html {
   height: 100dvh;
 }
 
+/* The voice home is night in both themes: data-night swaps the tokens, and the shell paints the
+   night ground itself, or in the light theme the light body shows through behind light words. */
+.shell[data-night] {
+  background:
+    radial-gradient(60rem 40rem at 100% -10%, var(--ps-glow-a), transparent 60%),
+    radial-gradient(50rem 36rem at -10% 110%, var(--ps-glow-b), transparent 60%), var(--ps-bg);
+}
+
 .shell-top {
   grid-area: top;
   position: sticky;
@@ -584,15 +592,35 @@ button.chat-report-action:hover {
 .shell-main-chat {
   display: flex;
   flex-direction: column;
+  padding-bottom: 0;
 }
 
-.chat-composer {
+/* The composer with the line above it (the AI notice, an error) stays at the foot of the screen
+   as one block, so the line is never under the composer; what scrolls beneath fades out behind it. */
+
+.chat-dock {
   position: sticky;
-  bottom: max(var(--ps-space-lg), env(safe-area-inset-bottom, 0px));
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ps-space-sm);
+  margin-top: auto;
+  /* Across the gutters too, so the glow behind the page shows no edge beside it. */
+  margin-inline: calc(-1 * max(var(--ps-space-lg), env(safe-area-inset-left, 0px)))
+    calc(-1 * max(var(--ps-space-lg), env(safe-area-inset-right, 0px)));
+  padding-inline: max(var(--ps-space-lg), env(safe-area-inset-left, 0px))
+    max(var(--ps-space-lg), env(safe-area-inset-right, 0px));
+  padding-block: var(--ps-space-lg) max(var(--ps-space-lg), env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--ps-bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--ps-space-lg));
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--ps-space-lg));
 }
 
-.shell-main-chat .chat-composer {
-  margin-top: auto;
+.chat-dock > p {
+  margin: 0;
 }
 
 /* Live: the marigold circle with the wave, where Send is once something is typed. */
@@ -751,19 +779,25 @@ button.chat-report-action:hover {
 }
 
 /* A choice of one among a few, shown side by side, the chosen one filled. */
+/* One row is a pill (half its 50px height); on a narrow screen the choices wrap to a second row
+   that fills the width, and the same radius rounds the two rows as one block. */
 .app-segments {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   gap: 2px;
+  width: fit-content;
+  max-width: 100%;
   margin: 0;
   padding: 4px;
   border: 1px solid var(--ps-border);
-  border-radius: var(--ps-radius-pill);
+  border-radius: 25px;
   background: var(--ps-surface-muted);
 }
 
 .app-segments label {
   position: relative;
+  flex: 1 1 auto;
+  justify-content: center;
   margin: 0;
   min-height: 40px;
   padding: var(--ps-space-sm) var(--ps-space-lg);
@@ -773,6 +807,16 @@ button.chat-report-action:hover {
   transition:
     background var(--ps-motion-fast),
     color var(--ps-motion-fast);
+}
+
+@media (max-width: 30rem) {
+  .app-segments label {
+    padding-inline: var(--ps-space-sm);
+  }
+}
+
+.app-segments + .app-segments {
+  margin-top: var(--ps-space-sm);
 }
 
 .app-segments input {
