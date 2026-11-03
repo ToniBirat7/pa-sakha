@@ -51,9 +51,9 @@ from pa_sakha_core.memory.gate import FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
 from pa_sakha_core.memory.text import (
     STOPWORDS,
-    across_scripts,
     asks_about_self,
     fold,
+    has_devanagari,
     indexed_tokens,
     is_relation,
     phonetic_key,
@@ -87,6 +87,20 @@ _PREDICATE, _VALUE, _DOMAIN, _SENSITIVITY = (
 )
 _SUBJECT = CONTENT_FIELDS.index("subject")
 Names = dict[str, list[str]]  # entity id: name and aliases, as `text.fold` leaves them
+Sounds = dict[tuple[bool, str], set[str]]  # (written in Devanagari, strict key): entity ids
+
+
+def by_sound(names: Names) -> Sounds:
+    """Every name by its script and strict phonetic key, so that `named_across_scripts` looks a
+    word up instead of keying every name again: at 20,000 facts that was nine tenths of a warm
+    retrieval."""
+    sounds: Sounds = {}
+    for entity_id, entity_names in names.items():
+        for n in entity_names:
+            sounds.setdefault((has_devanagari(n), phonetic_key(n, strict=True)), set()).add(
+                entity_id
+            )
+    return sounds
 
 
 class Columns(BaseModel):
@@ -184,10 +198,12 @@ class Snapshot:
     dead: set[int] = field(default_factory=set[int])
     idf: dict[str, float] = field(default_factory=dict[str, float])
     own: dict[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
+    sounds: Sounds = field(default_factory=Sounds)
 
     def __post_init__(self) -> None:
         live = self.live
         self.idf = {t: math.log(1 + live / len(p)) for t, p in self.columns.postings.items()}
+        self.sounds = by_sound(self.names)
 
     @property
     def live(self) -> int:
@@ -415,26 +431,24 @@ async def told(
     return counts
 
 
-def named_across_scripts(word: str, names: Names) -> str | None:
+def named_across_scripts(word: str, names: Names, sounds: Sounds | None = None) -> str | None:
     """The one entity whose name is `word` written in the other script ("माया" for "Maya"),
-    by strict phonetic key; None when no entity or several answer."""
+    by strict phonetic key; None when no entity or several answer. `sounds` is `by_sound(names)`
+    when the caller has it."""
     key = phonetic_key(word, strict=True)
     if len(key) < 2:
         return None
-    found = {
-        entity_id
-        for entity_id, entity_names in names.items()
-        for n in entity_names
-        if across_scripts(word, n) and phonetic_key(n, strict=True) == key
-    }
+    sounds = by_sound(names) if sounds is None else sounds
+    found = sounds.get((not has_devanagari(word), key), set[str]())
     return next(iter(found)) if len(found) == 1 else None
 
 
-def _named(names: Names, said: str) -> set[str]:
+def _named(names: Names, said: str, sounds: Sounds | None = None) -> set[str]:
     """The entities `said` names, by any of their names or across scripts."""
     padded = f" {fold(said)} "
     words = [t for t in text.normalize(said).split() if t not in STOPWORDS]
-    across = {e for t in words if (e := named_across_scripts(t, names)) is not None}
+    sounds = by_sound(names) if sounds is None else sounds
+    across = {e for t in words if (e := named_across_scripts(t, names, sounds)) is not None}
     return {e for e, ns in names.items() if any(f" {n} " in padded for n in ns)} | across
 
 
@@ -460,7 +474,7 @@ async def known_slots(
     if memory is None:
         return []
     at = (now or datetime.now(UTC)).timestamp()
-    named = _named(memory.names, said)
+    named = _named(memory.names, said, memory.sounds)
     facts = memory.columns
     slots: dict[str, list[str]] = {}
     for i, content in enumerate(facts.contents):
@@ -511,7 +525,7 @@ async def retrieve(
     }
     asked |= with_same_words(unheard)
     padded_query = f" {fold(query)} "
-    mentioned = _named(memory.names, query)
+    mentioned = _named(memory.names, query, memory.sounds)
     lexical: dict[int, float] = {}
     matched_by_token: dict[int, set[str]] = {}
     for token in asked:
@@ -559,10 +573,12 @@ async def retrieve(
             relation = set(tokens(value))
             if not is_relation(relation) or tokens(str(content[_PREDICATE])):
                 continue
+        if not hop_asked & relation:
+            continue  # before the name: across scripts it is looked for among every name
         related = by_name.get(fold(str(name)))
         if related is None:
-            related = named_across_scripts(str(name), memory.names)
-        if related is not None and hop_asked & relation:
+            related = named_across_scripts(str(name), memory.names, memory.sounds)
+        if related is not None:
             mentioned.add(related)
     # A shared verb like "live" must not return another person's facts once a kin query
     # has identified its subject. With no identified subject, keep the lexical matches.

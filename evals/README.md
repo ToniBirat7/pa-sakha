@@ -214,9 +214,12 @@ Cold, the first question after the user's memory changed, still rebuilds everyth
 With the sealed index segment (ADR 0026 step two, 2026-10-01, same machine): a process that does not hold the user's memory answers in 18 ms at 2,000 facts and 72 ms at 20,000 (a 4.5 MB sealed segment), and in 23 ms and 78 ms when 50 facts changed after the segment was sealed; decrypting everything took 166 ms and 1,863 ms in the same run.
 Warm p95 in that run: 2.8 ms and 10.8 ms.
 Most of the old cold cost was not crypto or tokenizing but rating the sensitivity of every fact again each time it was opened.
+By 2026-11-04 warm p95 had grown to 52.6 ms at 2,000 facts and 463 ms at 20,000, over the bar, with nothing to say so: the cross-script name lookup keyed every name again for every matched fact about the person, nine tenths of a warm retrieval.
+With names indexed by sound once per snapshot (`retrieve.by_sound`, the same answers for all 43 benchmark questions among 20,000 other facts), the same night: warm p95 4.8 ms and 38 ms, and from the segment 19 ms and 99 ms.
 
 The same command times a whole chat turn with a stand-in model that answers at once (report 28, 2026-10-02): what a turn costs outside the model.
 First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 database statements on 6 connections a turn; a test holds a plain turn to 30 statements on 6 connections.
+On 2026-11-04 it read p50 101 ms and p95 151 ms, and 51 ms and 58 ms with the name index.
 
 ## Retrieval recall (report 45, I12 to I15)
 
