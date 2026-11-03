@@ -1,7 +1,7 @@
 import { confirmAdult, expect, go, newEmail, onboard, signIn, test } from './helpers'
 
-const SCREENSHOT_DIR =
-  '/home/tonibirat/.gemini/antigravity-2/brain/efe2cb02-5c20-4049-8cb4-f8a1e374bbfb/screenshots'
+// Each step's page, kept with the test's results (`test-results/`, cleared at each run).
+const shot = (name: string) => test.info().outputPath(name)
 
 // Minimal 1-page valid PDF with "Meeting notes"
 const SAMPLE_PDF = Buffer.from(
@@ -34,7 +34,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await checkNoSidewaysScroll(page, 'sign-in')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-01-today-morning.png`,
+    path: shot(`${prefix}-01-today-morning.png`),
     fullPage: true,
   })
 
@@ -49,7 +49,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   const open = page.getByRole('region', { name: 'Open items' })
   await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
   await checkNoSidewaysScroll(page, 'dump-sorted')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-02-dump-sorted.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-02-dump-sorted.png`), fullPage: true })
 
   // 4. Chat with a question card and an approval card
   await go(page, 'Chat')
@@ -62,7 +62,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await expect(qCard.getByRole('group', { name: /Which meeting should I move\?/ })).toBeVisible()
   await checkNoSidewaysScroll(page, 'question-card')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-03-question-card.png`,
+    path: shot(`${prefix}-03-question-card.png`),
     fullPage: true,
   })
 
@@ -78,7 +78,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await expect(aCard.getByRole('button', { name: 'Approve' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'approval-card')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-04-approval-card.png`,
+    path: shot(`${prefix}-04-approval-card.png`),
     fullPage: true,
   })
 
@@ -87,7 +87,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await expect(aCard).toHaveCount(0)
   await checkNoSidewaysScroll(page, 'approval-decided')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-05-approval-decided.png`,
+    path: shot(`${prefix}-05-approval-decided.png`),
     fullPage: true,
   })
 
@@ -107,7 +107,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await expect(files.getByRole('link', { name: 'notes.pdf' })).toBeVisible()
   await expect(files.getByText('1 page, yours')).toBeVisible()
   await checkNoSidewaysScroll(page, 'upload-pdf')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-06-pdf-uploaded.png`), fullPage: true })
 
   // 6. Export
   await go(page, 'Knowledge')
@@ -115,7 +115,7 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()
   await checkNoSidewaysScroll(page, 'export-card')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-07-export.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-07-export.png`), fullPage: true })
 
   const downloadPromise = page.waitForEvent('download')
   await exportCard.getByRole('link', { name: 'JSON' }).click()
@@ -126,12 +126,12 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   await go(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'settings')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-08-settings.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-08-settings.png`), fullPage: true })
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('status')).toHaveText('You are signed out.')
   await checkNoSidewaysScroll(page, 'signed-out')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-09-signed-out.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-09-signed-out.png`), fullPage: true })
 
   await page.reload()
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
@@ -153,7 +153,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
   await checkNoSidewaysScroll(page, 'sign-in')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-01-today-morning.png`,
+    path: shot(`${prefix}-01-today-morning.png`),
     fullPage: true,
   })
 
@@ -168,7 +168,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   const open = page.getByRole('region', { name: 'Open items' })
   await expect(open.getByText('Call Sita didi tomorrow at 9')).toBeVisible()
   await checkNoSidewaysScroll(page, 'dump-sorted')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-02-dump-sorted.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-02-dump-sorted.png`), fullPage: true })
 
   // 4. Chat with a question card and an approval card
   await go(page, 'Chat')
@@ -181,7 +181,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await expect(qCard.getByRole('group', { name: /Which meeting should I move\?/ })).toBeVisible()
   await checkNoSidewaysScroll(page, 'question-card')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-03-question-card.png`,
+    path: shot(`${prefix}-03-question-card.png`),
     fullPage: true,
   })
 
@@ -197,7 +197,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await expect(aCard.getByRole('button', { name: 'Approve' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'approval-card')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-04-approval-card.png`,
+    path: shot(`${prefix}-04-approval-card.png`),
     fullPage: true,
   })
 
@@ -206,7 +206,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await expect(aCard).toHaveCount(0)
   await checkNoSidewaysScroll(page, 'approval-decided')
   await page.screenshot({
-    path: `${SCREENSHOT_DIR}/${prefix}-05-approval-decided.png`,
+    path: shot(`${prefix}-05-approval-decided.png`),
     fullPage: true,
   })
 
@@ -226,7 +226,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await expect(files.getByRole('link', { name: 'notes.pdf' })).toBeVisible()
   await expect(files.getByText('1 page, yours')).toBeVisible()
   await checkNoSidewaysScroll(page, 'upload-pdf')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-06-pdf-uploaded.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-06-pdf-uploaded.png`), fullPage: true })
 
   // 6. Export
   await go(page, 'Knowledge')
@@ -234,7 +234,7 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   const exportCard = page.getByRole('region', { name: 'Export' })
   await expect(exportCard).toBeVisible()
   await checkNoSidewaysScroll(page, 'export-card')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-07-export.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-07-export.png`), fullPage: true })
 
   const downloadPromise = page.waitForEvent('download')
   await exportCard.getByRole('link', { name: 'JSON' }).click()
@@ -245,12 +245,12 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   await go(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await checkNoSidewaysScroll(page, 'settings')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-08-settings.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-08-settings.png`), fullPage: true })
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('status')).toHaveText('You are signed out.')
   await checkNoSidewaysScroll(page, 'signed-out')
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${prefix}-09-signed-out.png`, fullPage: true })
+  await page.screenshot({ path: shot(`${prefix}-09-signed-out.png`), fullPage: true })
 
   await page.reload()
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
