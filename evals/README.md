@@ -218,6 +218,20 @@ Most of the old cold cost was not crypto or tokenizing but rating the sensitivit
 The same command times a whole chat turn with a stand-in model that answers at once (report 28, 2026-10-02): what a turn costs outside the model.
 First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 database statements on 6 connections a turn; a test holds a plain turn to 30 statements on 6 connections.
 
+## Retrieval recall (report 45, I12 to I15)
+
+Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 36 questions names the facts a right answer needs.
+`retrieve` is called as a chat turn calls it (eight facts, pending ones too, nothing highly sensitive for a draft to someone else) and scored by recall at eight and MRR by kind of question: direct, kin, another script, a follow-up that names nobody, other words for the same thing, earlier values, and highly sensitive facts asked about or near.
+The memory readings score a model's answers after extraction, so they cannot tell a retrieval change from the models' spread; this can.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.recall                         # by kind of question, then each miss
+```
+
+First run, 2026-11-03 at 5f7d14f: recall at eight 1.00 direct, 0.86 kin, 0.80 another script, 0.60 follow-ups, 0.67 other words, 0.50 earlier values, 1.00 sensitive, nothing shown that must not be.
+The misses: "study" against "studies", since the stemmer makes only the second "studi", and the fact was rated highly sensitive for "Hospital", so only its own words show it; "gaun" against "गाउँ", whose phonetic key drops the chandrabindu; follow-ups that name nobody (I12); "boss" for "manager" and "office" for "works at" (I14); and earlier values, which retrieval never returns once replaced (I15).
+`evals/tests/test_recall.py` holds these figures as a floor.
+
 ## Nudge policy (S8, B5, #117)
 
 The 48 synthetic cases in `fixtures/nudges-s8-v1.jsonl` cover muted kinds, quiet-hour boundaries, local-day budgets, time zones, and requested reminders.
