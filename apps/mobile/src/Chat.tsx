@@ -1,6 +1,7 @@
 import {
   awaitsReply,
   CHAT_PAGE,
+  type CloudSaid,
   clientId,
   type DeviceFile,
   decisionText,
@@ -47,6 +48,7 @@ export type ChatSession = Pick<
   | 'reportReply'
   | 'withdrawReplyReport'
 > & {
+  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   today?: () => Promise<{
@@ -277,6 +279,10 @@ export function Chat({
     let readHandler: ReturnType<typeof readAlong> | null = null
     if (live) {
       setLiveState('thinking')
+      const cloud = session.cloudSpeech
+        ? (t: string, sig: AbortSignal) =>
+            session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
       voiceQueue = openVoice(
         () => {
           wordBeatRef.current?.()
@@ -285,6 +291,8 @@ export function Chat({
           speakingRef.current = null
           setLiveState(undefined)
         },
+        undefined,
+        cloud,
       )
       speakingRef.current = voiceQueue
       readHandler = voiceQueue
@@ -455,10 +463,15 @@ export function Chat({
   }
 
   const readAloud = (replyText: string) => {
+    const cloud = session.cloudSpeech
+      ? (t: string, sig: AbortSignal) =>
+          session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+      : undefined
     speak(
       replyText,
       () => {},
       () => {},
+      cloud,
     )
   }
 
