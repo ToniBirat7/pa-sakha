@@ -15,14 +15,14 @@ The lexical ranking used is `try/own-facts`'s (the person's own facts first, eve
 
 A small multilingual model finds most of what the words cannot: with the best of the four tried, 9 of the 10 `meaning` answers are among its eight nearest facts, and 6 of the 10 when 2,000 facts about other people sit around them (measured).
 Used only to fill the places the lexical ranking leaves empty, and only from the person's own facts for a question in the first person, it changes nothing the benchmark already finds: every other kind of question keeps its recall and its MRR exactly (measured).
-It costs about 5 ms a question and 3 ms a fact to index, and between 235 MB and 415 MB more memory in each API process, much of it the tokenizer's vocabulary rather than the model (measured).
+It costs about 5 ms a question and 3 ms a fact to index, and memory: loaded as its makers ship it, most of the cost is the tokenizer's vocabulary rather than the model, but Granite R2's tokenizer is a pruned o200k and `tiktoken`, already installed with pydantic-ai, gives the same ids in a quarter of the memory, so the whole of it is about 177 MB in each API process (measured, section 3).
 The API process holds 215 MB today, so the memory is the price, and the founder's standing bar is low memory; the next step is a decision on that, not a build (my reading).
 
 ## 2. What was measured
 
 | Model (license) | `meaning` alone, recall@8 / MRR, vector only | `meaning` with own-facts fill, alone | same, among 2,000 others | Query p50 | Index, per fact | Memory a load adds |
 |---|---|---|---|---|---|---|
-| ibm-granite/granite-embedding-97m-multilingual-r2, int8 AVX2 (Apache-2.0) | 0.90 / 0.72 | 0.90 / 0.44 | 0.60 / 0.33 | 3.5 ms (5.2 ms among 2,042) | 2.8 ms | 310 MB |
+| ibm-granite/granite-embedding-97m-multilingual-r2, int8 AVX2 (Apache-2.0) | 0.90 / 0.72 | 0.90 / 0.44 | 0.60 / 0.33 | 3.5 ms (5.2 ms among 2,042) | 2.8 ms | 310 MB, about 140 MB with `tiktoken` |
 | intfloat/multilingual-e5-small, int8 (MIT) | 0.70 / 0.45 | 0.80 / 0.47 | 0.60 / 0.35 | 2.8 ms (4.3 ms) | 2.1 ms | 415 MB, about 235 MB with SentencePiece |
 | sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, int8 AVX2 (Apache-2.0) | 0.70 / 0.63 | 0.80 / 0.36 | 0.60 / 0.35 | 2.9 ms (3.9 ms) | 2.3 ms | about 500 MB (peak 573 MB) |
 | minishlab/potion-multilingual-128M, static (MIT) | 0.50 / 0.38 | not run | not run | 0.1 ms | under 0.1 ms | about 1,880 MB (peak 1,944 MB) |
@@ -53,6 +53,12 @@ Turning the memory arena or the graph optimizer off changed little (482 MB to 48
 Granite R2 already prunes its vocabulary to 180,000 tokens ([its blog](https://huggingface.co/blog/ibm-granite/granite-embedding-multilingual-r2), sourced) and loads in 310 MB above the empty process (measured).
 Pruning a vocabulary further to the scripts this app sees is a known technique and might halve that again; it was not tried (not verified).
 
+Granite R2's own split is the same: its `tokenizer.json` adds 267 MB and the int8 session 73 MB (measured).
+That tokenizer is byte-level BPE with o200k's split pattern (the encoding gpt-oss uses), 179,934 tokens, and merges ignored for a whole word in the vocabulary, which is how `tiktoken` encodes.
+A `tiktoken.Encoding` built from its vocabulary (each token's bytes ranked by its id) and its split pattern gave the same ids as `tokenizer.json` on 20,103 strings: the benchmark's facts and questions, 20,000 random strings of Latin and Devanagari letters, digits and punctuation, and a few edge cases (measured).
+It adds 66 MB (measured), and `tiktoken` 0.14.0 is already in the lockfile and the API's environment as a dependency of pydantic-ai, so it brings nothing new.
+With numpy (19 MB) and onnxruntime (19 MB) imported, the model costs the API process about 177 MB in all, against about 350 MB loaded with `tokenizers` (measured, each part on its own in a fresh process).
+
 ## 4. Romanised Nepali
 
 Of the two romanised `meaning` questions, only Granite R2 found one ("Ma kati baje hidna janchhu?", its first hit), and none found "Mero bihe kosanga bhayo?" (measured).
@@ -73,6 +79,7 @@ From the research notes (each line sourced there, checked 2026-11-04):
 ## 6. What a build would be
 
 My reading, for when the founder decides the memory is worth it:
+- The model is Granite R2's int8 AVX2 file run by onnxruntime, with `tiktoken` as its tokenizer (section 3); nothing else is added but onnxruntime and numpy.
 - The vectors live where the facts' tokens live: in the user's sealed index segment, 384 int8 values a fact (neither e5-small nor Granite R2 was trained for 256 dimensions, so ADR 0026's 256 would need a model that was), written by `retrieve.store_index` and never in Postgres in the clear.
 - A fact is embedded when it is written, on the memory queue, so a turn embeds only its question (3 ms to 5 ms here).
 - The vector side fills only empty places, only from facts retrieval may show for that question (no highly sensitive fact, the person's own facts for a first-person question), and the benchmark's `meaning` floor is raised to what it finds.

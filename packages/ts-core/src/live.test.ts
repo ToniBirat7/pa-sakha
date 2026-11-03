@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from './api'
-import { LiveError, LiveVoice } from './live'
+import { LiveError, type LiveOptions, LiveVoice } from './live'
 
 type Sent = Record<string, unknown> | { frame: number; bytes: number }
 
@@ -51,7 +51,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const pcm = () => new ArrayBuffer(3200)
 const TURN = { reply: 'Start with the report.', held: false } as Schemas['TurnOut']
 
-function live(refresh?: () => Promise<void>) {
+function live(refresh?: () => Promise<void>, more: Partial<LiveOptions> = {}) {
   FakeSocket.all = []
   return new LiveVoice({
     url: 'ws://test/v1/voice/live',
@@ -59,8 +59,11 @@ function live(refresh?: () => Promise<void>) {
     open: (url) => new FakeSocket(url) as unknown as WebSocket,
     againMs: [0, 0, 0],
     ...(refresh ? { refresh } : {}),
+    ...more,
   })
 }
+
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const last = () => FakeSocket.all.at(-1) as FakeSocket
 
@@ -186,5 +189,67 @@ describe('LiveVoice close', () => {
     const opening = last()
     voice.close()
     expect(opening.readyState).toBe(3)
+  })
+})
+
+describe('LiveVoice on a connection that goes quiet', () => {
+  it('gives up on words that never come, so the clip routes can be tried', async () => {
+    const voice = live(undefined, { wordsMs: 20 })
+    const said = voice.begin('m9')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    await expect(words).rejects.toMatchObject({ status: 0 })
+  })
+
+  it('tries again when a socket opens but never says ready', async () => {
+    const voice = live(undefined, { openMs: 10 })
+    voice.begin('m10')
+    await tick()
+    const silent = last()
+    await after(30)
+    expect(FakeSocket.all.length).toBeGreaterThan(1)
+    expect(silent.readyState).toBe(3)
+    last().accept()
+    expect(last().sent).toContainEqual({ type: 'start', id: 'm10' })
+  })
+
+  it('a socket already replaced closing late opens nothing more', async () => {
+    const voice = live()
+    const said = voice.begin('m11')
+    await tick()
+    const first = last()
+    first.accept()
+    first.readyState = 2 // closing, its close not yet come
+    said.frame(pcm())
+    await tick()
+    const second = last()
+    expect(second).not.toBe(first)
+    second.accept()
+    first.drop()
+    await tick()
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('asks again for a reply still owed when a new utterance is open', async () => {
+    const voice = live()
+    const said = voice.begin('m12')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    last().answer({ type: 'words', id: 'm12', text: 'Plan my day', language: 'en' })
+    expect(await words).toMatchObject({ text: 'Plan my day' })
+    const reply = voice.answer('m12', 'Plan my day', () => {})
+    const next = voice.begin('m13') // a tap to talk while the reply is still coming
+    next.frame(pcm())
+    last().drop()
+    await tick()
+    last().accept()
+    expect(last().sent).toContainEqual({ type: 'start', id: 'm13' })
+    expect(last().sent).toContainEqual({ type: 'say', id: 'm12', text: 'Plan my day' })
+    last().answer({ type: 'done', turn: TURN })
+    expect(await reply).toEqual(TURN)
   })
 })

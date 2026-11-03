@@ -27,6 +27,10 @@ export type LiveOptions = {
   refresh?: () => Promise<void>
   /** Waits before each reopening, longer each time; three tries in all. */
   againMs?: readonly number[]
+  /** How long an opening may wait for `ready` before it counts as failed. */
+  openMs?: number
+  /** How long an ended utterance may wait for its words before the clip routes are tried. */
+  wordsMs?: number
 }
 
 type Reply = {
@@ -43,6 +47,7 @@ type Spoken = {
   frames: Uint8Array<ArrayBuffer>[]
   peeked: number
   ended: { turn: boolean } | null
+  waiting: ReturnType<typeof setTimeout> | null
   onEarly: (text: string) => void
   heard: (words: LiveWords) => void
   fail: (error: Error) => void
@@ -50,6 +55,10 @@ type Spoken = {
 
 const SIGN_IN_AGAIN = 4401
 const AGAIN_MS = [250, 1000, 3000] as const
+// A socket can open and then hear nothing, or a connection go half open on a change of
+// network with no close; without these the turn waited on it for ever.
+const OPEN_MS = 10_000
+const WORDS_MS = 30_000 // hearing may take Gemini's 12 s and Whisper's after it
 
 function framed(n: number, pcm: ArrayBuffer): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(4 + pcm.byteLength)
@@ -88,7 +97,16 @@ export class LiveVoice {
       fail = reject
     })
     words.catch(() => {}) // an utterance dropped before its end is not an error to anyone
-    const spoken: Spoken = { id, frames: [], peeked: 0, ended: null, onEarly, heard, fail }
+    const spoken: Spoken = {
+      id,
+      frames: [],
+      peeked: 0,
+      ended: null,
+      waiting: null,
+      onEarly,
+      heard,
+      fail,
+    }
     this.spoken = spoken
     this.sendText({ type: 'start', id })
     const mine = () => this.spoken === spoken
@@ -113,7 +131,14 @@ export class LiveVoice {
           if (spoken.frames.length === 0) {
             this.spoken = null
             heard(null)
-          } else this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+          } else {
+            this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+            spoken.waiting = setTimeout(() => {
+              if (!mine()) return
+              this.spoken = null
+              fail(new LiveError(0, 'Voice took too long. Check the connection and try again.'))
+            }, this.options.wordsMs ?? WORDS_MS)
+          }
         }
         return words
       },
@@ -222,6 +247,15 @@ export class LiveVoice {
       socket.binaryType = 'arraybuffer'
       this.connecting = socket
       let ready = false
+      const late = setTimeout(() => {
+        if (ready) return
+        // Settled here: a `ready` or a close after this belongs to no attempt.
+        if (this.connecting === socket) this.connecting = null
+        socket.onmessage = null
+        socket.onclose = null
+        socket.close()
+        settle(1006)
+      }, this.options.openMs ?? OPEN_MS)
       socket.onopen = () =>
         socket.send(JSON.stringify({ type: 'hello', timezone: this.options.timezone }))
       socket.onmessage = (event) => {
@@ -230,6 +264,7 @@ export class LiveVoice {
         if (!ready) {
           if (message.type === 'ready') {
             ready = true
+            clearTimeout(late)
             if (this.connecting === socket) this.connecting = null
             if (this.closed) {
               socket.close()
@@ -247,11 +282,15 @@ export class LiveVoice {
       }
       socket.onclose = (event) => {
         if (!ready) {
+          clearTimeout(late)
           if (this.connecting === socket) this.connecting = null
           settle(event.code || 1006)
           return
         }
-        if (this.socket === socket) this.socket = null
+        // A socket already replaced closing late owes nothing: opening again for it would
+        // leave two sockets feeding one reply.
+        if (this.socket !== socket) return
+        this.socket = null
         // Something is owed: open again and send it.
         if (!this.closed && (this.spoken || this.reply)) void this.connect()
       }
@@ -267,7 +306,10 @@ export class LiveVoice {
       if (spoken.peeked && !spoken.ended) this.sendText({ type: 'peek', frames: spoken.peeked })
       if (spoken.ended)
         this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
-    } else if (this.reply) {
+    }
+    // A reply can still be owed while a new utterance is open (a tap to talk while Sakha
+    // speaks): it is asked for as well, or its turn would never be heard from again.
+    if (this.reply) {
       // The words came back and the turn started: the same words under the same id get the
       // reply that turn stores, and start no second one.
       this.reply.onRestart()
@@ -276,6 +318,7 @@ export class LiveVoice {
   }
 
   private give(error: Error): void {
+    if (this.spoken?.waiting) clearTimeout(this.spoken.waiting)
     this.spoken?.fail(error)
     this.reply?.fail(error)
     this.spoken = null
@@ -301,6 +344,7 @@ export class LiveVoice {
       case 'unheard':
         if (!spoken || message.id !== spoken.id) return
         this.spoken = null
+        if (spoken.waiting) clearTimeout(spoken.waiting)
         spoken.heard(
           message.type === 'words'
             ? { text: String(message.text), language: (message.language as string | null) ?? null }
@@ -310,6 +354,7 @@ export class LiveVoice {
       case 'error':
         if (spoken?.ended) {
           this.spoken = null
+          if (spoken.waiting) clearTimeout(spoken.waiting)
           spoken.fail(new LiveError(Number(message.status), String(message.detail)))
         }
         return

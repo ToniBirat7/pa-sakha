@@ -307,15 +307,23 @@ export function Chat({
     }
   }
 
-  /** With `source` the reply comes from the live socket's turn instead of the stream route. */
-  const send = async (explicitText?: string, timing?: VoiceClock, source?: Source) => {
+  /** With `source` the reply comes from the live socket's turn instead of the stream route;
+   * `sameId` is the message id an utterance already had on the socket, so that a turn the
+   * server started there is answered once when the words come again over HTTP. */
+  const send = async (
+    explicitText?: string,
+    timing?: VoiceClock,
+    source?: Source,
+    sameId?: string,
+  ) => {
     const said = (explicitText ?? text).trim()
     if (!said || busy) return
     setBusy(true)
     setError('')
     setSent(said)
     if (!explicitText) setText('')
-    const id = source?.id ?? (unsent.current?.said === said ? unsent.current.id : clientId())
+    const id =
+      source?.id ?? sameId ?? (unsent.current?.said === said ? unsent.current.id : clientId())
 
     // If live voice is active, speak reply sentence-by-sentence as it arrives
     let voiceQueue: ReturnType<typeof openVoice> | null = null
@@ -441,7 +449,7 @@ export function Chat({
       }
       if (transcript) {
         timing.mark('heard_ms')
-        await send(transcript, timing)
+        await send(transcript, timing, undefined, said?.id)
       } else {
         setLiveState(undefined)
       }

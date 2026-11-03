@@ -155,14 +155,25 @@ function createStreamRecorder(onFrame: (pcm: ArrayBuffer) => void): RecorderHand
   return {
     prepareToRecordAsync: async () => {
       running = true
-      await stream.start()
+      try {
+        await stream.start()
+      } catch (e) {
+        // The microphone held elsewhere: nothing of this stream may stay behind.
+        running = false
+        listening.remove()
+        stream.release()
+        throw e
+      }
     },
     record: () => {},
     stop: async () => {
       running = false
       listening.remove()
-      stream.stop()
-      stream.release()
+      try {
+        stream.stop()
+      } finally {
+        stream.release()
+      }
     },
     getStatus: () => {
       fresh = false

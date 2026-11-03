@@ -282,9 +282,10 @@ export function VoiceHome({
 
   /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
    * step 1), and the cards it leaves are read out after the reply. With `source` the reply
-   * comes from the live socket's turn instead of the stream route. */
+   * comes from the live socket's turn instead of the stream route; `sameId` is the message id
+   * an utterance already had on the socket, so a turn started there is answered once. */
   const chat = useCallback(
-    async (text: string, source?: Source) => {
+    async (text: string, source?: Source, sameId?: string) => {
       quietNow()
       setLight('thinking')
       setReply('')
@@ -326,9 +327,7 @@ export function VoiceHome({
           read?.show(written)
         }
         // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
-        const turn = source
-          ? await source.reply(show)
-          : await session.say(text, show, undefined, true)
+        const turn = source ? await source.reply(show) : await session.say(text, show, sameId, true)
         if (!turn) {
           voice?.stop()
           speaking.current = null
@@ -365,7 +364,7 @@ export function VoiceHome({
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string, source?: Source) => {
+    async (text: string, source?: Source, sameId?: string) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
@@ -380,7 +379,7 @@ export function VoiceHome({
         await say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
         return
       }
-      await chat(text, source)
+      await chat(text, source, sameId)
     },
     [chat, choose, say],
   )
@@ -443,7 +442,7 @@ export function VoiceHome({
             const out = await session.words(clip)
             words = (typeof out === 'string' ? out : out.transcript).trim()
           } else if (session.voice) {
-            const out = await session.voice(clip, clientId())
+            const out = await session.voice(clip, said?.id ?? clientId())
             words = out.transcript.trim()
           } else {
             trouble('Voice is not available right now. Type below instead.')
@@ -455,7 +454,7 @@ export function VoiceHome({
           setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
           return
         }
-        await take(words)
+        await take(words, undefined, said?.id)
       } catch (e) {
         trouble(e instanceof Error ? e.message : String(e))
       }
