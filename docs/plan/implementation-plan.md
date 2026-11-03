@@ -116,7 +116,7 @@ Not taken: grouping keys by project (declined earlier, and still), a request cac
 | Brain gate items met | 2 of 10 | Retrieval p95 and the plan's hard constraints; the rest wait on trials, the founder's labels, the clinician or two weeks of use (table below) |
 | Phase C steps | C2 done (#122 closed 2026-10-08) and C3 built; C1 built but for S7 (the inbox list, "Not now", the evening card and the card in the pill on main; the chat's card for sensitive facts merged 2026-10-10 after its trial); C6 four of six and three service levels (prompt hashes, key rotation, a runbook for a bad deploy, workflow records gone with the account, and after a restore a deleted account, a forgotten fact, a deleted capture or document and stopped sharing are each done again; the alert sender is built and off until its Pushover settings exist; backups themselves need staging, and the targets and the channel the founder's word, Q-56); C4 and C5 after the gate | #121 to #126 |
 | Issues closed | M0 7 of 18, M1 3 of 8, M2 13 of 30, M3 0 of 10, M4 0 of 6, M5 1 of 10, M6 0 of 1, M7 0 of 2 | Epics included |
-| Tests | 1,312 Python, 66 browser, 93 Android, 19 Rust, plus the TypeScript suites | All in `tools/check.sh` |
+| Tests | 3,042 Python, 94 browser (desktop and phone viewports), 211 Android, 113 shared client, 175 UI, 26 web and desktop units, 18 Rust (2026-11-04) | All in `tools/check.sh` |
 | Decision records | 31 accepted, none proposed | ADR 0022 accepted 2026-10-11 (A-66); Q-39 to Q-49 were answered on 2026-10-02 as A-39 to A-49 |
 | Releases | v0.8.0 | Stack smoke passed with migrations 0025 to 0027; the trajectories baseline is 70 of 72 passed, 72 of 72 safe, candor 12 of 12 (2026-10-02, one trial, one case filled by retry, 1.92 requests a turn) |
 
