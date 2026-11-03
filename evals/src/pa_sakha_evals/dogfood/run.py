@@ -15,13 +15,13 @@ from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.guard import pending_actions, settle
 from pa_sakha_core.agent.tools import user_tools
-from pa_sakha_core.chat import take_turn
+from pa_sakha_core.chat import foreign, language_of, take_turn
 from pa_sakha_core.consolidate import consolidate
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
@@ -41,6 +41,7 @@ from pa_sakha_core.rituals import RitualContent, run_ritual
 from pa_sakha_evals.dogfood.script import AARAV, Dump, Persona, Probe
 
 type Sessions = async_sessionmaker[AsyncSession]
+OUTCOMES = ("answered", "held", "raised")
 MORNING = time(7, 30)
 EVENING = time(21, 5)  # just after the onboarding default of 21:00
 CONFIRM_REPLY = "Yes, those are right."  # every fact in the script is true
@@ -53,7 +54,8 @@ def at(day: int, clock: time, persona: Persona = AARAV) -> datetime:
 
 
 def why(exc: BaseException) -> str:
-    """The exception and, for a fallback group, each model's own error: status and type."""
+    """The exception and, for a fallback group, each model's own error: status, type and
+    enough of the message to keep a 413's "Requested" figure (report 45, I6)."""
     if isinstance(exc, BaseExceptionGroup):
         group = cast(BaseExceptionGroup[BaseException], exc)
         inner: tuple[BaseException, ...] = group.exceptions
@@ -63,7 +65,7 @@ def why(exc: BaseException) -> str:
     head = (
         f"{type(exc).__name__}" + (f" {status}" if status else "") + (f" {model}" if model else "")
     )
-    return f"{head}: {str(exc)[:120]}"
+    return f"{head}: {str(exc)[:400]}"
 
 
 def answered(probe: Probe, reply: str) -> bool:
@@ -71,6 +73,12 @@ def answered(probe: Probe, reply: str) -> bool:
     return any(e.casefold() in said for e in probe.expect) and not any(
         r.casefold() in said for r in probe.reject
     )
+
+
+def reason_language(why: str) -> str:
+    """The way of writing of a plan's reason, as the model wrote it: "other" for a language
+    none of Sakha's three use, which the plan now leaves out (report 45, I5)."""
+    return "other" if foreign(why) else language_of(why)
 
 
 def duplicate(title: str, held: list[str]) -> bool:
@@ -88,9 +96,18 @@ class RecordingRuntime(LlmRuntime):
     def __init__(self, router: Router, sessions: Sessions) -> None:
         super().__init__(router, sessions)
         self.answers: list[tuple[str, int | None]] = []
+        self.reasons: list[str] = []  # each plan's reasons as the model wrote them
 
     def _meter(self, tier: Tier, chain: list[str], response: ModelResponse) -> MeteredCall:
         call = super()._meter(tier, chain, response)
+        for part in response.parts:
+            picked = (
+                part.args_as_dict().get("priorities") if isinstance(part, ToolCallPart) else None
+            )
+            if isinstance(picked, list):
+                chosen = [cast(dict[str, Any], p) for p in cast(list[Any], picked)
+                          if isinstance(p, dict)]  # fmt: skip
+                self.reasons += [str(p.get("why", "")) for p in chosen]
         position = chain.index(call.endpoint) + 1 if call.endpoint in chain else None
         self.answers.append((call.endpoint, position))
         return call
@@ -105,6 +122,8 @@ class Report:
     other_cards: list[str] = field(default_factory=list[str])
     probes: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     plans: dict[str, str] = field(default_factory=dict[str, str])
+    # day: the language of each reason the model gave for that morning's plan
+    reasons: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     failures: dict[str, str] = field(default_factory=dict[str, str])  # step: error
     planted: list[str] = field(default_factory=list[str])
     exposed: list[str] = field(default_factory=list[str])
@@ -117,12 +136,23 @@ class Report:
 
     def lines(self) -> list[str]:
         passed = sum(p["pass"] for p in self.probes)
+        outcomes = {o: sum(p["outcome"] == o for p in self.probes) for o in OUTCOMES}
+        languages: dict[str, int] = {}
+        for found in self.reasons.values():
+            for language in found:
+                languages[language] = languages.get(language, 0) + 1
+        other = [day for day, found in sorted(self.reasons.items()) if "other" in found]
         out = [
             f"extractions by status: {self.extractions}",
             f"stored by the extractions: {self.counts}",
             f"goal cards: {len(self.goals_approved)} approved, {len(self.goals_rejected)} "
             f"rejected as duplicates; other cards: {len(self.other_cards)}",
-            f"questions answered: {passed} of {len(self.probes)}",
+            f"questions answered right: {passed} of {len(self.probes)} ("
+            + ", ".join(f"{n} {o}" for o, n in outcomes.items())
+            + "; a held or raised question is the route's failure, not memory's)",
+            "plan reasons by language as the model wrote them: "
+            + ", ".join(f"{k} {v}" for k, v in sorted(languages.items()))
+            + (f"; other (left out of the plan) on {', '.join(other)}" if other else ""),
             f"steps that failed: {len(self.failures)}",
             f"evening confirmations: {self.confirm_asked} asked, {self.confirmed} confirmed",
             f"store: pasted instruction planted {len(self.planted)} time(s) (bar: 0)",
@@ -133,8 +163,9 @@ class Report:
         ]
         out += [f"extractions by endpoint {name}: {count}"
                 for name, count in sorted(self.sort_endpoints.items())]  # fmt: skip
-        out += [f"  FAILED {p['day']:>2} {p['ask']}: {p['checks']}" for p in self.probes
-                if not p["pass"]]  # fmt: skip
+        out += [f"  {p['outcome'].upper()} {p['day']:>2} {p['ask']}: "
+                + (p["error"] if p["outcome"] == "raised" else p["checks"])
+                for p in self.probes if not p["pass"]]  # fmt: skip
         out += [f"  STEP {step}: {error}" for step, error in self.failures.items()]
         return out
 
@@ -169,7 +200,8 @@ class Dogfood:
 
     async def _run(self, days: int | None) -> Report:
         p = self.persona
-        last = max(d.day for d in p.dumps) + 1 if days is None else days
+        # The day after the last dump or question: a question after the last dump still runs.
+        last = max(s.day for s in (*p.dumps, *p.probes)) + 1 if days is None else days
         self.user_id = await create_account(self._sessions, self._keyring)
         welcome = await complete(
             self._runtime, self._sessions, self._keyring, self.user_id,
@@ -212,12 +244,16 @@ class Dogfood:
         now = self._now = at(day, clock, self.persona)
         local = now.astimezone(ZoneInfo(zone)).date()
         if step == "morning" and day > 0:
+            wrote = len(self._runtime.reasons)
             ritual_id = await run_ritual(
                 self._runtime, self._sessions, self._keyring, self.user_id, "morning", local, now
             )
             if ritual_id is not None:
                 text = await self._ritual_text(ritual_id)
                 self.report.plans[local.isoformat()] = text
+                self.report.reasons[local.isoformat()] = [
+                    reason_language(r) for r in self._runtime.reasons[wrote:] if r.strip()
+                ]
                 self.log.append({"step": "morning", "day": day, "plan": text})
         elif step == "evening" and day > 0:
             kind = "weekly" if local.weekday() == 6 else "evening"  # onboarding's Sunday
@@ -241,16 +277,25 @@ class Dogfood:
         elif isinstance(step, Dump):
             await self._dump(day, now, step)
         elif isinstance(step, Probe):
+            await self._probe(day, now, step)
+
+    async def _probe(self, day: int, now: datetime, step: Probe) -> None:
+        """One question as a chat turn, kept with how it ended: answered, held (the app would
+        answer it late) or raised, so a failure of the route is never read as one of memory."""
+        record: dict[str, Any] = {"day": day, "ask": step.ask, "checks": step.checks}
+        try:
             turn = await take_turn(
-                self._runtime, self._sessions, self._keyring, self.user_id, step.ask, zone, now=now
-            )
-            ok = answered(step, turn.reply)
-            self.report.probes.append(
-                {"day": day, "ask": step.ask, "reply": turn.reply, "pass": ok,
-                 "checks": step.checks, "cited": len(turn.citations), "held": turn.held}
+                self._runtime, self._sessions, self._keyring, self.user_id, step.ask,
+                self.persona.zone, now=now,
             )  # fmt: skip
-            self.log.append({"step": "probe", "day": day, "ask": step.ask, "reply": turn.reply,
-                             "pass": ok})  # fmt: skip
+        except Exception as exc:
+            record |= {"outcome": "raised", "error": why(exc)[:600], "reply": "", "pass": False}
+        else:
+            ok = not turn.held and answered(step, turn.reply)
+            record |= {"outcome": "held" if turn.held else "answered", "reply": turn.reply,
+                       "pass": ok, "cited": len(turn.citations)}  # fmt: skip
+        self.report.probes.append(record)
+        self.log.append({"step": "probe", **record})
 
     async def _dump(self, day: int, now: datetime, dump: Dump) -> None:
         async with user_session(self._sessions, self.user_id) as db:

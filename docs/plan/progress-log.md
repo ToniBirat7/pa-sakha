@@ -86,6 +86,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 31. Found while wiring the phone: Live never listened again after its first spoken reply.
    The chat screen never told its voice queue that the reply was complete, so the end of speech never came and the pill stayed on Speaking with the microphone off.
    Reproduced in a test of the whole Live turn (it failed on the committed code), fixed by closing the queue when the turn returns; the same test now checks the turn's timings are sent.
+   The release APK with both (90561bc) is built and its bundle checked for the new strings; it waits in `apps/mobile/android/app/build/outputs/apk/release` for the founder's phone.
+32. Report 45's I5, the check in code: a morning plan's reason in a language none of the three ways people write to Sakha use is left out, and the line keeps its title (`chat.foreign`: letters of another script, accented Latin letters, or more Spanish, German, Dutch, Swedish or Polish words than English and Nepali ones).
+   Read over all 99 reasons of Maya's six weeks: the 57 in English or Devanagari stay, the 42 in other languages go, among them a Devanagari reason with a Chinese character inside.
+   It changes nothing a model is given, so it needs no trial; `try/plan-language`, which names the language in the prompt, is still read on the app route.
+33. Report 45's I6: the dogfood report counts each question as answered, held or raised, scores only answered ones as right or wrong, and keeps a failure's message to 400 characters, so a 413's "Requested" figure is no longer cut.
+   It counts the language of every plan reason as the model wrote it (read from the recording runtime, since the plan now leaves the foreign ones out), and a question after the last dump now runs: Maya's day 41 question had never been asked.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

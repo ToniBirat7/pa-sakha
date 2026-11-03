@@ -18,7 +18,14 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.dogfood.personas import PERSONAS
-from pa_sakha_evals.dogfood.run import Dogfood, RecordingRuntime, answered, duplicate
+from pa_sakha_evals.dogfood.run import (
+    Dogfood,
+    RecordingRuntime,
+    Report,
+    answered,
+    duplicate,
+    reason_language,
+)
 from pa_sakha_evals.dogfood.script import DUMPS, Persona, Probe
 from pa_sakha_evals.dogfood.sunita import SUNITA
 
@@ -193,3 +200,81 @@ async def test_sort_metadata_is_written_without_content(
                               "fallback": True, "attempts": 2}]  # fmt: skip
     assert record["report"]["sort_endpoints"] == {"gemini_flash": 1}
     assert "extractions by endpoint gemini_flash: 1" in sim.report.lines()
+
+
+def _failing_chat(status: int, body: str) -> Any:
+    """Chat fails with `status`; the plan's reasons are one in Spanish and one in English."""
+
+    def build(endpoint: Endpoint) -> Model:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            if info.function_tools:  # chat
+                raise ModelHTTPError(status, endpoint.model, body)
+            out = info.output_tools[0].name
+            args: dict[str, Any]
+            if "priorities" in str(info.output_tools[0].parameters_json_schema):
+                args = {"priorities": [
+                    {"item_id": "r1", "title": "x", "why": "Vencido desde el 5 de octubre."},
+                    {"item_id": "r2", "title": "x", "why": "due soon"},
+                ]}  # fmt: skip
+            else:
+                args = {"goals": []}
+            return ModelResponse([ToolCallPart(out, args)], model_name=endpoint.model)
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    return build
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "outcome"),
+    [
+        (429, "Rate limit reached on tokens per minute (TPM): Limit 8000, Requested 9512", "held"),
+        (
+            400,
+            "Something else went wrong with this request, and it keeps going on. " * 3
+            + "Requested 9512",
+            "raised",
+        ),
+    ],
+)
+async def test_a_question_the_route_did_not_answer_is_not_a_memory_miss(
+    sessions: Sessions, keyring: Keyring, status: int, body: str, outcome: str
+) -> None:
+    """Report 45, I6: Maya's held and raised questions were counted as memory failures, and a
+    413's "Requested" figure was cut off."""
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    build = _failing_chat(status, body)
+    sim = Dogfood(RecordingRuntime(Router(load_registry(), settings, build), sessions),
+                  sessions, keyring)  # fmt: skip
+    report = await sim.run(days=3)
+    (probe,) = report.probes
+    assert probe["outcome"] == outcome and not probe["pass"]
+    if outcome == "raised":
+        assert "Requested 9512" in probe["error"]
+    lines = report.lines()
+    assert (
+        f"questions answered right: 0 of 1 (0 answered, {int(outcome == 'held')} held, "
+        in (lines[3])
+    )
+
+
+def test_a_plan_s_reasons_are_read_as_the_model_wrote_them(sessions: Sessions) -> None:
+    """The plan leaves out a reason in a language nobody wrote in (report 45, I5), so the
+    report reads the model's own words to count them."""
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = RecordingRuntime(Router(load_registry(), settings, _builder), sessions)
+    picked = [
+        {"item_id": "r1", "title": "x", "why": "Vencido desde el 5 de octubre."},
+        {"item_id": "r2", "title": "x", "why": "due soon"},
+    ]
+    response = ModelResponse(
+        [ToolCallPart("final_result", {"priorities": picked})], model_name="gpt-6-luna"
+    )
+    runtime._meter("fast", ["luna"], response)  # pyright: ignore[reportPrivateUsage]
+    assert runtime.reasons == ["Vencido desde el 5 de octubre.", "due soon"]
+    report = Report(reasons={"2026-10-02": [reason_language(r) for r in runtime.reasons]})
+    assert (
+        "plan reasons by language as the model wrote them: English 1, other 1; other (left out "
+        "of the plan) on 2026-10-02"
+    ) in report.lines()
