@@ -22,8 +22,45 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
+| A31 | ag/know-summary-a31 | c74edfc | Done |
 
 ## Reports
+
+### Report: A31 what Sakha knows as one summary on mobile and web
+
+- Branch: `ag/know-summary-a31`
+- Commit: `c74edfc`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/know-summary-a31`
+- Deliverables:
+  1. Backend line ID exposure on compiled pages:
+     - Added `line_ids: list[UUID | None] = field(default_factory=list[UUID | None])` to `PageView` in `packages/core-py/src/pa_sakha_core/memory/pages.py`.
+     - Populated `line_ids=list(content.line_ids)` directly from the compiled `PageContent` in `read_pages()`.
+     - Added `line_ids: list[UUID | None] = []` to `PageOut` in `services/api/src/pa_sakha_api/routes/memory.py`.
+     - Exported updated OpenAPI spec and regenerated TypeScript schema through `pnpm generate:api`.
+     - Added unit assertions in `services/api/tests/test_memory_api.py` verifying `pages["core.md"]["line_ids"]` maps line by line to `core.md`.
+  2. Core TypeScript summary parser:
+     - Added `SUMMARY_EMPTY` fallback text constant in `packages/ts-core/src/memory.ts`.
+     - Added `CoreLine` type and `parseCorePage(page)` function in `packages/ts-core/src/memory.ts`.
+     - Exported `SUMMARY_EMPTY`, `CoreLine`, and `parseCorePage` in `packages/ts-core/src/index.ts`.
+     - Added unit tests in `packages/ts-core/src/memory.test.ts` covering empty pages, sections, line-to-ID mapping, and empty string handling.
+  3. Mobile summary card:
+     - Implemented "What Sakha knows about you" card at the top of Knowledge in `apps/mobile/src/Memory.tsx`.
+     - Shows plain lines grouped under section headings parsed from `core.md`.
+     - Each fact row is touchable and toggles expansion to render `FactRow` with Why, Correct, Delete, and Confirm actions.
+     - Sensitive fact deletion requires two-step confirmation per rule A-61.
+     - Fact deletion triggers page reload from server (`loadPages()`) and re-renders the summary.
+     - Empty state displays `SUMMARY_EMPTY` when `core.md` has no facts.
+  4. Web summary card:
+     - Implemented matching summary block at the top of Knowledge in `apps/web/src/pages/Memory.tsx`.
+     - Toggles row expansion, supporting inline edit, correct, and two-step delete.
+     - Automatically reloads compiled pages when a fact is updated or deleted.
+     - Added assertion to Playwright E2E spec in `apps/web/e2e/memory.spec.ts`.
+  5. Verification results:
+     - Mobile: `apps/mobile/src/Memory.test.tsx` passed all 3 tests (empty state, 3-line summary, delete and reload).
+     - Web: `apps/web/src/pages/Memory.test.tsx` passed all 11 vitest tests.
+     - Core TypeScript: `pnpm --filter @pa-sakha/ts-core test` passed all 14 test suites.
+     - Backend: Pyright reported 0 errors; pytest on `test_memory_api.py` passed.
+     - Gate verification: `tools/check.sh docs typescript mobile` passed cleanly with exit code 0 (bundle 3,437,156 bytes).
 
 ### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
 
