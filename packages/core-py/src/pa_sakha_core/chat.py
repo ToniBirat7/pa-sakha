@@ -163,7 +163,10 @@ LISTEN = (
 )
 # Said after a message the person spoke, whose reply is read aloud (the voice home, Live): a
 # reply with a list or several paragraphs is long and hard to follow by ear (founder, 2026-11-01).
-SPOKEN = ""  # the baseline: the plumbing and cases without the sentence
+SPOKEN = (
+    "They said this aloud and will hear your reply read out: answer in at most three short "
+    "sentences of plain words, with no list, heading, table or markdown. "
+)
 PERSONAL_HELD = (
     "This sounds personal. I can't work with personal topics like health or relationships "
     "yet, so I've saved your message without processing it. If you're not safe, please call "
