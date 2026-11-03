@@ -65,7 +65,7 @@ from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.pages import MORE, CorePage, core_page
-from pa_sakha_core.memory.retrieve import Hit, retrieve, told
+from pa_sakha_core.memory.retrieve import Hit, retrieve_following, told
 from pa_sakha_core.memory.store import Sealer, written_by
 from pa_sakha_core.questions import QuestionContent, ask_tool
 from pa_sakha_core.safety import (
@@ -569,6 +569,23 @@ def _local(item: Item, now: datetime) -> str:
 WITHHELD = "(not shown here: this message carried words the user did not write)"
 
 
+FOLLOW_UP_WINDOW = timedelta(minutes=30)
+
+
+def said_before(past: list[ChatMessage], now: datetime) -> str | None:
+    """The person's chat message before the one being answered (the last in `past`), when it
+    came within `FOLLOW_UP_WINDOW`: what a follow-up such as "and when is it due?" is about
+    (report 45, I12). Taint ends with its turn: a message with someone else's words gives its
+    clean form or nothing, never the line that stands in for it (`later_text`)."""
+    for m in reversed(past[:-1]):
+        if m.role == "user" and m.kind == "chat":
+            if now - m.at > FOLLOW_UP_WINDOW:
+                return None
+            withheld = m.content.tainted and not m.content.clean
+            return None if withheld else later_text(m.content)
+    return None
+
+
 def later_text(content: MessageContent) -> str:
     """What a later turn may read of a stored message. Taint ends with its turn, so the words
     that caused it must not come back as conversation: a calendar title that says "remember
@@ -1061,10 +1078,6 @@ async def _turn(
             handles = quarantine.handles(prefix)
         async with user_session(sessions, user_id) as db:
             core = await core_page(db, keyring, user_id)
-            hits = await retrieve(
-                db, keyring, user_id, text, now=now, limit=8, include_pending=True,
-                hide_sensitive=guarded,
-            )  # fmt: skip
             from pa_sakha_core.rituals import asked_to_confirm  # rituals imports this module
 
             asked = await asked_to_confirm(db, keyring, user_id, now)
@@ -1076,6 +1089,10 @@ async def _turn(
             )
             reach = HISTORY + WAITING_SPAN if late else window((said or 1) - 1) + 1
             past = await history(db, keyring, user_id, reach)
+            hits = await retrieve_following(
+                db, keyring, user_id, text, said_before(past, now), now=now, limit=8,
+                include_pending=True, hide_sensitive=guarded,
+            )  # fmt: skip
             areas = await told(db, keyring, user_id, now=now)
             done = (
                 await done_before(db, keyring, user_id, turn_id, tainted)
