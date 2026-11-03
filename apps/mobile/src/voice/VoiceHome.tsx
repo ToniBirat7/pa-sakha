@@ -1,4 +1,5 @@
 import {
+  type CloudSaid,
   clientId,
   type DeviceFile,
   decisionText,
@@ -7,6 +8,7 @@ import {
   readAlong,
   type Schemas,
   sentencesFrom,
+  soundsFinished,
   spokenTurnText,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -25,7 +27,7 @@ import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
 import { vh } from './palette'
-import { openVoice, type Speaking, speak, warmVoices } from './speak'
+import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
 export type VoiceSession = Pick<
@@ -34,6 +36,7 @@ export type VoiceSession = Pick<
 > & {
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
+  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -109,6 +112,8 @@ export function VoiceHome({
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const listens = useRef(0)
+  // The words of the clip so far, asked for at the first pause; used if nothing follows it (A28).
+  const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
@@ -175,7 +180,10 @@ export function VoiceHome({
       }
       setWordSpan({ from: 0, to: 0 })
       setLight('speaking')
-      const voice = speak(readout, onWord, done)
+      const cloud: Cloud | undefined = session.cloudSpeech
+        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
+      const voice = speak(readout, onWord, done, cloud)
       if (!mounted.current) {
         voice?.stop()
         return
@@ -274,6 +282,9 @@ export function VoiceHome({
       let then: 'listen' | 'rest' = 'rest'
       let shown = ''
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+      const cloud: Cloud | undefined = session.cloudSpeech
+        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
       const voice = openVoice(
         (at) => {
           if (at < shown.length) setWordSpan({ from: at, to: at + 4 })
@@ -286,6 +297,7 @@ export function VoiceHome({
           else rest()
         },
         () => setQuiet(true),
+        cloud,
       )
       speaking.current = voice
       const read = voice
@@ -298,11 +310,17 @@ export function VoiceHome({
           )
         : null
       try {
-        const turn = await session.say(text, (written) => {
-          shown = written
-          setReply(written)
-          read?.show(written)
-        })
+        // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
+        const turn = await session.say(
+          text,
+          (written) => {
+            shown = written
+            setReply(written)
+            read?.show(written)
+          },
+          undefined,
+          true,
+        )
         if (!turn) {
           voice?.stop()
           speaking.current = null
@@ -361,9 +379,11 @@ export function VoiceHome({
 
   // Spoken turn: words show at once (report 36 step 1), then reply is streamed sentence by sentence.
   const onClip = useCallback(
-    async ({ file, heardSpeech }: Clip) => {
+    async ({ file, heardSpeech, sameAsEarly }: Clip) => {
       recording.current = null
       if (!mounted.current) return
+      const early = sameAsEarly ? earlyWords.current : null
+      earlyWords.current = null
       if (!heardSpeech || !file) {
         trouble('I did not hear anything. Tap to try again.')
         return
@@ -371,15 +391,21 @@ export function VoiceHome({
       setLight('thinking')
       try {
         let words = ''
-        if (session.words) {
-          const out = await session.words(file)
-          words = out.transcript.trim()
-        } else if (session.voice) {
-          const out = await session.voice(file, clientId())
-          words = out.transcript.trim()
-        } else {
-          trouble('Voice is not available right now. Type below instead.')
-          return
+        if (early) {
+          const out = await early
+          if (out) words = (typeof out === 'string' ? out : out.transcript).trim()
+        }
+        if (!words) {
+          if (session.words) {
+            const out = await session.words(file)
+            words = (typeof out === 'string' ? out : out.transcript).trim()
+          } else if (session.voice) {
+            const out = await session.voice(file, clientId())
+            words = out.transcript.trim()
+          } else {
+            trouble('Voice is not available right now. Type below instead.')
+            return
+          }
         }
         setHeard(words)
         if (!words) {
@@ -402,6 +428,7 @@ export function VoiceHome({
     setNote('')
     setQuiet(false)
     setNeedsMicPrompt(false)
+    earlyWords.current = null
     const mine = ++listens.current
     try {
       setLight('listening')
@@ -411,6 +438,18 @@ export function VoiceHome({
         },
         (clip) => {
           if (mine === listens.current) void onClip(clip)
+        },
+        (file) => {
+          if (mine === listens.current && session.words) {
+            const heard = session.words(file).catch(() => null)
+            earlyWords.current = heard
+            void heard.then((out) => {
+              const text = typeof out === 'string' ? out : out?.transcript
+              if (text && earlyWords.current === heard && soundsFinished(text)) {
+                recording.current?.settle()
+              }
+            })
+          }
         },
       )
       if (mine !== listens.current || !mounted.current) {
@@ -423,7 +462,7 @@ export function VoiceHome({
       recording.current = null
       trouble('The microphone is not available. Allow it in Settings, or type instead.')
     }
-  }, [clearChoiceTimer, onClip, quietNow, trouble])
+  }, [clearChoiceTimer, onClip, quietNow, session, trouble])
   listenRef.current = () => void listen()
 
   const allowAndListen = useCallback(async () => {
@@ -668,17 +707,15 @@ export function VoiceHome({
       </ScrollView>
 
       <View style={styles.dock}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={typing ? 'Hide the keyboard' : 'Type instead'}
-          accessibilityState={{ expanded: typing }}
-          onPress={() => setTyping((t) => !t)}
-          style={[styles.side, typing ? styles.sideActive : null]}
-        >
-          <Icon name="keyboard" size={20} color={vh.muted} />
-        </Pressable>
         <View style={styles.center}>
-          <Wave ref={wave} state={light} label={PRESS[light]} onPress={press} />
+          <Wave
+            ref={wave}
+            state={light}
+            label={PRESS[light]}
+            onPress={press}
+            style={styles.waveDock}
+            canvasStyle={styles.canvasDock}
+          />
           <Text
             testID="voice-state"
             accessibilityLiveRegion="polite"
@@ -687,14 +724,25 @@ export function VoiceHome({
             {light === 'trouble' ? note : LABELS[light]}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Conversation so far"
-          onPress={() => onOpen('chat')}
-          style={styles.side}
-        >
-          <Icon name="message" size={20} color={vh.muted} />
-        </Pressable>
+        <View style={styles.controls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={typing ? 'Hide the keyboard' : 'Type instead'}
+            accessibilityState={{ expanded: typing }}
+            onPress={() => setTyping((t) => !t)}
+            style={[styles.side, typing ? styles.sideActive : null]}
+          >
+            <Icon name="keyboard" size={20} color={vh.muted} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Conversation so far"
+            onPress={() => onOpen('chat')}
+            style={styles.side}
+          >
+            <Icon name="message" size={20} color={vh.muted} />
+          </Pressable>
+        </View>
       </View>
 
       {typing ? (
@@ -985,14 +1033,27 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   dock: {
+    paddingTop: 4,
+    gap: 8,
+  },
+  center: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  waveDock: {
+    width: '100%',
+    height: 148,
+    borderRadius: 74,
+  },
+  canvasDock: {
+    width: '100%',
+    height: 132,
+  },
+  controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 4,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
+    paddingHorizontal: 8,
   },
   side: {
     width: 52,

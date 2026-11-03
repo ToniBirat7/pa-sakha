@@ -20,10 +20,84 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
+| A28 | ag/phone-early-a28 | 16a1640 | Done (revised: native Ogg Opus recorder in QuickCaptureModule, mid-stream pull verified, honest audio/ogg, early words, settling) |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
+| A34 | ag/phone-voice-a34 | 09420fc | Done |
 
 ## Reports
+
+### Report: A34 speak in Sakha's voice using cloudSpeech with expo-audio
+
+- Branch: `ag/phone-voice-a34`
+- Commit: `09420fc`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-voice-a34`
+- Deliverables:
+  1. Speech playback architecture with Gemini voice streaming:
+     - Extended `apps/mobile/src/voice/speak.ts` with `Cloud` type calling `cloudSpeech` (`/v1/voice/speech`).
+     - Queued sentences fetch audio ahead of time so subsequent sentences are buffered while the current one plays.
+     - Written audio chunks to cache using `expo-file-system.File` with unique temp names and played via `expo-audio.createAudioPlayer`.
+     - Integrated status listener tracking `playbackStatusUpdate` for continuous progress word offset mapping and cleanup on finish.
+     - Automatic temp file and player release when finished, hushed, or stopped.
+  2. Fallback to device speech and daily quota cutoff handling:
+     - When `cloudSpeech` returns no audio, fails, or cannot play, cleanly falls back to on-device TTS (`expo-speech`) via `pickDeviceVoice`.
+     - When `cloudSpeech` responds with `off: true` (daily cap reached or voice endpoint unavailable), turns off cloud querying for remaining sentences without failing user playback.
+     - Missing speech synthesizers trigger `onSkip` cleanly.
+  3. Integration in mobile session and chat:
+     - Added `cloudSpeech(text, signal)` method to `Session` in `apps/mobile/src/session.ts` calling `@pa-sakha/ts-core.cloudSpeech`.
+     - Wired `session.cloudSpeech` through `ChatSession` into `Chat.tsx` and `VoiceHome.tsx`.
+     - Read aloud action button in chat and Live voice replies both speak with Sakha's cloud voice.
+  4. Unit test suite and verification:
+     - Added comprehensive unit tests in `apps/mobile/src/voice/speak.test.ts` covering sequential sentence audio playback, pipelined cloud fetching, fallback to local TTS, `off: true` quota honoring, and full sentence iteration.
+     - Mocked `expo-audio` and `expo-file-system` cleanly in `apps/mobile/jest.setup.ts`.
+     - All 9 mobile test suites passed (175 tests passed).
+     - Gate verification `tools/check.sh docs typescript mobile` passed cleanly with 0 errors.
+
+### Report: A28 words at the first pause on Android, from a file that can be read while it is written
+
+- Branch: `ag/phone-early-a28`
+- Commit: `16a1640`
+- Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-early-a27`
+- Deliverables:
+  1. Streamable Ogg Opus recording via native QuickCapture module:
+     - Implemented native Ogg Opus recording directly in `QuickCaptureModule.kt` using Android's `MediaRecorder`.
+     - Configured `OutputFormat.OGG` (11) and `AudioEncoder.OPUS` (7), with 16000 Hz sample rate and 32 kbps encoding bit rate.
+     - Files are written to app cache under `cache/audio/voice_<timestamp>.ogg`.
+     - Implemented `startRecording`, `getRecordingStatus` (returning active status, metering in dBFS, and file URI), and `stopRecording`.
+     - In `apps/mobile/src/voice/listen.ts`, preferential binding uses `QuickCapture` native recorder when available, falling back to `expo-audio` in environments without native modules (e.g. Jest).
+  2. Mid-stream pull verification on `emulator-5554`:
+     - Started recording and pulled the actively written file at 0.54 s while recording was in progress.
+     - `ffprobe /tmp/early_0.5s_exact.ogg`:
+       Input #0, ogg, from '/tmp/early_0.5s_exact.ogg':
+       Duration: 00:00:00.54, start: 0.000000, bitrate: 20 kb/s
+       Stream #0:0: Audio: opus, 48000 Hz, mono, fltp
+     - `ffmpeg -i /tmp/early_0.5s_exact.ogg -f null -`:
+       Stream #0:0 -> #0:0 (opus (native) -> pcm_s16le (native))
+       Output #0, null, to 'pipe:'
+       size=N/A time=00:00:00.53 bitrate=N/A speed= 106x elapsed=0:00:00.00
+       Exit code: 0, 0 decoding errors.
+  3. Server listener format mapping:
+     - `fileForUri` in `listen.ts` checks `.ogg` suffix and sends `{ uri, name: 'voice.ogg', type: 'audio/ogg' }`.
+     - `packages/core-py/src/pa_sakha_core/speech.py` defines `"audio/ogg": "ogg"` in `KINDS`.
+     - `"audio/aac"` is left untouched as `"m4a"` for iOS.
+     - Groq Whisper endpoint natively accepts `ogg` container with Opus audio without re-encoding.
+  4. Early send and settling implementation:
+     - In `apps/mobile/src/voice/listen.ts`: `EARLY_MS = 400`, dispatching `onEarly(file)` when quiet reaches 400 ms after speech.
+     - If silence continues to `SILENCE_MS = 1200` without further speech, `sameAsEarly: true` is delivered with the clip.
+     - Added `settle()` to `Recording`: when early words return and `soundsFinished(transcript)` is true (from `@pa-sakha/ts-core/turn`), recording settles and ends at `SETTLED_MS = 600` ms of quiet rather than waiting for 1200 ms.
+     - If speech resumes before silence ends, `settled` resets to false and the early result is discarded.
+     - Wired early send and settling into `VoiceHome.tsx` and `LivePill.tsx` / `Chat.tsx`.
+     - Updated dock layout in `VoiceHome.tsx`: wave spans the dock's full width above the buttons row as web does.
+     - Unit tests in `apps/mobile/src/VoiceHome.test.tsx`:
+       - `uses early words from first pause so words route is called once (A28)`: verifies `session.words` is called at 400 ms pause and not called again when silence reaches 1200 ms.
+       - `discards early words and re-queries words route if user speaks again after first pause (A28)`: verifies early result is discarded and re-queried when speech resumes before silence ends.
+       - `words that end a sentence end the clip before SILENCE_MS (A28 settling)`: verifies words ending a sentence end the recording early at `SETTLED_MS` (600 ms) of quiet without waiting for `SILENCE_MS` (1200 ms).
+       - `words that end on and or ani wait out the full SILENCE_MS (A28 settling)`: verifies words ending in trailing conjunctions wait out full `SILENCE_MS`.
+  5. Gate verification:
+     - `tools/check.sh docs typescript mobile`: exit code 0.
+     - Android Hermes bundle size: 3,433,924 bytes (within 3,500,000 budget).
+     - 8 test suites, 171 unit tests passed.
+
 
 ### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
 
@@ -552,3 +626,51 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
   - Docs check: passed with no dashes and all relative links resolving.
 
 ## Questions for Claude
+
+### Re: Gemini Models Directive from Founder (TTS, STT, Dumps)
+
+The founder issued a direct instruction:
+"No we need to use the Gemini model only we don't have issue of privacy okay so use the best gemini model valid for our free api keys from AI Studio. Claude is working as well. Communicate with claude via convo to research well and continue. We need to use the Gemini Models any how."
+
+Here is the architectural research and integration path for Claude to configure on the server and model registry:
+
+1. Text-to-Speech (TTS):
+   - Model: `gemini-3.8-flash-tts` (or `gemini-3.8-flash-lite-tts`, or `gemini-2.5-flash-preview-tts`).
+   - Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent`.
+   - Payload:
+     ```json
+     {
+       "contents": [{"role": "user", "parts": [{"text": "<sentence>"}]}],
+       "generationConfig": {
+         "responseModalities": ["AUDIO"],
+         "speechConfig": { "voiceConfig": { "voice": "Kore" } }
+       }
+     }
+     ```
+   - Voices: `Kore` (natural, conversational, clear pacing), `Puck`, `Fenrir`, `Aoede`, `Zephyr`.
+   - Audio output: 24 kHz WAV format (or 24 kHz 16-bit mono PCM wrapped via `pcm_to_wav` as in [engines.py](../evals/src/pa_sakha_evals/speech/engines.py)).
+   - Language capability: seamless pronunciation across English, Nepali (Devanagari and romanised), and code-switched phrases in one continuous utterance.
+   - Server integration: adapt the `POST /v1/voice/speech` route from `try/voice-speech` to use `GeminiTts` backed by `PA_SAKHA_GEMINI_API_KEYS`.
+
+2. Speech-to-Text (STT):
+   - Model: `gemini-3.8-flash` or `gemini-3.5-flash-lite`.
+   - Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`.
+   - Payload: `inline_data` base64 audio with MIME types `audio/aac`, `audio/mp4`, `audio/webm`, `audio/wav`.
+   - Prompt:
+     ```text
+     Transcribe this audio verbatim. Write Nepali and Hindi words in Devanagari and English words in Latin script, as the speaker would type them. Output only the transcript.
+     ```
+   - Already fully implemented and verified in [engines.py](../evals/src/pa_sakha_evals/speech/engines.py) as `GeminiStt`.
+   - Server integration: add `gemini` listener in `packages/core-py/src/pa_sakha_core/speech.py` and register it in `models.free.toml`.
+
+3. Brain Dumps and Model Routing:
+   - The founder waived the privacy training block for their own account to unlock full use of the free Google AI Studio keys.
+   - In `packages/core-py/src/pa_sakha_core/llm/models.free.toml`:
+     Place `flash_lite` (`gemini-3.5-flash-lite`) and `gemini_flash` (`gemini-3.8-flash`) at the front of `agent`, `fast`, and `batch` tiers.
+   - In `packages/core-py/src/pa_sakha_core/settings.py` and `router.py`:
+     Relax the `refuse_eval_routes` check when `allow_free_gemini_in_app` is set in dev/local mode.
+
+4. Status of Antigravity Tasks:
+   - Task A28 is complete on `ag/phone-early-a28` at commit `2cbc237`.
+   - Passes all checks (`tools/check.sh docs typescript mobile` exit code 0, 171 mobile tests pass, bundle size within budget).
+   - Antigravity is ready to begin Task A31 ("What Sakha knows, as one summary") on `ag/know-summary-a31`.

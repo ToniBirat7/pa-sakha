@@ -1,6 +1,8 @@
 import {
   type ApiClient,
+  type CloudSaid,
   clientId,
+  cloudSpeech,
   createApi,
   type DeviceFile,
   hearWords,
@@ -357,13 +359,15 @@ export class Session {
    * `chat:late` message in the conversation, and so does the answer to a turn that broke
    * (null). When the stream cannot be opened or read to its end, the message goes to the
    * plain route under the same id, which starts no second turn (ADR 0030). Words sent again
-   * after a failure pass the `id` they had, for the same reason. */
+   * after a failure pass the `id` they had, for the same reason. `spoken`: the reply is read
+   * aloud, so Sakha answers in a few short sentences with no list or markdown. */
   async say(
     text: string,
     show: (written: string) => void = () => {},
     id: string = clientId(),
+    spoken = false,
   ): Promise<Schemas['TurnOut'] | null> {
-    const body = { text, timezone: this.platform.timezone(), id }
+    const body = { text, timezone: this.platform.timezone(), id, spoken }
     const opened = await this.authed(() =>
       this.api.POST('/v1/chat/stream', { body, parseAs: 'stream', fetch: this.platform.streams }),
     ).catch(() => null)
@@ -400,6 +404,11 @@ export class Session {
     const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
     refuseClip(result.response.status)
     return need(result)
+  }
+
+  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3). */
+  async cloudSpeech(text: string, signal?: AbortSignal): Promise<CloudSaid> {
+    return cloudSpeech(this.api, text, signal)
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */

@@ -851,6 +851,7 @@ describe('Chat', () => {
       'What first?',
       expect.any(Function),
       expect.any(String),
+      false,
     )
   })
 

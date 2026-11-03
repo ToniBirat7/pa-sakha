@@ -6,7 +6,7 @@ jest.mocked(AppState.addEventListener).mockImplementation(() => ({ remove: jest.
 jest.mock('expo-audio', () => {
   let mockMetering = -10
   class MockAudioRecorder {
-    uri = 'file:///cache/voice.m4a'
+    uri = 'file:///cache/voice.ogg'
     isRecording = false
     prepareToRecordAsync = jest.fn(async () => {})
     record = jest.fn(() => {
@@ -35,8 +35,52 @@ jest.mock('expo-audio', () => {
     getRecordingPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
     requestRecordingPermissionsAsync: jest.fn(async () => ({ granted: true, status: 'granted' })),
     setAudioModeAsync: jest.fn(async () => {}),
+    createAudioPlayer: jest.fn((source) => {
+      const listeners = new Map<string, Set<(status: unknown) => void>>()
+      return {
+        id: 'mock-player',
+        source,
+        play: jest.fn(() => {
+          setTimeout(() => {
+            const cbs = listeners.get('playbackStatusUpdate')
+            cbs?.forEach((cb) => {
+              cb({
+                didJustFinish: true,
+                isLoaded: true,
+                playing: false,
+                currentTime: 1.0,
+                duration: 1.0,
+              })
+            })
+          }, 10)
+        }),
+        pause: jest.fn(),
+        release: jest.fn(),
+        remove: jest.fn(),
+        addListener: jest.fn((event: string, cb: (status: unknown) => void) => {
+          if (!listeners.has(event)) listeners.set(event, new Set())
+          listeners.get(event)?.add(cb)
+          return {
+            remove: () => listeners.get(event)?.delete(cb),
+          }
+        }),
+      }
+    }),
   }
 })
+
+jest.mock('expo-file-system', () => ({
+  Paths: {
+    cache: 'file:///cache',
+    document: 'file:///document',
+  },
+  File: jest.fn().mockImplementation((_dir: unknown, name: string) => ({
+    uri: `file:///cache/${name}`,
+    write: jest.fn(),
+    delete: jest.fn(),
+  })),
+  Directory: jest.fn(),
+}))
 
 jest.mock('expo-speech', () => ({
   VoiceQuality: {

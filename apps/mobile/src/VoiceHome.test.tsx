@@ -1,4 +1,4 @@
-import type { Schemas } from '@pa-sakha/ts-core'
+import { type Schemas, SETTLED_MS } from '@pa-sakha/ts-core'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
@@ -6,7 +6,7 @@ import { createRef } from 'react'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import { HOLD_MS } from './voice/Hold'
-import { LONGEST_MS, METER_INTERVAL_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
+import { EARLY_MS, LONGEST_MS, METER_INTERVAL_MS, NO_SPEECH_MS, SILENCE_MS } from './voice/listen'
 import { pickDeviceVoice } from './voice/speak'
 import { CHOICE_SHOWN_MS, CHOICE_TAPPED_MS, VoiceHome, type VoiceSession } from './voice/VoiceHome'
 import { MIN_LEVEL_INTERVAL_MS, Wave, type WaveHandle } from './voice/Wave'
@@ -119,7 +119,12 @@ describe('VoiceHome on Android', () => {
 
     await waitFor(() => {
       expect(session.words).toHaveBeenCalledTimes(1)
-      expect(session.say).toHaveBeenCalledWith('What should I do first?', expect.any(Function))
+      expect(session.say).toHaveBeenCalledWith(
+        'What should I do first?',
+        expect.any(Function),
+        undefined,
+        true,
+      )
       expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       expect(screen.getByTestId('voice-reply')).toHaveTextContent(
         'Start with the first thing on your list.',
@@ -293,6 +298,206 @@ describe('VoiceHome on Android', () => {
         expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
       })
       expect(LONGEST_MS).toBe(55_000)
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('uses early words from first pause so words route is called once (A28)', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-10) // loud speech
+      const session = makeVoiceSession()
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Speak for 300 ms:
+      await act(async () => {
+        jest.advanceTimersByTime(300)
+      })
+      expect(session.words).not.toHaveBeenCalled()
+
+      // Pause begins (silence: -60 dB)
+      Ctor.setMockMetering(-60)
+
+      // Advance by EARLY_MS (400 ms) + 20 ms:
+      await act(async () => {
+        jest.advanceTimersByTime(EARLY_MS + 20)
+      })
+
+      // Early words were asked for at 400 ms pause:
+      expect(session.words).toHaveBeenCalledTimes(1)
+
+      // Remaining silence completes (total SILENCE_MS = 1200 ms, so 800 ms more):
+      await act(async () => {
+        jest.advanceTimersByTime(SILENCE_MS - EARLY_MS + 100)
+      })
+
+      // Words route was NOT called a second time; early words stood:
+      await waitFor(() => {
+        expect(session.words).toHaveBeenCalledTimes(1)
+        expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
+      })
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('discards early words and re-queries words route if user speaks again after first pause (A28)', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-10) // first speech
+      const session = makeVoiceSession()
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Speak for 300 ms:
+      await act(async () => {
+        jest.advanceTimersByTime(300)
+      })
+
+      // Pause for EARLY_MS + 50 ms:
+      Ctor.setMockMetering(-60)
+      await act(async () => {
+        jest.advanceTimersByTime(EARLY_MS + 50)
+      })
+      expect(session.words).toHaveBeenCalledTimes(1)
+
+      // User resumes speaking!
+      Ctor.setMockMetering(-10)
+      await act(async () => {
+        jest.advanceTimersByTime(400)
+      })
+
+      // Final silence:
+      Ctor.setMockMetering(-60)
+      await act(async () => {
+        jest.advanceTimersByTime(SILENCE_MS + 200)
+      })
+
+      // Words route was called again because additional speech invalidated the early clip:
+      await waitFor(() => {
+        expect(session.words).toHaveBeenCalledTimes(2)
+        expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
+      })
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('words that end a sentence end the clip before SILENCE_MS (A28 settling)', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-10)
+      const session = makeVoiceSession({
+        words: jest.fn(async () => ({
+          transcript: 'Remind me to call Sita tomorrow at 10.',
+          language: 'english',
+        })),
+      })
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Speak for 300 ms:
+      await act(async () => {
+        jest.advanceTimersByTime(300)
+      })
+
+      // Pause begins (-60 dB)
+      Ctor.setMockMetering(-60)
+
+      // Reach EARLY_MS (400 ms) + 20 ms: early words requested
+      await act(async () => {
+        jest.advanceTimersByTime(EARLY_MS + 20)
+      })
+      expect(session.words).toHaveBeenCalledTimes(1)
+
+      // Allow words promise to resolve and settle recording
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      // Advance to SETTLED_MS (600 ms from quiet start): quiet is now 620 ms >= SETTLED_MS
+      // but well under SILENCE_MS (1200 ms)
+      await act(async () => {
+        jest.advanceTimersByTime(SETTLED_MS - EARLY_MS + 20)
+      })
+
+      // Clip ended early without waiting out the full 1200 ms:
+      await waitFor(() => {
+        expect(screen.getByTestId('voice-transcript')).toHaveTextContent(
+          'Remind me to call Sita tomorrow at 10.',
+        )
+      })
+    } finally {
+      Ctor.setMockMetering(-10)
+      jest.useRealTimers()
+    }
+  })
+
+  it('words that end on and or ani wait out the full SILENCE_MS (A28 settling)', async () => {
+    jest.useFakeTimers()
+    const Ctor = ExpoAudio.AudioModule.AudioRecorder as unknown as {
+      setMockMetering: (db: number) => void
+    }
+    try {
+      Ctor.setMockMetering(-10)
+      const session = makeVoiceSession({
+        words: jest.fn(async () => ({
+          transcript: 'Call Sita and',
+          language: 'english',
+        })),
+      })
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+
+      // Speak for 300 ms:
+      await act(async () => {
+        jest.advanceTimersByTime(300)
+      })
+
+      // Pause begins (-60 dB)
+      Ctor.setMockMetering(-60)
+
+      // Reach EARLY_MS (400 ms) + 20 ms: early words requested
+      await act(async () => {
+        jest.advanceTimersByTime(EARLY_MS + 20)
+      })
+      expect(session.words).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      // Advance past SETTLED_MS (e.g. 700 ms of quiet):
+      await act(async () => {
+        jest.advanceTimersByTime(SETTLED_MS - EARLY_MS + 80)
+      })
+
+      // Because "and" leads on, the clip does NOT end at SETTLED_MS; transcript not yet set:
+      expect(screen.queryByTestId('voice-transcript')).toBeNull()
+
+      // Complete remaining silence up to SILENCE_MS (1200 ms):
+      await act(async () => {
+        jest.advanceTimersByTime(SILENCE_MS - SETTLED_MS + 100)
+      })
+
+      // Now it ends after full SILENCE_MS:
+      await waitFor(() => {
+        expect(screen.getByTestId('voice-transcript')).toHaveTextContent('Call Sita and')
+      })
     } finally {
       Ctor.setMockMetering(-10)
       jest.useRealTimers()

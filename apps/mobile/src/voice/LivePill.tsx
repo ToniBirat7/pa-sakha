@@ -1,4 +1,4 @@
-import type { DeviceFile } from '@pa-sakha/ts-core'
+import { type DeviceFile, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Icon } from '../Icon'
@@ -15,17 +15,20 @@ export function LivePill({
   onEnd,
   externalState,
   onWordBeatRef,
+  onEarlyWords,
 }: {
-  onVoiceTurn: (file: DeviceFile) => Promise<void>
+  onVoiceTurn: (file: DeviceFile, earlyPromise?: Promise<string | null>) => Promise<void>
   onEnd: () => void
   externalState?: LightState | undefined
   onWordBeatRef?: ((beat: () => void) => void) | undefined
+  onEarlyWords?: ((file: DeviceFile) => Promise<string | null>) | undefined
 }) {
   const { color, radius, space } = useTheme()
   const [internalLight, setInternalLight] = useState<LightState>('listening')
   const [muted, setMuted] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
+  const earlyWords = useRef<Promise<string | null> | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
 
@@ -42,12 +45,14 @@ export function LivePill({
       recording.current?.cancel()
     } catch {}
     recording.current = null
+    earlyWords.current = null
   }, [])
 
   const startListening = useCallback(async () => {
     if (!mounted.current || muted || busy.current) return
     stopRecording()
     setInternalLight('listening')
+    earlyWords.current = null
     try {
       const rec = await record(
         (val) => {
@@ -58,7 +63,9 @@ export function LivePill({
           if (clip.heardSpeech && clip.file) {
             busy.current = true
             setInternalLight('thinking')
-            void onVoiceTurn(clip.file)
+            const early = clip.sameAsEarly ? earlyWords.current : null
+            earlyWords.current = null
+            void onVoiceTurn(clip.file, early ?? undefined)
               .catch(() => {
                 if (mounted.current) setInternalLight('resting')
               })
@@ -69,10 +76,22 @@ export function LivePill({
                 }
               })
           } else {
+            earlyWords.current = null
             // No speech heard or quiet timeout: listen again
             if (mounted.current && !muted && !busy.current) {
               void startListening()
             }
+          }
+        },
+        (file) => {
+          if (mounted.current && onEarlyWords) {
+            const heard = onEarlyWords(file).catch(() => null)
+            earlyWords.current = heard
+            void heard.then((transcript) => {
+              if (transcript && earlyWords.current === heard && soundsFinished(transcript)) {
+                recording.current?.settle()
+              }
+            })
           }
         },
       )
@@ -84,7 +103,7 @@ export function LivePill({
     } catch {
       if (mounted.current) setInternalLight('resting')
     }
-  }, [muted, onVoiceTurn, stopRecording])
+  }, [muted, onEarlyWords, onVoiceTurn, stopRecording])
 
   useEffect(() => {
     mounted.current = true

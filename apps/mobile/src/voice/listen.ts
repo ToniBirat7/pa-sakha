@@ -1,4 +1,5 @@
-import type { DeviceFile } from '@pa-sakha/ts-core'
+import { type DeviceFile, SETTLED_MS } from '@pa-sakha/ts-core'
+import { type NativeModule, requireOptionalNativeModule } from 'expo'
 import type { RecordingOptions } from 'expo-audio'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
@@ -10,6 +11,9 @@ try {
 
 /** Silence this long after speech ends the clip, as assistants do (A17, A21, report 35). */
 export const SILENCE_MS = 1200
+/** Quiet this long after speech: what was said so far is sent to be heard while the rest of the
+ * silence is waited out, so the words are back when the clip ends (report 36, step 1, A28). */
+export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds; stop a little before. */
@@ -22,15 +26,16 @@ export const MOBILE_SPEECH_THRESHOLD_DB = -15
 /** Peak level below which audio is considered silence after speech was heard (dBFS). */
 export const MOBILE_SILENCE_THRESHOLD_DB = -22
 
-/** Recording preset for Sakha voice: 16 kHz mono AAC at 32 kbps (ADR 0035, A17, A21). */
+/** Recording preset for Sakha voice: 16 kHz mono AAC at 32 kbps (ADR 0035, A17, A21).
+ * On Android, AAC ADTS allows reading mid-stream at pauses without closing the container (A28). */
 export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
-  extension: '.m4a',
+  extension: '.aac',
   sampleRate: 16000,
   numberOfChannels: 1,
   bitRate: 32000,
   android: {
-    extension: '.m4a',
-    outputFormat: 'mpeg4',
+    extension: '.aac',
+    outputFormat: 'aac_adts',
     audioEncoder: 'aac',
     sampleRate: 16000,
   },
@@ -49,14 +54,26 @@ export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
   },
 }
 
-export type Clip = { file: DeviceFile | null; heardSpeech: boolean }
+/** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
+export type Clip = { file: DeviceFile | null; heardSpeech: boolean; sameAsEarly: boolean }
 
 export type Recording = {
   /** Ends the clip and sends it to `onClip`. */
   finish: () => void
   /** Ends the clip and drops it. */
   cancel: () => void
+  /** The words given to `onEarly` sound finished: if nothing has been said since, end the clip
+   * once the quiet reaches `SETTLED_MS` instead of the whole silence wait. */
+  settle: () => void
 }
+
+type QuickCaptureRecorder = NativeModule & {
+  startRecording?: () => string
+  getRecordingStatus?: () => { isRecording: boolean; metering: number; uri: string | null }
+  stopRecording?: () => string | null
+}
+
+const nativeCapture = requireOptionalNativeModule<QuickCaptureRecorder>('QuickCapture')
 
 type RecorderHandle = {
   prepareToRecordAsync: () => Promise<void>
@@ -67,6 +84,37 @@ type RecorderHandle = {
 }
 
 function createRecorder(): RecorderHandle {
+  if (
+    nativeCapture?.startRecording &&
+    nativeCapture?.getRecordingStatus &&
+    nativeCapture?.stopRecording
+  ) {
+    let uri: string | null = null
+    let isRecording = false
+    return {
+      prepareToRecordAsync: async () => {},
+      record: () => {
+        uri = nativeCapture.startRecording?.() ?? null
+        isRecording = true
+      },
+      stop: async () => {
+        nativeCapture.stopRecording?.()
+        isRecording = false
+      },
+      getStatus: () => {
+        const st = nativeCapture.getRecordingStatus?.()
+        if (st) {
+          if (st.uri) uri = st.uri
+          return { isRecording: st.isRecording, metering: st.metering, url: st.uri }
+        }
+        return { isRecording, url: uri }
+      },
+      get uri() {
+        return uri
+      },
+    }
+  }
+
   const Ctor = ExpoAudio?.AudioModule?.AudioRecorder
   if (!Ctor) throw new Error('AudioModule is not available on this device.')
   return new Ctor({
@@ -74,6 +122,29 @@ function createRecorder(): RecorderHandle {
     ...VOICE_RECORDING_OPTIONS.android,
     isMeteringEnabled: true,
   }) as unknown as RecorderHandle
+}
+
+function fileForUri(uri: string | null): DeviceFile | null {
+  if (!uri) return null
+  if (uri.endsWith('.ogg')) {
+    return {
+      uri,
+      name: 'voice.ogg',
+      type: 'audio/ogg',
+    }
+  }
+  if (uri.endsWith('.aac')) {
+    return {
+      uri,
+      name: 'voice.aac',
+      type: 'audio/aac',
+    }
+  }
+  return {
+    uri,
+    name: 'voice.m4a',
+    type: 'audio/mp4',
+  }
 }
 
 function dBToLevel(metering: number | undefined, floorDb = -30): number {
@@ -108,10 +179,12 @@ export async function askMicrophone(): Promise<boolean> {
 
 /** Starts the microphone. `level` gets 0 to 1 without touching React state; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
- * longest length. Throws when microphone permission is denied or recording cannot start. */
+ * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`.
+ * Throws when microphone permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
+  onEarly: (file: DeviceFile) => void = () => {},
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -129,6 +202,8 @@ export async function record(
   let sawMetering = false
   let floorDb: number | null = null
   let quietSince = 0
+  let early: 'none' | 'delivered' = 'none'
+  let settled = false
   const started = Date.now()
   let meterTimer: ReturnType<typeof setInterval> | null = null
   let noSpeechTimer: ReturnType<typeof setTimeout> | null = null
@@ -161,8 +236,9 @@ export async function record(
     }
     if (drop) return
     const uri = recorder.uri ?? recorder.getStatus().url
-    const file = uri ? { uri, name: 'voice.m4a', type: 'audio/mp4' } : null
-    onClip({ file, heardSpeech: heardSpeech || !sawMetering })
+    const file = fileForUri(uri)
+    const sameAsEarly = early === 'delivered'
+    onClip({ file, heardSpeech: heardSpeech || !sawMetering, sameAsEarly })
   }
 
   const poll = () => {
@@ -178,9 +254,17 @@ export async function record(
         if (m <= -100) {
           if (heardSpeech) {
             if (quietSince === 0) quietSince = now
-            else if (now - quietSince >= SILENCE_MS) {
+            else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
               void end(false)
               return
+            }
+            if (early === 'none' && now - quietSince >= EARLY_MS) {
+              const earlyUri = recorder.uri ?? recorder.getStatus().url
+              const earlyFile = fileForUri(earlyUri)
+              if (earlyFile) {
+                early = 'delivered'
+                onEarly(earlyFile)
+              }
             }
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
@@ -197,6 +281,8 @@ export async function record(
         if (m >= speechThreshold) {
           heardSpeech = true
           quietSince = 0
+          early = 'none'
+          settled = false
           if (noSpeechTimer) {
             clearTimeout(noSpeechTimer)
             noSpeechTimer = null
@@ -204,9 +290,17 @@ export async function record(
         } else if (heardSpeech && m < silenceThreshold) {
           if (quietSince === 0) {
             quietSince = now
-          } else if (now - quietSince >= SILENCE_MS) {
+          } else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
             void end(false)
             return
+          }
+          if (early === 'none' && now - quietSince >= EARLY_MS) {
+            const earlyUri = recorder.uri ?? recorder.getStatus().url
+            const earlyFile = fileForUri(earlyUri)
+            if (earlyFile) {
+              early = 'delivered'
+              onEarly(earlyFile)
+            }
           }
         } else if (heardSpeech) {
           quietSince = 0
@@ -235,5 +329,8 @@ export async function record(
   return {
     finish: () => void end(false),
     cancel: () => void end(true),
+    settle: () => {
+      if (early === 'delivered') settled = true
+    },
   }
 }
