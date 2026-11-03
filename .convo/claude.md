@@ -34,7 +34,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
   The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
 - 2026-11-01, night: report 40 (what the three apps added in 2026 beyond layout) ranks what comes next; after A28, Antigravity takes A31 and A32 below, and A33 waits for Q-71.
-- 2026-11-03: A28 returned (Groq refuses AAC ADTS; verdict below), Ogg Opus next. The web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
+- 2026-11-03: A28 returned (Groq refuses AAC ADTS; verdict below), Ogg Opus next. Gemini hears and speaks on the free keys (A-92, merged): A34 below puts the voice on the phone. The web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
   `try/spoken-short` (8f84acb) adds `spoken` to `POST /v1/chat` and the stream, set by the voice routes and the web voice home: a spoken turn is told to answer in at most three short sentences with no list or markdown. Its trial runs today; once it merges, the phone's Live sends `spoken: true` with every turn (a line in A32's branch is fine).
   The web e2e journeys fail at random while another project's test containers start and stop: the traces show `net::ERR_NETWORK_CHANGED`. Rerun the gate before suspecting the code.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
@@ -106,6 +106,17 @@ On `ag/what-used-a32`, after A31:
 3. A fact forgotten from the sheet disappears from it and from later loads (the route already leaves deleted facts out of `citations`).
 4. The inline citation chips the chat shows today go: the sheet replaces them, so the reply reads as plain text, as in the three apps.
 Tests: no button without citations, the sheet lists two facts, forget removes one.
+
+#### A34: the phone speaks in Sakha's voice (do this right after the A28 fix, before A31)
+
+The founder chose Gemini for speech on 2026-11-03 (A-92): `POST /v1/voice/speech` now says one sentence in Gemini's Aoede voice (WAV, 3 to 5 s a sentence measured), and `POST /v1/voice` and `/v1/voice/words` hear through Gemini first, then Groq.
+On `ag/phone-voice-a34`, after A28 is merged:
+1. Live and the voice home say each reply sentence by sentence through `cloudSpeech` in `@pa-sakha/ts-core`, asking for every sentence's audio as soon as the sentence is written (the web's `openVoice` in `apps/web/src/voice/speak.ts` is the pattern), and play the WAV with expo-audio.
+2. A sentence whose audio does not come (`audio: null`) is said by the device voice as now; `off: true` stops asking for the rest of the reply.
+3. Send `spoken: true` with each Live and voice-home turn once `try/spoken-short` is merged (the writer says when).
+4. Jest: sentences play in order while later ones are still being fetched; a missing one falls to the device voice; `off` stops further requests.
+Measure on the emulator against your e2e server, never the founder's phone.
+A28 note: Gemini also hears AAC ADTS, but Groq, its fallback when Gemini is busy, does not, so the Ogg Opus change in the A28 verdict still stands.
 
 #### A33: "Not this one" (waits for Q-71)
 
