@@ -109,6 +109,8 @@ export function VoiceHome({
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const listens = useRef(0)
+  // The words of the clip so far, asked for at the first pause; used if nothing follows it (A28).
+  const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
@@ -361,9 +363,11 @@ export function VoiceHome({
 
   // Spoken turn: words show at once (report 36 step 1), then reply is streamed sentence by sentence.
   const onClip = useCallback(
-    async ({ file, heardSpeech }: Clip) => {
+    async ({ file, heardSpeech, sameAsEarly }: Clip) => {
       recording.current = null
       if (!mounted.current) return
+      const early = sameAsEarly ? earlyWords.current : null
+      earlyWords.current = null
       if (!heardSpeech || !file) {
         trouble('I did not hear anything. Tap to try again.')
         return
@@ -371,15 +375,21 @@ export function VoiceHome({
       setLight('thinking')
       try {
         let words = ''
-        if (session.words) {
-          const out = await session.words(file)
-          words = out.transcript.trim()
-        } else if (session.voice) {
-          const out = await session.voice(file, clientId())
-          words = out.transcript.trim()
-        } else {
-          trouble('Voice is not available right now. Type below instead.')
-          return
+        if (early) {
+          const out = await early
+          if (out) words = out.transcript.trim()
+        }
+        if (!words) {
+          if (session.words) {
+            const out = await session.words(file)
+            words = out.transcript.trim()
+          } else if (session.voice) {
+            const out = await session.voice(file, clientId())
+            words = out.transcript.trim()
+          } else {
+            trouble('Voice is not available right now. Type below instead.')
+            return
+          }
         }
         setHeard(words)
         if (!words) {
@@ -402,6 +412,7 @@ export function VoiceHome({
     setNote('')
     setQuiet(false)
     setNeedsMicPrompt(false)
+    earlyWords.current = null
     const mine = ++listens.current
     try {
       setLight('listening')
@@ -411,6 +422,11 @@ export function VoiceHome({
         },
         (clip) => {
           if (mine === listens.current) void onClip(clip)
+        },
+        (file) => {
+          if (mine === listens.current && session.words) {
+            earlyWords.current = session.words(file).catch(() => null)
+          }
         },
       )
       if (mine !== listens.current || !mounted.current) {
@@ -423,7 +439,7 @@ export function VoiceHome({
       recording.current = null
       trouble('The microphone is not available. Allow it in Settings, or type instead.')
     }
-  }, [clearChoiceTimer, onClip, quietNow, trouble])
+  }, [clearChoiceTimer, onClip, quietNow, session, trouble])
   listenRef.current = () => void listen()
 
   const allowAndListen = useCallback(async () => {

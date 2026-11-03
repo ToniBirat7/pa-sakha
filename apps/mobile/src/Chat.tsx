@@ -327,17 +327,22 @@ export function Chat({
   }
 
   // Live voice input turn from LivePill
-  const handleLiveTurn = async (clipFile: DeviceFile) => {
+  const handleLiveTurn = async (clipFile: DeviceFile, earlyPromise?: Promise<string | null>) => {
     if (!session.words && !session.voice) return
     setLiveState('thinking')
     try {
       let transcript = ''
-      if (session.words) {
-        const res = await session.words(clipFile)
-        transcript = res.transcript.trim()
-      } else if (session.voice) {
-        const res = await session.voice(clipFile)
-        transcript = res.transcript.trim()
+      if (earlyPromise) {
+        transcript = ((await earlyPromise) ?? '').trim()
+      }
+      if (!transcript) {
+        if (session.words) {
+          const res = await session.words(clipFile)
+          transcript = res.transcript.trim()
+        } else if (session.voice) {
+          const res = await session.voice(clipFile)
+          transcript = res.transcript.trim()
+        }
       }
       if (transcript) {
         await send(transcript)
@@ -1104,6 +1109,11 @@ export function Chat({
             onWordBeatRef={(beatFn) => {
               wordBeatRef.current = beatFn
             }}
+            onEarlyWords={
+              session.words
+                ? (file) => session.words?.(file).then((r) => r.transcript) ?? Promise.resolve(null)
+                : undefined
+            }
           />
         </View>
       ) : (
