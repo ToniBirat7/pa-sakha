@@ -1,9 +1,11 @@
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Fact
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory import retrieve as retrieve_module
 from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_evals.latency import (
     CAPTURE_ASKS,
@@ -57,3 +59,24 @@ async def test_a_year_of_captures_is_seeded_and_read_every_way(
         assert await db.scalar(select(func.count()).select_from(Event)) == 200
     runs = await measure_captures(sessions, keyring, user_id, 1)
     assert len(runs) == len(CAPTURE_ASKS) and all(r > 0 for r in runs)
+
+
+async def test_a_warm_retrieval_keys_no_name_again(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Warm p95 at 20,000 facts went from 11 ms to 463 ms unseen (2026-11-04): every matched
+    fact about the person keyed every name again. Counted rather than timed, so it holds on a
+    busy machine: the twelve questions key fewer words than there are facts."""
+    user_id, _ = await seed(sessions, keyring, 2_000)
+    await measure(sessions, keyring, user_id, 1)  # the snapshot and its names' keys are built
+    keyed = 0
+    real = retrieve_module.phonetic_key
+
+    def counted(token: str, *, strict: bool = False) -> str:
+        nonlocal keyed
+        keyed += 1
+        return real(token, strict=strict)
+
+    monkeypatch.setattr(retrieve_module, "phonetic_key", counted)
+    await measure(sessions, keyring, user_id, 1)
+    assert 0 < keyed < 2_000, keyed

@@ -144,6 +144,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    On the branch all 43 questions are found, alone and among 20,000 facts about other people, and its test holds the crowded case, which fails on main; kin MRR among the crowd stays at 0.64, the relation fact ("brother": Hari) ranked above the fact it leads to, both shown.
    Latency is unchanged (`pa_sakha_evals.latency`, both at load average under 3): warm p95 at 20,000 facts 452 ms on the branch against 463 ms on main, a chat turn outside the model p50 93 ms against 102 ms; a first run of the branch beside another project's Docker build read twice as slow, the untouched full decrypt as well.
    It changes what the model is given, so its memory reading replaces the bundle's.
+49. Warm retrieval had lost its bar with nothing to say so: p95 at 20,000 facts 463 ms against 11 ms on 2026-10-01, and a chat turn outside the model p50 101 ms against 62 ms.
+   A profile gave nine tenths of the time to `named_across_scripts`, which keyed every name again for each matched fact about the person (4,906 calls for 12 questions); names are now indexed by script and strict key once per snapshot (`retrieve.by_sound`).
+   Warm p95 4.8 ms at 2,000 facts and 38 ms at 20,000, a turn p50 51 ms and p95 58 ms; the 43 benchmark questions return the same facts in the same order among 20,000 others, so it goes to `main` without a reading.
+   The latency suite is run by hand, which is how it went unseen, so `test_latency.py` now counts phonetic keys in a warm retrieval at 2,000 facts (59,346 before the index, under 2,000 after), a count that holds on a busy machine where a timing would not.
 
 ### Where to resume
 

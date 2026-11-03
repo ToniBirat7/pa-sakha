@@ -135,10 +135,13 @@ def test_strict_phonetic_key_keeps_a_final_a_and_scripts_must_differ() -> None:
 
 
 def test_a_name_is_found_across_scripts_only() -> None:
-    from pa_sakha_core.memory.retrieve import named_across_scripts
+    from pa_sakha_core.memory.retrieve import by_sound, named_across_scripts
 
-    names = {"m": ["maya"], "r": ["ram"], "a": ["रमा"]}
-    assert named_across_scripts("माया", names) == "m"
-    assert named_across_scripts("may", names) is None  # a Latin word never matches by sound
-    assert named_across_scripts("राम", names) == "r"
-    assert named_across_scripts("rama", names) == "a"
+    names = {"m": ["maya"], "r": ["ram"], "a": ["रमा"], "s": ["sita"], "t": ["सिता"]}
+    sounds = by_sound(names)
+    for given in (None, sounds):  # looked up in the index a snapshot keeps, or keyed again
+        assert named_across_scripts("माया", names, given) == "m"
+        assert named_across_scripts("may", names, given) is None  # Latin never meets Latin
+        assert named_across_scripts("राम", names, given) == "r"
+        assert named_across_scripts("rama", names, given) == "a"
+        assert named_across_scripts("सीता", names, given) == "s"  # not "t", in its own script
