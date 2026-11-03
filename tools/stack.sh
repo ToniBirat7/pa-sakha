@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The founder's daily-use stack, on demand (docs/plan/daily-use.md). Nothing here starts at boot
+# or login: the API and `tailscale serve` run as transient user units that end with the session.
+#
+#   tools/stack.sh start    Postgres, the schema at head, the API on :8000, `tailscale serve 8000`
+#   tools/stack.sh status   what is running, and /health on the laptop and through the tailnet
+#   tools/stack.sh backup   the database and the sealed files into pa-sakha-backups/<date>
+#   tools/stack.sh stop     the API, `tailscale serve`, then Postgres
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+compose=(docker compose -f infra/docker-compose.yml)
+BACKUPS="$(dirname "$PWD")/pa-sakha-backups"
+API=pa-sakha-api
+SERVE=pa-sakha-tsserve
+
+running() { systemctl --user is-active --quiet "$1"; }
+
+healthy() {  # healthy <url>: answers within 5 seconds
+  curl -fsS --max-time 5 "$1/health" >/dev/null 2>&1
+}
+
+start() {
+  "${compose[@]}" up -d --wait db
+  .venv/bin/alembic -c packages/core-py/alembic.ini upgrade head
+  running "$API" || systemd-run --user --quiet --unit "$API" --working-directory "$PWD" \
+    .venv/bin/python -m pa_sakha_api
+  if command -v tailscale >/dev/null && ! running "$SERVE"; then
+    systemd-run --user --quiet --unit "$SERVE" tailscale serve 8000
+  fi
+  for _ in $(seq 30); do healthy http://127.0.0.1:8000 && break; sleep 1; done
+  status
+}
+
+status() {
+  local unit
+  for unit in "$API" "$SERVE"; do
+    printf '%-18s %s\n' "$unit" "$(systemctl --user is-active "$unit" 2>/dev/null || true)"
+  done
+  printf '%-18s %s\n' postgres "$("${compose[@]}" ps --format '{{.State}}' db 2>/dev/null || true)"
+  if healthy http://127.0.0.1:8000; then echo "api                ok"; else echo "api                down"; fi
+  local name
+  name=$(tailscale status --json 2>/dev/null | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
+  if [[ -n $name ]]; then
+    if healthy "https://$name"; then echo "tailnet            ok ($name)"
+    else echo "tailnet            down ($name)"; fi
+  fi
+}
+
+# The root key in .env is never copied beside a backup: a dump and its key together are a
+# person's whole life in clear. Restoring: docs/plan/daily-use.md, then `erasures replay`.
+backup() {
+  local into
+  into="$BACKUPS/$(date +%F)"
+  mkdir -p "$into"
+  "${compose[@]}" exec -T db pg_dump -U pasakha -Fc pasakha > "$into/pasakha.dump.part"
+  mv "$into/pasakha.dump.part" "$into/pasakha.dump"
+  tar -C "${PA_SAKHA_BLOB_DIR:-$HOME/.local/share/pa-sakha/blobs}/.." -czf "$into/blobs.tgz" \
+    "$(basename "${PA_SAKHA_BLOB_DIR:-$HOME/.local/share/pa-sakha/blobs}")"
+  local tables
+  tables=$("${compose[@]}" exec -T db pg_restore -l < "$into/pasakha.dump" | grep -c "TABLE DATA")
+  echo "backup in $into: $tables tables, $(du -sh "$into" | cut -f1)"
+}
+
+stop() {
+  systemctl --user stop "$API" "$SERVE" 2>/dev/null || true
+  "${compose[@]}" stop db
+}
+
+case "${1:-}" in
+  start | status | backup | stop) "$1" ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

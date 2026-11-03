@@ -33,6 +33,9 @@ It was checked against the code and the local settings on 2026-10-29 (setting na
 
 Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they use it and stops it after.
 
+`tools/stack.sh start` does the first three steps below in one go (the API and `tailscale serve` as transient units, which a restart ends), `tools/stack.sh status` says what is up, including `/health` through the tailnet address, and `tools/stack.sh stop` ends it; after a restart, `start` again.
+The steps one by one:
+
 | Step | Command (from the repo root) |
 |---|---|
 | Database | `docker compose -f infra/docker-compose.yml up -d` |
@@ -47,7 +50,7 @@ Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they
 ## Back up each evening
 
 Everything the two weeks write lives on this laptop's system disk, which has filled once and stopped Postgres: the database in the Docker volume `pa-sakha_db`, the sealed files in `~/.local/share/pa-sakha/blobs` (`PA_SAKHA_BLOB_DIR`), and the root key in `.env`.
-With the stack running, from the repo root:
+With the stack running, `tools/stack.sh backup` does the three lines below and counts the tables in the dump it wrote (the first was taken on 2026-11-03: 56 tables). By hand, from the repo root:
 
 ```sh
 B="/run/media/tonibirat/New Volume/pa-sakha-backups/$(date +%F)"; mkdir -p "$B"
@@ -73,8 +76,8 @@ The one billed Gemini key (A-30) is still refused by Google (A-76), so it adds n
 ## What is not there yet
 
 - Google Calendar: no client id or secret is set, so the calendar card stays off.
-  When it is set, connect from the browser on the laptop, not with the phone's hand-off, until the hand-off is finished by the phone that started it (K13, `codex/handoff-finish`).
-- Reporting a reply from the chat: the server side is merged (A-87), the button waits on K5 (`codex/report-button`).
+- Notifications that reach the phone when the app is closed: reminders are scheduled on the phone when it syncs, and a late answer shows at the next open; there is no push service.
+- The A-92 notice inside the apps (the privacy policy draft has it).
 
 ## What the two weeks produce
 
