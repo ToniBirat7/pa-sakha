@@ -352,6 +352,13 @@ Done 2026-11-03, night, after the founder's message on voice, look and replies (
 Next: report 43 step 1 (client-side voice timings, content-free), report 44 step 7 (speed on the 2 GB emulator); I2 and the retrieval items of report 45 on `try/` branches after the frozen trials.
 Antigravity stays stopped; nothing here is for it until the founder says otherwise.
 
+Done 2026-11-03, late night, while the founder slept (all on `main` unless named):
+- Report 43 step 1: each spoken turn's stages timed on the device, no one in the rows (90561bc, migrations 0058 and 0059, `ops voice`); phone Live listened only once, fixed in the same commit; the release APK with both is built and waits for the phone.
+- Report 45 I5 (f9cbb8b): a plan reason in a language nobody wrote in is left out; I6 (fc60f51): the dogfood report counts held and raised questions apart and runs the day 41 question.
+- Report 43 step 2: `/v1/voice/live` (b642024) and the web client behind `pa-sakha-live` (d6d3245), with `peek` so the socket keeps the clip's early-words head start.
+- `try/tpm-window` (f8d3847, pushed): report 45 I2, no request sent to a key without room in its endpoint's minute; 3,042 tests pass on it.
+Next: the frozen trial runs at 14:15 on its own timer. After it, one Maya reading on the app route for `try/tpm-window` and one for `try/plan-language`, each on a day the founder's own use can spare Groq's day (both spend the app's keys). The phone's half of the live socket waits for the phone (it replaces the recorder the founder uses daily). Report 44 step 7 needs the 2 GB emulator signed in to the e2e server.
+
 ## Verdicts
 
 ### A28 (4b1e2c6): returned for one fault (2026-11-03)

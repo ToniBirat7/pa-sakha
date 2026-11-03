@@ -100,6 +100,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Reading the recorder showed that a socket that heard only at the end of the silence would be slower than today's clip, whose early words are heard at the first pause; so the socket has `peek`, which hears the frames so far at that pause and is used at the end when nothing was said after it.
    Two bugs found by the tests and fixed: a frame sent between `ready` and the resend could go out before `start`, and a socket still opening outlived the page that closed it (React's double mount in development showed two open sockets).
    It stays off until the timings compare it with the clip: each timed turn now says which way it went (migration 0059), and `ops voice` reads the two apart.
+36. Report 45's I2 on `try/tpm-window` (f8d3847, pushed, not merged): each key keeps the tokens it was sent in the last minute against its endpoint's published `tpm`, a request in flight holding its estimate until its usage comes back, and a key without room is passed over before anything is sent.
+   A request larger than a whole minute (Groq's 8,000) fails over as a 413 without the round trip, one that only does not fit this minute as a 429; both are capacity under I1, so the turn moves on or is held, and an eval that waits for resting keys now waits for room as well.
+   It changes which model answers, so it is not merged: one Maya reading on the app route decides it after the frozen trial; seven tests of its own, and the whole suite (3,042) passes on the branch.
+37. Storage: the Docker build cache (5.2 GB, then 3.6 GB more as another project rebuilt), dangling images, three merged Antigravity worktrees and the dirty fourth's `node_modules` were cleared; `/` went from 6.6 GB free to 14 GB. Volumes, running containers and other projects' worktrees were left alone.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
