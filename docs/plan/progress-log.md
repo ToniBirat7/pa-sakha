@@ -161,13 +161,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Android allows one microphone capture at a time, so no clip is recorded beside the stream: the frames stay in memory until the words come back, and a socket that cannot be had again sends them as a WAV to the clip routes under the same message id.
    With the switch off the clip path is unchanged (the early-words step only moved into one function); 210 phone tests pass and the bundle is 3.63 MB of its 3.7 MB limit.
    Untried on a device: whether `AudioStream` streams on this phone and at what rate, whether the thresholds still fit its levels, and whether React Native's socket carries the bearer header on the upgrade.
+53. A reviewer agent read c8f9c01 against the protocol and `expo-audio`'s Kotlin and confirmed the frames, the resampler, the WAV and that no audio reaches disk; it found two bugs and four risks, fixed in 7bcd0b8 with a test each that fails on the old code.
+   The bugs: the clip fallback on the phone (Live and the voice home) sent the words under a new message id after the server had already started the turn from `end`, so they could be answered twice; it now keeps the utterance's id, which the server answers once.
+   In `ts-core`'s `LiveVoice`, used by the web as well: an opening that never says `ready` now fails after 10 s and is tried again, words that never come fail after 30 s so the clip routes are tried, the late close of a socket already replaced no longer opens a third, and a reply still owed is asked for again even while a new utterance is open.
+   Left as they are, for the device test to judge: Live opens the socket and sends `start` for each listening cycle even when nobody speaks; the Settings switch shows on if the secure store refuses the write; `close()` leaves a waiting caller unsettled (only at unmount).
+   An e2e run failed once on account deletion with "Sakha is unreachable" while two other projects' test containers churned the network; the full run passed twice after it.
 
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
-- On the phone: the release APK built at bfa7099 (with item 52, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
+- On the phone: the release APK built at 7bcd0b8 (with items 52 and 53, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
 - For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, report 46), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
