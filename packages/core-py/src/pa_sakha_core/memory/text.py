@@ -349,8 +349,10 @@ _FIRST_PERSON = frozenset(
 
 
 def asks_about_self(text: str) -> bool:
-    """Whether `text` speaks in the first person ("Where do I work?", "Mero gaun kun ho?")."""
-    return not _FIRST_PERSON.isdisjoint(normalize(text).split())
+    """Whether `text` speaks in the first person ("Where do I work?", "Mero gaun kun ho?").
+    Romanised "ma" is "I" only as the first word: elsewhere it is mostly "in" ("ghar ma")."""
+    said = normalize(text).split()
+    return not _FIRST_PERSON.isdisjoint(said) or said[:1] == ["ma"]
 
 
 def with_relations(words: set[str]) -> set[str]:
