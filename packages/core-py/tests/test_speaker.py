@@ -123,6 +123,7 @@ async def test_gemini_says_it_as_wav_with_the_style_beside_the_text() -> None:
     assert '"text":"Aaja teen ota kaam cha."' in body.replace(": ", ":")
     assert '"speechMetadata"' in body and "Kathmandu" in body
     assert '"voiceName":"Aoede"' in body.replace(": ", ":")
+    assert '"mimeType":"AUDIO_MP3"' in body.replace(": ", ":")
     assert (said.call.tier, said.call.endpoint, said.call.fallback) == ("tts", "gemini", False)
 
 
@@ -185,3 +186,11 @@ async def test_a_400_from_gemini_hands_the_sentence_to_the_next_voice() -> None:
         "gemini-3.8-flash-lite-tts:generateContent",
     ]
     assert said.call.endpoint == "gemini_lite"
+
+
+async def test_an_mp3_from_the_voice_goes_out_as_mp3() -> None:
+    mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb" * 100
+    said = await create_speaker(REGISTRY, gemini_settings(["g1"]), client([gemini_ok(mp3)], []))(
+        "Hello."
+    )
+    assert (said.kind, said.audio) == ("audio/mpeg", mp3)

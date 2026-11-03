@@ -14,6 +14,7 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
 
     const audioBlob1 = {
       size: 1024,
+      type: 'audio/mpeg',
       arrayBuffer: async () => new ArrayBuffer(1024),
     } as unknown as Blob
     const audioBlob2 = {
@@ -55,6 +56,9 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     // Wait for first sentence player to start
     await new Promise((resolve) => setTimeout(resolve, 25))
     expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(1)
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^file:\/\/\/cache\/speech_.*\.mp3$/),
+    )
 
     // Resolve second sentence while first is playing or finished
     resolveSentence2Audio?.({ audio: audioBlob2, off: false })

@@ -212,6 +212,9 @@ async def _gemini(
         "contents": [{"role": "user", "parts": [part]}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
+            # 128 kbps MP3 is 2.4 times smaller than the WAV both voices answer by default, on
+            # a phone's data; Ogg Opus is refused (both measured 2026-11-03, report 42).
+            "responseFormat": {"audio": {"mimeType": "AUDIO_MP3"}},
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
@@ -246,10 +249,16 @@ async def _gemini(
             log.warning("speaker %s answered with no audio", name)
             continue
         audio = base64.b64decode(data)
-        # The voice models answer a whole WAV file today and raw PCM before (report 42).
+        # MP3 as asked; a whole WAV or, from the voices before 3.8, bare PCM (report 42).
+        if audio[:3] == b"ID3" or audio[:2] in (b"\xff\xfb", b"\xff\xf3"):
+            kind = KIND
+        elif audio[:4] == b"RIFF":
+            kind = "audio/wav"
+        else:
+            audio, kind = _wav(audio), "audio/wav"
         return Said(
-            audio=audio if audio[:4] == b"RIFF" else _wav(audio),
-            kind="audio/wav",
+            audio=audio,
+            kind=kind,
             call=MeteredCall(
                 tier="tts",
                 endpoint=name,

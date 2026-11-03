@@ -196,7 +196,9 @@ export function openVoice(
       if (FileSystem?.Paths?.cache && FileSystem.File) {
         const buffer = await bytesOf(audio)
         const bytes = new Uint8Array(buffer)
-        const name = `speech_${Date.now()}_${Math.random().toString(36).slice(2)}.wav`
+        // Gemini's voices answer MP3 since 2026-11-03 (report 42); WAV from older ones.
+        const ext = audio.type === 'audio/mpeg' ? 'mp3' : 'wav'
+        const name = `speech_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
         const f = new FileSystem.File(FileSystem.Paths.cache, name)
         f.write(bytes)
         tempFile = f

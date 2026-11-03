@@ -159,3 +159,4 @@ This is also the only lawful route for any user in the EEA, Switzerland or the U
 9. `gemini-3.1-flash-lite`, the listener, may shut down from 2027-05-07 (section 2).
 
 On 2026-11-03, after this report, items 1 and 3 and the 400 of items 2 and 5 were fixed in `speaking.py` and `speech.py` with tests; `temperature: 0` stays until a hearing trial (ADR 0027), and items 4 to 7 went to the privacy policy's drafting notes for counsel.
+The same evening both voices were asked for each format of section 2.2 on one 5-second sentence: WAV 244 KB, MP3 100 KB (128 kbps, 44.1 kHz, mono), and Ogg Opus refused with 400 ("Audio MIME type AUDIO_OGG_OPUS is not supported"), so the app now asks for MP3.
