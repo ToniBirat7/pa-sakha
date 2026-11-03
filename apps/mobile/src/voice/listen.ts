@@ -1,4 +1,5 @@
 import { type DeviceFile, SETTLED_MS } from '@pa-sakha/ts-core'
+import { type NativeModule, requireOptionalNativeModule } from 'expo'
 import type { RecordingOptions } from 'expo-audio'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
@@ -66,6 +67,14 @@ export type Recording = {
   settle: () => void
 }
 
+type QuickCaptureRecorder = NativeModule & {
+  startRecording?: () => string
+  getRecordingStatus?: () => { isRecording: boolean; metering: number; uri: string | null }
+  stopRecording?: () => string | null
+}
+
+const nativeCapture = requireOptionalNativeModule<QuickCaptureRecorder>('QuickCapture')
+
 type RecorderHandle = {
   prepareToRecordAsync: () => Promise<void>
   record: () => void
@@ -75,6 +84,37 @@ type RecorderHandle = {
 }
 
 function createRecorder(): RecorderHandle {
+  if (
+    nativeCapture?.startRecording &&
+    nativeCapture?.getRecordingStatus &&
+    nativeCapture?.stopRecording
+  ) {
+    let uri: string | null = null
+    let isRecording = false
+    return {
+      prepareToRecordAsync: async () => {},
+      record: () => {
+        uri = nativeCapture.startRecording?.() ?? null
+        isRecording = true
+      },
+      stop: async () => {
+        nativeCapture.stopRecording?.()
+        isRecording = false
+      },
+      getStatus: () => {
+        const st = nativeCapture.getRecordingStatus?.()
+        if (st) {
+          if (st.uri) uri = st.uri
+          return { isRecording: st.isRecording, metering: st.metering, url: st.uri }
+        }
+        return { isRecording, metering: undefined, url: uri }
+      },
+      get uri() {
+        return uri
+      },
+    }
+  }
+
   const Ctor = ExpoAudio?.AudioModule?.AudioRecorder
   if (!Ctor) throw new Error('AudioModule is not available on this device.')
   return new Ctor({
@@ -86,11 +126,24 @@ function createRecorder(): RecorderHandle {
 
 function fileForUri(uri: string | null): DeviceFile | null {
   if (!uri) return null
-  const isAac = uri.endsWith('.aac')
+  if (uri.endsWith('.ogg')) {
+    return {
+      uri,
+      name: 'voice.ogg',
+      type: 'audio/ogg',
+    }
+  }
+  if (uri.endsWith('.aac')) {
+    return {
+      uri,
+      name: 'voice.aac',
+      type: 'audio/aac',
+    }
+  }
   return {
     uri,
-    name: isAac ? 'voice.aac' : 'voice.m4a',
-    type: isAac ? 'audio/aac' : 'audio/mp4',
+    name: 'voice.m4a',
+    type: 'audio/mp4',
   }
 }
 
