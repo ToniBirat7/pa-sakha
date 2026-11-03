@@ -10,6 +10,9 @@ try {
 
 /** Silence this long after speech ends the clip, as assistants do (A17, A21, report 35). */
 export const SILENCE_MS = 1200
+/** Quiet this long after speech: what was said so far is sent to be heard while the rest of the
+ * silence is waited out, so the words are back when the clip ends (report 36, step 1, A28). */
+export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds; stop a little before. */
@@ -22,15 +25,16 @@ export const MOBILE_SPEECH_THRESHOLD_DB = -15
 /** Peak level below which audio is considered silence after speech was heard (dBFS). */
 export const MOBILE_SILENCE_THRESHOLD_DB = -22
 
-/** Recording preset for Sakha voice: 16 kHz mono AAC at 32 kbps (ADR 0035, A17, A21). */
+/** Recording preset for Sakha voice: 16 kHz mono AAC at 32 kbps (ADR 0035, A17, A21).
+ * On Android, AAC ADTS allows reading mid-stream at pauses without closing the container (A28). */
 export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
-  extension: '.m4a',
+  extension: '.aac',
   sampleRate: 16000,
   numberOfChannels: 1,
   bitRate: 32000,
   android: {
-    extension: '.m4a',
-    outputFormat: 'mpeg4',
+    extension: '.aac',
+    outputFormat: 'aac_adts',
     audioEncoder: 'aac',
     sampleRate: 16000,
   },
@@ -49,7 +53,8 @@ export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
   },
 }
 
-export type Clip = { file: DeviceFile | null; heardSpeech: boolean }
+/** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
+export type Clip = { file: DeviceFile | null; heardSpeech: boolean; sameAsEarly: boolean }
 
 export type Recording = {
   /** Ends the clip and sends it to `onClip`. */
@@ -74,6 +79,16 @@ function createRecorder(): RecorderHandle {
     ...VOICE_RECORDING_OPTIONS.android,
     isMeteringEnabled: true,
   }) as unknown as RecorderHandle
+}
+
+function fileForUri(uri: string | null): DeviceFile | null {
+  if (!uri) return null
+  const isAac = uri.endsWith('.aac')
+  return {
+    uri,
+    name: isAac ? 'voice.aac' : 'voice.m4a',
+    type: isAac ? 'audio/aac' : 'audio/mp4',
+  }
 }
 
 function dBToLevel(metering: number | undefined, floorDb = -30): number {
@@ -108,10 +123,12 @@ export async function askMicrophone(): Promise<boolean> {
 
 /** Starts the microphone. `level` gets 0 to 1 without touching React state; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
- * longest length. Throws when microphone permission is denied or recording cannot start. */
+ * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`.
+ * Throws when microphone permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
+  onEarly: (file: DeviceFile) => void = () => {},
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -129,6 +146,7 @@ export async function record(
   let sawMetering = false
   let floorDb: number | null = null
   let quietSince = 0
+  let early: 'none' | 'delivered' = 'none'
   const started = Date.now()
   let meterTimer: ReturnType<typeof setInterval> | null = null
   let noSpeechTimer: ReturnType<typeof setTimeout> | null = null
@@ -161,8 +179,9 @@ export async function record(
     }
     if (drop) return
     const uri = recorder.uri ?? recorder.getStatus().url
-    const file = uri ? { uri, name: 'voice.m4a', type: 'audio/mp4' } : null
-    onClip({ file, heardSpeech: heardSpeech || !sawMetering })
+    const file = fileForUri(uri)
+    const sameAsEarly = early === 'delivered'
+    onClip({ file, heardSpeech: heardSpeech || !sawMetering, sameAsEarly })
   }
 
   const poll = () => {
@@ -182,6 +201,14 @@ export async function record(
               void end(false)
               return
             }
+            if (early === 'none' && now - quietSince >= EARLY_MS) {
+              const earlyUri = recorder.uri ?? recorder.getStatus().url
+              const earlyFile = fileForUri(earlyUri)
+              if (earlyFile) {
+                early = 'delivered'
+                onEarly(earlyFile)
+              }
+            }
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
             return
@@ -197,6 +224,7 @@ export async function record(
         if (m >= speechThreshold) {
           heardSpeech = true
           quietSince = 0
+          early = 'none'
           if (noSpeechTimer) {
             clearTimeout(noSpeechTimer)
             noSpeechTimer = null
@@ -207,6 +235,14 @@ export async function record(
           } else if (now - quietSince >= SILENCE_MS) {
             void end(false)
             return
+          }
+          if (early === 'none' && now - quietSince >= EARLY_MS) {
+            const earlyUri = recorder.uri ?? recorder.getStatus().url
+            const earlyFile = fileForUri(earlyUri)
+            if (earlyFile) {
+              early = 'delivered'
+              onEarly(earlyFile)
+            }
           }
         } else if (heardSpeech) {
           quietSince = 0
