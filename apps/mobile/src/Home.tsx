@@ -67,6 +67,8 @@ export function Home({
   const [arrivals, setArrivals] = useState(0)
   const [incoming, setIncoming] = useState<Incoming | null>(null)
   const [initialLive, setInitialLive] = useState(false)
+  // Opened by the app's start, Live waits for a tap; asked for (the assistant gesture), it listens.
+  const [liveAsked, setLiveAsked] = useState(false)
 
   const run = useCallback(async (work: () => Promise<Status>) => {
     setBusy(true)
@@ -86,13 +88,22 @@ export function Home({
 
   const view = viewFor(status)
 
-  // Check Open in Live preference on start (Report 39 Section 3.4)
+  // Voice mode is how the app opens, not how every return to the chat looks.
+  useEffect(() => {
+    if (screen !== 'chat') setInitialLive(false)
+  }, [screen])
+
+  // Voice mode when the app opens, unless the person turned it off in Settings (A-93); it
+  // waits for a tap before it listens (report 39 section 3.4).
   useEffect(() => {
     if (view === 'main') {
       devicePlatform.vault
         .get('open_in_live')
         .then((val) => {
-          if (val === 'true') setInitialLive(true)
+          if (val !== 'false') {
+            setLiveAsked(false)
+            setInitialLive(true)
+          }
         })
         .catch(() => {})
     }
@@ -138,6 +149,7 @@ export function Home({
     const next = inbox?.take()
     if (next) {
       if ('listen' in next) {
+        setLiveAsked(true)
         setInitialLive(true)
         setScreen('chat')
       } else {
@@ -166,6 +178,7 @@ export function Home({
           <Chat
             session={session}
             initialLive={initialLive}
+            liveWaitsForTap={!liveAsked}
             onOpenMenu={() => setDrawerOpen(true)}
             onOpenToday={() => setScreen('today')}
           />

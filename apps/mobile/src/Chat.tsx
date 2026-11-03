@@ -91,11 +91,14 @@ export function Chat({
   onOpenMenu,
   onOpenToday,
   initialLive = false,
+  liveWaitsForTap = false,
 }: {
   session: ChatSession
   onOpenMenu?: () => void
   onOpenToday?: () => void
   initialLive?: boolean
+  /** Live opened with the app waits for a tap before it listens (A-93). */
+  liveWaitsForTap?: boolean
 }) {
   const { color, font, radius, space } = useTheme()
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
@@ -132,6 +135,19 @@ export function Chat({
   const [liveState, setLiveState] = useState<LightState | undefined>(undefined)
   const wordBeatRef = useRef<(() => void) | null>(null)
   const speakingRef = useRef<Speaking | null>(null)
+  // One voice at a time: a reply read aloud, or Live's reply as it is written. Without this a
+  // tap on Read aloud while Live was speaking, or a second tap, added another voice saying the
+  // same text (the founder, 2026-11-03).
+  const [readingId, setReadingId] = useState<string | null>(null)
+  const quiet = useCallback(() => {
+    speakingRef.current?.stop()
+    speakingRef.current = null
+    setReadingId(null)
+  }, [])
+  useEffect(() => quiet, [quiet])
+  useEffect(() => {
+    if (!live) quiet()
+  }, [live, quiet])
 
   // Dictation
   const [dictating, setDictating] = useState(false)
@@ -266,6 +282,7 @@ export function Chat({
     // If live voice is active, speak reply sentence-by-sentence as it arrives
     let voiceQueue: ReturnType<typeof openVoice> | null = null
     let readHandler: ReturnType<typeof readAlong> | null = null
+    quiet()
     if (live) {
       setLiveState('thinking')
       const cloud = session.cloudSpeech
@@ -277,7 +294,7 @@ export function Chat({
           wordBeatRef.current?.()
         },
         () => {
-          speakingRef.current = null
+          if (speakingRef.current === voiceQueue) speakingRef.current = null
           setLiveState(undefined)
         },
         undefined,
@@ -452,17 +469,28 @@ export function Chat({
     setReportStatus('Copied to clipboard.')
   }
 
-  const readAloud = (replyText: string) => {
+  /** Reads one reply aloud, after stopping any voice already speaking; a second tap on the
+   * reply being read stops it. */
+  const readAloud = (id: string, replyText: string) => {
+    const again = readingId === id
+    quiet()
+    if (again) return
     const cloud = session.cloudSpeech
       ? (t: string, sig: AbortSignal) =>
           session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
       : undefined
-    speak(
+    const voice: Speaking | null = speak(
       replyText,
       () => {},
-      () => {},
+      () => {
+        if (speakingRef.current !== voice) return
+        speakingRef.current = null
+        setReadingId(null)
+      },
       cloud,
     )
+    speakingRef.current = voice
+    setReadingId(voice ? id : null)
   }
 
   // Pick file for attachment
@@ -792,8 +820,8 @@ export function Chat({
 
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel="Read aloud"
-                          onPress={() => readAloud(m.text)}
+                          accessibilityLabel={readingId === m.id ? 'Stop reading' : 'Read aloud'}
+                          onPress={() => readAloud(m.id, m.text)}
                           hitSlop={8}
                           style={{
                             padding: space.xs,
@@ -802,7 +830,11 @@ export function Chat({
                             justifyContent: 'center',
                           }}
                         >
-                          <Icon name="volume" size={16} color={color.textMuted} />
+                          <Icon
+                            name={readingId === m.id ? 'x' : 'volume'}
+                            size={16}
+                            color={readingId === m.id ? color.accent : color.textMuted}
+                          />
                         </Pressable>
 
                         {reported.includes(m.id) ? (
@@ -1122,6 +1154,7 @@ export function Chat({
         /* 3.4 Live mode pill overlay over chat bottom */
         <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
           <LivePill
+            waitForTap={initialLive && liveWaitsForTap}
             onVoiceTurn={handleLiveTurn}
             onEnd={() => setLive(false)}
             externalState={liveState}

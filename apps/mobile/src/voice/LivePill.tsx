@@ -9,6 +9,10 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
 /**
  * Floating Live voice pill over the conversation (Report 39 Section 3.4, A29, A30).
  * Displays mute toggle, animated four-harmonic wave, and end button using thin line icons.
+ * With `waitForTap` (the app opened in voice mode, A-93) nothing is heard until the wave is
+ * tapped; after that it listens hands-free between replies, a tap on the wave while listening
+ * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
+ * voice is never heard as the person's.
  */
 export function LivePill({
   onVoiceTurn,
@@ -16,15 +20,22 @@ export function LivePill({
   externalState,
   onWordBeatRef,
   onEarlyWords,
+  waitForTap = false,
 }: {
   onVoiceTurn: (file: DeviceFile, earlyPromise?: Promise<string | null>) => Promise<void>
   onEnd: () => void
   externalState?: LightState | undefined
   onWordBeatRef?: ((beat: () => void) => void) | undefined
   onEarlyWords?: ((file: DeviceFile) => Promise<string | null>) | undefined
+  waitForTap?: boolean
 }) {
   const { color, radius, space } = useTheme()
-  const [internalLight, setInternalLight] = useState<LightState>('listening')
+  const [armed, setArmed] = useState(!waitForTap)
+  const [internalLight, setInternalLight] = useState<LightState>(
+    waitForTap ? 'resting' : 'listening',
+  )
+  const answering = useRef(externalState)
+  answering.current = externalState
   const [muted, setMuted] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
@@ -49,7 +60,7 @@ export function LivePill({
   }, [])
 
   const startListening = useCallback(async () => {
-    if (!mounted.current || muted || busy.current) return
+    if (!mounted.current || muted || busy.current || answering.current) return
     stopRecording()
     setInternalLight('listening')
     earlyWords.current = null
@@ -107,14 +118,14 @@ export function LivePill({
 
   useEffect(() => {
     mounted.current = true
-    if (!muted && !externalState) {
+    if (armed && !muted && !externalState) {
       void startListening()
     }
     return () => {
       mounted.current = false
       stopRecording()
     }
-  }, [muted, externalState, startListening, stopRecording])
+  }, [armed, muted, externalState, startListening, stopRecording])
 
   const toggleMute = () => {
     if (muted) {
@@ -169,11 +180,15 @@ export function LivePill({
         <Wave
           ref={wave}
           state={light}
-          label="Live wave"
+          label={
+            !armed || muted ? 'Tap to talk' : light === 'listening' ? 'Done talking' : 'Live wave'
+          }
           style={styles.waveButton}
           canvasStyle={styles.waveCanvas}
           onPress={() => {
             if (muted) toggleMute()
+            else if (!armed) setArmed(true)
+            else if (light === 'listening') recording.current?.finish()
           }}
         />
       </View>

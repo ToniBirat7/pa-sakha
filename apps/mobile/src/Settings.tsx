@@ -488,7 +488,7 @@ export function Settings({
 
   useEffect(() => {
     void devicePlatform.vault.get('open_in_live').then((val) => {
-      setOpenInLive(val === 'true')
+      setOpenInLive(val !== 'false')
     })
   }, [])
 
@@ -496,9 +496,9 @@ export function Settings({
     setOpenInLive(val)
     try {
       if (val) {
-        await devicePlatform.vault.set('open_in_live', 'true')
-      } else {
         await devicePlatform.vault.remove('open_in_live')
+      } else {
+        await devicePlatform.vault.set('open_in_live', 'false')
       }
     } catch {}
   }

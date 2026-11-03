@@ -69,6 +69,33 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
+  test('a reply begun in the cloud voice asks once more instead of switching voice', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const answers: CloudSaid[] = [
+      { audio: blob as unknown as Blob, off: false },
+      { audio: null, off: false },
+      { audio: blob as unknown as Blob, off: false },
+    ]
+    const cloud: Cloud = jest.fn(async () => answers.shift() ?? { audio: null, off: false })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second sentence.', at: 16 })
+    voice.close()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(cloud).toHaveBeenCalledTimes(3)
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
+    expect(Speech.speak).not.toHaveBeenCalled()
+    expect(ended).toBe(true)
+  })
+
   test('a missing audio falls to the device voice', async () => {
     let ended = false
     const cloud: Cloud = jest.fn(async () => {

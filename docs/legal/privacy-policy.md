@@ -172,6 +172,7 @@ Every claim above maps to code or a decision; do not publish a claim that is not
 - India DPDP Rule 3 (in force 2027-05-13) needs a notice "understandable independently of any other information", an itemised description of the data and purposes, and links to withdraw consent, exercise rights and complain to the Board; Rule 14(3) caps grievance answers at 90 days and needs the period published ([12](../research/12-legal-drafting-facts.md)).
 - Section 6's promise that intimate conversations go only to zero-retention providers is what the router enforces today (`NoZdrRouteError`, PR #69); every endpoint is `zdr = false` until #20, so the promise holds only because such turns are refused.
 - Google's free tier (A-92), for counsel ([report 42](../research/42-gemini-speech-on-the-free-keys.md), checked 2026-11-03):
+  The founder decided on 2026-11-03 to use Gemini anyway (A-93).
   Google's terms say "Do not submit sensitive, confidential, or personal information to the Unpaid Services", which is what A-92 sends ([terms](https://aistudio.google.com/docs/terms#data-use-unpaid)).
   The 55 days are the abuse-monitoring copy ([usage policies](https://aistudio.google.com/docs/usage-policies#how-we-handle-data)); no period is published for what the free tier keeps to improve Google's products or shows its reviewers.
   Voice clips and spoken replies go to Gemini whatever they are about, since a clip is heard before anything knows its subject; only dumps and chat captures keep the most personal text away from it.

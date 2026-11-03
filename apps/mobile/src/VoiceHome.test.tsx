@@ -632,7 +632,11 @@ describe('VoiceHome on Android', () => {
 
     render(<Home session={fullSession} inbox={inbox} />)
 
-    // 1. App opens directly to Chat home with composer ready and mic OFF (no-listen-on-arrival)
+    // 1. App opens in Live voice mode with the mic OFF until a tap (A-93); ending it leaves the
+    // chat home with the composer ready
+    expect(await screen.findByLabelText('Live voice mode')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tap to talk' })).toBeTruthy()
+    fireEvent.press(screen.getByRole('button', { name: 'End voice mode' }))
     expect(await screen.findByPlaceholderText('Ask Sakha')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Live' })).toBeTruthy()
 

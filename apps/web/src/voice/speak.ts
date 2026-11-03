@@ -53,12 +53,15 @@ export function openVoice(
   const synth =
     typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null
   if (!synth && !cloud) return null
-  type Part = Sentence & { audio: Promise<CloudSaid> | null }
+  type Part = Sentence & { audio: Promise<CloudSaid> | null; again?: boolean }
   const queue: Part[] = []
   let asking = cloud ? new AbortController() : null
   let player: HTMLAudioElement | null = null
   let frame = 0
   let busy = false
+  // Once a reply is in Sakha's voice it stays in it: a sentence the server did not say is asked
+  // for once more before the browser's voice says it, which sounded like a second speaker.
+  let spokeCloud = false
   let closed = false
   let stopped = false
   let round = 0 // a hush starts a new round; what an older round was waiting for is dropped
@@ -100,6 +103,7 @@ export function openVoice(
 
   const play = (part: Part, audio: Blob) => {
     const sound = new Audio(URL.createObjectURL(audio))
+    spokeCloud = true
     player = sound
     const starts = wordStarts(part.text)
     let said = -1
@@ -153,9 +157,17 @@ export function openVoice(
     const mine = round
     part.audio.then((got) => {
       if (stopped || mine !== round) return
+      if (got.audio) {
+        play(part, got.audio)
+        return
+      }
+      if (spokeCloud && !part.again && cloud && asking && !got.off) {
+        queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal) })
+        next()
+        return
+      }
       if (got.off) cloud = undefined
-      if (got.audio) play(part, got.audio)
-      else onDevice(part)
+      onDevice(part)
     })
   }
 

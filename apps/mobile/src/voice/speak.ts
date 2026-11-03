@@ -101,13 +101,16 @@ export function openVoice(
   onSkip: () => void = () => {},
   cloud?: Cloud,
 ): Voice {
-  type Part = Sentence & { audio: Promise<CloudSaid> | null }
+  type Part = Sentence & { audio: Promise<CloudSaid> | null; again?: boolean }
   const queue: Part[] = []
   let asking = cloud ? new AbortController() : null
   let activePlayer: { pause?: () => void; release?: () => void; remove?: () => void } | null = null
   let activeTempFile: { delete?: () => void } | null = null
   let activeSub: { remove?: () => void } | null = null
   let busy = false
+  // Once a reply is in Sakha's voice it stays in it: a sentence the server did not say is asked
+  // for once more before the device's voice says it, which sounded like a second speaker.
+  let spokeCloud = false
   let closed = false
   let stopped = false
   let round = 0
@@ -227,6 +230,7 @@ export function openVoice(
       }
 
       const player = ExpoAudio.createAudioPlayer(uri)
+      spokeCloud = true
       activePlayer = player
       activeTempFile = tempFile
       const starts = wordStarts(part.text)
@@ -294,12 +298,17 @@ export function openVoice(
     part.audio.then(
       (got) => {
         if (stopped || mine !== round) return
-        if (got.off) cloud = undefined
         if (got.audio && got.audio.size > 0) {
           void play(part, got.audio)
-        } else {
-          void onDevice(part)
+          return
         }
+        if (spokeCloud && !part.again && cloud && asking && !got.off) {
+          queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal) })
+          next()
+          return
+        }
+        if (got.off) cloud = undefined
+        void onDevice(part)
       },
       () => {
         if (stopped || mine !== round) return

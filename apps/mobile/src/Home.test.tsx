@@ -512,6 +512,9 @@ jest.mock('@react-native-community/datetimepicker', () => ({
 }))
 
 beforeEach(() => jest.mocked(DateTimePickerAndroid.open).mockClear())
+// The app opens in Live by default (A-93); tests of the chat's composer start with it off, and
+// the tests of that default remove the setting.
+beforeEach(() => devicePlatform.vault.set('open_in_live', 'false'))
 
 const QUESTIONS: Schemas['QuestionOut'][] = [
   { id: 'name', prompt: 'What should I call you?', kind: 'text', choices: [] },
@@ -853,6 +856,23 @@ describe('Chat', () => {
       expect.any(String),
       false,
     )
+  })
+
+  it('reads one reply aloud at a time, and a second tap stops it', async () => {
+    const Speech = jest.requireMock<{ stop: jest.Mock }>('expo-speech')
+    await openChat()
+    fireEvent.changeText(screen.getByLabelText('Message'), 'What first?')
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
+    Speech.stop.mockClear()
+    fireEvent.press(screen.getByRole('button', { name: 'Read aloud' }))
+    expect(await screen.findByRole('button', { name: 'Stop reading' })).toBeOnTheScreen()
+    // The second tap stops the voice and starts none: two voices never say one reply.
+    const before = Speech.stop.mock.calls.length
+    fireEvent.press(screen.getByRole('button', { name: 'Stop reading' }))
+    expect(await screen.findByRole('button', { name: 'Read aloud' })).toBeOnTheScreen()
+    expect(Speech.stop.mock.calls.length).toBeGreaterThan(before)
+    expect(screen.queryByRole('button', { name: 'Stop reading' })).toBeNull()
   })
 
   it('reports a finished Sakha reply and withdraws it', async () => {
@@ -2143,7 +2163,7 @@ describe('A29 Chat layout and shell', () => {
     expect(screen.queryByLabelText('Live voice mode')).toBeNull()
   })
 
-  it('never starts the recorder when rendered with microphone allowed and Open in Live off, but opens Live when on', async () => {
+  it('opens in Live by default and listens only after a tap; with Open in Live off it opens the chat', async () => {
     const recordSpy = jest.spyOn(listenModule, 'record')
     await devicePlatform.vault.set('open_in_live', 'false')
 
@@ -2158,11 +2178,14 @@ describe('A29 Chat layout and shell', () => {
     unmount()
     recordSpy.mockClear()
 
-    // With Open in Live on: app opens directly into Live voice mode and recorder starts
-    await devicePlatform.vault.set('open_in_live', 'true')
+    // By default the app opens in Live voice mode (A-93), and the microphone waits for a tap:
+    // nothing in the room is heard before the person asks.
+    await devicePlatform.vault.remove('open_in_live')
     render(<Home session={session} />)
 
     expect(await screen.findByLabelText('Live voice mode')).toBeOnTheScreen()
+    expect(recordSpy).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
     await waitFor(() => {
       expect(recordSpy).toHaveBeenCalled()
     })
@@ -2172,7 +2195,10 @@ describe('A29 Chat layout and shell', () => {
   })
 
   it('changes the chat ground when palette is chosen in Settings and keeps it after restart', async () => {
-    const saved: Record<string, string> = { 'pa-sakha-palette': 'classic' }
+    const saved: Record<string, string> = {
+      'pa-sakha-palette': 'classic',
+      open_in_live: 'false',
+    }
     const store = {
       get: jest.fn((k: string) => Promise.resolve(saved[k] ?? null)),
       set: jest.fn((k: string, v: string) => {
