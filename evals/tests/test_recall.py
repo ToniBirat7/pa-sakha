@@ -42,9 +42,8 @@ async def test_retrieval_finds_at_least_what_it_found(sessions: Sessions, keyrin
 async def test_facts_about_other_people_take_no_answer_out(
     sessions: Sessions, keyring: Keyring
 ) -> None:
-    """Around 2,000 facts about other people (measured 2026-11-04 at 20,000 too) every answer
-    found alone is still found; only ranks move, a relation such as (SELF, "brother", "Hari")
-    coming before what it leads to."""
+    """Around 2,000 facts about other people every answer found alone is still found and only
+    ranks move (at 20,000 some are lost, evals/README.md)."""
     alone = {s.question.id: s.recall for s in await evaluate(sessions, keyring)}
     crowded = await evaluate(sessions, keyring, noise=2_000)
     assert all(s.recall >= alone[s.question.id] and not s.leaked for s in crowded), [
