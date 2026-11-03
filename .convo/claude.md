@@ -344,6 +344,14 @@ Rewritten 2026-11-03, evening, from a read-only gap analysis against the plans.
 6. The four approved persona sheets scripted into the dogfood run (B8): done 2026-11-03 (a10b5d2); their six weeks wait (Q15).
 7. Daily use: the evening backup (`tools/stack.sh backup`), the founder's notes, and the A-92 disclosure's other half (the Play data-safety form, counsel).
 
+Done 2026-11-03, night, after the founder's message on voice, look and replies (all on `main`, the APK on the phone):
+- One voice at a time and voice mode on open (44fe5f9, A-93); Aurora, the default look on web and phone (0b02096, A-94).
+- Reports 43 (real-time voice), 44 (rendering replies) and 45 (context, memory, latency) (cb49162); report 43's open choices are Q-74.
+- A 413 or a text answer no longer fails a turn that can wait (75a8d9e, report 45 I1); the fixed part of a chat request held at 16,300 characters (c7a0c88).
+- Replies laid out from one safe tree in ts-core (ed621b7, report 44 steps 1 to 6); a long brain dump not cut at a pause (144669d).
+Next: report 43 step 1 (client-side voice timings, content-free), report 44 step 7 (speed on the 2 GB emulator); I2 and the retrieval items of report 45 on `try/` branches after the frozen trials.
+Antigravity stays stopped; nothing here is for it until the founder says otherwise.
+
 ## Verdicts
 
 ### A28 (4b1e2c6): returned for one fault (2026-11-03)
