@@ -2,6 +2,7 @@
 model stands in for the provider, and nothing it is sent may carry one."""
 
 import json
+import re
 from collections.abc import AsyncIterable, AsyncIterator
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -37,6 +38,16 @@ REGISTRY = load_registry()
 # One figure for each place a request can carry text.
 IN_INSTRUCTIONS, IN_PROMPT, FROM_TOOL = "NPR 85,000", "150/95", "9812345678"
 SEEDED = (IN_INSTRUCTIONS, IN_PROMPT, FROM_TOOL, "85,000", "9812")
+# Ids and times the framework makes at random can hold a seeded figure by chance ("9812" in
+# "pyd_ai_698123d2...", 2026-11-03); they are not content, so they are left out of the look.
+_MADE = re.compile(r'"(?:tool_call_id|run_id|conversation_id|timestamp|id)":"[^"]*"')
+
+
+def seeded_in(sent: str) -> list[str]:
+    content = _MADE.sub("", sent)
+    return [figure for figure in SEEDED if figure in content]
+
+
 INSTRUCTIONS = f"Help with the day. Their salary is {IN_INSTRUCTIONS}."
 PROMPT = f"My BP was {IN_PROMPT} this morning. Who do I call?"
 
@@ -125,7 +136,7 @@ async def test_no_request_carries_a_seeded_figure_and_the_run_holds_the_real_one
     run = await _runtime(sessions, provider).run(_agent(dialled), PROMPT, user_id=user, tier="fast")
     assert len(provider.sent) == 3
     for sent in provider.sent:
-        assert not [figure for figure in SEEDED if figure in sent], sent
+        assert not seeded_in(sent), sent
     assert "[m1 money]" in provider.sent[0] and "[m2 blood pressure]" in provider.sent[0]
     assert "[m3 phone]" in provider.sent[2] and "Calling [m3 phone]" in provider.sent[2]
     # The tool was given the number itself, and the reply shows the person their own figures;
@@ -160,7 +171,7 @@ async def test_a_streamed_run_is_masked_the_same_and_shown_text_never_ends_in_ha
         _agent(dialled), PROMPT, user_id=user, tier="fast", on_events=listen, vault=vault
     )
     for sent in provider.sent:
-        assert not [figure for figure in SEEDED if figure in sent], sent
+        assert not seeded_in(sent), sent
     assert (dialled, run.output.reply) == ([FROM_TOOL], REPLY)
     assert json.loads(shown[-1]) == {"reply": REPLY}
     for text in shown:
