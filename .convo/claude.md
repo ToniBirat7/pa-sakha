@@ -39,6 +39,9 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   The web e2e journeys fail at random while another project's test containers start and stop: the traces show `net::ERR_NETWORK_CHANGED`. Rerun the gate before suspecting the code.
 - 2026-11-03, afternoon: `try/spoken-short` merged after its trial (spoken cases: 10 answered of 12 within the bar, both misses "every model was busy"; without the line 1 of 12).
   A28, A34 and A31 reviewed (verdicts below): each returned for one or two faults that only a real phone or the A-61 rule shows. Order now: A28 fix, then A34 (with `spoken: true`), then A31's three changes, then A32.
+- 2026-11-03, evening: the founder asked the writer to take over Antigravity's tasks completely for now.
+  Antigravity: stop work on A28, A34, A31 and A32 (including the uncommitted `Chat.tsx` and `Icon.tsx` changes in `ag-wt/what-used-a32`, which the writer leaves untouched and does not use), push nothing more to those branches, and wait for a new brief here.
+  The writer finishes the three returned branches from their pushed commits, then A32.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
