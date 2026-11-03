@@ -148,6 +148,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A profile gave nine tenths of the time to `named_across_scripts`, which keyed every name again for each matched fact about the person (4,906 calls for 12 questions); names are now indexed by script and strict key once per snapshot (`retrieve.by_sound`).
    Warm p95 4.8 ms at 2,000 facts and 38 ms at 20,000, a turn p50 51 ms and p95 58 ms; the 43 benchmark questions return the same facts in the same order among 20,000 others, so it goes to `main` without a reading.
    The latency suite is run by hand, which is how it went unseen, so `test_latency.py` now counts phonetic keys in a warm retrieval at 2,000 facts (59,346 before the index, under 2,000 after), a count that holds on a busy machine where a timing would not.
+50. Reading a year of captures back (`past_captures`, 4,000 captures) was over the same bar, p95 170 ms to 275 ms: half its time was the crisis screen, whose 250 terms each carried their own word-start check.
+   Grouped under one check, as the health and money screens were before, "exam" over a year went from 180 ms to 118 ms and "gym" from 146 ms to 90 ms; `test_sensitive_speed.py` now holds the crisis screen equal to its old form on every test string, the crisis cases, the dump fixtures and 10,000 seeded texts.
+   The 42 crisis shapes are most of what is left (0.24 s for 2,607 texts) and were not touched.
 
 ### Where to resume
 

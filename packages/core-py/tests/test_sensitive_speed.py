@@ -1,4 +1,4 @@
-"""Keep the faster fact sensitivity screen equal to its original implementation."""
+"""Keep the faster sensitivity and crisis screens equal to their original implementations."""
 
 import ast
 import json
@@ -8,9 +8,13 @@ from pathlib import Path
 from typing import cast
 
 from pa_sakha_core.safety import (
+    _CRISIS_SHAPES,  # pyright: ignore[reportPrivateUsage]
+    CRISIS_TERMS,
     PERSONAL_TERMS,
     SENSITIVE_TERMS,
     SENSITIVE_WORDS,
+    _fold,  # pyright: ignore[reportPrivateUsage]
+    is_crisis,
     is_personal,
     is_sensitive,
     normalize,
@@ -28,6 +32,13 @@ _OLD_SENSITIVE = re.compile(
     _old_pattern(SENSITIVE_TERMS).pattern + "|" + rf"\b({'|'.join(SENSITIVE_WORDS)})\b"
 )
 _OLD_PERSONAL = _old_pattern(PERSONAL_TERMS)
+_OLD_CRISIS = re.compile(
+    "|".join((_old_pattern(tuple(_fold(t) for t in CRISIS_TERMS)).pattern, *_CRISIS_SHAPES))
+)
+
+
+def _old_is_crisis(text: str) -> bool:
+    return _OLD_CRISIS.search(_fold(normalize(text))) is not None
 
 
 def _old_is_personal(text: str) -> bool:
@@ -126,15 +137,17 @@ def test_original_and_fast_screens_agree_on_existing_inputs() -> None:
     for text in strings:
         assert is_sensitive(text) == _old_is_sensitive(text), repr(text)
         assert is_personal(text) == _old_is_personal(text), repr(text)
+        assert is_crisis(text) == _old_is_crisis(text), repr(text)
 
 
 def test_original_and_fast_screens_agree_on_seeded_random_text() -> None:
     rng = random.Random(341876)
     alphabet = "abcXYZmnoprst ०१२३४५६७८९0123456789.,!?:;()'\u200bकखगघचजटतनपमयरलवसहािीुेो्"  # noqa: RUF001 (Devanagari digits)
-    terms = SENSITIVE_TERMS + SENSITIVE_WORDS + PERSONAL_TERMS
+    terms = SENSITIVE_TERMS + SENSITIVE_WORDS + PERSONAL_TERMS + CRISIS_TERMS
     for _ in range(10000):
         before = "".join(rng.choices(alphabet, k=rng.randrange(50)))
         after = "".join(rng.choices(alphabet, k=rng.randrange(50)))
         text = before + (rng.choice(terms) if rng.randrange(4) else "") + after
         assert is_sensitive(text) == _old_is_sensitive(text), repr(text)
         assert is_personal(text) == _old_is_personal(text), repr(text)
+        assert is_crisis(text) == _old_is_crisis(text), repr(text)
