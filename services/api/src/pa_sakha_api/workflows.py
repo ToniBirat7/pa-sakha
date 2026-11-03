@@ -57,7 +57,7 @@ from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.areas import label_areas, label_backlog
 from pa_sakha_core.memory.pages import compile_pages
-from pa_sakha_core.memory.retrieve import store_index
+from pa_sakha_core.memory.retrieve import index_memory
 from pa_sakha_core.ops import KEEP as ATTEMPTS_KEPT
 from pa_sakha_core.ops import alerts, health, level_lines, levels
 from pa_sakha_core.reading import READ_TIER, read_picture, unread_pictures
@@ -150,13 +150,13 @@ async def record_failure(user_id: str, event_id: str, timezone: str) -> None:
 @DBOS.step()
 async def warm_memory(user_id: str) -> None:
     """Rebuild the user's retrieval cache now, so their next question does not pay for it,
-    and seal a new index segment when theirs has drifted, so other processes do not either
-    (ADR 0026), and compile their pages. Best effort: a cold cache or a missing page only
-    costs the next question some time."""
+    embed the facts that have no vector yet (ADR 0036), and seal a new index segment when
+    theirs has drifted or gained vectors, so other processes do not pay either (ADR 0026),
+    and compile their pages. Best effort: a cold cache or a missing page only costs the next
+    question some time, and a fact with no vector is found by its words alone."""
     deps = _get()
     try:
-        async with user_session(deps.sessions, UUID(user_id)) as session:
-            await store_index(session, deps.keyring, UUID(user_id))
+        await index_memory(deps.sessions, deps.keyring, UUID(user_id))
         # The pages too: a capture that changed a fact dropped the pages citing it, and the
         # next turn would compile them all on the request path (report 29, G7).
         async with user_session(deps.sessions, UUID(user_id)) as session:

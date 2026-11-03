@@ -61,6 +61,7 @@ from pa_sakha_core.links import Fetched, LinkError
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
+from pa_sakha_core.memory.embed import FakeEmbedder
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard
@@ -468,6 +469,7 @@ def main() -> None:
             fetch_link=fake_web,
             transcribe=fake_listener,
             speak=fake_speaker,
+            embedder=FakeEmbedder(),
         )
         app.mount("/e2e/google", google_page(google))
         app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))

@@ -49,6 +49,7 @@ from pa_sakha_core.links import LinkFetcher, Throttle
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory import embed
 from pa_sakha_core.settings import Settings, refuse_eval_routes
 from pa_sakha_core.speaking import Speak, create_speaker
 from pa_sakha_core.speech import Transcribe, create_transcriber
@@ -90,6 +91,7 @@ def create_app(
     fetch_link: LinkFetcher | None = None,
     transcribe: Transcribe | None = None,
     speak: Speak | None = None,
+    embedder: embed.Embedder | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -131,6 +133,11 @@ def create_app(
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
         app.state.turns = Turns()
+        # The local embedding model (ADR 0036), loaded at its first question; none without
+        # its files, and retrieval is lexical alone.
+        embedder_before = embed.use(
+            embedder if embedder is not None else embed.found(settings.embedding_dir)
+        )
         if run_workflows:
             deps = workflows.Deps(
                 llm,
@@ -151,6 +158,7 @@ def create_app(
                 await workflows.stop()
             await http.aclose()
             undone.keep_in(kept_before)  # an app started inside another leaves it its store
+            embed.use(embedder_before)
             for name in ALERTING_LOGGERS:
                 logging.getLogger(name).removeHandler(to_a_person)
             if engine is not None:

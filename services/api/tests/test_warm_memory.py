@@ -11,8 +11,10 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import IndexSegment, Page
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.retrieve import SEGMENTS, Columns
+from pa_sakha_core.memory.store import Sealer, remember
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -38,6 +40,35 @@ async def test_the_index_and_the_pages_are_built_after_a_capture_not_by_the_next
         assert await db.get(IndexSegment, user) is not None
         kinds = set(await db.scalars(select(Page.kind).where(Page.user_id == user)))
     assert "core" in kinds  # compiled here (report 29, G7)
+
+
+async def test_the_facts_are_embedded_and_sealed_after_a_capture_when_a_model_is_there(
+    sessions: Sessions, keyring: Keyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await create_account(sessions, keyring)
+    fact = Candidate(
+        kind="routine",
+        content=FactContent(subject=SELF, predicate="morning routine", value="walks at 6"),
+        trust="user_direct",
+        confidence=0.95,
+        evidence_event_ids=(uuid7(),),
+    )
+    async with user_session(sessions, user) as db:
+        await remember(db, keyring, user, fact, actor="user")
+    deps = workflows.Deps(None, sessions, keyring, provider=None)  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(workflows, "_deps", deps)
+    fake = embed.FakeEmbedder()
+    before = embed.use(fake)
+    try:
+        await workflows.warm_memory(str(user))
+    finally:
+        embed.use(before)
+    async with user_session(sessions, user) as db:
+        row = await db.get(IndexSegment, user)
+        assert row is not None
+        columns = await Sealer(db, keyring, user).open(Columns, SEGMENTS, row.id, row.content)
+    assert columns.embedded_by == embed.made_by(fake)
+    assert columns.vector(0) != embed.ZERO
 
 
 async def test_filing_is_not_queued_for_an_account_deleted_during_its_wait(
