@@ -1,5 +1,5 @@
 import type { Schemas } from '@pa-sakha/ts-core'
-import { factLabel, itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
+import { argLabel, asSentence, factLabel, itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
 import { type ReactNode, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { AccentFill } from './Backdrop'
@@ -478,10 +478,12 @@ export function ApprovalCard({
         </>
       }
     >
-      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{card.reason}</Text>
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+        {asSentence(card.reason)}
+      </Text>
       {Object.entries(card.args).map(([key, value]) => (
         <Text key={key} style={{ color: color.text, fontSize: font.size.md }}>
-          {key}: {card.names?.[key] ?? String(value)}
+          {argLabel(key)}: {card.names?.[key] ?? String(value)}
           {card.provenance[key] === 'untrusted' ? ' (from content you did not write)' : ''}
         </Text>
       ))}

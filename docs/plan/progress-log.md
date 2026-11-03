@@ -183,6 +183,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Four keep every answer (meaning 0.90 alone and 0.60 in the crowd, as before) and drop 29 percent of the other fills alone and 36 percent in the crowd, facts that only lengthened the prompt.
 57. Romanised "ma" ("I") counts as the first person when it is the first word, on `try/own-facts` (441310d); anywhere else it is mostly the postposition "in" ("ghar ma"), which never starts a sentence.
    The benchmark among 2,000 other facts reads the same on that branch; merged into `try/vectors`, m7 ("Ma kati baje hidna janchhu?") now looks among the person's own facts and is found, so meaning questions among 2,000 facts go from 0.60 to 0.70.
+58. A look at the web journey's screenshots at both widths found the approval card showing its arguments by their code names ("fact_id") and its reason as a phrase in lower case; both cards, the chat's and the voice home's, on web and phone, now say "Fact" and a sentence (`argLabel`, `asSentence` in `ts-core`), and the card's accessible name says "Approve forget fact" instead of "forget_fact".
+   On the voice homes, web and phone, the card looked up what an id stands for by the id instead of by the argument, as the server sends it (`guard._names`), so it showed the row id where the chat's card says "goal: Finish the grant report"; the phone's test had the same wrong shape in its fixture, which is how it passed, and now fails on the old lookup.
+   The journey spec wrote its 18 screenshots into an Antigravity session folder under `~/.gemini` on every run; they now go to the test's own results.
+   Two things the screenshots seemed to show are artifacts of a full-page capture, not of the page: the backdrop's glows stopping at one screen's height (they are fixed behind the content) and the sticky header in mid-page.
 
 ### Where to resume
 

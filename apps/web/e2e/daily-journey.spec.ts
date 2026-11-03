@@ -74,8 +74,11 @@ test('the daily-use journey end to end on desktop', async ({ page }) => {
   // 4b. Approval card
   await page.getByLabel('Message').fill('Forget what you know about Asha')
   await page.getByLabel('Message').press('Enter')
-  const aCard = page.getByRole('region', { name: 'Approve forget_fact' })
+  const aCard = page.getByRole('region', { name: 'Approve forget fact' })
   await expect(aCard.getByRole('button', { name: 'Approve' })).toBeVisible()
+  // What the action touches in words, under a label a person reads, never a code name.
+  await expect(aCard.getByText('Fact', { exact: true })).toBeVisible()
+  await expect(aCard.getByText('fact_id')).toHaveCount(0)
   await checkNoSidewaysScroll(page, 'approval-card')
   await page.screenshot({
     path: shot(`${prefix}-04-approval-card.png`),
@@ -193,8 +196,11 @@ test('the daily-use journey end to end at 400px phone width in dark mode', async
   // 4b. Approval card
   await page.getByLabel('Message').fill('Forget what you know about Asha')
   await page.getByLabel('Message').press('Enter')
-  const aCard = page.getByRole('region', { name: 'Approve forget_fact' })
+  const aCard = page.getByRole('region', { name: 'Approve forget fact' })
   await expect(aCard.getByRole('button', { name: 'Approve' })).toBeVisible()
+  // What the action touches in words, under a label a person reads, never a code name.
+  await expect(aCard.getByText('Fact', { exact: true })).toBeVisible()
+  await expect(aCard.getByText('fact_id')).toHaveCount(0)
   await checkNoSidewaysScroll(page, 'approval-card')
   await page.screenshot({
     path: shot(`${prefix}-04-approval-card.png`),

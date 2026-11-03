@@ -1115,7 +1115,7 @@ describe('Chat', () => {
     await openChat(session)
     expect(screen.getByText('Approve: forget fact')).toBeOnTheScreen()
     // The card says which fact, not its id.
-    expect(screen.getByText('fact_id: Sita: birthday 12 October')).toBeOnTheScreen()
+    expect(screen.getByText('Fact: Sita: birthday 12 October')).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Approve forget fact' }))
     await waitFor(() => expect(session.decide).toHaveBeenCalledWith('c1', true))
     await waitFor(() => expect(screen.queryByText('Approve: forget fact')).toBeNull())

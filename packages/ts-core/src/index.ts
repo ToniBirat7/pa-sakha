@@ -44,7 +44,14 @@ export {
 } from './failures'
 export { fetchHealth, type Health } from './health'
 export type { InboxEntry } from './inbox'
-export { backLine, inboxEntries, seenLabel, waitingLines } from './inbox'
+export {
+  argLabel,
+  asSentence,
+  backLine,
+  inboxEntries,
+  seenLabel,
+  waitingLines,
+} from './inbox'
 export {
   deletedSummary,
   dueLabel,

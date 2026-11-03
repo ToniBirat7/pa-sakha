@@ -66,7 +66,7 @@ function makeVoiceSession(overrides: Partial<VoiceSession> = {}): VoiceSession {
             tool: 'forget_fact',
             args: { fact_id: 'f1' },
             provenance: { fact_id: 'user' },
-            names: { f1: 'Asha, sister' },
+            names: { fact_id: 'Asha, sister' }, // by argument, as the server sends them
             reason: 'Forget fact about Asha',
             tainted: false,
             expires_at: '2026-10-04T00:00:00Z',
@@ -224,7 +224,11 @@ describe('VoiceHome on Android', () => {
 
       await waitFor(() => {
         expect(screen.getByText('This needs your OK')).toBeTruthy()
-        expect(screen.getByText('Forget fact about Asha')).toBeTruthy()
+        expect(screen.getByText('Forget fact about Asha.')).toBeTruthy()
+        // The fact in words, under a label a person reads, never its id.
+        expect(screen.getByText('Fact')).toBeTruthy()
+        expect(screen.getByText('Asha, sister')).toBeTruthy()
+        expect(screen.queryByText('f1')).toBeNull()
       })
 
       nextSpoken = 'हुन्छ'

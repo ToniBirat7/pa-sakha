@@ -1,4 +1,6 @@
 import {
+  argLabel,
+  asSentence,
   cloudSpeech,
   decisionText,
   hearWords,
@@ -679,16 +681,16 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         {approval && !question ? (
           <section
             className={`vh-approval${approval.tainted ? ' vh-tainted' : ''}`}
-            aria-label={`Approve ${approval.tool}`}
+            aria-label={`Approve ${approval.tool.replaceAll('_', ' ')}`}
           >
             <p className="vh-kicker">This needs your OK</p>
-            <p className="vh-what">{approval.reason}</p>
+            <p className="vh-what">{asSentence(approval.reason)}</p>
             <dl className="vh-args">
               {Object.entries(approval.args).map(([key, value]) => (
                 <div key={key}>
-                  <dt>{key.replaceAll('_', ' ')}</dt>
+                  <dt>{argLabel(key)}</dt>
                   <dd>
-                    {approval.names?.[String(value)] ??
+                    {approval.names?.[key] ??
                       (typeof value === 'string' ? value : JSON.stringify(value))}
                     {approval.provenance[key] === 'untrusted' ? (
                       <span className="vh-flag">from words you did not write</span>
