@@ -492,7 +492,12 @@ const LONGEST_STAGE_MS = 120_000
 /** How long one spoken turn took on this device: started at the end of speech, each stage
  * marked once when it first happens, and sent once with no words in it. `send` does nothing
  * before the words came back, and a failed send is let go: a timing is never worth a retry. */
-export type VoiceClock = { mark: (stage: VoiceStage) => void; send: (api: ApiClient) => void }
+export type VoiceClock = {
+  mark: (stage: VoiceStage) => void
+  /** The turn went over the live socket, not the clip routes (report 43, step 2). */
+  over: (transport: 'clip' | 'socket') => void
+  send: (api: ApiClient) => void
+}
 
 export function voiceClock(
   platform: 'android' | 'web',
@@ -500,16 +505,20 @@ export function voiceClock(
 ): VoiceClock {
   const start = now()
   const found: Partial<Record<VoiceStage, number>> = {}
+  let transport: 'clip' | 'socket' = 'clip'
   let sent = false
   return {
     mark: (stage) => {
       const ms = Math.round(now() - start)
       if (found[stage] === undefined && ms <= LONGEST_STAGE_MS) found[stage] = ms
     },
+    over: (way) => {
+      transport = way
+    },
     send: (api) => {
       if (sent || found.heard_ms === undefined) return
       sent = true
-      api.POST('/v1/voice/timings', { body: { platform, ...found } }).catch(() => {})
+      api.POST('/v1/voice/timings', { body: { platform, transport, ...found } }).catch(() => {})
     },
   }
 }

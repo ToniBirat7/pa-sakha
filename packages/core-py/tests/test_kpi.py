@@ -398,12 +398,15 @@ async def test_voice_timings_read_as_p50_and_p95_per_stage(db: Db) -> None:
             VoiceTiming(id=uuid7(), platform="android", heard_ms=ms, sounded_ms=ms * 2)
             for ms in (1000, 2000, 3000, 4000, 5000)
         )
+        session.add(VoiceTiming(id=uuid7(), platform="android", transport="socket", heard_ms=900))
         await session.commit()
     async with db.reporting.connect() as connection:
         found = {(s.platform, s.stage): s for s in await ops.voice(connection, 24)}
-    heard = found[("android", "heard_ms")]
+    heard = found[("android, clip", "heard_ms")]
     assert (heard.turns, heard.p50_ms, heard.p95_ms) == (5, 3000, 4800)
-    assert found[("android", "sounded_ms")].p50_ms == 6000
-    assert ("android", "written_ms") not in found
+    assert found[("android, clip", "sounded_ms")].p50_ms == 6000
+    assert ("android, clip", "written_ms") not in found
+    # The live socket's turns are read apart, to be compared with the clip's.
+    assert found[("android, socket", "heard_ms")].p50_ms == 900
     shown = "\n".join(ops.voice_lines(list(found.values()), 24))
     assert "words back: p50 3000 ms, p95 4800 ms (5 turns)" in shown

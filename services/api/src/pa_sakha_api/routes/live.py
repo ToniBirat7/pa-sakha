@@ -5,6 +5,7 @@ The audio is held for one utterance and never stored."""
 
 import asyncio
 import struct
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -17,7 +18,7 @@ from pa_sakha_api.deps import Principal, Said, socket_principal
 from pa_sakha_api.routes.chat import run_turn
 from pa_sakha_api.turns import Ended, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.speech import MAX_BYTES, NoListenerError, NotHeardError, listen
+from pa_sakha_core.speech import MAX_BYTES, Heard, NoListenerError, NotHeardError, listen
 
 router = APIRouter(tags=["voice"])
 
@@ -43,14 +44,21 @@ class End(BaseModel):
     turn: bool = True
 
 
+class Peek(BaseModel):
+    """At a pause: hear what was said so far while the rest of the silence is waited out."""
+
+    type: Literal["peek"]
+    frames: int = Field(ge=1, le=MOST_FRAMES)
+
+
 class SayIn(BaseModel):
     type: Literal["say"]
     id: UUID
     text: Said = Field(min_length=1, max_length=8_000)
 
 
-Incoming = TypeAdapter[Start | End | SayIn](
-    Annotated[Start | End | SayIn, Field(discriminator="type")]
+Incoming = TypeAdapter[Start | Peek | End | SayIn](
+    Annotated[Start | Peek | End | SayIn, Field(discriminator="type")]
 )
 
 
@@ -66,6 +74,18 @@ class Utterance:
     id: UUID
     frames: dict[int, bytes] = field(default_factory=dict[int, bytes])
     size: int = 0
+    # The words of the first `frames` frames, asked for at a pause; used at the end when
+    # nothing was said after them, as the clip routes' early words are (A28).
+    peeked: tuple[int, asyncio.Task[Heard | None]] | None = None
+
+    def audio(self, frames: int) -> bytes:
+        return wav(b"".join(self.frames[n] for n in range(frames)))
+
+    def drop(self) -> None:
+        self.frames.clear()
+        if self.peeked is not None:
+            self.peeked[1].cancel()
+            self.peeked = None
 
 
 class Talk:
@@ -93,7 +113,7 @@ class Talk:
             # The turn runs to its end and stores its reply; only the sending stops.
             if self._reply is not None:
                 self._reply.cancel()
-            self._utterance = None
+            self._start(None)
 
     async def _send(self, message: dict[str, Any]) -> None:
         async with self._sending:
@@ -110,11 +130,49 @@ class Talk:
             return
         match incoming:
             case Start(id=id):
-                self._utterance = Utterance(id)
+                self._start(Utterance(id))
+            case Peek(frames=frames):
+                self._peek(frames)
             case End():
                 await self._end(incoming)
             case SayIn(id=id, text=words):
                 self._answer(id, words)
+
+    def _start(self, utterance: Utterance | None) -> None:
+        if self._utterance is not None:
+            self._utterance.drop()
+        self._utterance = utterance
+
+    def _peek(self, frames: int) -> None:
+        utterance = self._utterance
+        if utterance is None or any(n not in utterance.frames for n in range(frames)):
+            return  # the early words are a head start, never a refusal
+        if utterance.peeked is not None:
+            utterance.peeked[1].cancel()
+        audio = utterance.audio(frames)
+
+        async def early() -> Heard | None:
+            try:
+                heard = await self._hear(audio)
+            except Exception:  # at the end the whole utterance is heard instead
+                return None
+            if heard.text:
+                with suppress(WebSocketDisconnect, RuntimeError):
+                    await self._send({"type": "early", "id": str(utterance.id), "text": heard.text})
+            return heard
+
+        utterance.peeked = (frames, asyncio.create_task(early()))
+
+    async def _hear(self, audio: bytes) -> Heard:
+        state = self._socket.app.state
+        runtime: LlmRuntime = state.runtime
+        try:
+            return await listen(
+                state.sessions, runtime.registry, state.transcribe, self._principal.user_id,
+                audio, "audio/wav",
+            )  # fmt: skip
+        finally:
+            del audio  # the audio goes no further than this utterance
 
     async def _frame(self, data: bytes) -> None:
         utterance = self._utterance
@@ -125,7 +183,7 @@ class Talk:
             return  # a frame sent again after a reconnect is already here
         utterance.size += len(data) - HEAD
         if utterance.size > MAX_BYTES:
-            self._utterance = None
+            self._start(None)
             await self._refuse(413, "the utterance is over 2 MB")
             return
         utterance.frames[number] = data[HEAD:]
@@ -140,15 +198,13 @@ class Talk:
             await self._send({"type": "missing", "frames": missing})
             return
         self._utterance = None
-        audio = wav(b"".join(utterance.frames[n] for n in range(end.frames)))
-        utterance.frames.clear()
-        state = self._socket.app.state
-        runtime: LlmRuntime = state.runtime
+        peeked, utterance.peeked = utterance.peeked, None
+        heard = await peeked[1] if peeked is not None and peeked[0] == end.frames else None
+        if peeked is not None:
+            peeked[1].cancel()  # done already, or about less than was said
         try:
-            heard = await listen(
-                state.sessions, runtime.registry, state.transcribe, self._principal.user_id,
-                audio, "audio/wav",
-            )  # fmt: skip
+            if heard is None:
+                heard = await self._hear(utterance.audio(end.frames))
         except BudgetExceededError:
             return await self._refuse(429, "today's limit is reached")
         except ValueError:
@@ -158,7 +214,7 @@ class Talk:
         except NotHeardError:
             return await self._refuse(503, "could not listen just now")
         finally:
-            del audio  # the audio goes no further than this utterance
+            utterance.drop()
         if not heard.text:
             await self._send({"type": "unheard", "id": str(utterance.id)})
             return

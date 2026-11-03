@@ -1,4 +1,5 @@
 import { DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
+import pcmWorklet from './pcm-worklet.js?url'
 
 // One recording: the microphone, a level for the light, and the end of speech found by
 // silence. The level never goes through React state: it is written to a CSS variable, so the
@@ -37,13 +38,16 @@ function recorderType(): string {
 /** Starts the microphone. `level` gets 0 to 1 about sixty times a second; `onClip` gets the
  * clip when it ends by `finish`, by silence after speech, or at the longest length; `onEarly`
  * gets what was recorded so far at each pause of `EARLY_MS`; `onLong` is told once the person
- * has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the clip early. Throws
- * when the microphone cannot be had (denied, missing, or no MediaRecorder). */
+ * has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the clip early; `onPcm`,
+ * when given, gets the microphone as 100 ms frames of 16 kHz PCM for the live socket, beside
+ * the clip, which stays the way back if the socket fails. Throws when the microphone cannot be
+ * had (denied, missing, or no MediaRecorder). */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
   onEarly: (blob: Blob) => void = () => {},
   onLong: () => void = () => {},
+  onPcm?: (pcm: ArrayBuffer) => void,
 ): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new Error('no microphone')
@@ -96,7 +100,9 @@ export async function record(
     context = new AudioContext()
     const analyser = context.createAnalyser()
     analyser.fftSize = 512
-    context.createMediaStreamSource(stream).connect(analyser)
+    const source = context.createMediaStreamSource(stream)
+    source.connect(analyser)
+    if (onPcm) await tapPcm(context, source, onPcm)
     const samples = new Uint8Array(analyser.fftSize)
     const started = performance.now()
     let floor = 0.02
@@ -173,5 +179,28 @@ export async function microphoneAllowed(): Promise<boolean> {
     return status.state === 'granted'
   } catch {
     return false
+  }
+}
+
+/** Frames of 16 kHz PCM from `source`, made on the audio thread (`pcm-worklet.js`). The node
+ * goes to the speakers through a gain of zero, so the graph pulls it and nothing is heard. A
+ * browser without AudioWorklet gives no frames, and the clip is heard instead. */
+async function tapPcm(
+  context: AudioContext,
+  source: MediaStreamAudioSourceNode,
+  onPcm: (pcm: ArrayBuffer) => void,
+): Promise<void> {
+  if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') return
+  try {
+    await context.audioWorklet.addModule(pcmWorklet)
+    const node = new AudioWorkletNode(context, 'pcm-16k')
+    node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => onPcm(event.data)
+    const mute = context.createGain()
+    mute.gain.value = 0
+    source.connect(node)
+    node.connect(mute)
+    mute.connect(context.destination)
+  } catch {
+    // No frames: the clip is heard instead.
   }
 }

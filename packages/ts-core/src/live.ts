@@ -1,0 +1,344 @@
+import type { Schemas } from './api'
+
+/** What one utterance was heard as, or null when nothing was. */
+export type LiveWords = { text: string; language: string | null } | null
+
+/** A refusal from the live socket, with the HTTP status the clip routes give for it (413, 415,
+ * 422, 429, 503), or 0 when the connection could not be had again. */
+export class LiveError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'LiveError'
+  }
+}
+
+export type LiveOptions = {
+  /** `ws://` or `wss://` address of `/v1/voice/live`. */
+  url: string
+  timezone: string
+  /** Opens the socket: the browser's `new WebSocket(url)` (its cookie goes with it), or the
+   * phone's with its bearer token in a header. */
+  open: (url: string) => WebSocket
+  /** Called when the server asks to sign in again (close code 4401): the web app reads
+   * `GET /v1/me`, which refreshes its cookie, before the socket is opened again. */
+  refresh?: () => Promise<void>
+  /** Waits before each reopening, longer each time; three tries in all. */
+  againMs?: readonly number[]
+}
+
+type Reply = {
+  id: string
+  words: string
+  onText: (add: string) => void
+  onRestart: () => void
+  done: (turn: Schemas['TurnOut']) => void
+  fail: (error: Error) => void
+}
+
+type Spoken = {
+  id: string
+  frames: Uint8Array<ArrayBuffer>[]
+  peeked: number
+  ended: { turn: boolean } | null
+  onEarly: (text: string) => void
+  heard: (words: LiveWords) => void
+  fail: (error: Error) => void
+}
+
+const SIGN_IN_AGAIN = 4401
+const AGAIN_MS = [250, 1000, 3000] as const
+
+function framed(n: number, pcm: ArrayBuffer): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(4 + pcm.byteLength)
+  new DataView(out.buffer).setUint32(0, n, false)
+  out.set(new Uint8Array(pcm), 4)
+  return out
+}
+
+/** One live voice socket (docs/architecture/live-voice.md): the microphone sent as it is said,
+ * the words back, and the reply as it is written. An utterance's frames are kept until its
+ * words come back, so a socket that drops is opened again and sent everything once more under
+ * the same message id; a reply cut off is asked for again with the same words and id, which
+ * the server answers once. */
+export class LiveVoice {
+  private socket: WebSocket | null = null
+  private connecting: WebSocket | null = null
+  private opening: Promise<void> | null = null
+  private spoken: Spoken | null = null
+  private reply: Reply | null = null
+  // A reply's events that came before `answer` was asked: the turn starts on the server as
+  // soon as the words are sent, and its first text can arrive before the page asks for it.
+  private unclaimed: ({ type: string } & Record<string, unknown>)[] = []
+  private closed = false
+
+  constructor(private readonly options: LiveOptions) {}
+
+  /** A new utterance under the message id `id`; it replaces one not yet ended. Its words come
+   * from `end`; `onEarly` gets the words of each `peek`. */
+  begin(id: string, onEarly: (text: string) => void = () => {}) {
+    this.spoken?.fail(new LiveError(0, 'replaced'))
+    this.unclaimed = []
+    let heard: (words: LiveWords) => void = () => {}
+    let fail: (error: Error) => void = () => {}
+    const words = new Promise<LiveWords>((resolve, reject) => {
+      heard = resolve
+      fail = reject
+    })
+    words.catch(() => {}) // an utterance dropped before its end is not an error to anyone
+    const spoken: Spoken = { id, frames: [], peeked: 0, ended: null, onEarly, heard, fail }
+    this.spoken = spoken
+    this.sendText({ type: 'start', id })
+    const mine = () => this.spoken === spoken
+    return {
+      /** About 100 ms of 16 kHz mono 16-bit PCM. */
+      frame: (pcm: ArrayBuffer) => {
+        if (!mine() || spoken.ended) return
+        const data = framed(spoken.frames.length, pcm)
+        spoken.frames.push(data)
+        this.sendData(data)
+      },
+      /** At a pause: hear what was said so far while the silence is waited out. */
+      peek: () => {
+        if (!mine() || spoken.ended || spoken.frames.length === 0) return
+        spoken.peeked = spoken.frames.length
+        this.sendText({ type: 'peek', frames: spoken.peeked })
+      },
+      /** The utterance is over: its words, and with `turn` a chat turn on them at once. */
+      end: (turn: boolean): Promise<LiveWords> => {
+        if (mine() && !spoken.ended) {
+          spoken.ended = { turn }
+          if (spoken.frames.length === 0) {
+            this.spoken = null
+            heard(null)
+          } else this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+        }
+        return words
+      },
+      /** Drops the utterance unheard. */
+      cancel: () => {
+        if (mine()) this.spoken = null
+      },
+    }
+  }
+
+  /** The reply to the turn that `end(true)` started for `id` on `words`, or to `say`. */
+  answer(
+    id: string,
+    words: string,
+    onText: (add: string) => void,
+    onRestart: () => void = () => {},
+  ): Promise<Schemas['TurnOut']> {
+    this.reply?.fail(new LiveError(0, 'replaced'))
+    const reply = new Promise<Schemas['TurnOut']>((done, fail) => {
+      this.reply = { id, words, onText, onRestart, done, fail }
+    })
+    const waiting = this.unclaimed
+    this.unclaimed = []
+    for (const message of waiting) this.take(message)
+    return reply
+  }
+
+  /** A chat turn on words typed, or heard words that chose nothing on a card. */
+  say(
+    id: string,
+    text: string,
+    onText: (add: string) => void,
+    onRestart?: () => void,
+  ): Promise<Schemas['TurnOut']> {
+    this.unclaimed = []
+    const reply = this.answer(id, text, onText, onRestart)
+    this.sendText({ type: 'say', id, text })
+    return reply
+  }
+
+  close(): void {
+    this.closed = true
+    this.socket?.close()
+    this.connecting?.close() // still opening: it would outlive the page that wanted it
+    this.socket = null
+    this.connecting = null
+    this.spoken = null
+    this.reply = null
+  }
+
+  private sendText(message: Record<string, unknown>): void {
+    const socket = this.socket
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify(message))
+    else void this.connect()
+  }
+
+  private sendData(data: Uint8Array<ArrayBuffer>): void {
+    const socket = this.socket
+    if (socket && socket.readyState === 1) socket.send(data)
+    else void this.connect()
+  }
+
+  /** Opens the socket, or waits for the opening under way. After it opens, what is owed is
+   * sent again: the utterance with every frame, its peek and its end, or the reply's words. */
+  private connect(): Promise<void> {
+    if (this.closed) return Promise.resolve()
+    if (!this.opening) {
+      const opening: Promise<void> = this.reopen().finally(() => {
+        if (this.opening === opening) this.opening = null
+      })
+      this.opening = opening
+    }
+    return this.opening
+  }
+
+  private async reopen(): Promise<void> {
+    const waits = this.options.againMs ?? AGAIN_MS
+    for (let attempt = 0; attempt <= waits.length; attempt += 1) {
+      if (this.closed) return
+      const code = await this.once()
+      if (code === null) return
+      if (code === SIGN_IN_AGAIN && this.options.refresh) {
+        try {
+          await this.options.refresh()
+        } catch {
+          break
+        }
+      } else if (code >= 4000) break // refused: trying again changes nothing
+      const wait = waits[attempt]
+      if (wait === undefined) break
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+    this.give(new LiveError(0, 'Voice could not connect. Check the connection and try again.'))
+  }
+
+  /** One attempt: null once `ready` came, else the close code. */
+  private once(): Promise<number | null> {
+    return new Promise((settle) => {
+      let socket: WebSocket
+      try {
+        socket = this.options.open(this.options.url)
+      } catch {
+        settle(1006)
+        return
+      }
+      socket.binaryType = 'arraybuffer'
+      this.connecting = socket
+      let ready = false
+      socket.onopen = () =>
+        socket.send(JSON.stringify({ type: 'hello', timezone: this.options.timezone }))
+      socket.onmessage = (event) => {
+        if (typeof event.data !== 'string') return
+        const message = JSON.parse(event.data) as { type: string } & Record<string, unknown>
+        if (!ready) {
+          if (message.type === 'ready') {
+            ready = true
+            if (this.connecting === socket) this.connecting = null
+            if (this.closed) {
+              socket.close()
+              settle(null)
+              return
+            }
+            this.socket = socket
+            this.opening = null // a drop from here on opens again
+            this.resend() // before anything else can be sent on it
+            settle(null)
+          }
+          return
+        }
+        this.take(message)
+      }
+      socket.onclose = (event) => {
+        if (!ready) {
+          if (this.connecting === socket) this.connecting = null
+          settle(event.code || 1006)
+          return
+        }
+        if (this.socket === socket) this.socket = null
+        // Something is owed: open again and send it.
+        if (!this.closed && (this.spoken || this.reply)) void this.connect()
+      }
+      socket.onerror = () => {}
+    })
+  }
+
+  private resend(): void {
+    const spoken = this.spoken
+    if (spoken) {
+      this.sendText({ type: 'start', id: spoken.id })
+      for (const data of spoken.frames) this.sendData(data)
+      if (spoken.peeked && !spoken.ended) this.sendText({ type: 'peek', frames: spoken.peeked })
+      if (spoken.ended)
+        this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
+    } else if (this.reply) {
+      // The words came back and the turn started: the same words under the same id get the
+      // reply that turn stores, and start no second one.
+      this.reply.onRestart()
+      this.sendText({ type: 'say', id: this.reply.id, text: this.reply.words })
+    }
+  }
+
+  private give(error: Error): void {
+    this.spoken?.fail(error)
+    this.reply?.fail(error)
+    this.spoken = null
+    this.reply = null
+  }
+
+  private take(message: { type: string } & Record<string, unknown>): void {
+    const spoken = this.spoken
+    const reply = this.reply
+    switch (message.type) {
+      case 'missing':
+        if (!spoken?.ended) return
+        for (const n of message.frames as number[]) {
+          const data = spoken.frames[n]
+          if (data) this.sendData(data)
+        }
+        this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
+        return
+      case 'early':
+        if (spoken && message.id === spoken.id) spoken.onEarly(String(message.text))
+        return
+      case 'words':
+      case 'unheard':
+        if (!spoken || message.id !== spoken.id) return
+        this.spoken = null
+        spoken.heard(
+          message.type === 'words'
+            ? { text: String(message.text), language: (message.language as string | null) ?? null }
+            : null,
+        )
+        return
+      case 'error':
+        if (spoken?.ended) {
+          this.spoken = null
+          spoken.fail(new LiveError(Number(message.status), String(message.detail)))
+        }
+        return
+      case 'text':
+      case 'restart':
+      case 'done':
+      case 'failed':
+        if (!reply) {
+          this.unclaimed.push(message)
+          return
+        }
+    }
+    switch (message.type) {
+      case 'text':
+        reply?.onText(String(message.add))
+        return
+      case 'restart':
+        reply?.onRestart()
+        return
+      case 'done':
+        if (!reply) return
+        this.reply = null
+        reply.done(message.turn as Schemas['TurnOut'])
+        return
+      case 'failed':
+        if (!reply) return
+        this.reply = null
+        reply.fail(new LiveError(0, 'Sakha has not answered yet. The answer will appear in Chat.'))
+        return
+    }
+  }
+}

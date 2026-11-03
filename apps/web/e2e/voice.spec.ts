@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, WebSocket } from '@playwright/test'
 import { expect, go, newUser, openLive, test } from './helpers'
 
 type Win = {
@@ -40,17 +40,38 @@ async function installFakeVoice(page: Page) {
     }
     class FakeAudioContext {
       state = 'running'
+      destination = {}
+      audioWorklet = { addModule: async () => {} }
       createMediaStreamSource() {
         return { connect() {} }
       }
       createAnalyser() {
         return new FakeAnalyser()
       }
+      createGain() {
+        return { gain: { value: 1 }, connect() {} }
+      }
       async close() {
         this.state = 'closed'
       }
     }
     Object.defineProperty(window, 'AudioContext', { value: FakeAudioContext, configurable: true })
+    // The live socket's frames: what is said, as one frame of `SAID:<words>` bytes.
+    class FakeAudioWorkletNode {
+      port: { onmessage: ((e: { data: ArrayBuffer }) => void) | null } = { onmessage: null }
+      constructor() {
+        const payload = win.__nextUtterance ? `SAID:${win.__nextUtterance}` : 'SILENCE'
+        setTimeout(
+          () => this.port.onmessage?.({ data: new TextEncoder().encode(payload).buffer }),
+          5,
+        )
+      }
+      connect() {}
+    }
+    Object.defineProperty(window, 'AudioWorkletNode', {
+      value: FakeAudioWorkletNode,
+      configurable: true,
+    })
 
     class FakeMediaRecorder {
       state: 'inactive' | 'recording' = 'inactive'
@@ -278,6 +299,7 @@ test("a spoken turn's stages are sent once it is said, with no words in them", a
     'platform',
     'sounded_ms',
     'total_ms',
+    'transport',
     'written_ms',
   ])
   expect(body.platform).toBe('web')
@@ -286,6 +308,31 @@ test("a spoken turn's stages are sent once it is said, with no words in them", a
   expect(heard_ms).toBeLessThanOrEqual(written_ms)
   expect(written_ms).toBeLessThanOrEqual(sounded_ms)
   expect(sounded_ms).toBeLessThanOrEqual(total_ms)
+})
+
+test('with the live socket on, a spoken turn goes over it and no clip is sent', async ({
+  page,
+}) => {
+  await installFakeVoice(page)
+  await page.addInitScript(() => localStorage.setItem('pa-sakha-live', 'on'))
+  await newUser(page)
+  const posted: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posted.push(new URL(r.url()).pathname)
+  })
+  const sockets: WebSocket[] = []
+  page.on('websocket', (ws) => sockets.push(ws))
+  await openLive(page)
+  await expect(page.getByRole('status')).toHaveText('Listening')
+  // The fake's one frame carries the words set when listening began (the default ones).
+  await level(page, 0) // the person stops: the pause is peeked at, then the utterance ends
+  await expect(page.getByTestId('voice-transcript')).toHaveText('What should I do first?')
+  await expect(page.getByTestId('voice-reply')).not.toBeEmpty()
+  await expect(page.getByRole('status')).toHaveText('Tap to talk')
+  // React mounts the page twice in development: the first socket is closed with it.
+  const open = sockets.filter((ws) => !ws.isClosed())
+  expect(open.map((ws) => new URL(ws.url()).pathname)).toEqual(['/v1/voice/live'])
+  expect(posted.filter((p) => p === '/v1/voice/words' || p.startsWith('/v1/chat'))).toEqual([])
 })
 
 test('the words are heard at the first pause, and used when nothing follows it', async ({

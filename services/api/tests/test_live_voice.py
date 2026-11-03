@@ -254,3 +254,33 @@ async def test_a_reply_is_sent_as_it_is_written(sessions: async_sessionmaker[Asy
             await socket.close()
     assert "".join(pieces) == "Start with the report."
     assert message["turn"]["reply"] == "Start with the report."
+
+
+async def test_words_heard_at_a_pause_are_used_when_nothing_follows(api: Api) -> None:
+    """The clip routes' early words (A28): what was said by the first pause is heard while the
+    silence is waited out, and the end needs no second hearing unless more was said."""
+    assert api.app is not None
+    headers = await api.adult("user_live_pause")
+    given = hears(api.app, "Call Sita")
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        said = str(uuid4())
+        await socket.send(json.dumps({"type": "start", "id": said}))
+        for n in range(2):
+            await socket.send(frame(n, SPOKEN[n]))
+        await socket.send(json.dumps({"type": "peek", "frames": 2}))
+        assert await got(socket) == {"type": "early", "id": said, "text": "Call Sita"}
+        await socket.send(json.dumps({"type": "end", "frames": 2, "turn": False}))
+        assert (await got(socket))["text"] == "Call Sita"
+        assert len(given) == 1  # heard once
+        # More was said after the pause: the whole utterance is heard at the end.
+        await socket.send(json.dumps({"type": "start", "id": str(uuid4())}))
+        for n in range(2):
+            await socket.send(frame(n, SPOKEN[n]))
+        await socket.send(json.dumps({"type": "peek", "frames": 2}))
+        assert (await got(socket))["type"] == "early"
+        await socket.send(frame(2, SPOKEN[2]))
+        await socket.send(json.dumps({"type": "end", "frames": 3, "turn": False}))
+        assert (await got(socket))["type"] == "words"
+        await socket.close()
+    assert [audio for audio, _ in given[1:]] == [wav(b"".join(SPOKEN[:2])), wav(b"".join(SPOKEN))]

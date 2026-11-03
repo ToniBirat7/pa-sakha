@@ -210,7 +210,13 @@ describe('voiceClock', () => {
     expect(sent).toEqual([
       {
         path: '/v1/voice/timings',
-        body: { platform: 'web', heard_ms: 900, written_ms: 1500, sounded_ms: 2200 },
+        body: {
+          platform: 'web',
+          transport: 'clip',
+          heard_ms: 900,
+          written_ms: 1500,
+          sounded_ms: 2200,
+        },
       },
     ])
   })

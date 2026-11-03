@@ -198,11 +198,14 @@ class VoiceTiming(Base):
     __table_args__ = (
         Index("ix_voice_timings_at", "at"),
         CheckConstraint("platform IN ('android', 'web')", name="ck_voice_timings_platform"),
+        CheckConstraint("transport IN ('clip', 'socket')", name="ck_voice_timings_transport"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     platform: Mapped[str] = mapped_column(Text)
+    # The clip routes, or the live socket (migration 0059).
+    transport: Mapped[str] = mapped_column(Text, server_default="clip")
     heard_ms: Mapped[int | None] = mapped_column(Integer)
     written_ms: Mapped[int | None] = mapped_column(Integer)
     sounded_ms: Mapped[int | None] = mapped_column(Integer)

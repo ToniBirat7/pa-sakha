@@ -1,0 +1,190 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Schemas } from './api'
+import { LiveError, LiveVoice } from './live'
+
+type Sent = Record<string, unknown> | { frame: number; bytes: number }
+
+class FakeSocket {
+  static all: FakeSocket[] = []
+  readyState = 0
+  binaryType = 'blob'
+  sent: Sent[] = []
+  onopen: ((event: unknown) => void) | null = null
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onclose: ((event: { code: number }) => void) | null = null
+  onerror: ((event: unknown) => void) | null = null
+
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this)
+  }
+
+  send(data: string | Uint8Array) {
+    this.sent.push(
+      typeof data === 'string'
+        ? (JSON.parse(data) as Record<string, unknown>)
+        : { frame: new DataView(data.buffer).getUint32(0), bytes: data.byteLength - 4 },
+    )
+  }
+
+  close() {
+    this.drop(1000)
+  }
+
+  /** The server's side. */
+  accept() {
+    this.readyState = 1
+    this.onopen?.({})
+    this.answer({ type: 'ready' })
+  }
+
+  answer(message: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(message) })
+  }
+
+  drop(code = 1006) {
+    this.readyState = 3
+    this.onclose?.({ code })
+  }
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const pcm = () => new ArrayBuffer(3200)
+const TURN = { reply: 'Start with the report.', held: false } as Schemas['TurnOut']
+
+function live(refresh?: () => Promise<void>) {
+  FakeSocket.all = []
+  return new LiveVoice({
+    url: 'ws://test/v1/voice/live',
+    timezone: 'Asia/Kathmandu',
+    open: (url) => new FakeSocket(url) as unknown as WebSocket,
+    againMs: [0, 0, 0],
+    ...(refresh ? { refresh } : {}),
+  })
+}
+
+const last = () => FakeSocket.all.at(-1) as FakeSocket
+
+describe('LiveVoice', () => {
+  it('sends numbered frames, gets the words, and the reply written before it was asked for', async () => {
+    const voice = live()
+    const said = voice.begin('m1')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    said.frame(pcm())
+    const words = said.end(true)
+    const socket = last()
+    expect(socket.sent).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm1' },
+      { frame: 0, bytes: 3200 },
+      { frame: 1, bytes: 3200 },
+      { type: 'end', frames: 2, turn: true },
+    ])
+    socket.answer({ type: 'words', id: 'm1', text: 'What first?', language: 'english' })
+    socket.answer({ type: 'text', add: 'Start with ' }) // before `answer` is asked
+    expect(await words).toEqual({ text: 'What first?', language: 'english' })
+    const shown: string[] = []
+    const reply = voice.answer('m1', 'What first?', (add) => shown.push(add))
+    socket.answer({ type: 'text', add: 'the report.' })
+    socket.answer({ type: 'done', turn: TURN })
+    expect(await reply).toEqual(TURN)
+    expect(shown).toEqual(['Start with ', 'the report.'])
+  })
+
+  it('opens again after a drop and sends the whole utterance under the same id', async () => {
+    const voice = live()
+    const said = voice.begin('m2')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    last().drop()
+    said.frame(pcm()) // said while the socket was down: kept
+    const words = said.end(false)
+    await tick()
+    const again = last()
+    expect(FakeSocket.all).toHaveLength(2)
+    again.accept()
+    expect(again.sent).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm2' },
+      { frame: 0, bytes: 3200 },
+      { frame: 1, bytes: 3200 },
+      { type: 'end', frames: 2, turn: false },
+    ])
+    again.answer({ type: 'missing', frames: [1] })
+    expect(again.sent.slice(-2)).toEqual([
+      { frame: 1, bytes: 3200 },
+      { type: 'end', frames: 2, turn: false },
+    ])
+    again.answer({ type: 'unheard', id: 'm2' })
+    expect(await words).toBeNull()
+  })
+
+  it('asks again for a reply cut off after its words, with the same words and id', async () => {
+    const voice = live()
+    const said = voice.begin('m3')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    last().answer({ type: 'words', id: 'm3', text: 'Pay rent', language: null })
+    await words
+    const restarted = vi.fn()
+    const reply = voice.answer('m3', 'Pay rent', () => {}, restarted)
+    last().drop()
+    await tick()
+    last().accept()
+    expect(restarted).toHaveBeenCalled()
+    expect(last().sent.at(-1)).toEqual({ type: 'say', id: 'm3', text: 'Pay rent' })
+    last().answer({ type: 'done', turn: TURN })
+    expect(await reply).toEqual(TURN)
+  })
+
+  it('signs in again on 4401, and gives up on a refusal', async () => {
+    const refresh = vi.fn(async () => {})
+    const voice = live(refresh)
+    const said = voice.begin('m4')
+    await tick()
+    last().drop(4401)
+    await tick()
+    await tick()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    last().accept()
+    said.frame(pcm())
+    expect(last().sent.at(-1)).toEqual({ frame: 0, bytes: 3200 })
+
+    const refused = live()
+    const words = refused.begin('m5').end(true)
+    const other = refused.begin('m6')
+    other.frame(pcm())
+    const ended = other.end(true)
+    await tick()
+    last().drop(4403)
+    await expect(ended).rejects.toBeInstanceOf(LiveError)
+    expect(FakeSocket.all).toHaveLength(1) // no second try
+    expect(await words).toBeNull() // nothing was said in it
+  })
+
+  it('a refusal of the utterance reaches the page with its status', async () => {
+    const voice = live()
+    const said = voice.begin('m7')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    last().answer({ type: 'error', status: 429, detail: "today's limit is reached" })
+    await expect(words).rejects.toMatchObject({ status: 429 })
+  })
+})
+
+describe('LiveVoice close', () => {
+  it('closes a socket still opening, so none outlives the page', async () => {
+    const voice = live()
+    voice.begin('m8')
+    await tick()
+    const opening = last()
+    voice.close()
+    expect(opening.readyState).toBe(3)
+  })
+})

@@ -2180,6 +2180,13 @@ export interface components {
              */
             total_ms?: number | null;
             /**
+             * Transport
+             * @description The clip routes, or the live socket
+             * @default clip
+             * @enum {string}
+             */
+            transport?: "clip" | "socket";
+            /**
              * Written Ms
              * @description Until the reply began to show
              */

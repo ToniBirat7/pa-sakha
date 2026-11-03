@@ -163,6 +163,9 @@ class TimingsIn(BaseModel):
     """One spoken turn, each stage measured on the device from the end of speech."""
 
     platform: Literal["android", "web"]
+    transport: Literal["clip", "socket"] = Field(
+        default="clip", description="The clip routes, or the live socket"
+    )
     heard_ms: Stage | None = Field(default=None, description="Until the words came back")
     written_ms: Stage | None = Field(default=None, description="Until the reply began to show")
     sounded_ms: Stage | None = Field(default=None, description="Until the reply was first heard")

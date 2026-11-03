@@ -3,6 +3,8 @@ import {
   decisionText,
   hearWords,
   isSpokenApprovalYes,
+  LiveError,
+  LiveVoice,
   parseSpokenChoice,
   plainText,
   readAlong,
@@ -25,6 +27,55 @@ import './voice.css'
 type Card = Schemas['ActionCard']
 type Asked = Schemas['QuestionCard']
 type Turn = Schemas['TurnOut']
+/** Where a reply comes from: the stream route, or the live socket's turn. It gets the reply
+ * written so far each time more of it comes. */
+type Source = (show: (written: string) => void) => Promise<Turn | null>
+type Utterance = ReturnType<LiveVoice['begin']>
+
+/** The live socket for spoken turns (docs/architecture/live-voice.md), while it is tried: on
+ * when this browser has `pa-sakha-live` set to `on`, until its timings are compared with the
+ * clip's (report 43, step 1). */
+export const LIVE_KEY = 'pa-sakha-live'
+
+function liveWanted(): boolean {
+  try {
+    return localStorage.getItem(LIVE_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+function openLiveVoice(): LiveVoice {
+  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  return new LiveVoice({
+    url: `${scheme}://${window.location.host}/v1/voice/live`,
+    timezone: zone,
+    open: (url) => new WebSocket(url),
+    // Reading who is signed in refreshes an expired cookie; the socket cannot.
+    refresh: async () => {
+      await must(api.GET('/v1/me'))
+    },
+  })
+}
+
+/** A reply as the socket writes it: each piece added to what was shown, a restart clearing it. */
+function written(
+  reply: (onText: (add: string) => void, onRestart: () => void) => Promise<Turn>,
+): Source {
+  return (show) => {
+    let so = ''
+    return reply(
+      (add) => {
+        so += add
+        show(so)
+      },
+      () => {
+        so = ''
+        show('')
+      },
+    )
+  }
+}
 
 /** The server's voice (Gemini under A-92, or one that keeps nothing); without one the device
  * voice speaks. */
@@ -103,6 +154,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   const speaking = useRef<Speaking | null>(null)
   // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
   const clock = useRef<VoiceClock | null>(null)
+  const live = useRef<LiveVoice | null>(null)
+  // The utterance the live socket is being sent, with its message id.
+  const utterance = useRef<{ id: string; said: Utterance } | null>(null)
   const choiceTimer = useRef(0)
   const holdRef = useRef<HTMLButtonElement>(null)
   const askedRef = useRef<Asked[]>([])
@@ -246,7 +300,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
    * step 1), and the cards it leaves are read out after the reply. */
   const chat = useCallback(
-    async (text: string, timing?: VoiceClock) => {
+    async (text: string, timing?: VoiceClock, source?: Source) => {
       quietNow()
       setLight('thinking')
       setReply('')
@@ -289,17 +343,19 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         aloud.show(plainText(readReply(written, false)))
       }
       try {
-        const turn = await sendOnce(
-          async (id) => {
-            // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
-            const body = { text, timezone: zone, id, spoken: true }
-            const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
-            if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
-            return watchTurn(stream, show)
-          },
-          800,
-          clientId(),
-        )
+        const turn = source
+          ? await source(show)
+          : await sendOnce(
+              async (id) => {
+                // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
+                const body = { text, timezone: zone, id, spoken: true }
+                const stream = await must(api.POST('/v1/chat/stream', { body, parseAs: 'stream' }))
+                if (!stream) throw new ApiError(502, 'Something went wrong. Try again.')
+                return watchTurn(stream, show)
+              },
+              800,
+              clientId(),
+            )
         if (!turn) {
           voice?.stop()
           timing?.send(api)
@@ -337,7 +393,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string, timing?: VoiceClock) => {
+    async (text: string, timing?: VoiceClock, source?: Source) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
@@ -355,7 +411,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
         return
       }
-      await chat(text, timing)
+      await chat(text, timing, source)
     },
     [chat, choose, say],
   )
@@ -367,11 +423,37 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       recording.current = null
       const early = sameAsEarly ? earlyWords.current : null
       earlyWords.current = null
-      if (!heardSpeech) return trouble('I did not hear anything. Tap to try again.')
+      const streamed = utterance.current
+      utterance.current = null
+      if (!heardSpeech) {
+        streamed?.said.cancel()
+        return trouble('I did not hear anything. Tap to try again.')
+      }
       sendTimings()
       const timing = voiceClock('web')
       clock.current = timing
       setLight('thinking')
+      const socket = live.current
+      if (streamed && socket) {
+        // With no card open the words take their turn on the server at once; with one, they
+        // may be a choice, so only the words come back.
+        const turn = !askedRef.current[0] && !pendingRef.current[0]
+        const { id, said } = streamed
+        try {
+          timing.over('socket')
+          const words = await said.end(turn)
+          timing.mark('heard_ms')
+          if (!words) return trouble('I did not hear anything. Tap to try again.')
+          const source = turn
+            ? written((onText, onRestart) => socket.answer(id, words.text, onText, onRestart))
+            : written((onText, onRestart) => socket.say(id, words.text, onText, onRestart))
+          return await take(words.text, timing, source)
+        } catch (e) {
+          // A socket that could not be had again: the clip, recorded beside it, is heard.
+          if (!(e instanceof LiveError && e.status === 0)) return trouble(errorText(e))
+          timing.over('clip')
+        }
+      }
       try {
         const out = (await early) ?? (await must(hearWords(api, blob)))
         timing.mark('heard_ms')
@@ -398,12 +480,23 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     try {
       setLight('listening')
       earlyWords.current = null
+      utterance.current?.said.cancel()
+      const socket = live.current
+      const id = clientId()
+      const said = socket
+        ? socket.begin(id, (text) => {
+            // Words that sound finished end the wait sooner, unless more was said meanwhile.
+            if (soundsFinished(text)) recording.current?.settle()
+          })
+        : null
+      utterance.current = said ? { id, said } : null
       const started = await record(
         (value) => {
           if (mine === listens.current) wave.current?.level(value)
         },
         (clip) => void onClip(clip),
         (blob) => {
+          if (said) return said.peek()
           const heard = must(hearWords(api, blob)).catch(() => null)
           earlyWords.current = heard
           // Words that sound finished end the wait sooner, unless more was said meanwhile.
@@ -415,6 +508,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         () => {
           if (mine === listens.current) setLong(true)
         },
+        said ? (pcm) => said.frame(pcm) : undefined,
       )
       if (mine !== listens.current) return started.cancel()
       recording.current = started
@@ -450,6 +544,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: listening starts on arrival only
   useEffect(() => {
     warmVoices()
+    if (liveWanted()) live.current = openLiveVoice()
     void loadCards()
     let current = true
     void (async () => {
@@ -460,6 +555,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     return () => {
       current = false
       clock.current?.send(api)
+      live.current?.close()
+      live.current = null
       recording.current?.cancel()
       speaking.current?.stop()
       window.clearTimeout(choiceTimer.current)

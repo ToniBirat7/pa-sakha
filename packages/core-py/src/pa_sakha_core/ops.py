@@ -277,17 +277,18 @@ async def voice(db: AsyncConnection | AsyncSession, hours: int = 168) -> list[Vo
         rows = await db.execute(
             text(
                 # `stage` is one of VOICE_STAGES, never input.
-                f"SELECT platform, count({stage}) AS turns,"
+                f"SELECT platform, transport, count({stage}) AS turns,"
                 f" percentile_cont(0.5) WITHIN GROUP (ORDER BY {stage}) AS p50,"
                 f" percentile_cont(0.95) WITHIN GROUP (ORDER BY {stage}) AS p95"
                 " FROM voice_timings WHERE at > now() - make_interval(hours => :hours)"
-                f" AND {stage} IS NOT NULL GROUP BY platform ORDER BY platform"
+                f" AND {stage} IS NOT NULL GROUP BY platform, transport"
+                " ORDER BY platform, transport"
             ),
             {"hours": hours},
         )
         out += [
             VoiceStage(
-                r.platform,
+                f"{r.platform}, {r.transport}",
                 stage,
                 r.turns,
                 None if r.p50 is None else round(r.p50),

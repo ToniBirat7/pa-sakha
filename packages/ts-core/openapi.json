@@ -2312,6 +2312,16 @@
             "description": "Until the reply had been said",
             "title": "Total Ms"
           },
+          "transport": {
+            "default": "clip",
+            "description": "The clip routes, or the live socket",
+            "enum": [
+              "clip",
+              "socket"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
           "written_ms": {
             "anyOf": [
               {

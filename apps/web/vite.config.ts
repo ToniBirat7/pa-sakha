@@ -10,7 +10,8 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   server: {
     proxy: {
-      '/v1': process.env.PA_SAKHA_API ?? 'http://127.0.0.1:8000',
+      // `ws`: the live voice socket (/v1/voice/live) goes the same way.
+      '/v1': { target: process.env.PA_SAKHA_API ?? 'http://127.0.0.1:8000', ws: true },
     },
   },
   // Unit tests only: e2e/ is Playwright's (`pnpm --filter @pa-sakha/web e2e`).

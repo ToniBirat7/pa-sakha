@@ -96,6 +96,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    The utterance is heard by today's listeners as one WAV and takes today's turn, whose reply is relayed as it is written; frames come in any order, a missing one is asked for, and a dropped socket loses nothing because the device sends the utterance again under the same message id, which is answered once.
    A browser's cookie is taken only from the web app's origin, since a page on another site can open a socket with it; the tests serve the app with uvicorn on a free port, five of them, among them a reconnect mid-utterance and every refusal.
    Nothing a model is given changes; the web and phone clients come next, and step 3 (interim words) and step 4 (speech down the same socket) are the trials.
+35. Step 2's web half: the voice home sends a spoken turn over the socket when the browser has `pa-sakha-live` set to `on`, recording the clip beside it as the way back; `LiveVoice` in `ts-core` is the client both apps will share, and an AudioWorklet makes the 16 kHz frames.
+   Reading the recorder showed that a socket that heard only at the end of the silence would be slower than today's clip, whose early words are heard at the first pause; so the socket has `peek`, which hears the frames so far at that pause and is used at the end when nothing was said after it.
+   Two bugs found by the tests and fixed: a frame sent between `ready` and the resend could go out before `start`, and a socket still opening outlived the page that closed it (React's double mount in development showed two open sockets).
+   It stays off until the timings compare it with the clip: each timed turn now says which way it went (migration 0059), and `ops voice` reads the two apart.
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 

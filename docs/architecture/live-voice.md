@@ -4,6 +4,13 @@ Report 43's step 2 ([section 9](../research/43-real-time-human-voice.md#9-recomm
 This first version keeps everything a model does as it is today: the same listeners hear the whole utterance once it ends, the same chat turn answers, and the device still asks `POST /v1/voice/speech` for each sentence.
 Later steps change one side each: interim words from a live transcriber (step 3) and streamed speech down the same socket (step 4), each a trial under ADR 0027.
 
+## Where it is used
+
+- The web voice home sends a spoken turn over the socket when the browser has `pa-sakha-live` set to `on` in its local storage, and otherwise as a clip; it records the clip beside the frames, so a socket that cannot be had again falls back to it.
+- It stays off by default until `python -m pa_sakha_core.ops voice` shows its stages beside the clip's: each timed turn says which way it went (`transport`, migration 0059).
+- The phone's client (`expo-audio`'s `useAudioStream`, report 43 section 8.1) comes next and needs a device to try it on.
+- `LiveVoice` in `ts-core` is the client both apps share.
+
 ## The route
 
 `GET /v1/voice/live`, upgraded to a WebSocket.
@@ -24,6 +31,7 @@ From the device:
 | `hello` | `timezone` | First message: the IANA zone the turn runs in |
 | `start` | `id` | A new utterance under the message id the client made (UUID); drops any utterance not yet ended |
 | (binary) | | 4 bytes of big-endian frame number from 0, then 16 kHz mono 16-bit little-endian PCM, about 100 ms |
+| `peek` | `frames` | At a pause: hear the first `frames` frames now, while the rest of the silence is waited out; the utterance stays open |
 | `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
 | `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
 
@@ -33,6 +41,7 @@ From the server:
 |---|---|---|
 | `ready` | | `hello` was accepted |
 | `missing` | `frames` | Frame numbers not received; the device sends them and `end` again |
+| `early` | `id`, `text` | What a `peek` heard, so the device can end the wait sooner when it sounds finished |
 | `words` | `id`, `text`, `language` | What was heard |
 | `unheard` | `id` | Nothing was heard |
 | `text` | `add` | More of the reply, as `/v1/chat/stream`'s `text` |
@@ -43,6 +52,8 @@ From the server:
 
 ## Rules it keeps
 
+- A `peek` keeps today's head start of the clip routes' early words (A28): when `end` names the same number of frames, its words are used and nothing is heard twice; when more was said, the whole utterance is heard.
+  Without it the socket would hear only after the silence and be slower than the clip it replaces.
 - Audio stays in memory for one utterance and is dropped once it is heard; it is never written, logged or traced (ADR 0035).
 - An utterance holds at most `speech.MAX_BYTES` (2 MB, about 65 s of this PCM); a longer one is refused with 413, as a clip is.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
