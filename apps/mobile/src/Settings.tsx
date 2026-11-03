@@ -16,6 +16,7 @@ import { AppState, Pressable, ScrollView, Switch, Text, TextInput, View } from '
 import { Button, Card } from './components'
 import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
+import { Readers } from './Readers'
 import { ScreenHeader } from './ScreenHeader'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -731,6 +732,7 @@ export function Settings({
             })}
           </View>
         </Card>
+        <Readers />
         <SecurityLogCard session={session} />
         <DebugSharingCard session={session} />
         {session.shareDownload ? (

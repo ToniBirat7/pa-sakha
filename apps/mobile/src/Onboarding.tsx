@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card } from './components'
 import { devicePlatform } from './platform'
+import { Readers } from './Readers'
 import type { Session } from './session'
 import { useTheme } from './theme'
 
@@ -225,6 +226,7 @@ export function Onboarding({
       <Text style={{ color: color.textMuted, fontSize: font.size.md }}>
         Eight quick questions, so your first plan fits your day.
       </Text>
+      <Readers />
       {questions.map((q) => (
         <Field
           key={q.id}

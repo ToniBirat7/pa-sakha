@@ -43,11 +43,16 @@ test('deleting the account removes it for good', async ({ page }) => {
   await signIn(page, email)
   await confirmAdult(page)
   await expect(page.getByRole('heading', { name: 'Getting to know you' })).toBeVisible()
+  // Before the first answer, who reads what they say (A-92).
+  await expect(page.getByRole('region', { name: 'Who reads what you tell Sakha' })).toContainText(
+    'people at Google may read it',
+  )
 })
 
 test('ritual settings save', async ({ page }) => {
   await newUser(page)
   await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('region', { name: 'Who reads what you tell Sakha' })).toBeVisible()
   await page.getByLabel('Morning plan', { exact: true }).fill('06:45')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('status')).toHaveText('Saved.')

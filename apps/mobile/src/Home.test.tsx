@@ -1900,6 +1900,9 @@ describe('onboarding', () => {
     session.notOnboarded()
     render(<Home session={session} />)
     expect(await screen.findByText('Getting to know you')).toBeOnTheScreen()
+    // Before the first answer, who reads what they say (A-92).
+    expect(screen.getByText('Who reads what you tell Sakha')).toBeOnTheScreen()
+    expect(screen.getByText(/people at Google may read it/)).toBeOnTheScreen()
     const make = screen.getByRole('button', { name: 'Make my first plan' })
     expect(make).toBeDisabled() // a name is required
     fireEvent.changeText(screen.getByLabelText('What should I call you?'), ' Sita ')

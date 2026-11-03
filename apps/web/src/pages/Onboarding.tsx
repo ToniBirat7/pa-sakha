@@ -1,3 +1,4 @@
+import { READERS, READERS_TITLE } from '@pa-sakha/ts-core'
 import { Button, Card } from '@pa-sakha/ui'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas, zone } from '../api'
@@ -159,6 +160,13 @@ export function Onboarding({ onDone }: { onDone: () => Promise<void> }) {
     <form onSubmit={(e) => void submit(e)} aria-label="Getting to know you">
       <h1 className="app-title">Getting to know you</h1>
       <p className="ps-muted">Eight quick questions, so your first plan fits your day.</p>
+      <Card title={READERS_TITLE} label={READERS_TITLE}>
+        {READERS.map((line) => (
+          <p key={line} className="ps-small">
+            {line}
+          </p>
+        ))}
+      </Card>
       <Card>
         {questions.map((q) => (
           <Field

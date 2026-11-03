@@ -13,7 +13,7 @@ Last updated: [DATE].
 - Your content is encrypted with a key unique to you before we store it.
 - Our staff do not browse your content.
 - We never sell your data, never use it for advertising, and never train AI models on it ourselves.
-- Your voice, Sakha's spoken replies and [the brain dumps you give it] go to Google's Gemini API on its free tier, where Google may use them to improve its products and its reviewers may read them (section 6).
+- Your voice, Sakha's spoken replies, [the brain dumps you give it] and your chat messages, when Sakha reads them for what to remember, go to Google's Gemini API on its free tier, where Google may use them to improve its products and its reviewers may read them (section 6).
 - To answer you, Sakha sends the relevant parts of your content to an AI model provider, which processes it outside your country and may keep it for a limited time to detect abuse (30 to 55 days today, section 6).
 - You can see, correct, export and delete your data at any time.
   When you delete your account, your content becomes unreadable in our live systems at once, and the last copies in our backups are gone within [30] days.
@@ -65,12 +65,12 @@ We use a small number of service providers, under contracts that limit them to p
 | Amazon Web Services | Hosting, database, key management | Everything we store, in encrypted form | Mumbai, India |
 | WorkOS | Sign-in | Your sign-in identity (email, name if given) | United States |
 | OpenAI, Anthropic, Google | AI models that write Sakha's replies | The parts of your content needed to answer the current request | United States and other regions where the provider runs its models |
-| Google (Gemini API, free tier) | Hears what you say aloud, speaks Sakha's replies [and reads your brain dumps] | Your voice recordings, the text of spoken replies [and your dumps] | United States and other regions where Google runs its models |
+| Google (Gemini API, free tier) | Hears what you say aloud, speaks Sakha's replies, [reads your brain dumps] and reads your chat messages for what to remember | Your voice recordings, the text of spoken replies, [your dumps] and your chat messages, except text Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like), which goes only to providers that keep nothing | United States and other regions where Google runs its models |
 | Pydantic (Logfire) | Technical monitoring | Timings, error codes, costs, a random identifier; no content | Netherlands (European Union) |
 | [App store or merchant of record] | Payments, if you subscribe | Billing details; not your content | [TBD] |
 
 Except for Google's free tier below, AI model providers do not use the requests we send to train their models.
-Google's Gemini API free tier, which hears your voice and speaks Sakha's replies, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://ai.google.dev/gemini-api/terms), checked 2026-11-03).
+Google's Gemini API free tier, which hears your voice, speaks Sakha's replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://ai.google.dev/gemini-api/terms), checked 2026-11-03).
 We chose this on 2026-11-03 for better Nepali speech (A-92); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha].
 They keep them for a limited time to detect abuse and then delete them:
 

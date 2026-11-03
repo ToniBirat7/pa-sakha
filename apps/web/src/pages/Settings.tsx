@@ -1,3 +1,4 @@
+import { READERS, READERS_TITLE } from '@pa-sakha/ts-core'
 import { Button, Card, type PaletteName, paletteLabels } from '@pa-sakha/ui'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
@@ -205,6 +206,11 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
             </label>
           ))}
         </fieldset>
+      </Card>
+      <Card title={READERS_TITLE} label={READERS_TITLE}>
+        {READERS.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </Card>
       <Connections />
       <DebugSharing />
