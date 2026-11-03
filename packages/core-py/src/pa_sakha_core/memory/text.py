@@ -318,6 +318,19 @@ for broad, groups in (("brother", _RELATIONS[:2]), ("sister", _RELATIONS[2:4])):
 _RELATED["bro"] = _RELATED["brother"]
 
 
+# Words by which a question is about the person who asks. They are stop words, since nearly
+# every message has one, so a question about her own work would otherwise rank everyone's
+# "works at" alike. "main" is left out for the English word.
+_FIRST_PERSON = frozenset(
+    "i me my mine myself mero meri malai maile mera mere mujhe म मेरो मेरी मेरा मलाई मैले मैं मुझे".split()
+)
+
+
+def asks_about_self(text: str) -> bool:
+    """Whether `text` speaks in the first person ("Where do I work?", "Mero gaun kun ho?")."""
+    return not _FIRST_PERSON.isdisjoint(normalize(text).split())
+
+
 def with_relations(words: set[str]) -> set[str]:
     """The words of a question and the other names for the relations among them."""
     return words.union(*(_RELATED.get(w, ()) for w in words))

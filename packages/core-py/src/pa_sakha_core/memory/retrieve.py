@@ -52,6 +52,7 @@ from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
 from pa_sakha_core.memory.text import (
     STOPWORDS,
     across_scripts,
+    asks_about_self,
     fold,
     indexed_tokens,
     is_relation,
@@ -563,6 +564,10 @@ async def retrieve(
             if not facts.entities[i] or any(entity in mentioned for entity in facts.entities[i])
         }
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
+    # A question in the first person that names nobody is about the person, as a question
+    # that names someone is about them: her own facts among the matches count as named.
+    if not mentioned and asks_about_self(query):
+        linked |= {i for i in lexical if facts.contents[i][_SUBJECT] == gate.SELF}
 
     at = now.timestamp()
     ranked: list[tuple[float, str, int]] = []
