@@ -7,6 +7,7 @@ import base64
 import io
 import logging
 import re
+import time
 import wave
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -181,6 +182,9 @@ async def say(
 
 # Gemini's voice comes back as 16-bit PCM at 24 kHz, mono; a WAV header makes it playable as is.
 PCM_RATE = 24_000
+# Each Gemini voice's share of one sentence (`speech.GEMINI_TRIES`): a sentence took 3 to 5 s on
+# 2026-11-03, and past this the lighter voice, then the device, says it.
+SAY_BUDGET_S = 8.0
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -210,13 +214,17 @@ async def _gemini(
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
+    ends = time.monotonic() + SAY_BUDGET_S
     for key in keys[:GEMINI_TRIES]:
+        left = ends - time.monotonic()
+        if left <= 0:
+            break
         try:
             response = await http.post(
                 f"{GEMINI}/models/{speaker.model}:generateContent",
                 headers={"x-goog-api-key": key},
                 json=body,
-                timeout=speaker.timeout_s,
+                timeout=min(speaker.timeout_s, left),
             )
         except httpx2.HTTPError as exc:
             log.warning("speaker %s unreachable: %s", name, type(exc).__name__)

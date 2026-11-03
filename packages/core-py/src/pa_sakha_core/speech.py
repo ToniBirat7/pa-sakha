@@ -5,6 +5,7 @@ through the same turn as typed words."""
 
 import base64
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -227,8 +228,10 @@ class GeminiAnswer(BaseModel):
 
 
 # A busy free key answers 429 or 503; a few more are tried before the next listener, so one
-# request never walks all of them while the person waits.
+# request never walks all of them while the person waits, and never past its budget: Gemini's
+# whole share of hearing one clip, or of saying one sentence, after which the next in line does.
 GEMINI_TRIES = 4
+HEAR_BUDGET_S = 12.0
 
 
 async def _gemini(
@@ -248,13 +251,17 @@ async def _gemini(
         ],
         "generationConfig": {"temperature": 0},
     }
+    ends = time.monotonic() + HEAR_BUDGET_S
     for key in keys[:GEMINI_TRIES]:
+        left = ends - time.monotonic()
+        if left <= 0:
+            break
         try:
             response = await http.post(
                 f"{GEMINI}/models/{listener.model}:generateContent",
                 headers={"x-goog-api-key": key},
                 json=body,
-                timeout=listener.timeout_s,
+                timeout=min(listener.timeout_s, left),
             )
         except httpx2.HTTPError as exc:
             log.warning("listener %s unreachable: %s", name, type(exc).__name__)

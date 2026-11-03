@@ -141,3 +141,20 @@ async def test_no_gemini_answer_and_no_azure_key_leaves_it_to_the_device() -> No
     http = client([httpx2.Response(429)] * 8, seen)
     with pytest.raises(NotSaidError):
         await create_speaker(REGISTRY, gemini_settings(["g1", "g2"]), http)("Hello.")
+
+
+async def test_a_slow_voice_uses_up_its_share_and_the_next_one_says_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pa_sakha_core.speaking as speaking
+
+    clock = iter([0.0, 0.0, 9.0, 9.0, 9.0, 9.0])  # the first try takes 9 s of the 8 s share
+    monkeypatch.setattr(speaking.time, "monotonic", lambda: next(clock))
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503), gemini_ok()], seen)
+    said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2", "g3"]), http)("Hello.")
+    assert [r.url.path.split("/")[-1] for r in seen] == [
+        "gemini-3.8-flash-tts:generateContent",
+        "gemini-3.8-flash-lite-tts:generateContent",
+    ]
+    assert said.call.endpoint == "gemini_lite"
