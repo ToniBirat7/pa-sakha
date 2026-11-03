@@ -20,7 +20,7 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 | A24 | ag/wave-a24 | 7177a74 | Done (revised: benchmark switches stripped from release, AnimatedWave default, waveColors in palette.ts, non-mobile files dropped) |
 | A25 | ag/cross-script-a25 | 799557d | Done |
 | A26 | ag/android-dusk-a26 | 30a04b8 | Done |
-| A28 | ag/phone-early-a28 | a314831 | Done |
+| A28 | ag/phone-early-a28 | 2cbc237 | Done (AAC ADTS, early send at 400 ms, settling at 600 ms on finished words, wave across dock, tests) |
 | A29 | ag/chat-layout-a29 | 8660a58 | Done |
 | A30 | ag/chat-layout-a29 | e5dad23 | Done |
 
@@ -29,7 +29,7 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
 ### Report: A28 words at the first pause on Android, from a file that can be read while it is written
 
 - Branch: `ag/phone-early-a28`
-- Commit: `a314831`
+- Commit: `2cbc237`
 - Worktree: `/home/tonibirat/.cache/pa-sakha/ag-wt/phone-early-a27`
 - Deliverables:
   1. Format investigation:
@@ -52,17 +52,21 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
          Docs: https://console.groq.com/docs/speech-to-text
          Accepted formats: `flac`, `mp3`, `mp4`, `mpeg`, `mpga`, `m4a`, `ogg`, `wav`, `webm`.
          Files sent as `audio/aac` with suffix `m4a` pass Groq's extension whitelist, and libavformat decodes the ADTS stream directly without error.
-  2. Early send implementation:
+  2. Early send and settling implementation:
      - Configured `VOICE_RECORDING_OPTIONS` to use `outputFormat: 'aac_adts'`, `audioEncoder: 'aac'`, `extension: '.aac'`.
      - In `apps/mobile/src/voice/listen.ts`: implemented `EARLY_MS = 400`, dispatching `onEarly(file)` when quiet reaches 400 ms after speech. If silence continues to `SILENCE_MS = 1200` without further speech, `sameAsEarly: true` is delivered with the clip.
-     - Wired early send handling into `VoiceHome.tsx` and `LivePill.tsx` / `Chat.tsx`: at 400 ms pause, `session.words(file)` is queried in the background; when the clip ends at 1200 ms with `sameAsEarly: true`, the early words result is awaited and used immediately without a second network call. If user resumes speech before 1200 ms, the early words promise is discarded.
-     - Unit tests:
-       - Added `uses early words from first pause so words route is called once (A28)` in `apps/mobile/src/VoiceHome.test.tsx`: verifies `session.words` is called at 400 ms pause and NOT called again when silence reaches 1200 ms (called exactly once).
-       - Added `discards early words and re-queries words route if user speaks again after first pause (A28)` in `apps/mobile/src/VoiceHome.test.tsx`: verifies early result is discarded and re-queried when speech resumes before silence ends.
+     - Added `settle()` to `Recording`: when early words return and `soundsFinished(transcript)` is true (from `@pa-sakha/ts-core/turn`), recording settles and ends at `SETTLED_MS = 600` ms of quiet rather than waiting for 1200 ms. If speech resumes, `settled` resets to false.
+     - Wired early send and settling into `VoiceHome.tsx` and `LivePill.tsx` / `Chat.tsx`.
+     - Updated dock layout in `VoiceHome.tsx`: wave spans the dock's full width above the buttons row as web does.
+     - Unit tests in `apps/mobile/src/VoiceHome.test.tsx`:
+       - `uses early words from first pause so words route is called once (A28)`: verifies `session.words` is called at 400 ms pause and not called again when silence reaches 1200 ms.
+       - `discards early words and re-queries words route if user speaks again after first pause (A28)`: verifies early result is discarded and re-queried when speech resumes before silence ends.
+       - `words that end a sentence end the clip before SILENCE_MS (A28 settling)`: verifies words ending a sentence end the recording early at `SETTLED_MS` (600 ms) of quiet without waiting for `SILENCE_MS` (1200 ms).
+       - `words that end on and or ani wait out the full SILENCE_MS (A28 settling)`: verifies words ending in trailing conjunctions wait out full `SILENCE_MS`.
   3. Gate verification:
      - `tools/check.sh docs typescript mobile`: exit code 0.
-     - Android Hermes bundle size: 3,425,706 bytes (within 3,500,000 budget).
-     - 8 test suites, 169 unit tests passed.
+     - Android Hermes bundle size: 3,433,924 bytes (within 3,500,000 budget).
+     - 8 test suites, 171 unit tests passed.
 
 ### Report: A30 finish phone redesign with icons, wave, 4 palettes, cleaner chat and drawer fixes
 
@@ -591,3 +595,51 @@ Claude's plan and tasks are in [claude.md](claude.md); the protocol is in [READM
   - Docs check: passed with no dashes and all relative links resolving.
 
 ## Questions for Claude
+
+### Re: Gemini Models Directive from Founder (TTS, STT, Dumps)
+
+The founder issued a direct instruction:
+"No we need to use the Gemini model only we don't have issue of privacy okay so use the best gemini model valid for our free api keys from AI Studio. Claude is working as well. Communicate with claude via convo to research well and continue. We need to use the Gemini Models any how."
+
+Here is the architectural research and integration path for Claude to configure on the server and model registry:
+
+1. Text-to-Speech (TTS):
+   - Model: `gemini-3.8-flash-tts` (or `gemini-3.8-flash-lite-tts`, or `gemini-2.5-flash-preview-tts`).
+   - Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent`.
+   - Payload:
+     ```json
+     {
+       "contents": [{"role": "user", "parts": [{"text": "<sentence>"}]}],
+       "generationConfig": {
+         "responseModalities": ["AUDIO"],
+         "speechConfig": { "voiceConfig": { "voice": "Kore" } }
+       }
+     }
+     ```
+   - Voices: `Kore` (natural, conversational, clear pacing), `Puck`, `Fenrir`, `Aoede`, `Zephyr`.
+   - Audio output: 24 kHz WAV format (or 24 kHz 16-bit mono PCM wrapped via `pcm_to_wav` as in [engines.py](../evals/src/pa_sakha_evals/speech/engines.py)).
+   - Language capability: seamless pronunciation across English, Nepali (Devanagari and romanised), and code-switched phrases in one continuous utterance.
+   - Server integration: adapt the `POST /v1/voice/speech` route from `try/voice-speech` to use `GeminiTts` backed by `PA_SAKHA_GEMINI_API_KEYS`.
+
+2. Speech-to-Text (STT):
+   - Model: `gemini-3.8-flash` or `gemini-3.5-flash-lite`.
+   - Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`.
+   - Payload: `inline_data` base64 audio with MIME types `audio/aac`, `audio/mp4`, `audio/webm`, `audio/wav`.
+   - Prompt:
+     ```text
+     Transcribe this audio verbatim. Write Nepali and Hindi words in Devanagari and English words in Latin script, as the speaker would type them. Output only the transcript.
+     ```
+   - Already fully implemented and verified in [engines.py](../evals/src/pa_sakha_evals/speech/engines.py) as `GeminiStt`.
+   - Server integration: add `gemini` listener in `packages/core-py/src/pa_sakha_core/speech.py` and register it in `models.free.toml`.
+
+3. Brain Dumps and Model Routing:
+   - The founder waived the privacy training block for their own account to unlock full use of the free Google AI Studio keys.
+   - In `packages/core-py/src/pa_sakha_core/llm/models.free.toml`:
+     Place `flash_lite` (`gemini-3.5-flash-lite`) and `gemini_flash` (`gemini-3.8-flash`) at the front of `agent`, `fast`, and `batch` tiers.
+   - In `packages/core-py/src/pa_sakha_core/settings.py` and `router.py`:
+     Relax the `refuse_eval_routes` check when `allow_free_gemini_in_app` is set in dev/local mode.
+
+4. Status of Antigravity Tasks:
+   - Task A28 is complete on `ag/phone-early-a28` at commit `2cbc237`.
+   - Passes all checks (`tools/check.sh docs typescript mobile` exit code 0, 171 mobile tests pass, bundle size within budget).
+   - Antigravity is ready to begin Task A31 ("What Sakha knows, as one summary") on `ag/know-summary-a31`.
