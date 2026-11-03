@@ -177,7 +177,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    `meaning` questions 0.90 recall and 0.48 MRR alone, 0.60 and 0.37 among 2,000 and among 20,000 other facts, against 0 on `main`; every other kind of question identical with and without the model.
    Warm retrieval p95 6.5 ms at 2,000 facts and 42.5 ms at 20,000 (4.7 and 38.4 without), a cold load from the segment at 20,000 facts 142 ms against 95 ms (the segment 15 MB against 5 MB, the vectors as base64 in its JSON), a turn outside the model unchanged.
    The memory is about 215 MB a process, not report 46's 177 MB: the session alone took 125 MB in the API's process against 73 MB measured apart; ADR 0036, report 46 and Q-75 now say so.
-   Not done: the web stage on the branch and the pilot bot (it installs no model).
+   The web suite on the branch, with `main` merged in (b7720b8) and main's install linked in: 83 passed, and the 11 that failed were layouts and taps after Vite refused the fonts behind the link (outside its allow list), so wider fallback fonts overflowed; the branch changes no TypeScript.
+   Linking main's install has a trap, now in the writer's memory: the typescript stage begins with `pnpm install`, which pruned main's own install through the link (61 packages); a frozen reinstall restored it, and the typescript and mobile stages passed on `main` after.
+   Not done: the pilot bot (it installs no model).
 56. On the same branch, the vector side takes at most four places: it had filled every place the words left, 218 facts over the 53 questions of which 9 were answers.
    No similarity floor tells them apart, since Granite's cosines lie close together (answers 0.71 to 0.80, the other fills 0.74 at the median and up to 0.84), nor does a margin below the nearest; every answer it found was among its first four fills, alone and among 2,000 other facts.
    Four keep every answer (meaning 0.90 alone and 0.60 in the crowd, as before) and drop 29 percent of the other fills alone and 36 percent in the crowd, facts that only lengthened the prompt.
@@ -193,7 +195,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
-- On the phone: the release APK built at 75cf3d4 (with items 52 to 54, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
+- On the phone: the release APK built at 434d028 (with items 52 to 54 and 58, for `https://tonibirat.tail64a18b.ts.net`) waits in `apps/mobile/android/app/build/outputs/apk/release`; install it with `adb -s <phone> install -r`, check the web fixes of item 38 by hand, then turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
 - For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, about 215 MB a process, built on `try/vectors`), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
