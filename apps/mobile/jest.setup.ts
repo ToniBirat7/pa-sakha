@@ -6,7 +6,7 @@ jest.mocked(AppState.addEventListener).mockImplementation(() => ({ remove: jest.
 jest.mock('expo-audio', () => {
   let mockMetering = -10
   class MockAudioRecorder {
-    uri = 'file:///cache/voice.aac'
+    uri = 'file:///cache/voice.ogg'
     isRecording = false
     prepareToRecordAsync = jest.fn(async () => {})
     record = jest.fn(() => {
