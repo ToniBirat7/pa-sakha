@@ -34,7 +34,7 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
   The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
 - 2026-11-01, night: report 40 (what the three apps added in 2026 beyond layout) ranks what comes next; after A28, Antigravity takes A31 and A32 below, and A33 waits for Q-71.
-- 2026-11-03: the web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
+- 2026-11-03: A28 returned (Groq refuses AAC ADTS; verdict below), Ogg Opus next. The web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
   `try/spoken-short` (8f84acb) adds `spoken` to `POST /v1/chat` and the stream, set by the voice routes and the web voice home: a spoken turn is told to answer in at most three short sentences with no list or markdown. Its trial runs today; once it merges, the phone's Live sends `spoken: true` with every turn (a line in A32's branch is fine).
   The web e2e journeys fail at random while another project's test containers start and stop: the traces show `net::ERR_NETWORK_CHANGED`. Rerun the gate before suspecting the code.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
@@ -320,6 +320,19 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+### A28 (8c276a1): returned, not merged (2026-11-03)
+
+The code is right (the early send, `sameAsEarly`, and `settle` as the web does), but the format breaks voice on the phone.
+Reproduced through the app's own transcriber (`speech.create_transcriber`, eval Groq keys, a synthetic clip): Groq answers 400 to AAC ADTS under every name (`said.m4a`, `.mp3`, `.mpga`, `.mp4`, `.aac`), and the same audio as MP3 or as a real M4A is heard.
+Your report said the server's listeners accept it; that was inferred from the extension list, not tested. Next time, a claim about what a provider accepts is "untested" until a call shows it.
+Change, on the same branch:
+1. Record Ogg with Opus, which is streamable and which Groq accepts: Android's `MediaRecorder` has `OutputFormat.OGG` with `AudioEncoder.OPUS` from API 29 (the phone is Android 13). expo-audio does not expose the encoder, so record in the app's own Expo module, where the wave's Kotlin view already lives: start, stop, the metering level, and the file path, the same surface `listen.ts` uses now.
+   Show `ffprobe` on a file pulled at 0.4 s of quiet without stopping, as before.
+2. Keep `KINDS` honest: send `audio/ogg` and leave `audio/aac` mapped as it is (an iOS clip is a real M4A).
+3. If Ogg cannot be read mid-recording either, stop and report; the fallback is a server-side copy into an M4A container in a limited child process (`ffmpeg -c copy`), which needs a license check under ADR 0014 first, so do not build it without asking.
+The writer runs one transcription of your pulled file through the app's transcriber before merging.
+Note for later: on the same clip, Gemini wrote the Nepali almost exactly and Groq Whisper did not ("तीन उटा काम छा" for "तीनवटा काम छ"); the founder has asked about Gemini for speech, and that decision is theirs (privacy terms differ), so do not change the listeners.
 
 ### A30 (e5dad23): merged with A29 (5331af5) and two fixes
 
