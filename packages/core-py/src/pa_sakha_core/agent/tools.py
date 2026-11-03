@@ -43,7 +43,7 @@ from pa_sakha_core.life import (
     parent_kind,
 )
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
-from pa_sakha_core.memory.retrieve import Hit, retrieve
+from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import (
     Sealer,
     confirm,
@@ -52,6 +52,7 @@ from pa_sakha_core.memory.store import (
     load_facts,
     remember,
     resolve_entity,
+    said_earlier,
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
@@ -274,22 +275,10 @@ def user_tools(
         if not hits:
             return "Nothing in memory matches."
 
-        def until(ended: datetime | None) -> str:
-            return f" until {ended.astimezone(zone):%Y-%m-%d}" if ended else ""
-
-        def before(hit: Hit) -> str:
-            """What this fact replaced and until when, for a question about before a change.
-            A highly sensitive old value shows only beside a current one that showed."""
-            said = [
-                f"{old.content.predicate} {old.content.value}{until(old.row.valid_to)}"
-                for old in earlier[hit.fact_id]
-                if old.content.sensitivity != "high" or hit.content.sensitivity == "high"
-            ]
-            return f" (earlier: {'; then '.join(reversed(said))})" if said else ""
-
         return "\n".join(
             f"[fact {h.fact_id}] {'' if h.confirmed else '(unconfirmed) '}{h.content.subject}: "
-            f"{h.content.predicate} {h.content.value}{before(h)}"
+            f"{h.content.predicate} {h.content.value}"
+            f"{said_earlier(h.content, earlier[h.fact_id], zone)}"
             for h in hits
         )
 
