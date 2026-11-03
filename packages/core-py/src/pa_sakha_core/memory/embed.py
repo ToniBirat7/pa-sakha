@@ -268,6 +268,15 @@ def current() -> Embedder | None:
 _indexing = ThreadPoolExecutor(1, thread_name_prefix="embed")
 
 
+async def warm(embedder: Embedder) -> None:
+    """Load the model off the event loop, so the first question does not; a failure here
+    only means that question tries again."""
+    try:
+        await asyncio.to_thread(embedder.embed, ["warm"])
+    except Exception as exc:
+        log.warning("the embedding model did not load: %s", type(exc).__name__)
+
+
 async def question(embedder: Embedder, text: str) -> bytes:
     """The vector of one question, off the event loop (the model loads on first use)."""
     return await asyncio.to_thread(embedder.embed, [text])

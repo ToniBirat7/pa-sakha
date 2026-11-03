@@ -31,6 +31,7 @@ than its facts' gets the facts nearest it in meaning only in the places the word
 lexical alone.
 """
 
+import asyncio
 import hashlib
 import inspect
 import logging
@@ -86,7 +87,11 @@ SEARCHED = ("active", "pending")  # the statuses retrieval looks at
 # no floor tells them apart, but every answer it found was among its first four, alone and
 # among 2,000 other facts, and four cut a third of the facts that only fill the prompt.
 FILL_AT_MOST = 4
-REBASE_AT = 500  # changed facts since the stored segment before a new one is written
+REBASE_AT = 500
+# Vectors made since the stored segment before a new one is sealed, or half the person's facts
+# if fewer: sealing every capture's one new vector rewrote the whole segment each time, and a
+# vector not yet sealed costs a cold process only a few milliseconds to make again.
+VECTORS_AT = 100  # changed facts since the stored segment before a new one is written
 SEGMENTS = "memory_index_segments"
 
 
@@ -234,7 +239,7 @@ class Snapshot:
     own: dict[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
     sounds: Sounds = field(default_factory=Sounds)
     near: Near | None = None  # the vectors as a matrix, built on the first question that asks
-    unsealed: bool = False  # vectors made since the segment was sealed (`embed_facts`)
+    unsealed: int = 0  # vectors made since the segment was sealed (`embed_facts`)
 
     def __post_init__(self) -> None:
         live = self.live
@@ -260,6 +265,7 @@ class Near:
         import numpy as np
 
         facts, size = memory.columns, embed.DIMS
+        self.source = facts.vectors  # the bytes it was built from: new vectors, a new matrix
         rows = len(facts.vectors) // size
         self.matrix = np.frombuffer(facts.vectors, dtype=np.int8, count=rows * size)
         self.matrix = self.matrix.reshape(rows, size)
@@ -498,8 +504,31 @@ async def embed_facts(memory: Snapshot, embedder: embed.Embedder | None = None) 
     new = {i: made.vector(n) for n, i in enumerate(missing)}
     facts.vectors = b"".join(new.get(i) or have.vector(i) for i in range(len(facts.ids)))
     facts.embedded_by = maker
-    memory.near, memory.unsealed = None, True
+    memory.near = None
+    memory.unsealed += len(missing)
     return len(missing)
+
+
+def _carry(old: Snapshot, new: Snapshot) -> None:
+    """Give `new`, built while `old` was being embedded (the memory moved on), the vectors
+    `old` made, by fact id: without them every one would be made again next time."""
+    was, now = old.columns, new.columns
+    if not was.vectors or not was.embedded_by:
+        return
+    if now.embedded_by != was.embedded_by:
+        now.vectors, now.embedded_by = b"", was.embedded_by
+    position = {fact_id: i for i, fact_id in enumerate(was.ids)}
+    carried = 0
+    vectors = list[bytes]()
+    for i, fact_id in enumerate(now.ids):
+        mine = now.vector(i)
+        if mine == embed.ZERO and fact_id in position and i not in new.dead:
+            mine = was.vector(position[fact_id])
+            carried += mine != embed.ZERO
+        vectors.append(mine)
+    now.vectors = b"".join(vectors)
+    new.near = None
+    new.unsealed += carried
 
 
 async def index_memory(
@@ -515,6 +544,9 @@ async def index_memory(
     if memory is not None:
         await embed_facts(memory)
     async with user_session(sessions, user_id) as session:
+        now = await snapshot(session, keyring, user_id, cache)
+        if memory is not None and now is not None and now is not memory:
+            _carry(memory, now)
         return await store_index(session, keyring, user_id, cache)
 
 
@@ -533,7 +565,8 @@ async def store_index(
             select(IndexSegment.version, IndexSegment.format).where(IndexSegment.user_id == user_id)
         )
     ).one_or_none()
-    if stored is not None and stored.format == FORMAT and not memory.unsealed:
+    enough = min(VECTORS_AT, len(memory.columns.ids) // 2 + 1)
+    if stored is not None and stored.format == FORMAT and memory.unsealed < enough:
         drift = await session.scalar(
             select(func.count()).select_from(Fact).where(
                 Fact.user_id == user_id, Fact.changed_version > stored.version
@@ -563,7 +596,7 @@ async def store_index(
         .values(user_id=user_id, **values)
         .on_conflict_do_update(index_elements=[IndexSegment.user_id], set_=values)
     )
-    memory.unsealed = False
+    memory.unsealed = 0
     return True
 
 
@@ -847,16 +880,25 @@ async def _filled(
         or facts.embedded_by != embed.made_by(embedder)
     ):
         return []
+    own = asks_about_self(query)
+
+    def nearest() -> list[int]:
+        # Off the event loop with the question's vector: at 20,000 facts the pass over the
+        # matrix, and building it after new vectors, would hold every other request.
+        asked = embedder.embed([query])
+        near = memory.near
+        if near is None or near.source is not facts.vectors:
+            near = memory.near = Near(memory)
+        return near.order(asked, own=own)
+
     try:
-        asked = await embed.question(embedder, query)
+        nearest_first = await asyncio.to_thread(nearest)
     except Exception as exc:  # the words alone, as with no model
         log.warning("embedding a question failed: %s", type(exc).__name__)
         return []
-    if memory.near is None:
-        memory.near = Near(memory)
     shown, at, extra = {h.fact_id for h in found}, now.timestamp(), list[Hit]()
     room = min(limit - len(found), FILL_AT_MOST)
-    for i in memory.near.order(asked, own=asks_about_self(query)):
+    for i in nearest_first:
         if len(extra) >= room:
             break
         until = facts.valid_to[i]

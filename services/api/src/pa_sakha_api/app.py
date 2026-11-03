@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -133,11 +134,15 @@ def create_app(
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
         app.state.turns = Turns()
-        # The local embedding model (ADR 0036), loaded at its first question; none without
-        # its files, and retrieval is lexical alone.
-        embedder_before = embed.use(
-            embedder if embedder is not None else embed.found(settings.embedding_dir)
-        )
+        # The local embedding model (ADR 0036); none without its files, and retrieval is
+        # lexical alone. Tests use only one they pass, whatever the machine's settings say.
+        installed = embedder
+        if installed is None and settings.environment != "test":
+            installed = embed.found(settings.embedding_dir)
+        embedder_before = embed.use(installed)
+        # Loaded now, beside the start, so the first question does not load it inside a
+        # turn's open transaction.
+        app.state.warming = asyncio.create_task(embed.warm(installed)) if installed else None
         if run_workflows:
             deps = workflows.Deps(
                 llm,

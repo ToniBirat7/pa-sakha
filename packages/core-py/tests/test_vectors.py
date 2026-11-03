@@ -117,6 +117,43 @@ async def test_the_vector_side_takes_at_most_four_places(
     assert "drawing horses" in filled and len(filled) == retrieval.FILL_AT_MOST
 
 
+def _embedded(memory: retrieval.Snapshot) -> int:
+    facts = memory.columns
+    return sum(facts.vector(i) != embed.ZERO for i in range(len(facts.ids)))
+
+
+async def test_vectors_made_while_the_memory_moved_on_are_kept(
+    sessions: Sessions, keyring: Keyring, fake: embed.FakeEmbedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await _person(sessions, keyring)
+    real = retrieval.embed_facts
+
+    async def meanwhile(memory: retrieval.Snapshot, embedder: embed.Embedder | None = None) -> int:
+        made = await real(memory, embedder)
+        await _remember(sessions, keyring, user, "Gita", "works at", "Nabil Bank")
+        return made
+
+    monkeypatch.setattr(retrieval, "embed_facts", meanwhile)
+    assert await index_memory(sessions, keyring, user, MemoryCache()) is True
+    async with user_session(sessions, user) as db:
+        sealed = await snapshot(db, keyring, user, MemoryCache())  # from the segment alone
+    assert sealed is not None
+    assert _embedded(sealed) == 4  # all but the salary (never) and Gita's (written after)
+
+
+async def test_one_new_vector_does_not_seal_the_whole_segment_again(
+    sessions: Sessions, keyring: Keyring, fake: embed.FakeEmbedder
+) -> None:
+    user = await _person(sessions, keyring)
+    cache = MemoryCache()
+    assert await index_memory(sessions, keyring, user, cache) is True
+    await _remember(sessions, keyring, user, "Gita", "plays", "futsal")
+    assert await index_memory(sessions, keyring, user, cache) is False
+    async with user_session(sessions, user) as db:
+        warm = await snapshot(db, keyring, user, cache)
+    assert warm is not None and _embedded(warm) == 5  # this process has it all the same
+
+
 async def test_never_a_highly_sensitive_fact_and_for_me_only_my_own(
     sessions: Sessions, keyring: Keyring, fake: embed.FakeEmbedder
 ) -> None:
