@@ -196,7 +196,7 @@ export function VoiceHome({
       }
       speaking.current = voice
     },
-    [quietNow],
+    [quietNow, session.cloudSpeech],
   )
 
   const present = useCallback(
