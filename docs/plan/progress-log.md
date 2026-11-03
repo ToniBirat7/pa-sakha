@@ -125,6 +125,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    `try/retrieval-bundle` merges the three for one memory reading instead of three: every kind of question at 1.00 except other words (0.67), which needs I14's embeddings.
 43. Report 45's I10: filing a capture's facts under life areas (the decider tier, Qwen on Groq first) waits until a minute has passed since the person's last message, three minutes at most while they keep talking, so it no longer spends the minute their next turn needs; the wait is inside the step, so the workflow's steps are unchanged, and the e2e server files at once.
    It changes no prompt and no route, only when a background call is made, so it is on `main`.
+44. Report 45's I3, first part, on `try/lean-tools` (f163fdc): pydantic names every argument and every model again in the tools' schemas ("title": "Due"), 62 such names that no model reads; without them the fixed part of a chat request is 14,632 characters instead of 15,791, and its test's limit goes from 16,300 to 15,100.
+   The `conflicts_with` description, sent three times, was left whole: the candor cases rest on its wording, and shortening it saves under 2 percent.
+   It changes what a model is shown, so it waits on trajectories (ADR 0027).
 
 ### Where to resume
 
