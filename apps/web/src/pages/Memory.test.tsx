@@ -266,3 +266,215 @@ describe('Memory episodes', () => {
     expect(section.textContent).toContain('No days kept yet.')
   })
 })
+
+describe('What Sakha knows about you (summary)', () => {
+  let container: HTMLDivElement
+  let root: Root
+  let pages: Schemas['PageOut'][]
+  let facts: Schemas['FactView'][]
+
+  beforeEach(() => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    pages = []
+    facts = []
+    apiMocks.GET.mockReset()
+    apiMocks.PATCH.mockReset()
+    apiMocks.DELETE.mockReset()
+    apiMocks.GET.mockImplementation(async (path: string) => ({
+      data:
+        path === '/v1/memory'
+          ? { groups: [{ domain: 'general', facts, total: facts.length }], to_confirm: [] }
+          : path === '/v1/memory/pages'
+            ? pages
+            : path === '/v1/memory/episodes'
+              ? []
+              : path === '/v1/memory/coverage'
+                ? []
+                : path === '/v1/audit'
+                  ? []
+                  : [],
+    }))
+    apiMocks.DELETE.mockImplementation(
+      async (path: string, options: { params: { path: { fact_id?: string } } }) => {
+        if (path === '/v1/memory/facts/{fact_id}') {
+          const removedId = options.params.path.fact_id
+          facts = facts.filter((f) => f.id !== removedId)
+          pages = pages.map((p) => {
+            if (p.path !== 'core.md') return p
+            const rawLines = p.markdown.split('\n')
+            const keepLines: string[] = []
+            const keepIds: (string | null)[] = []
+            for (let i = 0; i < rawLines.length; i++) {
+              if (p.line_ids?.[i] !== removedId) {
+                keepLines.push(rawLines[i] ?? '')
+                keepIds.push(p.line_ids?.[i] ?? null)
+              }
+            }
+            return {
+              ...p,
+              markdown: keepLines.join('\n'),
+              line_ids: keepIds,
+            }
+          })
+          return { data: undefined }
+        }
+        return { data: undefined }
+      },
+    )
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  const render = async () => {
+    await act(async () => root.render(<Memory />))
+    const section = container.querySelector('[aria-label="What Sakha knows about you"]')
+    if (!section) throw new Error(container.innerHTML)
+    return section as HTMLElement
+  }
+
+  it('renders the empty state when no facts exist', async () => {
+    pages = []
+    const section = await render()
+    expect(section.textContent).toContain(
+      'Sakha has nothing about you yet. Tell it about your day, or add a document.',
+    )
+  })
+
+  it('renders a summary with three lines in order', async () => {
+    pages = [
+      {
+        path: 'core.md',
+        version: 1,
+        compiled_at: '2026-11-03T10:00:00Z',
+        markdown:
+          '# About you\n\n## Who you are\n- lives in: Pokhara\n- job: Teacher\n\n## Goals\n- finish: thesis\n',
+        cites: ['f1', 'f2', 'f3'],
+        line_ids: [null, null, null, 'f1', 'f2', null, null, 'f3'],
+      },
+    ]
+    facts = [
+      {
+        id: 'f1',
+        subject: 'you',
+        predicate: 'lives in',
+        value: 'Pokhara',
+        domain: 'general',
+        status: 'active',
+        sensitivity: 'low',
+        confidence: 1,
+        attribution: 'you',
+        kind: 'biographical',
+        object: null,
+        recorded_at: '2026-11-03T10:00:00Z',
+        sources: [],
+        trust: 'user_direct',
+        valid_from: null,
+        valid_to: null,
+      },
+      {
+        id: 'f2',
+        subject: 'you',
+        predicate: 'job',
+        value: 'Teacher',
+        domain: 'general',
+        status: 'active',
+        sensitivity: 'low',
+        confidence: 1,
+        attribution: 'you',
+        kind: 'biographical',
+        object: null,
+        recorded_at: '2026-11-03T10:00:00Z',
+        sources: [],
+        trust: 'user_direct',
+        valid_from: null,
+        valid_to: null,
+      },
+      {
+        id: 'f3',
+        subject: 'you',
+        predicate: 'finish',
+        value: 'thesis',
+        domain: 'general',
+        status: 'active',
+        sensitivity: 'low',
+        confidence: 1,
+        attribution: 'you',
+        kind: 'goal_context',
+        object: null,
+        recorded_at: '2026-11-03T10:00:00Z',
+        sources: [],
+        trust: 'user_direct',
+        valid_from: null,
+        valid_to: null,
+      },
+    ]
+
+    const section = await render()
+    expect(section.textContent).toContain('Who you are')
+    expect(section.textContent).toContain('lives in: Pokhara')
+    expect(section.textContent).toContain('job: Teacher')
+    expect(section.textContent).toContain('Goals')
+    expect(section.textContent).toContain('finish: thesis')
+  })
+
+  it('opens a fact row and reloads when forgotten', async () => {
+    pages = [
+      {
+        path: 'core.md',
+        version: 1,
+        compiled_at: '2026-11-03T10:00:00Z',
+        markdown: '# About you\n\n## Who you are\n- lives in: Pokhara\n- job: Teacher\n',
+        cites: ['f1', 'f2'],
+        line_ids: [null, null, null, 'f1', 'f2'],
+      },
+    ]
+    facts = [
+      {
+        id: 'f1',
+        subject: 'you',
+        predicate: 'lives in',
+        value: 'Pokhara',
+        domain: 'general',
+        status: 'active',
+        sensitivity: 'low',
+        confidence: 1,
+        attribution: 'you',
+        kind: 'biographical',
+        object: null,
+        recorded_at: '2026-11-03T10:00:00Z',
+        sources: [],
+        trust: 'user_direct',
+        valid_from: null,
+        valid_to: null,
+      },
+    ]
+
+    const section = await render()
+    const rowButton = [...section.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'lives in: Pokhara',
+    )
+    expect(rowButton).toBeDefined()
+
+    await act(async () => rowButton?.click())
+
+    const deleteButton = section.querySelector(
+      'button[aria-label="Delete you, lives in"]',
+    ) as HTMLButtonElement
+    expect(deleteButton).not.toBeNull()
+
+    await act(async () => deleteButton.click())
+
+    expect(apiMocks.DELETE).toHaveBeenCalledWith('/v1/memory/facts/{fact_id}', {
+      params: { path: { fact_id: 'f1' } },
+    })
+
+    expect(section.textContent).not.toContain('lives in: Pokhara')
+    expect(section.textContent).toContain('job: Teacher')
+  })
+})

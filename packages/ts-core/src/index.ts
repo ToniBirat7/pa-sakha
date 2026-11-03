@@ -54,10 +54,13 @@ export {
 } from './items'
 export {
   auditLine,
+  type CoreLine,
   dayLabel,
   domainTitle,
   historyLine,
   needsSecondStep,
+  parseCorePage,
+  SUMMARY_EMPTY,
   sourceLine,
 } from './memory'
 export { answered, clientId, sendOnce } from './once'

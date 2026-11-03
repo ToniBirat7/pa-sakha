@@ -157,6 +157,7 @@ class PageView:
     cites: list[UUID]
     version: int
     compiled_at: datetime
+    line_ids: list[UUID | None] = field(default_factory=list[UUID | None])
 
 
 @dataclass
@@ -529,7 +530,12 @@ async def read_pages(
         content = await sealer.open(PageContent, "pages", page.id, page.content)
         views.append(
             PageView(
-                content.path, content.markdown, list(page.cites), page.version, page.compiled_at
+                content.path,
+                content.markdown,
+                list(page.cites),
+                page.version,
+                page.compiled_at,
+                line_ids=list(content.line_ids),
             )
         )
     now = now or datetime.now(UTC)

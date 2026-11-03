@@ -1546,6 +1546,22 @@
             "title": "Compiled At",
             "type": "string"
           },
+          "line_ids": {
+            "default": [],
+            "items": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Line Ids",
+            "type": "array"
+          },
           "markdown": {
             "title": "Markdown",
             "type": "string"

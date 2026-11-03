@@ -136,6 +136,7 @@ class PageOut(BaseModel):
     cites: list[UUID]
     version: int
     compiled_at: datetime
+    line_ids: list[UUID | None] = []
 
 
 @router.get("/v1/memory/pages")
