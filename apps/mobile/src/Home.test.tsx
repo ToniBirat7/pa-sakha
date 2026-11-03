@@ -2322,17 +2322,15 @@ describe('A29 Chat layout and shell', () => {
     await act(() => new Promise<void>((done) => setTimeout(done, 100)))
     fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
     await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    const started = socket.messages().find((m) => m.type === 'start')?.id
+    expect(started).toEqual(expect.any(String))
     act(() => socket.drop(1006))
     await waitFor(() => expect(words).toHaveBeenCalledTimes(1))
     expect(words.mock.calls[0]?.[0]).toMatchObject({ name: 'voice.wav', type: 'audio/wav' })
     expect((await words.mock.calls[0]?.[0].bytes?.())?.byteLength).toBe(44 + 6400)
     await waitFor(() => expect(speakSpy).toHaveBeenCalled())
-    expect(session.say).toHaveBeenCalledWith(
-      'What first?',
-      expect.any(Function),
-      expect.any(String),
-      true,
-    )
+    // The server may have started this turn from `end`: the same id is answered once.
+    expect(session.say).toHaveBeenCalledWith('What first?', expect.any(Function), started, true)
     await act(async () => speakSpy.mock.calls[0]?.[1]?.onDone?.())
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]).toMatchObject({ platform: 'android', transport: 'clip' })

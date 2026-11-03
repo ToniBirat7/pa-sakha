@@ -868,6 +868,8 @@ describe('VoiceHome over the live voice socket', () => {
     await wait(100)
     fireEvent.press(screen.getByLabelText('Done speaking'))
     await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    const started = socket.messages().find((m) => m.type === 'start')?.id
+    expect(started).toEqual(expect.any(String))
     act(() => socket.drop(1006))
 
     await waitFor(() => expect(words).toHaveBeenCalledTimes(1))
@@ -884,10 +886,11 @@ describe('VoiceHome over the live voice socket', () => {
         'Start with the first thing on your list.',
       ),
     )
+    // The server may have started this turn from `end`: the same id is answered once.
     expect(session.say).toHaveBeenCalledWith(
       'What should I do first?',
       expect.any(Function),
-      undefined,
+      started,
       true,
     )
     live.close()
