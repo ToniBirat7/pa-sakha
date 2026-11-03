@@ -156,13 +156,18 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Granite R2 97M (Apache-2.0) found 9 of the 10 alone and 6 among 2,000 other facts when its hits only fill the places the lexical ranking leaves empty and, for a question in the first person, only from the person's own facts; every other kind of question kept its recall and MRR exactly, where plain rank fusion halved MRR among the crowd.
    The cost is 3 to 5 ms a question and 235 MB to 415 MB a process, most of it the tokenizer's vocabulary (e5-small's `tokenizer.json` 289 MB, its SentencePiece model 97 MB for the same ids); Q-75 asks the founder whether that memory is worth it.
    Romanised Nepali stays with the phonetic keys: one of the two romanised questions was found, by Granite only.
+52. Report 43's step 2 on the phone (c8f9c01), built by a subagent and reviewed by the writer: Live's spoken turns, and the unmounted voice home's, stream the microphone over `/v1/voice/live` when Settings, Voice, "Send voice as you speak" is on (off by default, the same `pa-sakha-live` key as the web, in the secure store).
+   `expo-audio`'s `AudioStream` asks for 16 kHz mono 16-bit, and each buffer is resampled from the rate it says it has into the protocol's 100 ms frames (`voice/pcm.ts`, the web worklet's interpolation); its loudest sample feeds the same silence thresholds the recorder's metering did.
+   Android allows one microphone capture at a time, so no clip is recorded beside the stream: the frames stay in memory until the words come back, and a socket that cannot be had again sends them as a WAV to the clip routes under the same message id.
+   With the switch off the clip path is unchanged (the early-words step only moved into one function); 210 phone tests pass and the bundle is 3.63 MB of its 3.7 MB limit.
+   Untried on a device: whether `AudioStream` streams on this phone and at what rate, whether the thresholds still fit its levels, and whether React Native's socket carries the bearer header on the upgrade.
 
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
-- On the phone: the APK built at 90561bc, the web fixes of item 38 by hand, and the phone half of the live socket (a recorder that sends PCM frames as it hears them) with a device to test it on.
+- On the phone: a new APK from `main` (the live socket's phone half, item 52, is not in the one built at 90561bc), the web fixes of item 38 by hand, then "Send voice as you speak" on and `python -m pa_sakha_core.ops voice` to compare the socket with the clip.
 - For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, report 46), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
