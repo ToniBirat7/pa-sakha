@@ -138,11 +138,17 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    The first version (c3f94b1) dated those facts over two years at confidence 0.9, and the conclusion drawn from it, that ranking holds at any size, was wrong: with the other facts as recent and as sure as the person's own, 20,000 of them cost the follow-up "Where does he work again?" its answer and put the person's own employer seventh of eight for "Where did I work before?".
    "I" and "my" are stop words, so nothing prefers a fact about the person when a question is about her; BM25 would not change that, so the next retrieval branch prefers the person's own facts for a question in the first person, and I13 waits behind it and I14 (other words for the same thing).
    At 2,000 no answer is lost, and a test holds that.
+48. `try/own-facts` (b7b9094), on top of `try/retrieval-bundle`: a question in the first person that names nobody counts the person's own matching facts as named, and a question word that no fact holds asks in a small table of everyday words for the same thing ("boss" for "manager", "office" and "company" for "works at", "ghar" for "lives in", "daktar" for "doctor").
+   Expanding every word, even at half weight, put "job title" above "works at" once 20,000 other facts made "works at" common, so a word some fact holds asks only for itself.
+   Four paraphrases written before the table (p7 to p10) went into the benchmark on main first (c3f39f0); of them only "Mero ghar kaha ho?" missed there.
+   On the branch all 43 questions are found, alone and among 20,000 facts about other people, and its test holds the crowded case, which fails on main; kin MRR among the crowd stays at 0.64, the relation fact ("brother": Hari) ranked above the fact it leads to, both shown.
+   Latency is unchanged (`pa_sakha_evals.latency`, both at load average under 3): warm p95 at 20,000 facts 452 ms on the branch against 463 ms on main, a chat turn outside the model p50 93 ms against 102 ms; a first run of the branch beside another project's Docker build read twice as slow, the untouched full decrypt as well.
+   It changes what the model is given, so its memory reading replaces the bundle's.
 
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
-- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/retrieval-bundle` (a pass merges it, or the benchmark says which of its three parts to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
+- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
 - On the phone: the APK built at 90561bc, the web fixes of item 38 by hand, and the phone half of the live socket (a recorder that sends PCM frames as it hears them) with a device to test it on.
 - For the founder: Q-73, Q-74, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
