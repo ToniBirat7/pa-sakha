@@ -20,6 +20,7 @@ FLOOR = {
     "paraphrase": (0.7, 0.55),  # p7 to p10 added 2026-11-04, p7 missed
     "temporal": (0.5, 0.5),
     "sensitive": (1.0, 1.0),
+    "meaning": (0.0, 0.0),  # m1 to m10, added 2026-11-04 for I14: every one missed
 }
 
 

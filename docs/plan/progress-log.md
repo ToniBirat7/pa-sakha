@@ -151,6 +151,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 50. Reading a year of captures back (`past_captures`, 4,000 captures) was over the same bar, p95 170 ms to 275 ms: half its time was the crisis screen, whose 250 terms each carried their own word-start check.
    Grouped under one check, as the health and money screens were before, "exam" over a year went from 180 ms to 118 ms and "gym" from 146 ms to 90 ms; `test_sensitive_speed.py` now holds the crisis screen equal to its old form on every test string, the crisis cases, the dump fixtures and 10,000 seeded texts.
    The 42 crisis shapes are most of what is left (0.24 s for 2,607 texts) and were not touched.
+51. Report 45's I14 measured before anything was built ([report 46](../research/46-embeddings-for-other-words.md)): ten questions about the person in words her facts do not use (m1 to m10, kind `meaning`) went into the benchmark first, and all ten miss on `main` and on `try/own-facts`.
+   A research agent gathered 18 candidate models with licenses and sources; four ran outside the repository with onnxruntime and no PyTorch.
+   Granite R2 97M (Apache-2.0) found 9 of the 10 alone and 6 among 2,000 other facts when its hits only fill the places the lexical ranking leaves empty and, for a question in the first person, only from the person's own facts; every other kind of question kept its recall and MRR exactly, where plain rank fusion halved MRR among the crowd.
+   The cost is 3 to 5 ms a question and 235 MB to 415 MB a process, most of it the tokenizer's vocabulary (e5-small's `tokenizer.json` 289 MB, its SentencePiece model 97 MB for the same ids); Q-75 asks the founder whether that memory is worth it.
+   Romanised Nepali stays with the phonetic keys: one of the two romanised questions was found, by Granite only.
 
 ### Where to resume
 
@@ -158,7 +163,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts` (the bundle and item 48; a pass merges it, or the benchmark says which part to drop), and one trajectories run of `try/lean-context` (the tools' titles and the leaner conversation, 8d0541c).
 - `try/hedged-hearing` waits on recordings of the speech sheet (`python -m pa_sakha_evals.speech sheet`, into `recordings/speech/`), which only the founder can make.
 - On the phone: the APK built at 90561bc, the web fixes of item 38 by hand, and the phone half of the live socket (a recorder that sends PCM frames as it hears them) with a device to test it on.
-- For the founder: Q-73, Q-74, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
+- For the founder: Q-73, Q-74, Q-75 (an embedding model's memory, report 46), whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
