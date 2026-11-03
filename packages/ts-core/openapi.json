@@ -2217,6 +2217,12 @@
             "title": "Id",
             "type": "string"
           },
+          "spoken": {
+            "default": false,
+            "description": "Said aloud, and the reply is read out: Sakha answers in a few short sentences with no list or markdown",
+            "title": "Spoken",
+            "type": "boolean"
+          },
           "text": {
             "maxLength": 8000,
             "minLength": 1,
@@ -2344,6 +2350,12 @@
             ],
             "description": "Made by the client for this message. Sent again (a retry after no answer), it returns the first reply and starts no second turn",
             "title": "Id"
+          },
+          "spoken": {
+            "default": false,
+            "description": "Said aloud, and the reply is read out: Sakha answers in a few short sentences with no list or markdown",
+            "title": "Spoken",
+            "type": "boolean"
           },
           "text": {
             "maxLength": 8000,

@@ -65,7 +65,9 @@ async def voice(
     except ZoneInfoNotFoundError, ValueError:
         raise HTTPException(status_code=422, detail="unknown time zone") from None
     heard = await _hear(request, audio, principal, sessions, runtime)
-    turn = await run_turn(principal, sessions, keyring, runtime, heard.text, timezone, client_id=id)
+    turn = await run_turn(
+        principal, sessions, keyring, runtime, heard.text, timezone, client_id=id, spoken=True
+    )
     return VoiceOut(transcript=heard.text, language=heard.language, turn=turn)
 
 

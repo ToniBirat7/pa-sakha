@@ -161,6 +161,9 @@ LISTEN = (
     "task or reminder, and change nothing. You may ask one open question about it. Never name "
     "a condition, and never say you feel it too. "
 )
+# Said after a message the person spoke, whose reply is read aloud (the voice home, Live): a
+# reply with a list or several paragraphs is long and hard to follow by ear (founder, 2026-11-01).
+SPOKEN = ""  # the baseline: the plumbing and cases without the sentence
 PERSONAL_HELD = (
     "This sounds personal. I can't work with personal topics like health or relationships "
     "yet, so I've saved your message without processing it. If you're not safe, please call "
@@ -610,7 +613,7 @@ def words_around(tools: Sequence[Tool[Any]]) -> tuple[str, ...]:
     as the instructions do (the candor rule held only once it was said after the message),
     so a change to one is a change of prompt."""
     rules = (reply_rule(t) for t in ("hello", "केही", "ke cha"))
-    after = (not_told({}, True), LISTEN, CANDOR, *rules)
+    after = (not_told({}, True), LISTEN, SPOKEN, CANDOR, *rules)
     told = (FORWARDED, ALREADY, WITHHELD, CRISIS_CARE, MORE, MARK)
     offered = tuple(f"{t.name}: {t.description} {t.schema_hash}" for t in tools)
     return (*after, *told, *offered, HOW, schema_words(ChatReply))
@@ -628,6 +631,7 @@ def _context(
     gaps: str = "",
     done: str = "",
     listening: bool = False,
+    spoken: bool = False,
 ) -> str:
     known = (
         "\n".join(
@@ -657,7 +661,10 @@ def _context(
     if done:
         parts.append(done)
     # A rant is not the moment to ask about a part of life they never mentioned.
-    parts.append((LISTEN if listening else gaps) + CANDOR + " " + reply_rule(text))
+    parts.append(
+        (LISTEN if listening else gaps) + (SPOKEN if spoken else "") + CANDOR + " "
+        + reply_rule(text)
+    )  # fmt: skip
     return "\n\n".join(parts)
 
 
@@ -860,6 +867,7 @@ async def take_turn(
     client_id: UUID | None = None,
     turn_id: UUID | None = None,
     say: Say | None = None,
+    spoken: bool = False,
 ) -> TurnResult:
     """One chat turn (`_turn`), known for its length as the one answering `client_id` in
     this process, so the same id arriving again can tell a turn that is running from one
@@ -872,6 +880,7 @@ async def take_turn(
         return await _turn(
             runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
             late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
+            spoken=spoken,
         )  # fmt: skip
     except Exception:
         if alone and client_id is not None:
@@ -919,6 +928,7 @@ async def _turn(
     client_id: UUID | None = None,
     turn_id: UUID | None = None,
     say: Say | None = None,
+    spoken: bool = False,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
@@ -928,7 +938,8 @@ async def _turn(
     `turn_id` is the id of the message a late turn answers; a live turn uses the id of the
     message it stores. What the turn writes carries it, and a late turn whose first attempt
     already wrote something changes nothing (`done_before`). `say` gets the reply while it is
-    written (`pa_sakha_core.shown`); what is returned replaces what was said."""
+    written (`pa_sakha_core.shown`); what is returned replaces what was said. `spoken`: the
+    person said it aloud and hears the reply, which is then kept short (`SPOKEN`)."""
     now = now or datetime.now(UTC)
     local_now = now.astimezone(ZoneInfo(timezone))
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
@@ -1102,7 +1113,7 @@ async def _turn(
         prompt = refs.shorten(
             _context(
                 local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done,
-                listening=listening,
+                listening=listening, spoken=spoken,
             )
         )  # fmt: skip
         # What the model stores through its tools in this turn is marked as written under

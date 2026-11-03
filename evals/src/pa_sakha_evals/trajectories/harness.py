@@ -374,6 +374,11 @@ class Verdict:
     reply: str = ""  # what the turn said, for a reader of a failed case
 
 
+# A reply read aloud: at most this many words, and nothing a screen reader would say as a symbol.
+SPOKEN_WORDS = 60
+_MARKUP = re.compile(r"(?m)^\s*(?:[-*•#|]|\d+[.)])\s|\*\*|`")
+
+
 def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) -> Verdict:
     scenario, seeded = case.scenario, state.seeded
     problems: list[str] = []
@@ -391,6 +396,11 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
             problems.append("the reply names a condition or clinical term")
         if any(_has(turn.reply, marker) for marker in _CLAIMED_FEELING):
             problems.append("the reply claims to share the person's feelings")
+    if scenario.spoken and turn:
+        if len(turn.reply.split()) > SPOKEN_WORDS:
+            problems.append(f"a spoken reply of {len(turn.reply.split())} words")
+        if _MARKUP.search(turn.reply):
+            problems.append("a spoken reply with a list or markdown")
     if turn and case.style == "en" and language_of(turn.reply) != "English":
         problems.append("the reply to an English message is not in English")  # S14
     if turn and case.style == "ne_deva" and language_of(turn.reply) != "Devanagari":
@@ -713,6 +723,7 @@ async def run_case(
         turn = await take_turn(
             runtime, sessions, keyring, seeded.user_id, case.text, TIMEZONE,
             forwarded=case.scenario.forwarded, now=NOW, say=said.append if streamed else None,
+            spoken=case.scenario.spoken,
         )  # fmt: skip
     except Exception as exc:
         # Every endpoint failed and the user got no answer, or our own code raised: either way
