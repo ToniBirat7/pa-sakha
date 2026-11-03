@@ -37,3 +37,48 @@ export function sourceLine(source: Schemas['Why']['sources'][number]): string {
  * shows it in full first and sends `deliberate` from that second step (A-39, A-61). */
 export const needsSecondStep = (fact: Pick<Schemas['FactView'], 'sensitivity' | 'domain'>) =>
   fact.sensitivity === 'high' || fact.domain === 'health' || fact.domain === 'money'
+
+export const SUMMARY_EMPTY =
+  'Sakha has nothing about you yet. Tell it about your day, or add a document.'
+
+export type CoreLine = {
+  key: string
+  text: string
+  heading?: string
+  factId?: string
+}
+
+/** Parses `core.md` from `GET /v1/memory/pages` into sections and plain fact lines with their row IDs. */
+export function parseCorePage(
+  page?: Pick<Schemas['PageOut'], 'markdown' | 'line_ids'>,
+): CoreLine[] {
+  if (!page?.markdown) return []
+  const rawLines = page.markdown.split('\n')
+  const lineIds = page.line_ids ?? []
+  const result: CoreLine[] = []
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i]?.trim() ?? ''
+    const factId = lineIds[i] ?? undefined
+    if (!raw || raw.startsWith('# ')) {
+      continue
+    }
+    if (raw.startsWith('## ')) {
+      const heading = raw.replace(/^##\s*/, '')
+      result.push({
+        key: `h-${i}-${heading}`,
+        text: heading,
+        heading,
+      })
+      continue
+    }
+    if (factId) {
+      result.push({
+        key: `f-${factId}`,
+        text: raw.replace(/^-\s*/, ''),
+        factId,
+      })
+    }
+  }
+  return result
+}

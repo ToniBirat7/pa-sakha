@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { auditLine, domainTitle, historyLine, needsSecondStep, sourceLine } from './memory'
+import {
+  auditLine,
+  domainTitle,
+  historyLine,
+  needsSecondStep,
+  parseCorePage,
+  SUMMARY_EMPTY,
+  sourceLine,
+} from './memory'
 
 describe('memory text', () => {
   it('asks for a second step on health, money and anything highly sensitive', () => {
@@ -37,5 +45,29 @@ describe('memory text', () => {
     })
     expect(line.startsWith('You said this on ')).toBe(true)
     expect(line.endsWith('(android)')).toBe(true)
+  })
+
+  it('parses core.md into headings and plain fact lines with row ids', () => {
+    const page = {
+      markdown:
+        '# About you\n\n## Who you are\n- lives in: Pokhara\n- job: Teacher\n\n## Goals\n- finish: thesis\n',
+      line_ids: [null, null, null, 'f1', 'f2', null, null, 'f3'],
+    }
+    const lines = parseCorePage(page)
+    expect(lines).toEqual([
+      { key: 'h-2-Who you are', text: 'Who you are', heading: 'Who you are' },
+      { key: 'f-f1', text: 'lives in: Pokhara', factId: 'f1' },
+      { key: 'f-f2', text: 'job: Teacher', factId: 'f2' },
+      { key: 'h-6-Goals', text: 'Goals', heading: 'Goals' },
+      { key: 'f-f3', text: 'finish: thesis', factId: 'f3' },
+    ])
+  })
+
+  it('handles empty page or missing fact lines', () => {
+    expect(parseCorePage(undefined)).toEqual([])
+    expect(parseCorePage({ markdown: '# About you\n', line_ids: [null] })).toEqual([])
+    expect(SUMMARY_EMPTY).toBe(
+      'Sakha has nothing about you yet. Tell it about your day, or add a document.',
+    )
   })
 })

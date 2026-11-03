@@ -4,12 +4,14 @@ import {
   domainTitle,
   historyLine,
   needsSecondStep,
+  parseCorePage,
   type Schemas,
+  SUMMARY_EMPTY,
   seenLabel,
   sourceLine,
 } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { Button, Card, FactRow } from './components'
 import { ScreenHeader } from './ScreenHeader'
@@ -214,11 +216,26 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
   const [loadingDays, setLoadingDays] = useState(false)
   const daysShown = useRef(DAYS_PAGE)
   const [open, setOpen] = useState<string | null>(null)
+  const [openFactId, setOpenFactId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
+
+  const corePage = pages.find((p) => p.path === 'core.md')
+  const summaryLines = useMemo(() => parseCorePage(corePage), [corePage])
+  const hasSummaryFacts = summaryLines.some((l) => Boolean(l.factId))
+
+  const factById = useMemo(() => {
+    const map = new Map<string, Schemas['FactView']>()
+    if (!known) return map
+    for (const f of known.to_confirm) map.set(f.id, f)
+    for (const g of known.groups) {
+      for (const f of g.facts) map.set(f.id, f)
+    }
+    return map
+  }, [known])
 
   const takeData = async (format: 'json' | 'markdown') => {
     if (exporting) return
@@ -347,6 +364,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
       onDelete={() =>
         void run(async () => {
           if (why?.fact.id === fact.id) setWhy(null)
+          if (openFactId === fact.id) setOpenFactId(null)
           await session.deleteFact(fact.id)
         }, 'Deleted. Sakha no longer knows that.')
       }
@@ -406,6 +424,93 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
           </Text>
         ) : null}
         {known === null && !error ? <Text style={muted}>Loading</Text> : null}
+        <Card title="What Sakha knows about you">
+          {!hasSummaryFacts ? (
+            <Text style={muted}>{SUMMARY_EMPTY}</Text>
+          ) : (
+            summaryLines.map((line) => {
+              if (line.heading) {
+                return (
+                  <Text
+                    key={line.key}
+                    style={{
+                      color: color.textMuted,
+                      fontSize: font.size.sm,
+                      fontWeight: '700',
+                      marginTop: space.xs,
+                      paddingTop: space.xs,
+                    }}
+                  >
+                    {line.heading}
+                  </Text>
+                )
+              }
+              if (!line.factId) return null
+              const factId = line.factId
+              const isOpen = openFactId === factId
+              const fact = factById.get(factId) ?? {
+                id: factId,
+                attribution: 'you',
+                confidence: 1,
+                domain: 'general',
+                kind: 'biographical',
+                object: null,
+                predicate: line.text.split(':')[0]?.trim() ?? '',
+                recorded_at: new Date().toISOString(),
+                sensitivity: 'low',
+                sources: [],
+                status: 'active',
+                subject: 'me',
+                trust: 'user_direct',
+                valid_from: null,
+                valid_to: null,
+                value: line.text.split(':').slice(1).join(':').trim(),
+              }
+              return (
+                <View key={line.key}>
+                  {isOpen ? (
+                    <View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Close ${line.text}`}
+                        onPress={() => setOpenFactId(null)}
+                        style={{
+                          minHeight: 36,
+                          justifyContent: 'center',
+                          paddingVertical: space.xs,
+                          borderTopColor: color.border,
+                          borderTopWidth: 1,
+                        }}
+                      >
+                        <Text
+                          style={{ color: color.accent, fontSize: font.size.sm, fontWeight: '600' }}
+                        >
+                          {line.text}
+                        </Text>
+                      </Pressable>
+                      {row(fact)}
+                    </View>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={line.text}
+                      onPress={() => setOpenFactId(factId)}
+                      style={{
+                        minHeight: 44,
+                        justifyContent: 'center',
+                        paddingVertical: space.xs,
+                        borderTopColor: color.border,
+                        borderTopWidth: 1,
+                      }}
+                    >
+                      <Text style={{ color: color.text, fontSize: font.size.md }}>{line.text}</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )
+            })
+          )}
+        </Card>
         {empty ? <Text style={muted}>Nothing yet. Sakha learns from what you tell it.</Text> : null}
         {why ? (
           <Card
