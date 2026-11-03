@@ -96,6 +96,17 @@ def test_phonetic_key_cross_script() -> None:
     assert phonetic_key("माया") == phonetic_key("maya") == phonetic_key("maayaa") == "my"
     assert phonetic_key("मिटिङ") == phonetic_key("meeting") == "miting"
     assert phonetic_key("पोखरा") == phonetic_key("Pokhara") == "pokr"
+    # The chandrabindu is the "n" romanised Nepali writes, as the anusvara is (retrieval recall
+    # benchmark, s4: "Mero gaun" never met "गाउँ").
+    assert phonetic_key("गाउँ") == phonetic_key("gaun") == "gaun"
+    assert phonetic_key("पाँच") == phonetic_key("panch")
+
+
+def test_a_word_and_its_forms_ending_in_y_meet() -> None:
+    # "What does my sister study?" never met "studies nursing" (retrieval recall benchmark, k2).
+    assert tokens("study studies studied studying") == ["studi"] * 4
+    assert tokens("city cities") == ["citi", "citi"]
+    assert tokens("play plays Sunday") == ["play", "play", "sunday"]  # a vowel before the y
 
 
 def test_compound_case_markers_and_stemming() -> None:

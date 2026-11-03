@@ -8,13 +8,13 @@ from pa_sakha_evals.recall import FACTS, QUESTIONS, by_category, evaluate
 
 type Sessions = async_sessionmaker[AsyncSession]
 
-# Measured 2026-11-03 at 5f7d14f: recall at eight and MRR by kind of question. The misses:
-# "study" against "studies" (k2), "gaun" against "गाउँ" (s4), follow-ups that name nobody (u1,
-# u5, I12), other words for the same thing (p1, p2, I14), and earlier values (t1, t2, I15).
+# Measured 2026-11-03 at b7534c9 with "study" meeting "studies" and "gaun" meeting "गाउँ": recall at
+# eight and MRR by kind of question. The misses: follow-ups that name nobody (u1, u5, I12),
+# other words for the same thing (p1, p2, I14), and earlier values (t1, t2, I15).
 FLOOR = {
     "direct": (1.0, 1.0),
-    "kin": (0.86, 0.79),
-    "script": (0.8, 0.67),
+    "kin": (1.0, 0.93),
+    "script": (1.0, 0.87),
     "follow_up": (0.6, 0.37),
     "switch": (1.0, 1.0),
     "paraphrase": (0.67, 0.58),
