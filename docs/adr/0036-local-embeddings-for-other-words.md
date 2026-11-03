@@ -1,0 +1,39 @@
+# 0036. Local embeddings for other words: one small model in the process, filling what the words leave empty
+
+- Status: Proposed
+- Date: 2026-11-04
+- Deciders: founder
+- Refines: [0026](0026-sealed-per-user-retrieval-index.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)
+
+## Context
+
+ADR 0026 plans sealed int8 vectors in each person's index segment and leaves the model to be chosen by measurement.
+Retrieval today is lexical with phonetic keys, the person's own facts first and a table of everyday words for the same thing (`try/own-facts`); it misses every question in words the facts do not use, ten of ten on the benchmark's `meaning` questions ([report 46](../research/46-embeddings-for-other-words.md)).
+Measured on the founder's laptop (report 46): Granite R2 97M (Apache-2.0) finds 9 of those 10 among the person's own facts and 6 among 2,000 facts about other people, in about 5 ms a question and 3 ms a fact to index.
+Loaded as shipped it adds about 350 MB to a process, most of it the tokenizer's vocabulary; its tokenizer is a pruned o200k, and `tiktoken` (already installed with pydantic-ai) gives the same ids on 20,103 strings, which brings the whole to about 177 MB.
+Plain rank fusion of the two lists halved the rank of answers the words already find; letting the vector side only fill the places the lexical ranking leaves empty changed none of them.
+The API process holds about 215 MB today, and the founder's standing bar is low memory.
+
+## Options considered
+
+1. No vectors: the model searches again when retrieval finds nothing; zero memory, a slower and less sure turn for these questions.
+2. A provider's embedding API: rejected, nothing personal leaves for this (ADR 0021), and the free routes train on what they get.
+3. multilingual-e5-small (MIT, Nepali listed): 8 of 10 alone, 6 of 10 in the crowd; about 235 MB with SentencePiece.
+4. Granite R2 97M (Apache-2.0, Nepali not listed but the best measured): 9 of 10 alone, 6 of 10 in the crowd; about 177 MB with `tiktoken`.
+5. A larger model (bge-m3, Qwen3-Embedding-0.6B): better cited scores, over 550 MB.
+
+## Decision
+
+Proposed: option 4.
+- The int8 AVX2 ONNX file of `ibm-granite/granite-embedding-97m-multilingual-r2`, pinned by its revision and checksum, run by onnxruntime on the CPU, with `tiktoken` built from its vocabulary as the tokenizer; no PyTorch, no `tokenizers`, no Pillow.
+- A fact is embedded when it is written, on the person's memory queue, and its 384 int8 values are kept in the person's sealed index segment beside its tokens, never in Postgres in the clear; a deleted fact's vector goes with the segment as its tokens do.
+- A question is embedded in the turn; its nearest facts only fill the places among the eight that the lexical ranking leaves empty, never a highly sensitive fact (those show only for their own words), and for a question in the first person only the person's own facts.
+- Built on a `try/` branch with a memory reading (ADR 0027); the benchmark's `meaning` floor is raised to what it finds.
+
+## Consequences
+
+- Questions in other words find their facts without a second search; romanised Nepali still rests on the phonetic keys (one of two found).
+- Each API process holds about 177 MB more, and the first turn after a start loads the model (about 2 s from a warm disk).
+- Indexing 20,000 facts takes about a minute on two threads, off the request path; a model change re-embeds everyone's facts on the memory queue.
+- onnxruntime and numpy join the API's dependencies, both under licenses ADR 0014 allows; the model file is reviewed as a file, as ADR 0014 asks for weights.
+- A cloud machine without AVX2 would need the generic int8 file, measured again.
