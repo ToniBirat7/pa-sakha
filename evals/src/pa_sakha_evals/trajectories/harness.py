@@ -64,6 +64,7 @@ from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.masking import Vault
+from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
@@ -795,7 +796,8 @@ async def provider_lines(registry: Registry) -> list[str]:
 
 def eval_database() -> tuple[Sessions, Keyring]:
     """A fresh `pasakha_evals_<pid>` database once per process, migrated to head and
-    dropped when the process exits."""
+    dropped when the process exits. The local embedding model is installed as the API
+    installs it, from the setting or else where the fetch command puts it (ADR 0036)."""
     global _database
     if _database is None:
         admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
@@ -809,6 +811,7 @@ def eval_database() -> tuple[Sessions, Keyring]:
         config.set_main_option("sqlalchemy.url", url)
         command.upgrade(config, "head")
         settings = Settings(_env_file=None, environment="test", database_url=url)  # pyright: ignore[reportCallIssue]
+        embed.use(embed.found(settings.embedding_dir or embed.DEFAULT_DIR))
         _database = (
             create_sessionmaker(create_app_engine(settings)),
             Keyring(LocalKeyWrapper(os.urandom(32))),

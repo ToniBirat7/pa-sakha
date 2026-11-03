@@ -2,8 +2,10 @@
 
 Seeds one synthetic user with N active facts about a few hundred people, sealed like real
 ones, then times `memory.retrieve.retrieve` on questions a chat turn would ask, each in its
-own request session as the app runs it. The bar is p95 under 150 ms at 20,000 facts. No model
-is called and nothing leaves the machine; it runs against a `pasakha_evals_<pid>` database.
+own request session as the app runs it; with the local embedding model installed (ADR 0036),
+the facts nearest in meaning fill what the words leave empty. The bar is p95 under 150 ms at
+20,000 facts. No model is called and nothing leaves the machine; it runs against a
+`pasakha_evals_<pid>` database.
 
 It also times a whole chat turn with a stand-in model that answers at once: what a turn costs
 outside the model (sessions, retrieval, sealing, the ledger), with the database statements and
@@ -42,8 +44,9 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import SELF, FactContent
-from pa_sakha_core.memory.retrieve import CACHE, retrieve, store_index
+from pa_sakha_core.memory.retrieve import CACHE, index_memory, retrieve, store_index
 from pa_sakha_core.memory.store import EntityContent, Sealer
 from pa_sakha_core.rights import knowledge
 from pa_sakha_core.settings import Settings
@@ -176,7 +179,9 @@ async def measure(
                 CACHE.drop(user_id)
             start = time.perf_counter()
             async with user_session(sessions, user_id) as db:
-                await retrieve(db, keyring, user_id, question, now=NOW, limit=8, mark_used=False)
+                await retrieve(
+                    db, keyring, user_id, question, now=NOW, limit=8, mark_used=False, fill=True
+                )
             runs.append((time.perf_counter() - start) * 1000)
     return runs
 
@@ -273,6 +278,10 @@ async def run(sizes: list[int], rounds: int) -> tuple[list[Timing], TurnCost, li
     turns: TurnCost | None = None
     for size in sizes:
         user_id, people = await seed(sessions, keyring, size)
+        if embed.current() is not None:  # vectors as the memory queue makes them
+            started = time.perf_counter()
+            await index_memory(sessions, keyring, user_id)
+            print(f"{size:>7} facts embedded in {time.perf_counter() - started:.1f} s")
         await measure(sessions, keyring, user_id, 1)  # warm the connection pool and caches
         warm = await measure(sessions, keyring, user_id, rounds)
         listed = await measure_knowledge(sessions, keyring, user_id, rounds)

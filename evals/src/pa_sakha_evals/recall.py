@@ -16,9 +16,12 @@ reciprocal rank of the first right fact, by kind of question:
 - temporal: asked about an earlier value, or about now when the value changed (I15).
 - sensitive: a highly sensitive fact asked about in its own words (shown), and a question near
   it that does not ask (never shown: `forbid`).
+- meaning: about the person or her family in words their facts do not use, naming nobody: what
+  the local embedding model is for (ADR 0036), when it is installed.
 
 Synthetic data only (A-15). `python -m pa_sakha_evals.recall` runs it against a
-`pasakha_evals_<pid>` database and lists each miss.
+`pasakha_evals_<pid>` database and lists each miss, with the local embedding model when its
+files are there (`--no-vectors`: the words alone).
 """
 
 import argparse
@@ -39,8 +42,9 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, FactKind
 from pa_sakha_core.db.models import Fact as FactRow
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import SELF, Candidate, EntityType, FactContent, Sensitivity
-from pa_sakha_core.memory.retrieve import Hit, retrieve_following
+from pa_sakha_core.memory.retrieve import Hit, index_memory, retrieve_following
 from pa_sakha_core.memory.store import EntityContent, Sealer, asks_earlier, earlier_values, remember
 from pa_sakha_core.safety import is_sensitive
 from pa_sakha_evals import latency
@@ -364,6 +368,8 @@ async def evaluate(
     user_id, keys = await seed(sessions, keyring)
     if noise:
         await add_noise(sessions, keyring, user_id, noise)
+    if embed.current() is not None:  # as the memory queue embeds them after they are written
+        await index_memory(sessions, keyring, user_id)
     scored: list[Scored] = []
     async with user_session(sessions, user_id) as db:
         for q in QUESTIONS:
@@ -399,10 +405,12 @@ def by_category(scored: list[Scored]) -> list[Category]:
     ]
 
 
-async def run(noise: int) -> list[Scored]:
+async def run(noise: int, *, vectors: bool = True) -> list[Scored]:
     from pa_sakha_evals.trajectories.harness import eval_database
 
     sessions, keyring = eval_database()
+    if not vectors:
+        embed.use(None)
     return await evaluate(sessions, keyring, noise=noise)
 
 
@@ -411,11 +419,15 @@ def main() -> None:
     parser.add_argument(
         "--noise", type=int, default=0, help="facts about other people around the ones asked about"
     )
+    parser.add_argument(
+        "--no-vectors", action="store_true", help="the words alone, without the embedding model"
+    )
     args = parser.parse_args()
-    scored = asyncio.run(run(args.noise))
+    scored = asyncio.run(run(args.noise, vectors=not args.no_vectors))
     print(
         f"Retrieval, {len(FACTS)} facts and {args.noise} about other people, "
-        f"{len(QUESTIONS)} questions, top {LIMIT}"
+        f"{len(QUESTIONS)} questions, top {LIMIT}, "
+        f"{'with' if embed.current() else 'without'} the embedding model"
     )
     for c in by_category(scored):
         print(

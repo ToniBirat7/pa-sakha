@@ -30,7 +30,9 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm.registry import Budget, Registry
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory import embed
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
+from pa_sakha_core.memory.retrieve import index_memory
 from pa_sakha_core.memory.store import Sealer, load_facts
 from pa_sakha_core.memory.text import tokens
 from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, PROFILES
@@ -131,6 +133,8 @@ class MemoryPathSystem:
                          f"statuses {statuses}, {clock() - started:.1f}s")  # fmt: skip
         if batches:
             await self._keep_each_turn(user_id, zone, sessions, batches)
+        if embed.current() is not None:  # as the memory queue does after each capture
+            await index_memory(self._sessions, self._keyring, user_id)
         last = max(s.on for s in sessions)
         ask_at = datetime.combine(last + timedelta(days=1), time(9, 0), ZoneInfo(zone))
         self._users[persona_id] = (user_id, zone, ask_at.astimezone(UTC))
