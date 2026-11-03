@@ -1,4 +1,4 @@
-import type { DeviceFile } from '@pa-sakha/ts-core'
+import { type DeviceFile, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Icon } from '../Icon'
@@ -85,7 +85,13 @@ export function LivePill({
         },
         (file) => {
           if (mounted.current && onEarlyWords) {
-            earlyWords.current = onEarlyWords(file).catch(() => null)
+            const heard = onEarlyWords(file).catch(() => null)
+            earlyWords.current = heard
+            void heard.then((transcript) => {
+              if (transcript && earlyWords.current === heard && soundsFinished(transcript)) {
+                recording.current?.settle()
+              }
+            })
           }
         },
       )

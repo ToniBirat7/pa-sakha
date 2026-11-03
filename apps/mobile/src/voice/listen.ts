@@ -1,4 +1,4 @@
-import type { DeviceFile } from '@pa-sakha/ts-core'
+import { type DeviceFile, SETTLED_MS } from '@pa-sakha/ts-core'
 import type { RecordingOptions } from 'expo-audio'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
@@ -61,6 +61,9 @@ export type Recording = {
   finish: () => void
   /** Ends the clip and drops it. */
   cancel: () => void
+  /** The words given to `onEarly` sound finished: if nothing has been said since, end the clip
+   * once the quiet reaches `SETTLED_MS` instead of the whole silence wait. */
+  settle: () => void
 }
 
 type RecorderHandle = {
@@ -147,6 +150,7 @@ export async function record(
   let floorDb: number | null = null
   let quietSince = 0
   let early: 'none' | 'delivered' = 'none'
+  let settled = false
   const started = Date.now()
   let meterTimer: ReturnType<typeof setInterval> | null = null
   let noSpeechTimer: ReturnType<typeof setTimeout> | null = null
@@ -197,7 +201,7 @@ export async function record(
         if (m <= -100) {
           if (heardSpeech) {
             if (quietSince === 0) quietSince = now
-            else if (now - quietSince >= SILENCE_MS) {
+            else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
               void end(false)
               return
             }
@@ -225,6 +229,7 @@ export async function record(
           heardSpeech = true
           quietSince = 0
           early = 'none'
+          settled = false
           if (noSpeechTimer) {
             clearTimeout(noSpeechTimer)
             noSpeechTimer = null
@@ -232,7 +237,7 @@ export async function record(
         } else if (heardSpeech && m < silenceThreshold) {
           if (quietSince === 0) {
             quietSince = now
-          } else if (now - quietSince >= SILENCE_MS) {
+          } else if (now - quietSince >= (settled ? SETTLED_MS : SILENCE_MS)) {
             void end(false)
             return
           }
@@ -271,5 +276,8 @@ export async function record(
   return {
     finish: () => void end(false),
     cancel: () => void end(true),
+    settle: () => {
+      if (early === 'delivered') settled = true
+    },
   }
 }
