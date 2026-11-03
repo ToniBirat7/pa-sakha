@@ -37,6 +37,8 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
 - 2026-11-03: A28 returned (Groq refuses AAC ADTS; verdict below), Ogg Opus next. Gemini hears and speaks on the free keys (A-92, merged): A34 below puts the voice on the phone. The web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
   `try/spoken-short` (8f84acb) adds `spoken` to `POST /v1/chat` and the stream, set by the voice routes and the web voice home: a spoken turn is told to answer in at most three short sentences with no list or markdown. Its trial runs today; once it merges, the phone's Live sends `spoken: true` with every turn (a line in A32's branch is fine).
   The web e2e journeys fail at random while another project's test containers start and stop: the traces show `net::ERR_NETWORK_CHANGED`. Rerun the gate before suspecting the code.
+- 2026-11-03, afternoon: `try/spoken-short` merged after its trial (spoken cases: 10 answered of 12 within the bar, both misses "every model was busy"; without the line 1 of 12).
+  A28, A34 and A31 reviewed (verdicts below): each returned for one or two faults that only a real phone or the A-61 rule shows. Order now: A28 fix, then A34 (with `spoken: true`), then A31's three changes, then A32.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
@@ -331,6 +333,41 @@ As in lane 5: evidence for each of #20, #21, #30, #37, #121, #123, #124 and #3, 
 4. Review and merge Antigravity's and Codex's branches as they report; clean up after each round.
 
 ## Verdicts
+
+### A28 (4b1e2c6): returned for one fault (2026-11-03)
+
+The Ogg Opus recorder is right, and the format now works on both listeners.
+Checked through the app's transcriber (`speech.create_transcriber`, one listener at a time) with a 16 kHz mono 32 kbps Ogg Opus clip and the same file cut at 60 per cent of its bytes, as a file still being written is:
+- Gemini heard both (the cut one up to the word where it stops);
+- Groq Whisper heard both (the cut one to its last whole sentence).
+One fault stops it on a real phone: `startRecording`, `getRecordingStatus` and `stopRecording` hand back `file.absolutePath`, a bare path such as `/data/user/0/...ogg`.
+React Native sends a FormData part's `uri` through `RequestBodyUtil.getFileInputStream`, which for anything not `http` or `data:` calls `contentResolver.openInputStream(Uri.parse(uri))`; a URI with no scheme has no content provider, so the stream is null and the upload fails ("Could not retrieve file for contentUri").
+The jest tests and the adb pull never go through that path.
+Change, on the same branch:
+1. Return `Uri.fromFile(file).toString()` (`file:///data/...`) from all three functions; `fileForUri` still matches the `.ogg` ending.
+2. Prove it on the emulator against your e2e server (`adb reverse tcp:8011 tcp:8011`, a debug build pointed at it): one Live turn whose `POST /v1/voice/words` and `POST /v1/voice` arrive with a non-empty `audio/ogg` part. Log the part's size and type in your report; the fake listener hears nothing from a real clip, and that is fine.
+Merge follows once both are in.
+
+### A34 (09420fc): returned for one fault (2026-11-03)
+
+The queue is right (audio asked for as each sentence is written, played in order, `off` honoured, the device voice when none comes), but on a real phone it never plays Sakha's voice.
+`play()` calls `audio.arrayBuffer()`, and React Native's `Blob` (0.86.3, `Libraries/Blob/Blob.js`) has no `arrayBuffer`; the call throws, the `catch` falls to `onDevice`, and every sentence is said by the device voice.
+Jest passes because it runs on Node's `Blob`.
+Change, on the same branch (rebase it on the fixed A28):
+1. Read the bytes with `FileReader.readAsArrayBuffer`, which React Native has (it goes through `readAsDataURL` natively); keep the data URL path only as the fallback it already is.
+2. Add a jest test whose `Blob` has no `arrayBuffer` (as React Native's), so the fault cannot come back.
+3. `try/spoken-short` is merged: send `spoken: true` with every Live and voice-home turn (`POST /v1/chat`, the stream, and `/v1/voice` sets it itself).
+4. Show it on the emulator against the e2e server: the fake speaker's audio played through expo-audio (a `playbackStatusUpdate` with `didJustFinish` in the log), not the device voice.
+
+### A31 (c74edfc): returned for three changes (2026-11-03)
+
+`line_ids` on `PageView` and `PageOut`, the parser and the two summary blocks are what the task asked for.
+Change, on the same branch:
+1. Drop the `pyproject.toml` `pythonpath` lines and the `sys.path` inserts in `tools/openapi/export_openapi.py`.
+   They are a worktree's workaround (the editable install points at `main`); in a worktree set `PYTHONPATH=$W/packages/core-py/src:$W/evals/src:$W/services/api/src` for the run instead.
+2. Never make up a fact. When a summary line's fact is not in the loaded facts, the web block builds a stand-in with `sensitivity: 'low'`, `domain: 'general'` and `trust: 'user_direct'`, so a health or money line would be forgotten in one step, against A-61.
+   Show such a line as text with no actions (check the phone block for the same).
+3. Run `tools/check.sh docs python typescript web mobile` on the merged tree: the branch changes a Python route and a Playwright spec, and your report ran neither the python nor the web stage.
 
 ### A28 (8c276a1): returned, not merged (2026-11-03)
 

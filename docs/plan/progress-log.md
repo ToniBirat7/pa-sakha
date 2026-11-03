@@ -4,6 +4,29 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, three phone branches returned
+
+1. The laptop restarted overnight, which ended the one-time timer and stopped Postgres, the API and `tailscale serve`.
+   The busy-case rerun was started by hand; Postgres came back with `docker compose up -d`, then the API and `tailscale serve` as transient units after `alembic upgrade head`, and `/health` answers through the tailnet address.
+2. The web voice home ends listening at 0.6 s of quiet instead of 1.2 s when the words heard at the first pause sound finished: they end a sentence (".", "?", "!" or "।") on a word that does not lead on, as "and", "because" or "ani" do (e32da7b, `soundsFinished` and `SETTLED_MS` in ts-core).
+   Nepali particles that can close a sentence ("ki" in a question, "pani", "chai") are not among those words.
+   A Playwright test compares the two waits by their relative timing, since the absolute times move with the machine.
+3. `try/fact-history` merged (44783ac) once the 35 busy cases had answered on the branch and on `main`, read by case id: no case the change reaches is worse, and the one case that answered on both and fell seeds no facts.
+4. Antigravity's A28 returned (338986a): Groq answers 400 to AAC ADTS under every file name, reproduced through the app's transcriber, so the phone records Ogg Opus instead.
+5. The founder chose Gemini's free keys for hearing, speaking and dumps for everyone, in the Aoede voice (A-92), knowing that the free tier may use content to improve Google's products and that people may read it.
+   Its condition: before anyone but the founder uses Sakha, the in-app privacy notice and the Play data-safety form say so, and counsel reviews it; the draft privacy policy says it now (47c6072).
+   A registry entry that trains is served only when its `allowed_by` names the decision, and a validator lets only Google train under such an entry.
+6. `try/gemini-speech` merged (4585a10): `POST /v1/voice` and `/v1/voice/words` hear through Gemini first and Groq Whisper after, and `POST /v1/voice/speech` says a sentence in Aoede (24 kHz WAV), the style in `speechMetadata`, since in the text the voice read it aloud.
+   Measured on the free keys: 2 to 8 s to hear a clip, 3 to 5 s to say a sentence, with frequent 503 and 429 answers to speech, so each key is tried in turn within a budget (12 s to hear, 8 s to say) before the next listener or the device voice.
+7. `try/gemini-dumps` merged (1c22380): dumps and chat captures run on the new `extract` tier, Gemini's free keys first; an intimate dump stays on endpoints that keep nothing.
+8. Two masking tests failed at random: a random tool call id held a seeded figure ("9812" in "pyd_ai_698123d2..."); the check now leaves the framework's ids and times out (eb76535, 0390a08).
+9. `try/spoken-short` merged (09b40ce) after its trial: a turn that came by voice (`spoken`, set by the voice routes and the web voice home) is told to answer in at most three short sentences with no list or markdown.
+   Four new spoken trajectories cases, graded at 60 words and no markup: with the line 10 of 12 passed, both misses "every model was busy"; without it 1 of 12, the others lists, markdown or too long.
+10. Antigravity's A28 (Ogg Opus in the app's Expo module), A34 (the phone says replies in Gemini's voice) and A31 (what Sakha knows as one summary) were reviewed and returned ([verdicts](../../.convo/claude.md#verdicts)).
+    Ogg Opus is heard by both listeners, whole and cut at 60 percent of its bytes as a file still being written is; but the recorder hands back a bare path, which React Native's upload cannot open, and React Native's `Blob` has no `arrayBuffer`, so A34 would always fall to the device voice; jest runs on Node and passed both.
+    A31 made up a low-sensitivity stand-in when a summary line's fact was not loaded, which would let a health line be forgotten in one step (A-61), and carried a worktree's `pythonpath` change.
+    One Gemini key answered 402 during the check; the rotation passed over it.
+
 ## 2026-10-31 - Day 24: A9 to A11 merged, daily use started, voice first, V1 to V3
 
 1. The laptop restarted overnight, which ended the keepalive and emptied the scratchpad; both memory readings had finished before it.

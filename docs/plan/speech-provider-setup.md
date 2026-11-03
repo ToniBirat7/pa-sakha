@@ -4,6 +4,10 @@ The founder said yes to starting Azure Speech and Google Cloud (Vertex AI) for s
 Accounts, billing and keys are the founder's; this page is the steps, in order, and what the writer does once a key is there.
 Background: [report 36](../research/36-speech-that-feels-human.md).
 
+Changed on 2026-11-03: the founder chose Gemini's free AI Studio keys for hearing and speaking, for everyone, in the Aoede voice (A-92), and that is what the app runs now, with Groq Whisper and the device voice as the fallbacks.
+Nothing on this page is needed for that.
+Azure stays an option for a voice that keeps nothing, and Vertex AI for Gemini that keeps nothing, if A-92 is ever withdrawn or its disclosure is not accepted; the steps below are kept for that case.
+
 ## What each provider is for
 
 | Provider | Bake-off (the founder's clips, once) | Real use (people's replies and words) |

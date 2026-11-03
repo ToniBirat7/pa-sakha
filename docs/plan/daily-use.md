@@ -37,10 +37,10 @@ Nothing starts at boot (CLAUDE.md rules): the founder starts the stack when they
 |---|---|
 | Database | `docker compose -f infra/docker-compose.yml up -d` |
 | Schema at head | `.venv/bin/alembic -c packages/core-py/alembic.ini upgrade head` |
-| API | `.venv/bin/python -m pa_sakha_api`, and for the phone away from the laptop `tailscale serve 8000` beside it |
+| API | `.venv/bin/python -m pa_sakha_api`, and for the phone away from the laptop `tailscale serve 8000` beside it; to keep both running with no terminal open, as transient units that end with the session: `systemd-run --user --unit pa-sakha-api --working-directory "$PWD" .venv/bin/python -m pa_sakha_api` and `systemd-run --user --unit pa-sakha-tsserve tailscale serve 8000` |
 | Web | `pnpm --filter @pa-sakha/web dev`, then http://localhost:5173 |
 | Android | the debug build with `EXPO_PUBLIC_PA_SAKHA_API` pointing at the API (apps/mobile/README.md) |
-| Stop | Ctrl-C the API and web, then `docker compose -f infra/docker-compose.yml stop` |
+| Stop | Ctrl-C the API and web (or `systemctl --user stop pa-sakha-api pa-sakha-tsserve`), then `docker compose -f infra/docker-compose.yml stop` |
 
 `main` is what the founder runs; a merge during the two weeks reaches the founder's stack at the next start, after `alembic upgrade head`.
 
@@ -60,9 +60,13 @@ To restore: `docker compose -f infra/docker-compose.yml exec -T db pg_restore -U
 
 ## Which models answer
 
-The settings load `models.free.toml` with `allow_training_endpoints` off, as the API requires (`settings.refuse_eval_routes`), so no free Gemini endpoint ever sees the founder's words (A-27).
-The founder's turns go to Groq, where Zero Data Retention is on in every organization behind the keys (A-27, [Groq rate limits](https://console.groq.com/docs/rate-limits), checked 2026-09-30); 2 app keys are set.
+The settings load `models.free.toml` with `allow_training_endpoints` off, as the API requires (`settings.refuse_eval_routes`).
+The founder's chat turns go to Groq, where Zero Data Retention is on in every organization behind the keys (A-27, [Groq rate limits](https://console.groq.com/docs/rate-limits), checked 2026-09-30); 2 app keys are set.
 Groq's limits are per organization: 1,000 requests and 200,000 tokens a day for each model (same source).
+Since 2026-11-03 three things go to Gemini's free keys first, by the founder's decision (A-92 in [open questions](open-questions.md)): hearing a clip (`POST /v1/voice`, `/v1/voice/words`), saying a reply in the Aoede voice (`POST /v1/voice/speech`), and sorting a dump or a chat message into memory (the `extract` tier).
+On the free tier Google may use what it gets to improve its products, and people may read it ([Gemini API terms](https://ai.google.dev/gemini-api/terms), checked 2026-11-03); a dump marked intimate still goes only to endpoints that keep nothing.
+When Gemini is busy, hearing falls to Groq Whisper and speaking to a voice on the device.
+Before anyone but the founder uses Sakha, the in-app privacy notice and the Play data-safety form must say this, and counsel reviews it (A-92's condition).
 Evals use their own Groq keys (`PA_SAKHA_EVAL_GROQ_API_KEYS`, 2 set), so a night's eval queue does not spend the founder's day.
 The one billed Gemini key (A-30) is still refused by Google (A-76), so it adds nothing.
 
