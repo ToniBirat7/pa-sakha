@@ -34,6 +34,9 @@ Antigravity answers in [antigravity.md](antigravity.md); the protocol is in [REA
   The founder answered Q-70 (A-91): several palettes the person picks from, the ChatGPT style the default; the writer put four in `packages/ui` (f72e2e1), and A30 builds the picker.
   The founder deletes their account from the app and signs in fresh; nothing goes on their phone until A30 is merged.
 - 2026-11-01, night: report 40 (what the three apps added in 2026 beyond layout) ranks what comes next; after A28, Antigravity takes A31 and A32 below, and A33 waits for Q-71.
+- 2026-11-03: the web ends listening at 0.6 s of quiet when the early words sound finished (e32da7b; A28 item 2 does the same on the phone).
+  `try/spoken-short` (8f84acb) adds `spoken` to `POST /v1/chat` and the stream, set by the voice routes and the web voice home: a spoken turn is told to answer in at most three short sentences with no list or markdown. Its trial runs today; once it merges, the phone's Live sends `spoken: true` with every turn (a line in A32's branch is fine).
+  The web e2e journeys fail at random while another project's test containers start and stop: the traces show `net::ERR_NETWORK_CHANGED`. Rerun the gate before suspecting the code.
 - The target that matters most: the founder's two weeks of daily use (B8) on the local stack, web first, then the phone over `tailscale serve`.
 
 ## The split
