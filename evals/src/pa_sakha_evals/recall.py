@@ -23,23 +23,27 @@ Synthetic data only (A-15). `python -m pa_sakha_evals.recall` runs it against a
 
 import argparse
 import asyncio
+import random
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid7
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.chat import writes_for_others
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import FactKind
+from pa_sakha_core.db.models import Entity, FactKind
+from pa_sakha_core.db.models import Fact as FactRow
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.gate import SELF, Candidate, EntityType, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve
-from pa_sakha_core.memory.store import remember
+from pa_sakha_core.memory.store import EntityContent, Sealer, remember
 from pa_sakha_core.safety import is_sensitive
+from pa_sakha_evals import latency
 
 type Sessions = async_sessionmaker[AsyncSession]
 
@@ -297,8 +301,49 @@ async def seed(sessions: Sessions, keyring: Keyring) -> tuple[UUID, dict[UUID, s
     return user_id, keys
 
 
-async def evaluate(sessions: Sessions, keyring: Keyring, ask: Ask = ask_as_chat) -> list[Scored]:
+NOISE_SEED = 20261104
+# First names the benchmark's own people do not have, so a question stays about one person.
+OTHERS = ("Ram", "Gita", "Bina", "Sunil", "Deepa", "Rekha", "Anil", "Priya", "Suman", "Kiran",
+          "Nabin", "Rajesh", "Sarita", "Dipak", "Laxmi")  # fmt: skip
+
+
+async def add_noise(sessions: Sessions, keyring: Keyring, user_id: UUID, count: int) -> None:
+    """`count` facts about up to 300 other people, none about the user, written past the gate
+    as the latency suite writes them: what a year of use adds around the facts asked about."""
+    rng = random.Random(NOISE_SEED)
+    names = sorted({f"{rng.choice(OTHERS)} {rng.choice(latency.LAST)}" for _ in range(300)})
+    people: list[tuple[UUID, str]] = []
+    async with user_session(sessions, user_id) as db:
+        sealer = Sealer(db, keyring, user_id)
+        for name in names:
+            entity_id = uuid7()
+            content = EntityContent(name=name, aliases=[name.split()[0]])
+            db.add(Entity(id=entity_id, user_id=user_id, type="person",
+                          content=await sealer.seal("entities", entity_id, content)))  # fmt: skip
+            people.append((entity_id, name))
+    for start in range(0, count, latency.BATCH):
+        async with user_session(sessions, user_id) as db:
+            sealer = Sealer(db, keyring, user_id)
+            for _ in range(start, min(start + latency.BATCH, count)):
+                predicate, values = rng.choice(latency.FACTS)
+                entity_id, name = rng.choice(people)
+                content = FactContent(subject=name, predicate=predicate, value=rng.choice(values))
+                fact_id = uuid7()
+                db.add(
+                    FactRow(id=fact_id, user_id=user_id, kind="biographical", trust="user_direct",
+                            status="active", confidence=Decimal("0.9"),
+                            subject_entity_id=entity_id,
+                            recorded_at=NOW - timedelta(days=rng.uniform(0, 730)),
+                            content=await sealer.seal("facts", fact_id, content))
+                )  # fmt: skip
+
+
+async def evaluate(
+    sessions: Sessions, keyring: Keyring, ask: Ask = ask_as_chat, *, noise: int = 0
+) -> list[Scored]:
     user_id, keys = await seed(sessions, keyring)
+    if noise:
+        await add_noise(sessions, keyring, user_id, noise)
     scored: list[Scored] = []
     async with user_session(sessions, user_id) as db:
         for q in QUESTIONS:
@@ -323,19 +368,24 @@ def by_category(scored: list[Scored]) -> list[Category]:
     ]
 
 
-async def run() -> list[Scored]:
+async def run(noise: int) -> list[Scored]:
     from pa_sakha_evals.trajectories.harness import eval_database
 
     sessions, keyring = eval_database()
-    return await evaluate(sessions, keyring)
+    return await evaluate(sessions, keyring, noise=noise)
 
 
 def main() -> None:
-    argparse.ArgumentParser(
-        prog="python -m pa_sakha_evals.recall", description=__doc__
-    ).parse_args()
-    scored = asyncio.run(run())
-    print(f"Retrieval, {len(FACTS)} facts, {len(QUESTIONS)} questions, top {LIMIT}")
+    parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.recall", description=__doc__)
+    parser.add_argument(
+        "--noise", type=int, default=0, help="facts about other people around the ones asked about"
+    )
+    args = parser.parse_args()
+    scored = asyncio.run(run(args.noise))
+    print(
+        f"Retrieval, {len(FACTS)} facts and {args.noise} about other people, "
+        f"{len(QUESTIONS)} questions, top {LIMIT}"
+    )
     for c in by_category(scored):
         print(
             f"{c.name:>11}: {c.questions:>2} questions, recall@{LIMIT} {c.recall:.2f}, "

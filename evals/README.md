@@ -226,11 +226,16 @@ The memory readings score a model's answers after extraction, so they cannot tel
 
 ```sh
 .venv/bin/python -m pa_sakha_evals.recall                         # by kind of question, then each miss
+.venv/bin/python -m pa_sakha_evals.recall --noise 20000           # with facts about 300 other people around them
 ```
 
 First run, 2026-11-03 at 5f7d14f: recall at eight 1.00 direct, 0.86 kin, 0.80 another script, 0.60 follow-ups, 1.00 after a change of topic, 0.67 other words, 0.50 earlier values, 1.00 sensitive, nothing shown that must not be.
 The misses: "study" against "studies", since the stemmer makes only the second "studi", and the fact was rated highly sensitive for "Hospital", so only its own words show it; "gaun" against "गाउँ", whose phonetic key drops the chandrabindu; follow-ups that name nobody (I12); "boss" for "manager" and "office" for "works at" (I14); and earlier values, which retrieval never returns once replaced (I15).
 `evals/tests/test_recall.py` holds these figures as a floor.
+
+With `--noise N` the same questions are asked around N facts about up to 300 other people (none about the person, none with a first name the questions use), written straight into the table as the latency suite writes them.
+At 2,000 and at 20,000 (2026-11-04 at 434fab0) no answer found alone was lost and nothing was shown that must not be; only kin MRR fell, 0.79 to 0.57, because the relation fact (SELF, "brother", "Hari") came first and the answer second.
+So ranking holds at a year's size and a lexical ranker (I13, BM25 or rank fusion) has little to win here; the misses are words the facts do not hold.
 
 ## Nudge policy (S8, B5, #117)
 

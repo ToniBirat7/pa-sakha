@@ -134,6 +134,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A budget for the whole block in tokens, as the report suggested, would cut the oldest line every turn and lose that prefix, so it was not built.
    `try/lean-context` merges it with `try/lean-tools` for one trajectories run instead of two.
 46. For I7 (no call names a maximum output): the saved trajectories runs record output tokens by model and not by request, 1,646 a request on Gemini 3.5 Flash-Lite in the run of 2026-10-19 (327 requests), 1,370 on 2026-10-20 and 588 in the listening run, against about 4,000 in; a cap needs the longest single reply, which only the ledger (`model_calls`) holds, so it waits for a reading of the ledger by day.
+47. Report 45's I13 measured before it was built: the retrieval benchmark takes `--noise N`, N facts about up to 300 other people around the 44 asked about.
+   At 2,000 and 20,000 no answer found alone was lost and nothing was shown that must not be; only kin MRR fell, 0.79 to 0.57, the relation fact ranked above the fact it leads to, both still in the eight a turn reads.
+   BM25 and rank fusion would only reorder within those eight, so I13 drops behind I14 (other words for the same thing), which is where the misses are; a test holds that 2,000 such facts take no answer out.
 
 ### Where to resume
 
