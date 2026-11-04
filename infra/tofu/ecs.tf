@@ -153,7 +153,8 @@ resource "aws_ecs_task_definition" "api" {
   container_definitions = jsonencode([
     merge(local.api_container, {
       portMappings = [{ containerPort = 8000, protocol = "tcp" }]
-      # The API drains for up to 110 seconds on SIGTERM; the task waits for it.
+      # The API drains for up to 80 seconds on SIGTERM and waits 25 more on turns; the task
+      # waits for it.
       stopTimeout = 120
     })
   ])

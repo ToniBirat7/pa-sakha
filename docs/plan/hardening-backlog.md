@@ -39,7 +39,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | done: 5 s `lock_timeout` for every migration (a test holds a lock and sees it give up); `CONCURRENTLY` is a rule for new indexes on tables with rows (CLAUDE.md), since the existing ones were built on empty tables |
 | B9 | The retrieval segment's format is a hash of source, so an edit to four modules cold-starts every user | open |
 | B10 | The retrieval cache is capped by users, not bytes | open |
-| B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | open |
+| B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | done: an 80 s drain and 25 s on turns (it was 110 and 100, so up to 210 s against ECS's 120); the API's keep-alive is 250 s, above the balancer's 240 s idle timeout that B5 raised (it was 75, which would have answered 502s); a test reads both from the tofu files |
 | B12 | The database connection budget per task is not written down or limited | done: 37 a task (`connections_per_task`, DBOS's pool now a setting), written against RDS's `max_connections` in infra/tofu/README.md, and a test holds the two to each other |
 
 ## Brain: closer to what Sakha is for

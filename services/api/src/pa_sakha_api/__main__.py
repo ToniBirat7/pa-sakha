@@ -11,6 +11,10 @@ from pa_sakha_core.settings import Settings
 TAILNET = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
+GRACEFUL_S = 80
+KEEP_ALIVE_S = 250
+
+
 def only_this_machine_or_tailnet(host: str) -> bool:
     if host == "localhost":
         return True
@@ -26,11 +30,14 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reload", action="store_true")
-    # Seconds to finish in-flight requests after SIGTERM; DBOS then stops with the lifespan and
-    # resumes unfinished workflows on the next start. Keep it under the platform's stop timeout
-    # (ECS allows 120 s at most). A turn may run for 180 s, so one that is still going after
-    # this is cut and answered late by the sweep (ADR 0030); an idle process stops at once.
-    parser.add_argument("--graceful-timeout", type=int, default=110)
+    # Seconds to finish in-flight requests after SIGTERM; then the lifespan waits up to
+    # `turns.FINISH_WITHIN_S` (25) for turns whose client left, and stops DBOS, which resumes
+    # unfinished workflows on the next start. Together they stay under the platform's stop
+    # timeout (ECS allows 120 s at most): with 110 here and 100 there a stop ran to 210 s and
+    # was killed before DBOS stopped or the last spans were sent. A turn may run for 180 s, so
+    # one still going is cut and answered late by the sweep (ADR 0030); an idle process stops
+    # at once.
+    parser.add_argument("--graceful-timeout", type=int, default=GRACEFUL_S)
     args = parser.parse_args()
     # Dev sign-in takes any "dev:<subject>" token, so whoever reaches the port is whoever they
     # say: it listens only where nobody else can reach it.
@@ -43,10 +50,10 @@ def main() -> None:
         port=args.port,
         reload=args.reload,
         timeout_graceful_shutdown=args.graceful_timeout,
-        # An idle connection is kept longer than the load balancer keeps its side (60 s by
-        # default), or the balancer may send a request down a connection this side has just
-        # closed and answer 502 (report 28 section 3.4).
-        timeout_keep_alive=75,
+        # An idle connection is kept longer than the load balancer keeps its side (240 s,
+        # infra/tofu/alb.tf), or the balancer may send a request down a connection this side
+        # has just closed and answer 502 (report 28 section 3.4).
+        timeout_keep_alive=KEEP_ALIVE_S,
         proxy_headers=True,
         forwarded_allow_ips="*",  # behind the load balancer or the web proxy only
     )

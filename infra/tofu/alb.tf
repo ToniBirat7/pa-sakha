@@ -4,7 +4,8 @@ resource "aws_lb" "main" {
   subnets            = aws_subnet.public[*].id
   security_groups    = [aws_security_group.alb.id]
   # A streamed chat reply is one long request; the idle timeout stays above a turn's deadline
-  # (`chat.TURN_DEADLINE`, 180 s), since a turn can send nothing while a tool runs.
+  # (`chat.TURN_DEADLINE`, 180 s), since a turn can send nothing while a tool runs, and below
+  # the API's keep-alive (`pa_sakha_api.__main__.KEEP_ALIVE_S`, 250 s).
   idle_timeout               = 240
   drop_invalid_header_fields = true
 }

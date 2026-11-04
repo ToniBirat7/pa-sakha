@@ -12,7 +12,7 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
   Both are on one host, so the session cookie stays first-party (ADR 0019).
   The idle timeout is 240 seconds, above a chat turn's 180-second deadline (it was 120 until 2026-11-04, under the deadline).
 - ECS on Fargate: an `api` service, a `web` service and a `migrate` task definition.
-  The API is given 120 seconds to stop, above its 110-second drain, and a deploy starts the new task before the old one goes.
+  The API is given 120 seconds to stop: an 80-second drain, 25 seconds more for turns whose client left, then the workflows stop; a deploy starts the new task before the old one goes.
 - RDS for PostgreSQL 18 in the private subnets: encrypted, seven days of backups, deletion protection and a final snapshot in production.
 - Two KMS keys: the root key for people's data keys (only the API's task role may use it), and one for what the database, the logs and the secrets hold at rest.
 - An S3 bucket for sealed blobs (uploaded files, and the records that a person's deletion happened), encrypted with the storage key, closed to the public and to plain HTTP; the API reads it as `PA_SAKHA_BLOB_BUCKET` and refuses to start in staging or production without it.

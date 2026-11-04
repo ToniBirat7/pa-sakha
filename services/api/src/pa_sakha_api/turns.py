@@ -22,9 +22,10 @@ log = logging.getLogger(__name__)
 # connections leaves this one alone.
 ALIVE_EVERY_S = 15.0
 ALIVE = ": \n\n"
-# How long a stop waits for turns under way: inside the server's 110 seconds of grace
-# (`pa_sakha_api.__main__`), with time left to stop the workflows and send the last spans.
-FINISH_WITHIN_S = 100.0
+# How long a stop waits for turns under way, after the server's 80 seconds of grace
+# (`pa_sakha_api.__main__`): with both, and time to stop the workflows and send the last
+# spans, a stop ends inside the platform's 120 seconds.
+FINISH_WITHIN_S = 25.0
 # Turns one person may have running in this process at once. Talking over a reply leaves the
 # older turn running to store its reply, so two are ordinary; more are a client gone wrong or
 # someone taking the shared model keys from everyone else (hardening backlog B7).
