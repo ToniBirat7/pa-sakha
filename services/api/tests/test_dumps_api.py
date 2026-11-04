@@ -31,6 +31,7 @@ from pa_sakha_api.workflows import (
     replay_extractions,
     ritual_sweep,
 )
+from pa_sakha_core.chat import keep_exchange, keep_spoken
 from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.events import read_event_text
@@ -434,6 +435,40 @@ async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
         assert dumps.api.app is not None
         text_read = await read_event_text(db, dumps.api.app.state.keyring, said)
     assert text_read == "I joined Himalayan Bank in March.\nMy manager there is Sunita."
+
+
+async def test_talk_words_a_stopped_process_left_are_read_by_their_wait(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the front answered in Talk is read by the session; when its process stopped first,
+    the wait queued with each exchange reads it as Talk's (report 49 section 5.6)."""
+    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 1)
+    await dumps.api.adult("user_who_talked")
+    user = await find_identity(dumps.sessions, PROVIDER, "user_who_talked")
+    assert user is not None and dumps.api.app is not None
+    keyring = dumps.api.app.state.keyring
+    said = "Mero didi Priya Butwal ma basnuhuncha, unko birthday Mangsir 5 ma ho."
+    kept = await keep_exchange(
+        dumps.sessions, keyring, user, said, "Ramro! Butwal ta ramro sahar ho.", KTM,
+        capture=False,
+    )  # fmt: skip
+    # The session never read it (its process stopped); the wait does.
+    await workflows.enqueue_talk_stretch(user, kept.said_id, KTM)
+    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(
+        f"talk-stretch-{kept.said_id}"
+    )
+    assert await wait.get_result() == "queued"
+    async with user_session(dumps.sessions, user) as db:
+        [event] = await db.scalars(select(Event.id).where(Event.source == extract.TALK))
+        assert await read_event_text(db, keyring, event) == said
+    # Read by the session first, the wait finds nothing left.
+    again = await keep_exchange(
+        dumps.sessions, keyring, user, said, "Ramro.", KTM, capture=False
+    )  # fmt: skip
+    await keep_spoken(dumps.sessions, keyring, user, KTM)
+    await workflows.enqueue_talk_stretch(user, again.said_id, KTM)
+    wait = await DBOS.retrieve_workflow_async(f"talk-stretch-{again.said_id}")
+    assert await wait.get_result() == "read"
 
 
 async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(

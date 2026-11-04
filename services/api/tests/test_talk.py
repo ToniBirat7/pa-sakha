@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -27,6 +28,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 from workos_fake import FakeWorkos
 
+from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.talk import NOT_SENT
@@ -171,11 +173,19 @@ async def opened(port: int, headers: dict[str, str]) -> ClientConnection:
 
 
 async def test_the_front_talks_itself_and_the_exchange_is_kept(
-    api: Api, sessions: async_sessionmaker[AsyncSession]
+    api: Api, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert api.app is not None
     headers = await api.adult("user_talk")
     sessions_opened = fronted(api.app)
+    waits: list[tuple[UUID, str]] = []
+
+    async def enqueue_talk_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+        waits.append((message_id, timezone))
+
+    # Each exchange the front answered gets a wait, in case this process stops first.
+    monkeypatch.setattr(workflows, "running", lambda: True)
+    monkeypatch.setattr(workflows, "enqueue_talk_stretch", enqueue_talk_stretch)
     async with serving(api.app) as port:
         socket = await opened(port, headers)
         live = sessions_opened[0]
@@ -209,6 +219,7 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
         ("user", WEARY),
         ("assistant", "Ramro chha, tapai?"),
     ]
+    assert waits == [(UUID(messages[0]["id"]), KTM)]
     identity = await find_identity(sessions, PROVIDER, "user_talk")
     assert identity is not None
     async with user_session(sessions, identity) as db:

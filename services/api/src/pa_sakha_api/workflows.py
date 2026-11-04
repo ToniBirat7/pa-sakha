@@ -957,6 +957,42 @@ async def enqueue_stretch(user_id: UUID, message_id: UUID, timezone: str) -> Non
         )
 
 
+@DBOS.step()
+async def read_talk_stretch(user_id: str, timezone: str) -> str | None:
+    """As `read_stretch`, for words said in Talk, read as Talk's are (`dump.extract.TALK`)."""
+    deps = _get()
+    capture = await keep_spoken(deps.sessions, deps.keyring, UUID(user_id), timezone)
+    return str(capture) if capture else None
+
+
+@DBOS.workflow()
+async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """`read_when_quiet` for something said in Talk that its front answered: the session
+    reads its words itself, but one whose process stopped (a restart, a deploy) left them
+    waiting until the person opened Talk again, maybe never (report 49 section 5.6)."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by the session, as it usually is
+    if newest != message_id:
+        return "later"
+    if not await still_here(user_id):
+        return "gone"
+    capture = await read_talk_stretch(user_id, timezone)
+    if capture is None:
+        return "short"
+    await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
+    return "queued"
+
+
+async def enqueue_talk_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+    """The wait for one thing said in Talk, queued once, as `enqueue_stretch`."""
+    with SetWorkflowID(f"talk-stretch-{message_id}"), _theirs(user_id):
+        await DBOS.enqueue_workflow_async(
+            WAIT_QUEUE, read_talk_when_quiet, str(user_id), str(message_id), timezone
+        )
+
+
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
     with SetWorkflowID(f"late-{user_id}-{key}"), _theirs(user_id):

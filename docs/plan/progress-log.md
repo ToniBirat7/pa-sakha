@@ -37,6 +37,8 @@ The founder slept and the phone was away; the work went down [report 49](../rese
 13. Section 5.2: most of a search's wait was 2.5 Flash thinking first, and most keys could not search at all: 30 of the 42 free keys answered 2.5 Flash with 404 "no longer available to new users", 402 or 403, so three keys drawn at random failed about a third of the time.
     The searcher now runs with no thinking (`thinking_budget = 0` in the registry; 9.0 s at the median before, 3.5 s after, on ten searches each) and its keys share a pool per process, where a refused key rests for the day and does not count among the three tries; twenty real searches afterwards took 2.7 to 5.7 s ([report 49](../research/49-the-first-talk-session.md) section 5.2).
     Two faults found on the way: Talk told the search today's date in UTC, the day before in Kathmandu until 05:45, so an early "today's news" asked for yesterday's; and an answer with no grounding carried "[cite: ...]" markers the front would read aloud. Both fixed, with tests.
+14. Section 5.6's last gap: what the front answered in Talk was read by the session, and words a stopped API left waited until the person opened Talk again, maybe never.
+    Each such exchange now queues a durable wait, as chat messages do (`workflows.read_talk_when_quiet`, on `WAIT_QUEUE`): ten minutes after the last of a stretch it reads what is still unread as Talk's, and finds nothing when the session has read it.
 
 ### Where to resume
 

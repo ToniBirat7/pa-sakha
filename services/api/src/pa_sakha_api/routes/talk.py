@@ -546,6 +546,11 @@ class Talk:
         await self._send(
             {"type": "kept", "said": said, "reply": spoken, "disclosure": kept.disclosure}
         )
+        if workflows.running():
+            try:  # read after a quiet while if this process stops before the session reads it
+                await workflows.enqueue_talk_stretch(user_id, kept.said_id, self._timezone)
+            except Exception as exc:  # the next Talk, or a later message's wait, reads it
+                log.error("a talk stretch's wait was not queued: %s", type(exc).__name__)
         # The person's words are read into memory a stretch at a time (`keep_spoken`).
         if not self._unread:
             self._unread_since = time.monotonic()
