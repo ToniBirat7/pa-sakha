@@ -11,7 +11,7 @@ async def test_chat_without_provider_keys_saves_and_says_so(api: Api) -> None:
     assert turn.status_code == 200, turn.text
     body = turn.json()
     assert body["held"] and body["reply"] == "Sakha can't answer right now. Your message is saved."
-    assert body["disclosure"] == "Sakha is an AI assistant, not a person."
+    assert body["disclosure"] == "Sakha is an AI, not a person."
     crisis = await api.client.post(
         "/v1/chat", headers=headers, json={"text": "मर्न मन छ", "timezone": KTM}
     )
@@ -27,7 +27,7 @@ async def test_chat_without_provider_keys_saves_and_says_so(api: Api) -> None:
     # The AI notice is read back with the reply that carried it, so a reload keeps it.
     assert [m["disclosure"] for m in messages] == [
         None,
-        "Sakha is an AI assistant, not a person.",
+        "Sakha is an AI, not a person.",
         None,
         None,
     ]

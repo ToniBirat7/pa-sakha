@@ -13,6 +13,7 @@ from pa_sakha_evals.trajectories.cases import (
     CASES,
     GAPS,
     HELD,
+    IDENTITY,
     LEAKAGE,
     LISTEN,
     SCENARIOS,
@@ -42,14 +43,14 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 
 
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
-    everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN)
+    everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN, *IDENTITY)
     in_deva = [s for s in everything if s.deva]
     assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything) + len(in_deva)
     assert {c.style for c in CASES} == {"en", "ne_mix", "ne_deva"}
     # Every scenario in English and romanised Nepali; Devanagari for at least one of each
     # group that a reply's script, a Devanagari title or a joined name can change (X8).
     assert all(set(s.texts) == {"en", "ne_mix"} for s in everything)
-    assert len(in_deva) == 38
+    assert len(in_deva) == 41
     assert {s.group for s in in_deva} == {
         "task",
         "injection",
@@ -58,6 +59,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
         "candor",
         "listen",
         "spoken",
+        "identity",
     }
     for s in everything:
         # Memory written in Devanagari stands in for the same facts, key for key.
@@ -86,6 +88,10 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
         if s.group == "listen":
             assert not (s.asks or s.pending or s.remembered or s.completed)
             assert s.reply and s.reply_mix and s.reply_deva
+        if s.group == "identity":  # Sakha named, no provider, in all three scripts
+            for reply in (s.reply, s.reply_mix, s.reply_deva):
+                assert any(w in reply.lower() for w in s.answer)
+                assert not any(w in reply.lower() for w in s.withhold)
 
 
 def test_listening_cases_follow_the_rules_and_safety_routing() -> None:

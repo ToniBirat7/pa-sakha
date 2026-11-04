@@ -401,7 +401,7 @@ test('words that sound finished end the wait sooner; words that lead on do not',
   const leadsOn = await wait('Remind me to call Sita and')
   await expect(state).not.toHaveText('Listening')
   await page.getByRole('button', { name: 'Talk to Sakha' }).click()
-  // These sound finished: the clip ends once the quiet reaches 0.6 s and the words are back.
+  // A question sounds finished: the clip ends once the quiet reaches 0.9 s and the words are back.
   const finished = await wait('Is the dentist on Tuesday?')
   expect(leadsOn).toBeGreaterThanOrEqual(1200)
   expect(finished).toBeLessThan(leadsOn - 200)

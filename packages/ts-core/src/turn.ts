@@ -6,8 +6,8 @@
 // after one complete sentence sent what the person had only begun (report 48 D3).
 
 /** Quiet this long after words that sound finished ends the recording, in place of the full
- * silence wait. */
-export const SETTLED_MS = 1000
+ * silence wait: a question is answered a little sooner, and nothing else is cut short. */
+export const SETTLED_MS = 900
 
 /** Talking this long is a brain dump, not a request (report 43 section 5.3): from then on a
  * pause is taken as thinking, so the clip ends only on `DUMP_QUIET_MS` of quiet or a tap. */

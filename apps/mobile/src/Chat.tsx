@@ -1315,7 +1315,7 @@ export function Chat({
               marginTop: space.xs,
             }}
           >
-            {notice || 'Sakha is an AI assistant, not a person.'}
+            {notice || 'Sakha is an AI, not a person.'}
           </Text>
         </View>
       )}

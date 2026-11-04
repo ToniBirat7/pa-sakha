@@ -81,7 +81,38 @@ from pa_sakha_core.shown import Say, Shown
 from pa_sakha_core.turn import answering, lock_key, process
 
 CHAT_TIER = "fast"
-DISCLOSURE = "Sakha is an AI assistant, not a person."
+DISCLOSURE = "Sakha is an AI, not a person."
+# What Sakha says of itself when a reply would name a provider or a model (report 48 section
+# 4.1): the router picks the model by tier (ADR 0004), so this is true of every turn, and the
+# models themselves misstate their origin often enough that the prompt alone is not enough.
+IDENTITY = (
+    "I am Sakha, an AI, not a person. I run on AI models from several providers and do not "
+    "say which one answers a given turn."
+)
+# A reply speaking of itself as a provider's model, in the three ways people write to Sakha.
+# Only the first person: "add it to my Google calendar" names Google without claiming it.
+_PROVIDERS = (
+    r"(?:gemini|google|chatgpt|gpt-?\d*|openai|claude|anthropic|llama|meta|qwen|alibaba|"
+    r"mistral|deepseek)"
+)
+NAMES_A_PROVIDER = re.compile(
+    r"(?:\b(?:i am|i'm|im)\s+(?:an?\s+)?(?:(?:large\s+)?language\s+model|ai\s+model|"
+    rf"{_PROVIDERS})\b)"
+    rf"|(?:\b(?:trained|made|developed|built|created|powered)\s+by\s+{_PROVIDERS}\b)"
+    rf"|(?:\b{_PROVIDERS}'s\s+(?:ai|model|assistant)\b)"
+    r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
+    r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
+    r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा)(?:ले|द्वारा)\s+(?:बनाएको|तालिम|विकास))"
+    r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)",
+    re.IGNORECASE,
+)
+
+
+def names_a_provider(reply: str) -> bool:
+    """Whether `reply` says Sakha is some provider's model."""
+    return NAMES_A_PROVIDER.search(reply) is not None
+
+
 DISCLOSE_EVERY = timedelta(hours=3)
 GOAL_LINES = 40  # the life outline in every prompt; list_goals has the rest
 HISTORY = 12
@@ -1277,6 +1308,8 @@ async def _turn(
         if i in known
     ]
     reply = unshown(quarantine.render(run.output.reply))
+    if names_a_provider(reply):  # it is Sakha, whatever model answered (report 48 D13)
+        reply = in_their_way(IDENTITY, text)
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
         wrote = language_of(own_words(text))
@@ -1304,6 +1337,12 @@ LOST = "I did not get to answer this message. Please send it again."
 IN_NEPALI[LOST] = (
     "यो सन्देशको जवाफ दिन पाइनँ। कृपया फेरि पठाउनुहोस्।",
     "Yo message ko jawaf dina paina. Kripaya pheri pathaunuhos.",
+)
+IN_NEPALI[IDENTITY] = (
+    "म सखा हुँ, एक एआई, मान्छे होइन। म धेरै प्रदायकका एआई मोडेलहरूमा चल्छु र कुन मोडेलले कुन "
+    "पालो जवाफ दिन्छ भन्दिनँ।",
+    "Ma Sakha hu, euta AI, manchhe hoina. Ma dherai provider ka AI model haru ma chalchu ra "
+    "kun model le kun palo jawaf dinchha bhandina.",
 )
 
 

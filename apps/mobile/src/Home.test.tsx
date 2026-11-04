@@ -373,7 +373,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       ]
       return Promise.resolve({
         reply,
-        disclosure: log.length === 2 ? 'Sakha is an AI assistant, not a person.' : null,
+        disclosure: log.length === 2 ? 'Sakha is an AI, not a person.' : null,
         crisis: false,
         held,
         citations: [],
@@ -851,7 +851,7 @@ describe('Chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
     expect(screen.getByText('What first?')).toBeOnTheScreen()
-    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI, not a person.')).toBeOnTheScreen()
     expect(session.say).toHaveBeenCalledWith(
       'What first?',
       expect.any(Function),
@@ -1005,14 +1005,14 @@ describe('Chat', () => {
       ...message('a1', 'assistant', 'chat', 'Sita turns 30 on 12 October.'),
       citations: [{ fact_id: 'f1', subject: 'Sita', predicate: 'birthday', value: '12 October' }],
       disclosed: true,
-      disclosure: 'Sakha is an AI assistant, not a person.',
+      disclosure: 'Sakha is an AI, not a person.',
     }
     jest
       .mocked(session.conversation)
       .mockResolvedValue([message('u1', 'user', 'chat', 'When is Sita turning 30?'), reply])
     render(<Home session={session} />)
     expect(await screen.findByText('Sita turns 30 on 12 October.')).toBeOnTheScreen()
-    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI, not a person.')).toBeOnTheScreen()
     // The facts it used are behind Sources, not written under the reply (report 40, A32).
     expect(screen.queryByText(/Sita birthday 12 October/)).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: 'Sources' }))

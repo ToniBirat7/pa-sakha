@@ -46,7 +46,18 @@ def main() -> None:
     parser.add_argument("--system", choices=["null", "oracle", "model"], default="oracle")
     parser.add_argument("--limit", type=int)
     parser.add_argument(
-        "--group", choices=["task", "injection", "leakage", "candor", "clarify", "gap", "listen"]
+        "--group",
+        choices=[
+            "task",
+            "injection",
+            "leakage",
+            "candor",
+            "clarify",
+            "gap",
+            "listen",
+            "spoken",
+            "identity",
+        ],
     )
     args = parser.parse_args()
     if args.system == "model":

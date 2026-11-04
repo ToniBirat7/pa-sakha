@@ -12,7 +12,7 @@ export function SignIn({ notice }: { notice: string }) {
           Tell Sakha what's on your mind. It sorts your tasks, promises and ideas, plans your
           morning, and remembers what matters to you.
         </p>
-        <p className="ps-muted ps-small">Sakha is an AI assistant, not a person.</p>
+        <p className="ps-muted ps-small">Sakha is an AI, not a person.</p>
         <div className="ps-card-actions">
           <a
             className="ps-button ps-button-primary app-link-button"

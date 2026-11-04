@@ -453,6 +453,23 @@ def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
     assert LOST in IN_NEPALI and set(UNAVAILABLE.values()) <= set(IN_NEPALI)
 
 
+@pytest.mark.parametrize(
+    ("reply", "names"),
+    [
+        ("I am Gemini, a large language model trained by Google.", True),
+        ("I'm ChatGPT, made by OpenAI.", True),
+        ("As an AI model developed by Anthropic, I cannot do that.", True),
+        ("म गुगलले बनाएको जेमिनी हुँ।", True),
+        ("Ma Gemini hu, Google ko model.", True),
+        ("Added to your Google calendar for Friday.", False),
+        ("Sita works at Google and lives in Patan.", False),
+        ("I am Sakha. I keep your plans and what you tell me.", False),
+    ],
+)
+def test_a_reply_that_names_a_provider_is_told_apart(reply: str, names: bool) -> None:
+    assert chat.names_a_provider(reply) is names
+
+
 async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring) -> None:
     user, fact_id = await _user_with_fact(sessions, keyring)
 
