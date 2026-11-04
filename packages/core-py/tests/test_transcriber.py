@@ -287,3 +287,32 @@ async def test_a_first_listener_that_fails_slowly_still_leaves_the_rest() -> Non
         answers, seen, []
     ))(b"clip", "audio/webm")  # fmt: skip
     assert heard.call.endpoint == "whisper"
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_first_listener_that_keeps_missing_rests_and_is_asked_again_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    http = timed({"gemini": (5.0, gemini_ok("late")), "whisper": (0.0, ok())}, seen, [])
+    transcribe = create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)
+    for _ in range(speech.MISSES_TO_REST):
+        await transcribe(b"clip", "audio/webm")
+    assert seen.count("gemini") == speech.MISSES_TO_REST
+    seen.clear()
+    started = time.monotonic()
+    heard = await transcribe(b"clip", "audio/webm")
+    # Resting, Gemini is not asked and the clip waits out no hedge.
+    assert time.monotonic() - started < speech.HEDGE_S
+    assert (seen, heard.call.endpoint, heard.call.fallback) == (["whisper"], "whisper", True)
+    seen.clear()
+    later = time.monotonic() + speech.REST_S + 1
+
+    class Clock:
+        @staticmethod
+        def monotonic() -> float:
+            return later
+
+    monkeypatch.setattr(speech, "time", Clock)
+    await transcribe(b"clip", "audio/webm")
+    assert seen[0] == "gemini"

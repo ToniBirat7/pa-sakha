@@ -118,6 +118,11 @@ def listeners(registry: Registry, settings: Settings) -> list[tuple[str, Listene
 # the first words back are taken (report 45, I19): Gemini took 2 to 8 s on a clip while the
 # person waited (report 42), and Whisper hears one in about one.
 HEDGE_S = 2.5
+# A first listener that was overtaken or gave no words this many times in a row rests this long,
+# so each clip is not made to wait out `HEDGE_S` on it: on 2026-11-04 every free Gemini key
+# answered 429, 503 or nothing for a whole trial, and each clip waited 2.5 s for Whisper.
+MISSES_TO_REST = 2
+REST_S = 120.0
 
 
 def create_transcriber(
@@ -125,8 +130,11 @@ def create_transcriber(
 ) -> Transcribe:
     """The app's transcriber: each listener in order, each of its keys in turn, until one
     answers, and the rest of the chain as well once the first is slow (`HEDGE_S`). A refusal for
-    size or format is the clip's fault and is not tried again."""
+    size or format is the clip's fault and is not tried again. A first listener that keeps
+    missing rests (`MISSES_TO_REST`, `REST_S`), and the next one leads meanwhile."""
     chain = listeners(registry, settings)
+    misses: dict[str, int] = {}
+    rests_until: dict[str, float] = {}
 
     async def one(
         name: str, listener: Listener, keys: list[str], audio: bytes, kind: str
@@ -147,7 +155,18 @@ def create_transcriber(
     async def transcribe(audio: bytes, kind: str) -> Heard:
         if not chain:
             raise NoListenerError("no listener has a key")
-        heard = await _hedged(walk(chain[:1], audio, kind), walk(chain[1:], audio, kind))
+        now = time.monotonic()
+        awake = [link for link in chain if rests_until.get(link[0], 0.0) <= now] or chain
+        lead = awake[0][0]
+        heard = await _hedged(walk(awake[:1], audio, kind), walk(awake[1:], audio, kind))
+        if heard is not None and heard.call.endpoint == lead:
+            misses[lead] = 0
+        else:
+            misses[lead] = misses.get(lead, 0) + 1
+            if misses[lead] >= MISSES_TO_REST:
+                log.warning("listener %s rests: it missed %d clips in a row", lead, misses[lead])
+                rests_until[lead] = time.monotonic() + REST_S
+                misses[lead] = 0
         if heard is None:
             raise NotHeardError("no listener answered")
         return replace(heard, call=replace(heard.call, fallback=heard.call.endpoint != chain[0][0]))
