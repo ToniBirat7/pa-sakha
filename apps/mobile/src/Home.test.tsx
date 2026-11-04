@@ -1666,6 +1666,17 @@ describe('Settings', () => {
     write.mockRestore()
   })
 
+  it('keeps the interrupt switch on this phone, off until turned on (A-96)', async () => {
+    const write = jest.spyOn(devicePlatform.vault, 'set')
+    await openSettings()
+    const toggle = await screen.findByLabelText('Interrupt by talking')
+    expect(toggle).toHaveProp('value', false)
+    fireEvent(toggle, 'valueChange', true)
+    await waitFor(() => expect(write).toHaveBeenCalledWith('pa-sakha-barge', 'on'))
+    expect(screen.getByLabelText('Interrupt by talking')).toHaveProp('value', true)
+    write.mockRestore()
+  })
+
   it('starts and stops debug sharing with explicit buttons', async () => {
     const session = fakeSession(signedIn)
     await openSettings(session)

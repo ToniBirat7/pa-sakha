@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Schemas } from '@pa-sakha/ts-core'
 import {
+  BARGE_KEY,
   base64url,
   codeFrom,
   LIVE_KEY,
@@ -1091,6 +1092,13 @@ describe('the live voice socket', () => {
     expect(live).not.toBeNull()
     expect(sockets).toHaveLength(0)
     live?.close()
+  })
+
+  it('talking over Sakha is off until this phone turns it on (A-96)', async () => {
+    const { vault, session } = await signedIn()
+    expect(await session.bargeIn()).toBe(false)
+    vault.set(BARGE_KEY, 'on')
+    expect(await session.bargeIn()).toBe(true)
   })
 
   it('sends the bearer token on the upgrade, and the timezone in hello', async () => {

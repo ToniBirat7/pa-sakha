@@ -142,10 +142,18 @@ function createRecorder(): RecorderHandle {
  * metering is each buffer's loudest sample, held until the next buffer, the way Android's
  * recorder reports the loudest since it was last asked. 16 kHz mono is asked for; the rate each
  * buffer says it has is the one resampled from. */
-function createStreamRecorder(onFrame: (pcm: ArrayBuffer) => void): RecorderHandle {
+function createStreamRecorder(
+  onFrame: (pcm: ArrayBuffer) => void,
+  audioSource?: 'voice_communication',
+): RecorderHandle {
   const Ctor = ExpoAudio?.AudioModule?.AudioStream
   if (!Ctor) throw new Error('AudioStream is not available on this device.')
-  const stream = new Ctor({ sampleRate: RATE, channels: 1, encoding: 'int16' })
+  const stream = new Ctor({
+    sampleRate: RATE,
+    channels: 1,
+    encoding: 'int16',
+    ...(audioSource ? { audioSource } : {}),
+  })
   const toFrames = framer(onFrame)
   let running = false
   let metering = -160
@@ -423,5 +431,58 @@ export async function record(
     settle: () => {
       if (early === 'delivered') settled = true
     },
+  }
+}
+
+/** Speech this long over the threshold while Sakha speaks stops it (A-96 barge-in). */
+export const BARGE_MS = 250
+/** How far over the room's level counts as someone talking over Sakha: stricter than when
+ * listening, since what is left of Sakha's own voice after the echo canceller is heard too. */
+const BARGE_OVER_FLOOR_DB = 14
+
+/** Watches the microphone while Sakha speaks, through Android's `voice_communication` source,
+ * where the phone's echo canceller and noise suppressor run (A-96; read from the founder's phone's
+ * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it. Nothing
+ * is kept or sent: the frames are dropped as they come. Resolves to a stop function, or null when
+ * the microphone cannot be had. */
+export async function watchForSpeech(onSpeech: () => void): Promise<(() => Promise<void>) | null> {
+  if (!(await microphoneAllowed())) return null
+  let recorder: RecorderHandle
+  try {
+    recorder = createStreamRecorder(() => {}, 'voice_communication')
+    await recorder.prepareToRecordAsync()
+    recorder.record()
+  } catch {
+    return null
+  }
+  let floorDb: number | null = null
+  let loudSince = 0
+  let told = false
+  const timer = setInterval(() => {
+    if (told) return
+    const m = recorder.getStatus().metering
+    if (m === undefined || Number.isNaN(m)) return
+    const now = Date.now()
+    if (floorDb === null && m > -100 && m < MOBILE_SPEECH_THRESHOLD_DB) floorDb = m
+    if (m < Math.max(MOBILE_SPEECH_THRESHOLD_DB, (floorDb ?? -30) + BARGE_OVER_FLOOR_DB)) {
+      loudSince = 0
+      return
+    }
+    loudSince ||= now
+    if (now - loudSince >= BARGE_MS) {
+      told = true
+      onSpeech()
+    }
+  }, METER_INTERVAL_MS)
+  let stopped = false
+  return async () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(timer)
+    try {
+      await recorder.stop()
+    } catch {
+      // already stopped
+    }
   }
 }

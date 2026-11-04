@@ -1024,3 +1024,60 @@ describe('VoiceHome over the live voice socket', () => {
     live.close()
   })
 })
+
+describe('VoiceHome barge-in (A-96)', () => {
+  const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)))
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    micStreams().length = 0
+  })
+
+  async function speaking(session: VoiceSession) {
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Speaking'))
+  }
+
+  it('with it on, talking over Sakha through the echo-cancelled source stops it and listens', async () => {
+    const session = makeVoiceSession({ live: async () => null, bargeIn: async () => true })
+    await speaking(session)
+    await waitFor(() => expect(micStreams()).toHaveLength(1))
+    const mic = micStreams()[0]
+    expect(mic?.mockOptions).toEqual({
+      sampleRate: 16000,
+      channels: 1,
+      encoding: 'int16',
+      audioSource: 'voice_communication',
+    })
+    expect(Speech.stop).not.toHaveBeenCalled()
+
+    act(() => mic?.push({ data: speech(1600).data, sampleRate: 16_000, channels: 1 }))
+    await wait(400) // past BARGE_MS of speech
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    expect(Speech.stop).toHaveBeenCalled()
+    // The watcher let go of the microphone before listening took it.
+    expect((mic as unknown as { stop: jest.Mock }).stop).toHaveBeenCalled()
+  })
+
+  it('a moment of sound shorter than BARGE_MS leaves Sakha speaking', async () => {
+    const session = makeVoiceSession({ live: async () => null, bargeIn: async () => true })
+    await speaking(session)
+    await waitFor(() => expect(micStreams()).toHaveLength(1))
+    const mic = micStreams()[0]
+    act(() => mic?.push({ data: speech(1600).data, sampleRate: 16_000, channels: 1 }))
+    await wait(120)
+    act(() => mic?.push({ data: new ArrayBuffer(3200), sampleRate: 16_000, channels: 1 }))
+    await wait(400)
+    expect(screen.getByTestId('voice-state')).toHaveTextContent('Speaking')
+    expect(Speech.stop).not.toHaveBeenCalled()
+  })
+
+  it('with it off, the microphone stays closed while Sakha speaks', async () => {
+    const session = makeVoiceSession({ live: async () => null, bargeIn: async () => false })
+    await speaking(session)
+    await wait(200)
+    expect(micStreams()).toHaveLength(0)
+  })
+})

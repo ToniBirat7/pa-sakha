@@ -72,7 +72,7 @@ export function liveVoice(open?: (url: string) => WebSocket): LiveVoice {
 }
 
 type MockStream = {
-  mockOptions: { sampleRate: number; channels: number; encoding: string }
+  mockOptions: { sampleRate: number; channels: number; encoding: string; audioSource?: string }
   push: (buffer: { data: ArrayBuffer; sampleRate: number; channels: number }) => void
 }
 

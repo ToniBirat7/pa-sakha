@@ -67,6 +67,8 @@ const ADULT = 'adult' // that the person confirmed 18+, for a start with no conn
  * on when this phone's store has it set to `on` (Settings, Voice), off by default, as the web's
  * local storage key of the same name. */
 export const LIVE_KEY = 'pa-sakha-live'
+/** Talking over Sakha stops it (A-96), while it is tried: off unless this phone turns it on. */
+export const BARGE_KEY = 'pa-sakha-barge'
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -431,6 +433,11 @@ export class Session {
         if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
       },
     })
+  }
+
+  /** Whether talking over Sakha stops it on this phone (`BARGE_KEY`). */
+  async bargeIn(): Promise<boolean> {
+    return (await this.platform.vault.get(BARGE_KEY)) === 'on'
   }
 
   /** How long a spoken turn's stages took, sent with no words in it (report 43, step 1). */

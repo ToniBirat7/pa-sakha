@@ -18,7 +18,7 @@ import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
 import { Readers } from './Readers'
 import { ScreenHeader } from './ScreenHeader'
-import { LIVE_KEY, type Session } from './session'
+import { BARGE_KEY, LIVE_KEY, type Session } from './session'
 import { useTheme } from './theme'
 
 export type SettingsSession = Pick<
@@ -484,6 +484,7 @@ export function Settings({
   const [confirmDelete, setConfirmDelete] = useState('')
   const [openInLive, setOpenInLive] = useState(false)
   const [streamVoice, setStreamVoice] = useState(false)
+  const [bargeIn, setBargeIn] = useState(false)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
 
@@ -492,7 +493,20 @@ export function Settings({
       setOpenInLive(val !== 'false')
     })
     void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val === 'on'))
+    void devicePlatform.vault.get(BARGE_KEY).then((val) => setBargeIn(val === 'on'))
   }, [])
+
+  // Talking over Sakha stops it (A-96), while it is tried on this phone's echo canceller.
+  const toggleBargeIn = async (val: boolean) => {
+    setBargeIn(val)
+    try {
+      if (val) await devicePlatform.vault.set(BARGE_KEY, 'on')
+      else await devicePlatform.vault.remove(BARGE_KEY)
+    } catch {
+      setBargeIn(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
+  }
 
   // The live voice socket while it is tried (docs/architecture/live-voice.md): off unless set.
   const toggleStreamVoice = async (val: boolean) => {
@@ -646,6 +660,24 @@ export function Settings({
               </Text>
               <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                 A trial: Sakha hears you while you talk instead of after, so it can answer sooner
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Interrupt by talking"
+              style={{ minHeight: 44 }}
+              value={bargeIn}
+              onValueChange={(val) => void toggleBargeIn(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Interrupt by talking
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                A trial: start talking while Sakha speaks and it stops to listen
               </Text>
             </View>
           </View>

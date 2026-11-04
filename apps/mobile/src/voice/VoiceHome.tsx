@@ -30,7 +30,14 @@ import {
 import { Icon } from '../Icon'
 import type { Session } from '../session'
 import { HoldButton } from './Hold'
-import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
+import {
+  askMicrophone,
+  type Clip,
+  microphoneAllowed,
+  type Recording,
+  record,
+  watchForSpeech,
+} from './listen'
 import { replyOver, type Source, type Streamed, streamed, wordsOf } from './live'
 import { vh } from './palette'
 import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
@@ -45,6 +52,8 @@ export type VoiceSession = Pick<
   cloudSpeech?: (text: string, signal?: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
   /** The live voice socket when this phone has it on, else null (`Session.live`). */
   live?: () => Promise<LiveVoice | null>
+  /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
+  bargeIn?: () => Promise<boolean>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -133,6 +142,8 @@ export function VoiceHome({
   askedRef.current = asked
   pendingRef.current = pending
   const listenRef = useRef<() => void>(() => {})
+  // Stops the microphone watching for someone talking over Sakha (A-96), while it watches.
+  const watching = useRef<(() => Promise<void>) | null>(null)
 
   const clearChoiceTimer = useCallback(() => {
     if (choiceTimer.current) {
@@ -472,6 +483,10 @@ export function VoiceHome({
 
   const listen = useCallback(async () => {
     quietNow()
+    const watcher = watching.current
+    watching.current = null
+    // One microphone at a time: the watcher lets go before listening opens it.
+    if (watcher) await watcher()
     recording.current?.cancel()
     recording.current = null
     clearChoiceTimer()
@@ -592,6 +607,26 @@ export function VoiceHome({
       clearChoiceTimer()
     }
   }, [])
+
+  // While Sakha speaks, talking over it stops it and listens, when this phone has that on (A-96).
+  useEffect(() => {
+    if (light !== 'speaking' || !session.bargeIn) return
+    let gone = false
+    void (async () => {
+      if (!(await session.bargeIn?.().catch(() => false)) || gone) return
+      const stop = await watchForSpeech(() => {
+        if (!gone) listenRef.current()
+      })
+      if (gone) void stop?.()
+      else watching.current = stop
+    })()
+    return () => {
+      gone = true
+      const watcher = watching.current
+      watching.current = null
+      void watcher?.()
+    }
+  }, [light, session])
 
   const question = asked[0]
   const approval = pending[0]
