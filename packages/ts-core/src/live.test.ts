@@ -160,6 +160,8 @@ describe('LiveVoice', () => {
 
     const refused = live()
     const words = refused.begin('m5').end(true)
+    // Nothing was streamed in it: the clip routes are tried, as for a socket not had.
+    await expect(words).rejects.toMatchObject({ status: 0 })
     const other = refused.begin('m6')
     other.frame(pcm())
     const ended = other.end(true)
@@ -167,7 +169,6 @@ describe('LiveVoice', () => {
     last().drop(4403)
     await expect(ended).rejects.toBeInstanceOf(LiveError)
     expect(FakeSocket.all).toHaveLength(1) // no second try
-    expect(await words).toBeNull() // nothing was said in it
   })
 
   it('a refusal of the utterance reaches the page with its status', async () => {

@@ -45,6 +45,7 @@ export {
 export { fetchHealth, type Health } from './health'
 export type { InboxEntry } from './inbox'
 export {
+  actionName,
   argLabel,
   asSentence,
   backLine,
@@ -69,6 +70,7 @@ export {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   sourceLine,

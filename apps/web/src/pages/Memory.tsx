@@ -1,10 +1,12 @@
 import {
+  actionName,
   auditLine,
   dayLabel,
   domainTitle,
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   seenLabel,
@@ -554,7 +556,7 @@ export function Memory() {
               <ul className="ps-list">
                 {audit.map((a) => (
                   <li key={`${a.at}-${a.tool}`} className="ps-item">
-                    <span>{a.tool.replaceAll('_', ' ')}</span>
+                    <span>{actionName(a.tool)}</span>
                     <span className="ps-muted ps-small">{auditLine(a)}</span>
                   </li>
                 ))}
@@ -570,7 +572,9 @@ export function Memory() {
             </p>
             {pages.map((page) => (
               <details key={page.path} className="app-page">
-                <summary>{page.path}</summary>
+                <summary>
+                  {pageTitle(page)} <span className="ps-muted ps-small">{page.path}</span>
+                </summary>
                 <pre>{page.markdown}</pre>
               </details>
             ))}

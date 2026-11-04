@@ -5,6 +5,7 @@ import {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   sourceLine,
@@ -33,9 +34,9 @@ describe('memory text', () => {
   it('says how an action ended and why', () => {
     const at = '2026-09-12T10:00:00Z'
     expect(auditLine({ outcome: 'denied', at, reason: 'rejected by you' })).toMatch(
-      /^denied, .+: rejected by you$/,
+      /^Denied, .+: rejected by you$/,
     )
-    expect(auditLine({ outcome: 'executed', at, reason: '' })).toMatch(/^executed, [^:]+$/)
+    expect(auditLine({ outcome: 'executed', at, reason: '' })).toMatch(/^Executed, [^:]+$/)
   })
   it('credits the words to when and where they were said', () => {
     const line = sourceLine({
@@ -82,5 +83,13 @@ describe('factLabel', () => {
     expect(factLabel('Dai', 'health')).toBe("Dai's health")
     expect(factLabel('Sita', 'address')).toBe("Sita's address")
     expect(factLabel('Ama', 'may prefer')).toBe('Ama may prefer')
+  })
+})
+
+describe('a compiled page by its own name', () => {
+  it('reads its title from its first heading, else its path', () => {
+    expect(pageTitle({ path: 'core.md', markdown: '# About you\n- name: Asha' })).toBe('About you')
+    expect(pageTitle({ path: 'people/sita.md', markdown: '# Sita\n' })).toBe('Sita')
+    expect(pageTitle({ path: 'log.md', markdown: '- 4 Nov' })).toBe('log.md')
   })
 })
