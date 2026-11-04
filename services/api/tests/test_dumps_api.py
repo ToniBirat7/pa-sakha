@@ -411,8 +411,8 @@ async def test_a_chat_message_is_sorted_for_memory_after_its_turn(
 async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
     dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each message waits for the person to be quiet; one said later reads the stretch, so the
-    earlier wait lets it (replan 2.1)."""
+    """One wait a sitting, named by its first message: it waits until the person has been
+    quiet after the last, then reads them all (replan 2.1)."""
     monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 6)
     headers = await dumps.api.adult("user_who_sits")
     for said in ("I joined Himalayan Bank in March.", "My manager there is Sunita."):
@@ -426,10 +426,9 @@ async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
         first, last = await db.scalars(
             select(Message.id).where(Message.role == "user").order_by(Message.created_at)
         )
-    waits: list[WorkflowHandleAsync[str]] = [
-        await DBOS.retrieve_workflow_async(f"stretch-{m}") for m in (first, last)
-    ]
-    assert [await w.get_result() for w in waits] == ["later", "queued"]
+    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(f"stretch-{first}")
+    assert await wait.get_result() == "queued"
+    assert await DBOS.get_workflow_status_async(f"stretch-{last}") is None  # none of its own
     async with user_session(dumps.sessions, user) as db:
         [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
         assert dumps.api.app is not None
