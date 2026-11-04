@@ -44,8 +44,10 @@ from pa_sakha_core.chat import (
     MessageContent,
     answer_held,
     citations_of,
+    cut_off,
     history,
     in_their_way,
+    keep_exchange,
     language_of,
     not_told,
     reply_rule,
@@ -1310,6 +1312,20 @@ async def test_a_turn_cut_short_by_a_crash_is_answered_later(
     assert await answer_held(good, sessions, keyring, user, KTM) is None  # answered once
     left = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
     assert user not in [u.user_id for u in left]
+
+
+async def test_an_exchange_the_spoken_front_answered_is_not_found_unanswered(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Talk's front answers some things itself (`keep_exchange`, reply kind `chat:live`): the
+    sweeps that answer a message late, or finish a turn whose process died, must not take
+    those as waiting, or the person would get a second answer minutes later."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    await keep_exchange(sessions, keyring, user, "Aaja thakeko chhu.", "Aram gara hai.", KTM,
+                        capture=False, now=NOW)  # fmt: skip
+    found = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
+    assert user not in [u.user_id for u in found]
+    assert user not in [c.user_id for c in await cut_off(sessions, "another process")]
 
 
 async def test_a_message_that_cannot_be_answered_late_is_said_to_be_lost(

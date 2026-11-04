@@ -506,7 +506,7 @@ async def _reply_to(db: AsyncSession, user_id: UUID, sent: Message) -> Message |
     for row in after:
         if row.role == "user":
             break
-        if row.kind in ("chat", "held", "chat:late"):
+        if row.kind in REPLIES:
             reply = row
     return reply
 
@@ -967,7 +967,9 @@ async def done_before(
     return ALREADY.format(lines="\n".join(f"- {line}" for line in lines))
 
 
-REPLIES = ("chat", "held", "chat:late")  # what answers a message; a nudge or a plan does not
+# What answers a message (a reply Talk's front gave too, migration 0064); a nudge or a plan
+# does not.
+REPLIES = ("chat", "held", "chat:late", "chat:live")
 WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may follow it)
 # No turn runs longer than this: past it the turn is held, like one that found every model
 # busy. The sweep for unanswered messages waits longer, so it never answers a live turn.
