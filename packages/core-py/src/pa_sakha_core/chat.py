@@ -1075,11 +1075,15 @@ async def keep_spoken(
             update(Message).where(Message.id.in_([m.id for m in waiting])).values(to_read=False)
         )
         sealer = Sealer(db, keyring, user_id)
-        words = [
-            (await sealer.open(MessageContent, "messages", m.id, m.content)).text.strip()
-            for m in waiting
-        ]
-        said = [w for w in words if w and not is_crisis(w) and not is_minor_signal(w)]
+        said: list[str] = []
+        for message in waiting:
+            words = await sealer.open(MessageContent, "messages", message.id, message.content)
+            line = words.text.strip()
+            if not line or is_crisis(line) or is_minor_signal(line):
+                continue
+            if len(line.split()) <= ANSWER_WORDS and (asked := await _asked(db, sealer, message)):
+                said.append(f"{ASKED_MARK}{asked})")  # "yes" means what it answered
+            said.append(line)
         text = "\n".join(said)
         if len(text.split()) <= SHORT:
             return None
@@ -1089,6 +1093,34 @@ async def keep_spoken(
         )  # fmt: skip
         await record_queued(db, user_id, event, timezone)
     return event
+
+
+# A short answer is read with the question Sakha asked just before it (replan 2.1): "yes"
+# alone tells memory nothing. The line is marked, and the extractor reads Sakha's words in it
+# as context, never as the person's (`dump.schema`).
+ASKED_MARK = "(Sakha asked: "
+ANSWER_WORDS = 6
+ASKED_CHARS = 200
+
+
+async def _asked(db: AsyncSession, sealer: Sealer, answer: Message) -> str | None:
+    """The question in Sakha's message just before `answer`, as a later turn may read it
+    (`later_text`), when that message asked one."""
+    before = await db.scalar(
+        select(Message)
+        .where(Message.user_id == answer.user_id, Message.created_at <= answer.created_at,
+               Message.id != answer.id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )  # fmt: skip
+    if before is None or before.role != "assistant":
+        return None
+    shown = later_text(await sealer.open(MessageContent, "messages", before.id, before.content))
+    sentences = [s.strip() for s in _QUESTION.findall(shown)]
+    return sentences[-1][-ASKED_CHARS:] if sentences else None
+
+
+_QUESTION = re.compile(r"[^.!?\n]*\?")
 
 
 def read_in_stretch(text: str, forwarded: str | None, tainted: bool) -> bool:

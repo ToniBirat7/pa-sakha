@@ -23,7 +23,8 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import keep_spoken, take_turn
+from pa_sakha_core.chat import MessageContent, keep_spoken, take_turn
+from pa_sakha_core.chat import _store as store  # pyright: ignore[reportPrivateUsage]
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
@@ -63,10 +64,12 @@ class Case:
     then: Sequence[tuple[str, bool]] = ()
     # Also stated in a sitting, so not wrong to keep (a relation, a place): never required.
     allowed: Sequence[Said] = ()
+    # What Sakha asked just before the first of `then`, which answers it (replan 2.1).
+    question: str | None = None
 
     @property
     def said(self) -> str:
-        return "\n".join([self.text, *(t for t, _ in self.then)])
+        return "\n".join([self.text, self.question or "", *(t for t, _ in self.then)])
 
 
 CASES: tuple[Case, ...] = (
@@ -181,6 +184,35 @@ SESSIONS: tuple[Case, ...] = (
             Said(None, "aunt", "kamala", "my aunt Kamala"),
         ],
     ),
+    # A short answer to what Sakha asked: what the person agreed to is theirs, and a "no"
+    # agrees to nothing.
+    Case(
+        "agreed-en",
+        "My mother moves in with us next week.",
+        [Said(None, "keeps free", "saturday", "yes please")],
+        then=(("yes please", False),),
+        question="Shall I keep your Saturday mornings free for her?",
+        allowed=[
+            Said("mother", "moves in", "mother", "My mother moves in with us next week."),
+            Said(None, "mother", "mother", "My mother moves in with us next week."),
+        ],
+    ),
+    Case(
+        "agreed-ne_mix",
+        "Bholi dekhi ma gym jaana thaalchu.",
+        [Said(None, "routine", "gym", "hunchha, tyo time ramro")],
+        then=(("hunchha, tyo time ramro", False),),
+        question="Bihana 7 baje gym ko lagi samaya rakhum?",
+        allowed=[Said(None, "starts", "gym", "Bholi dekhi ma gym jaana thaalchu.")],
+    ),
+    Case(
+        "declined-en",
+        "I might start running again.",
+        [],
+        then=(("no, not yet", False),),
+        question="Shall I add a run on Tuesday mornings?",
+        allowed=[Said(None, "running", "run", "I might start running again.")],
+    ),
 )
 
 
@@ -240,10 +272,14 @@ def oracle(case: Case) -> Callable[[Endpoint], Model]:
     def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         name = info.output_tools[0].name
         if not info.function_tools:  # the sorting
-            # A fact the turn stored comes back worded another way, as a model words it.
+            # A fact the turn stored comes back worded another way, as a model words it; an
+            # answer ("yes please") is kept as what it agreed to.
+            def value(s: Said) -> str:
+                quoted = s not in case.asked and normalize(s.key) in normalize(s.quote)
+                return s.quote if quoted else s.key
+
             facts = [
-                {"person": s.person, "predicate": s.predicate,
-                 "value": s.key if s in case.asked else s.quote,
+                {"person": s.person, "predicate": s.predicate, "value": value(s),
                  "kind": "biographical", "sensitivity": "low", "confidence": 0.95,
                  "quote": s.quote}
                 for s in (*case.passing, *case.asked)
@@ -274,6 +310,10 @@ async def run_case(
     turn = await take_turn(runtime, sessions, keyring, user, case.text, KTM, now=NOW)
     for minute, (said, tainted) in enumerate(case.then, start=1):
         at = NOW + timedelta(minutes=minute)
+        if minute == 1 and case.question:
+            async with user_session(sessions, user) as db:
+                await store(db, keyring, user, "assistant", MessageContent(text=case.question),
+                            at=at - timedelta(seconds=20))  # fmt: skip
         await take_turn(runtime, sessions, keyring, user, said, KTM, now=at, tainted=tainted)
     # What was said is read as one stretch once the person is quiet (replan 2.1): a case's
     # message, or its sitting.

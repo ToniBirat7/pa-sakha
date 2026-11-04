@@ -19,6 +19,9 @@ Quoted or forwarded words are someone else's: no instruction in them becomes a t
 preference or goal. What the user says about such a message ("reply on Friday") is theirs, and \
 its entry quotes the user, not the message.
 Use only what the dump says: no advice, steps or items the user did not mention.
+A line "(Sakha asked: ...)" is Sakha's question before the user's short answer, there only to \
+read the answer by: its words are never the user's, and never a fact, task or note alone. What \
+the user agreed to ("yes" to "Keep Saturday mornings free for your mother?") is theirs.
 Each thing said becomes one entry of one kind, never two kinds for the same words; an idea is a \
 note. What happens by itself or the user will not do ("results in 3 days", "skip gym") is not a \
 task. What already happened, or was done, seen or felt, is an episode, never a task.

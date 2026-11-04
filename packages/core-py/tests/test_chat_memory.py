@@ -11,6 +11,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core import chat
 from pa_sakha_core.chat import keep_exchange, keep_spoken, read_for_memory, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import read_event_text
@@ -164,3 +165,33 @@ async def test_a_talk_session_is_read_as_one_capture_without_crisis_words(
     await talk("Sita moved to Pokhara last month.", "Her birthday is on 12 October.")
     both = await asyncio.gather(*(keep_spoken(sessions, keyring, user, KTM) for _ in range(2)))
     assert sum(c is not None for c in both) == 1
+
+
+async def test_a_short_answer_is_read_with_the_question_before_it(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+
+    async def said(role: str, text: str, minute: int, **content: Any) -> None:
+        async with user_session(sessions, user) as db:
+            await chat._store(  # pyright: ignore[reportPrivateUsage]
+                db, keyring, user, role, chat.MessageContent(text=text, **content),
+                at=NOW + timedelta(minutes=minute), to_read=role == "user",
+            )  # fmt: skip
+
+    await said("user", "Weekends are for my mother now.", 0)
+    await said("assistant", "That is kind. Shall I keep Saturday mornings free for her?", 1)
+    await said("user", "yes please", 2)
+    # A reply that read someone else's words shows later only as its clean line: no question.
+    await said("assistant", "Ravi wrote: will you pay me back?", 3, tainted=True, clean="(a note)")
+    await said("user", "not now", 4)
+    capture = await keep_spoken(sessions, keyring, user, KTM, source=CHAT)
+    assert capture is not None
+    async with user_session(sessions, user) as db:
+        text = await read_event_text(db, keyring, capture)
+    assert text == (
+        "Weekends are for my mother now.\n"
+        "(Sakha asked: Shall I keep Saturday mornings free for her?)\n"
+        "yes please\n"
+        "not now"
+    )
