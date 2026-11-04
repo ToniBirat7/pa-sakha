@@ -26,9 +26,8 @@ segment whenever a fact or an entity is deleted, so nothing a person deleted sta
 """
 
 import hashlib
-import inspect
+import json
 import math
-import sys
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -42,7 +41,6 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core import safety
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
@@ -289,16 +287,45 @@ def _content(fields: list[str | None]) -> FactContent:
     return FactContent.model_construct(**values)
 
 
+# Bumped by hand when a segment's meaning changes in a way the probe below cannot see.
+LAYOUT = 1
+
+# Facts in the scripts and spellings people use, built into a segment by this code to
+# fingerprint it: the subject, predicate, value and domain of each, and the names of the one
+# person each links.
+_PROBE = (
+    ("me", "lives in", "Kathmandu, near Ratna Park", "home", ["Sita Didi", "sita"]),
+    ("Hari", "birthday", "जेठ १५", "people", ["Hari Bahadur", "हरि"]),
+    ("Bina", "owes me", "2,000 rupees for the trek", "money", ["Bina", "Binu"]),
+    ("me", "likes", "chiya and old films...", "leisure", ["Ama"]),
+    ("Anil", "works at", "Himal Bank's Pokhara branch", "work", ["Anil K.C."]),
+    ("me", "studies", "Loksewa prep; mornings ko class", "learning", ["Guru-ji"]),
+    ("मायाँ", "जन्मदिन", "असोज ३", "people", ["माया", "Maya"]),
+)
+
+
 def _format() -> str:
-    """A fingerprint of everything a stored segment depends on: how text is tokenized, how
-    sensitivity is rated, and how this module lays a segment out. A segment sealed by other
-    code is rebuilt instead of read; where the source cannot be read, none is ever trusted."""
-    try:
-        modules = (text, safety, gate, sys.modules[__name__])
-        code = "".join(inspect.getsource(m) for m in modules)
-    except OSError:
-        return f"unreadable {uuid7()}"
-    return hashlib.sha256(code.encode()).hexdigest()[:16]
+    """A fingerprint of what a stored segment holds: its columns, the content fields, and
+    what this code's tokenizing and indexing make of the probe facts (hardening backlog B9).
+    A segment sealed by code that would build it otherwise is rebuilt instead of read; an
+    edit that changes nothing a segment holds no longer makes every user start cold."""
+    columns = Columns()
+    for i, (subject, predicate, value, domain, aliases) in enumerate(_PROBE):
+        person = f"e{i}"
+        content = FactContent.model_construct(
+            subject=subject, predicate=predicate, value=value, domain=domain
+        )
+        names: Names = {person: [text.fold(a) for a in aliases]}
+        fields = [getattr(content, f, None) for f in CONTENT_FIELDS]
+        columns._append(  # pyright: ignore[reportPrivateUsage]
+            f"f{i}", "biographical", 0.9, 0.0, None, False, [person], fields, names
+        )
+    built = json.dumps(
+        [LAYOUT, CONTENT_FIELDS, Columns.model_json_schema(), columns.model_dump(mode="json")],
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(built.encode()).hexdigest()[:16]
 
 
 FORMAT = _format()
