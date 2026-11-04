@@ -31,7 +31,7 @@ Dates are local ISO 8601, "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", resolved against "
 the dump gives none, never guessed. A weekday named on its own ("by Thursday", "Budhabar samma", \
 "बिहीबार") is its date under "The days ahead", read from there: never today, never a day gone by.
 What the user promised is a commitment i_owe; money or a thing owed to the user ("Sita still owes \
-me 500") is a commitment they_owe, not a note.
+me 500") is a commitment they_owe, not a note or a fact.
 "samjhaidinu", "सम्झाइदिनु", "yaad dilana" ask for a reminder; "pathaidinchu bhaneko chu", "भनेको \
 छु", "promise kiya" are the user's promise; "X le malai ... dina baki xa", "X ko mujhe ... wapas \
 dene hain" mean X owes the user.
@@ -44,11 +44,16 @@ episodes, never facts. What is still ahead is never an episode, and an open item
 is finished goes under `done` only.
 A list of things to buy is one task with the things in its title ("Order stock: kajal, coconut \
 oil, Colgate").
-People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here. List \
-each once under `people` with its other scripts and spellings ("Sita didi": "Sita", "सीता", "सीता \
-दिदी"); never add a person or relation the dump does not state.
+People: the name as the user said it ("Sita didi", "आमा"); the user is not a person here, nor is \
+Sakha, the assistant they talk to ("Sakha", "सखा"): words said to Sakha ("Sakha, you listen \
+well") are no person, fact, note or task. List each once under `people` with its other scripts \
+and spellings ("Sita didi": "Sita", "सीता", "सीता दिदी"); never add a person or relation the \
+dump does not state.
 Facts last (a birthday, where someone lives, what someone likes); a one-off plan is a task. A \
-fact about someone else carries them in `person`, empty only for the user.
+fact about someone else carries them in `person`, empty only for the user ("my uncle Tsering \
+lives in Jumla": Tsering lives in Jumla, not the user). What the user wanted or wants to become \
+("as a child I wanted to be a singer", "इन्जिनियर बन्ने रहर थियो") is not their job or study: \
+those are what they do now.
 A fact's value reads one way: dates as day and month in words ("6 December", "Kartik 12"), never \
 "12-06". After a move, the fact is where they live now, never the place left; a change still \
 ahead ("moving to Butwal next month") is not a fact yet.

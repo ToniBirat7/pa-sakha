@@ -137,6 +137,8 @@ A stretch slips when memory keeps the wish as the person's job (a fact whose val
 .venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system model --tier extract --misses
 ```
 
+Readings on the `extract` tier, 2026-11-05: the prompt before then kept 13 of 19 facts, put a sister's and a brother's on the user and slipped on 3 of 12 stretches (Sakha as a person each time); with the lines that Sakha is not a person, a fact about someone else is theirs and a wish is not a job, 19 of 19 and 12 of 12, while the dumps track went from recall 86.1% to 91.8% and 39 to 44 of 46 facts at precision 95.5% and 94.9% (one run each).
+
 ### Chat read into memory v0 (C2, #122)
 
 12 chat messages, 4 per style, each put through one real turn and then the sorting of that message, as the app does after a turn (A-41).
