@@ -11,9 +11,9 @@ Google's voice activity detection ends the person's turn (low end sensitivity, 9
 The front answers talk and what the card answers itself, in about a second.
 For anything that adds, changes, reminds, plans, remembers, forgets, looks into the past or asks for care, it calls the blocking tool `sakha`; the API runs the chat turn on the input transcript (the tool's argument only when the transcript is empty), spoken, under `Turns`, and returns `{"status": "ok", "say": reply}` for the front to say word for word.
 The brain's turn keeps every rule it keeps on a typed message: Guard and approvals, taint, the masker, refs, the deadline.
-For the news and anything else about the world now, the front calls its second blocking tool, `search` (A-100): `pa_sakha_core.search` asks the registry's `searchers` (`gemini-2.5-flash` with Google Search, three keys at most) for four spoken sentences naming their sources, in Nepali when the words were in Devanagari, and the front says what came back.
+For the news and anything else about the world now, the front calls its second blocking tool, `search` (A-100): `pa_sakha_core.search` asks the registry's `searchers` (`gemini-2.5-flash` with Google Search and no thinking, three keys at most, besides keys Google refuses the model, which then rest for the day) for four spoken sentences naming their sources, in Nepali when the words were in Devanagari, and the front says what came back.
 That exchange is kept tainted, with the clean line "(Sakha read out what a web search found.)" for later prompts.
-On the founder's spoken Nepali question the search took about 9 s and the first sound came 12 s after the question; the phone shows "Looking it up on the web" meanwhile.
+On the founder's spoken Nepali question the search took about 9 s and the first sound came 12 s after the question; with thinking off a search takes about 3.5 s (report 49 section 5.2), and the phone shows "Looking it up on the web" meanwhile.
 The front's instruction names a contradiction instead of agreeing with both sides (a birth year and an age that disagree), and the transcript is asked for in Nepali and English (`language_codes`), since Nepali heard with no hint was written as Hindi and answered in Hindi.
 
 Measured on the free keys on 2026-11-04 (google-genai 2.25.0, a blocking tool):

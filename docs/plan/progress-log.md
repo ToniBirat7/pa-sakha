@@ -34,6 +34,8 @@ The founder slept and the phone was away; the work went down [report 49](../rese
 11. Disk: the system drive reached 95% and 94% as another project's Docker builds refilled the build cache; it was pruned three times (5.9, 3.0 and 1.3 GB, as allowed) and stands near 92%, with 3.2 GB of cache in use by those builds.
 12. Section 5.1 probed on `gemini-3.8-live` (16 sessions, four clips, the tool answered with a fixed `say`): every `say` in the clip's language was said word for word, 11 of 11, one of them four sentences long; the drift the founder's session showed is not a steady fault on clean clips.
     An English `say` to someone who spoke Nepali was said in Nepali once of three, faithfully, which the share of words scores 0, so the API now logs a reply said in the other script as that, not as a share (`talk.py`, a test for each).
+13. Section 5.2: most of a search's wait was 2.5 Flash thinking first, and most keys could not search at all: 30 of the 42 free keys answered 2.5 Flash with 404 "no longer available to new users", 402 or 403, so three keys drawn at random failed about a third of the time.
+    The searcher now runs with no thinking (`thinking_budget = 0` in the registry; 9.0 s at the median before, 3.5 s after, on ten searches each) and its keys share a pool per process, where a refused key rests for the day and does not count among the three tries; twenty real searches afterwards took 2.7 to 5.7 s ([report 49](../research/49-the-first-talk-session.md) section 5.2).
 
 ### Where to resume
 

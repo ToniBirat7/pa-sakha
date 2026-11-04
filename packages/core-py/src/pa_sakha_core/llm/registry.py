@@ -184,6 +184,10 @@ class Searcher(BaseModel, frozen=True):
     usd_per_million_in: Decimal = Field(ge=0)
     usd_per_million_out: Decimal = Field(ge=0)
     timeout_s: PositiveInt
+    # Tokens the model may think before it answers; None leaves it to the model. 2.5 Flash
+    # thinks by default, and with none a grounded search took 3.5 s at the median instead of
+    # 9.0 s (2026-11-05, report 49 section 5.2).
+    thinking_budget: NonNegativeInt | None = None
     zdr: bool
     trains: bool = False
     allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
