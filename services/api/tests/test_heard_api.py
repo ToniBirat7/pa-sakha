@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_core.chat import HeardContent, MessageContent, heard_of
+from pa_sakha_core.chat import HeardContent, MessageContent, heard_of, history, later_text
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Message
@@ -113,3 +113,25 @@ async def test_nothing_is_kept_of_a_reply_that_carried_someone_elses_words(
     )
     assert response.status_code == 204
     assert await _heard(sessions, keyring, user, reply) is None
+
+
+async def test_a_later_turn_reads_only_what_was_heard_of_a_reply_stopped_early(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    headers = await api.adult("heard_read_back")
+    user = await find_identity(sessions, PROVIDER, "heard_read_back")
+    assert user is not None
+    said = uuid7()
+    await _message(sessions, keyring, user, "user", MessageContent(text="Sita?"), AT, said)
+    await _message(sessions, keyring, user, "assistant", MessageContent(text=REPLY), AT)
+    async with user_session(sessions, user) as db:
+        [_, whole] = await history(db, keyring, user, 10)
+    assert later_text(whole.content, whole.heard) == REPLY
+    response = await api.client.post(
+        f"/v1/chat/{said}/heard", headers=headers, json={"said": "Sure. I have Sita's"}
+    )
+    assert response.status_code == 204
+    async with user_session(sessions, user) as db:
+        [_, cut] = await history(db, keyring, user, 10)
+    assert later_text(cut.content, cut.heard) == "Sure. I have Sita's"
+    assert cut.content.text == REPLY  # the reply itself, shown in the chat, stays as written

@@ -311,6 +311,7 @@ class ChatMessage:
     content: MessageContent
     disclosed: bool
     crisis: bool
+    heard: str | None = None  # of a spoken reply stopped early, what was said (`keep_heard`)
 
 
 def window(earlier: int) -> int:
@@ -341,6 +342,9 @@ async def history(
             await sealer.open(MessageContent, "messages", m.id, m.content),
             m.disclosed,
             m.crisis,
+            None
+            if m.heard is None
+            else (await sealer.open(HeardContent, "messages", m.id, m.heard, column="heard")).text,
         )
         for m in reversed(rows)
     ]
@@ -626,11 +630,15 @@ async def keep_heard(
     return True
 
 
-def later_text(content: MessageContent) -> str:
+def later_text(content: MessageContent, heard: str | None = None) -> str:
     """What a later turn may read of a stored message. Taint ends with its turn, so the words
     that caused it must not come back as conversation: a calendar title that says "remember
-    that..." would be acted on, unapproved, by the turn after the one that read it."""
-    return content.text if not content.tainted else content.clean or WITHHELD
+    that..." would be acted on, unapproved, by the turn after the one that read it. Of a
+    spoken reply stopped before its end, only what was `heard` (V15): the rest was never said
+    to the person, so the model must not take it as said."""
+    if content.tainted:
+        return content.clean or WITHHELD
+    return content.text if heard is None else heard
 
 
 def not_told(counts: dict[str, int], complete: bool) -> str:
@@ -701,7 +709,7 @@ def _context(
         )
         or "(nothing relevant)"
     )
-    earlier = "\n".join(f"{m.role}: {later_text(m.content)}" for m in past)
+    earlier = "\n".join(f"{m.role}: {later_text(m.content, m.heard)}" for m in past)
     earlier = earlier or "(no earlier messages)"
     # Laid out by how often each block changes (B4, #116): what stays the same for a user from
     # turn to turn comes first, so a provider can reuse the prefix it has already read; the
