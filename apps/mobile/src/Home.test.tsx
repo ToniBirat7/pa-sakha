@@ -1464,9 +1464,9 @@ describe('Memory, what Sakha did and its pages', () => {
     expect(await screen.findByText('Calendar for')).toBeOnTheScreen()
     expect(screen.getByText(/^Allowed, /)).toBeOnTheScreen()
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
+    fireEvent.press(screen.getByRole('button', { name: 'About you' }))
     expect(screen.getByText(/works at Nepa Wholesale$/)).toBeOnTheScreen()
-    fireEvent.press(screen.getByRole('button', { name: 'core.md' }))
+    fireEvent.press(screen.getByRole('button', { name: 'About you' }))
     expect(screen.queryByText(/works at Nepa Wholesale$/)).toBeNull()
   })
 

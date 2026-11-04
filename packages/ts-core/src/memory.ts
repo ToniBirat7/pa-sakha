@@ -29,6 +29,13 @@ export function auditLine(row: Pick<Schemas['AuditOut'], 'outcome' | 'at' | 'rea
   return row.reason ? `${ended}: ${row.reason}` : ended
 }
 
+/** A compiled page as a person reads its name: its own title ("About you", "Sita"), from the
+ * heading it starts with, else its path. */
+export function pageTitle(page: Pick<Schemas['PageOut'], 'path' | 'markdown'>): string {
+  const first = page.markdown.split('\n', 1)[0] ?? ''
+  return first.startsWith('# ') ? first.slice(2).trim() || page.path : page.path
+}
+
 /** Under a quoted source: where and when the words were said. */
 export function sourceLine(source: Schemas['Why']['sources'][number]): string {
   return `You said this on ${dayLabel(source.occurred_at)} (${source.source})`

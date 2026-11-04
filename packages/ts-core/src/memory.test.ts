@@ -5,6 +5,7 @@ import {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   sourceLine,
@@ -82,5 +83,13 @@ describe('factLabel', () => {
     expect(factLabel('Dai', 'health')).toBe("Dai's health")
     expect(factLabel('Sita', 'address')).toBe("Sita's address")
     expect(factLabel('Ama', 'may prefer')).toBe('Ama may prefer')
+  })
+})
+
+describe('a compiled page by its own name', () => {
+  it('reads its title from its first heading, else its path', () => {
+    expect(pageTitle({ path: 'core.md', markdown: '# About you\n- name: Asha' })).toBe('About you')
+    expect(pageTitle({ path: 'people/sita.md', markdown: '# Sita\n' })).toBe('Sita')
+    expect(pageTitle({ path: 'log.md', markdown: '- 4 Nov' })).toBe('log.md')
   })
 })

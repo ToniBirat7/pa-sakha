@@ -70,6 +70,7 @@ export {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   sourceLine,

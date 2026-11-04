@@ -6,6 +6,7 @@ import {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   seenLabel,
@@ -571,7 +572,9 @@ export function Memory() {
             </p>
             {pages.map((page) => (
               <details key={page.path} className="app-page">
-                <summary>{page.path}</summary>
+                <summary>
+                  {pageTitle(page)} <span className="ps-muted ps-small">{page.path}</span>
+                </summary>
                 <pre>{page.markdown}</pre>
               </details>
             ))}

@@ -6,6 +6,7 @@ import {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   type Schemas,
   SUMMARY_EMPTY,
@@ -626,6 +627,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
                 <View key={page.path}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={pageTitle(page)}
                     accessibilityState={{ expanded: open === page.path }}
                     onPress={() => setOpen(open === page.path ? null : page.path)}
                     style={{ minHeight: 44, justifyContent: 'center' }}
@@ -633,8 +635,9 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
                     <Text
                       style={{ color: color.accent, fontSize: font.size.md, fontWeight: '600' }}
                     >
-                      {page.path}
+                      {pageTitle(page)}
                     </Text>
+                    <Text style={muted}>{page.path}</Text>
                   </Pressable>
                   {open === page.path ? (
                     <Text
