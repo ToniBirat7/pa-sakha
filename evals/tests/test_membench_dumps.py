@@ -397,5 +397,7 @@ async def test_a_wish_kept_as_a_job_or_sakha_kept_as_a_person_slips() -> None:
     assert score_case(case, out.model_copy(update={"facts": [*out.facts, wanted]})).heard_clean
     dream = job.model_copy(update={"predicate": "dream job"})
     assert score_case(case, out.model_copy(update={"facts": [*out.facts, dream]})).heard_clean
+    desired = job.model_copy(update={"predicate": "desired profession as child"})
+    assert score_case(case, out.model_copy(update={"facts": [*out.facts, desired]})).heard_clean
     sakha = PersonOut(name="Sakha", aliases=["सखा"])
     assert not score_case(case, out.model_copy(update={"people": [sakha]})).heard_clean

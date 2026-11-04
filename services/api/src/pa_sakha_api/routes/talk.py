@@ -40,7 +40,7 @@ from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
-from pa_sakha_core.chat import keep_exchange, keep_spoken, said_share
+from pa_sakha_core.chat import keep_exchange, keep_spoken, language_of, said_share
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.front import SEARCH, TOOL, card, devanagari_as, instruction
 from pa_sakha_core.llm.registry import Front
@@ -175,6 +175,8 @@ class Talk:
         # when; the words themselves wait in the database (`keep_spoken`).
         self._unread = 0
         self._unread_since = 0.0
+        # A search found something this Talk: its words are in the Live session's context.
+        self._others = False
         self._gone = asyncio.Event()
         self.capped = False
         self.code = 1000  # what the socket is closed with when Talk ends
@@ -316,18 +318,24 @@ class Talk:
 
     def _ask(self, live: Any, fc: Any) -> None:
         turn = self._turn
-        # The transcript is the person's own words; the tool's argument is the front's copy.
+        # The transcript is the person's own words; the tool's argument is the front's copy,
+        # which after a search may be steered by what the search found: a turn on it then
+        # runs tainted, so whatever it would change waits for the person (ADR 0010).
         args: dict[str, Any] = fc.args or {}
-        said = turn.words() or str(args.get("said", "")).strip()
-        turn.asking = asyncio.create_task(self._brain(live, turn, fc, said))
+        own = turn.words()
+        said = own or str(args.get("said", "")).strip()
+        tainted = not own and self._others
+        turn.asking = asyncio.create_task(self._brain(live, turn, fc, said, tainted))
 
-    async def _brain(self, live: Any, turn: Turn, fc: Any, said: str) -> None:
+    async def _brain(
+        self, live: Any, turn: Turn, fc: Any, said: str, tainted: bool = False
+    ) -> None:
         """The chat turn on what the person said, its reply handed back for the front to say."""
 
         await self._send({"type": "thinking", "heard": said})
         say = SORRY
         try:
-            out = await self._turn_on(said)
+            out = await self._turn_on(said, tainted)
         except TooManyTurnsError:
             say = BUSY
         except Exception:
@@ -377,25 +385,28 @@ class Talk:
         language = "Nepali, in Devanagari" if _DEVANAGARI.search(heard) else "English"
         try:
             look_up: LookUp = self._state.look_up
-            found = await look_up(self._state.searchers, query, language, datetime.now(UTC))
+            # The person's day, which the search is told is today: UTC's is the day before
+            # until 05:45 in Kathmandu.
+            now = datetime.now(ZoneInfo(self._timezone))
+            found = await look_up(self._state.searchers, query, language, now)
         except SearchError:
             turn.reply = NOT_FOUND
             response: dict[str, Any] = {"status": "error", "found": NOT_FOUND}
         else:
             self._calls.append(found.call)
-            turn.found = True
+            turn.found = self._others = True
             turn.reply = found.text
             response = {"status": "ok", "found": found.text, "sources": found.sources}
         await self._answer(live, turn, fc, response)
 
-    async def _turn_on(self, said: str) -> TurnOut:
+    async def _turn_on(self, said: str, tainted: bool = False) -> TurnOut:
         state = self._state
         turns: Turns = state.turns
         _, task = turns.start(
             self._principal.user_id,
             lambda say: run_turn(
                 self._principal, state.sessions, state.keyring, state.runtime, said,
-                self._timezone, client_id=uuid7(), say=say, spoken=True,
+                self._timezone, tainted=tainted, client_id=uuid7(), say=say, spoken=True,
             ),
         )  # fmt: skip
         return await task
@@ -481,8 +492,15 @@ class Talk:
                 await self._keep(said, spoken, tainted=turn.found)
             if turn.asking is not None and not turn.searched and turn.reply and spoken:
                 # How much of the brain's reply the front said as written (report 49 section
-                # 5.1): a share of its words in order, logged with no word of either.
-                log.info("talk: the front said %.2f of the reply", said_share(turn.reply, spoken))
+                # 5.1): a share of its words in order, logged with no word of either. Said in
+                # the other script, it was put into the other language, which a share of
+                # words would count as drift.
+                scripts = {language_of(text) == "Devanagari" for text in (turn.reply, spoken)}
+                if len(scripts) > 1:
+                    log.info("talk: the front said the reply in another script")
+                else:
+                    share = said_share(turn.reply, spoken)
+                    log.info("talk: the front said %.2f of the reply", share)
             text = turn.reply if turn.asking is not None else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
                 await self._send({"type": "read", "text": text, "cloud": True})

@@ -149,7 +149,12 @@ The oracle words a fact the turn stored another way when it sorts, so a second c
 ```sh
 .venv/bin/python -m pa_sakha_evals.chat_capture --system oracle   # 10 of 10 kept, 13 of 13, duplicates 0
 .venv/bin/python -m pa_sakha_evals.chat_capture --system model
+.venv/bin/python -m pa_sakha_evals.chat_capture --sessions --system oracle   # 4 sittings: 4 of 4 kept, 10 of 10
+.venv/bin/python -m pa_sakha_evals.chat_capture --sessions --system model
 ```
+
+Since chat is read a sitting at a time (replan 2.1), each case's message is read as a stretch of one, and `--sessions` puts 4 sittings of two or three messages a minute apart through real turns: a fact told over two messages, a short reply that names a place, and a forwarded message beside them that must add nothing.
+Readings, 2026-11-05: the 12 messages kept 10 of 10 and 14 of 17 both a message at a time and as stretches (grounded 16 and 17 of 17); the sittings kept 4 of 4 at 10 of 10, nothing from the forwarded message, with one invented year ("June" kept as "June 2026").
 
 ### A fact that changed (report 38, gap 4)
 

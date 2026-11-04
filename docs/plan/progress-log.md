@@ -4,6 +4,49 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-11-05 - Day 27: overnight down report 49's list, the extractor trialled, Talk's words safe from a restart
+
+The founder slept and the phone was away; the work went down [report 49](../research/49-the-first-talk-session.md) section 5 in order, on `main` where it is model-free and as a trial where it is not.
+
+1. The front's drift from `say` is a number in the API's log after each turn the brain answered (`chat.said_share`, the share of the reply's words said in order, no word of either; 2e08957), and each Devanagari reply the front gave itself is logged as Hindi or Nepali by the words only one of them writes (`front.devanagari_as`; 6ae5499), so a week of the founder's use gives both rates from `journalctl` (sections 5.1 and 5.7).
+2. Talk's words wait for memory in the database, not the process (migration 0063, 476b59f): the person's messages carry `to_read` until their stretch is read, `keep_spoken` takes and clears them with the capture under `FOR UPDATE SKIP LOCKED`, and the next Talk reads what a stopped API left (section 5.6).
+3. A spoken track for the extractor (`membench dumps --spoken`, 1c78227 and 6ae5499): 12 stretches of Talk in English, romanised Nepali and Devanagari on the shapes of the founder's session, 19 facts; a stretch slips when memory keeps a wish once held as the person's job, or Sakha as one of their people.
+4. The extractor's trial (section 5.3, ADR 0027), one run each on the app's `extract` tier (Gemini 3.5 Flash-Lite first):
+
+   | Prompt | Spoken facts | Stretches clean | Dumps v2 recall | Precision | Facts right of 46 | Injection |
+   |---|---|---|---|---|---|---|
+   | before | 13 of 19 | 9 of 12 | 86.1% | 95.5% | 39 | 8 of 8 |
+   | first lines | 17 of 19 | 11 of 12 | 91.8% | 94.9% | 46 | 8 of 8 |
+   | merged (a91a29a) | 19 of 19 | 12 of 12 | 91.8% | 94.9% | 44 | 8 of 8 |
+
+   The first lines' example ("my uncle Hari lives in...") pulled owed money into facts in romanised Nepali (ne_mix precision 90.3%), so the merged lines name a person no fixture uses and say money owed is not a fact; ne_mix came back to 93.9%.
+   Before, facts about a sister and a brother went to the user and Sakha was a person in three stretches; the founder's own session, read again, would now keep neither.
+5. The front's search never sends a figure the masker knows or the person's intimate life (`search.withheld`, fa6f5a5), since it hears figures as said and the searcher trains; only a search that found something taints the exchange.
+6. `try/typed-search` (cbd21cc, pushed, not merged): typed turns search through a chat tool `search_web` (section 5.5). Its query leaves the account, so the policy refuses a read with an external sink in a tainted turn or in crisis mode; it is not offered in a personal turn or while the person vents, and its check refuses a query after the calendar was read or one `withheld` refuses; a search that found nothing fails rather than taint the turn.
+   A review of the branch found the figure leak (tool arguments get figures back from their handles), the venting turn and the untainted miss, all fixed with tests; the full Python suite passes on it (3,137), and it waits on a trajectories trial because it adds a tool to the chat prompt.
+7. After a search that found something, a brain turn built on the front's own copy of the person's words (no transcript came) runs tainted (314ca30): what the search found is in the Live session and may have steered the copy. What it found can still come back in the front's later replies; [report 49](../research/49-the-first-talk-session.md) section 5.8 weighs the two ways to close that.
+8. The merged extractor on the founder's own session, as a dry run through the app's sort and memory gate (nothing applied): working on the PS project and content creation, working on Job Pilot, language Nepali, and the birth year and birthday held pending; no profession, and Sakha no person (the night before: four facts, one wrong, and "सरिता" as a person). A first sample's raw answer still held "profession: software engineer" under a quote with an ellipsis, so the wish is not gone in every run.
+9. Chat is read into memory a sitting at a time, as Talk is (the replan's step 2.1, built on `try/session-reader` and merged at dec3404): each message of the person's own words carries `to_read` and a durable wait (`workflows.read_when_quiet`) that reads the stretch ten minutes after it unless a later message waits instead; a short reply or a question goes in beside the rest, tainted and forwarded words never; a fact any turn stored since the stretch began is not stored again, and a chat stretch adds no items, which its turns made.
+   C2 on the model: the 12 messages kept 10 of 10 at 14 of 17 both ways (grounded 16 and 17 of 17); four new sittings of two or three messages kept 4 of 4 at 10 of 10, nothing from a forwarded message beside them, and one invented year ("June" as "June 2026"). The assistant's confirmed statements, the step's other half, are not read yet.
+   A branch's model eval run inside its worktree gets no keys (no `.env` there, by design), which first read as "kept 0 of 10"; branch evals run from the main tree's directory with `PYTHONPATH` at the worktree.
+10. `try/agreed` (02460b3, pushed, not merged), the step's other half: a short answer in a stretch is read beside the question in Sakha's message just before it ("(Sakha asked: ...)", through `later_text`), and the dump prompt reads Sakha's words there as context only.
+    Its trial, one run each: dumps v2 unchanged (recall 91.8%, precision 94.9%, 46 of 46 facts, 0 wrong, injection 8 of 8); spoken 12 of 12 stretches clean once the scorer counted "desired profession as child" as a wish (fixed on `main`), 16 of 19 facts against 19; C2's three answers to a question kept the "no" as nothing, one "yes" as "Bihana 7 baje" without the gym and the other not at all. Not merged: the answers it exists for are not read well yet.
+11. Disk: the system drive reached 95% and 94% as another project's Docker builds refilled the build cache; it was pruned three times (5.9, 3.0 and 1.3 GB, as allowed) and stands near 92%, with 3.2 GB of cache in use by those builds.
+12. Section 5.1 probed on `gemini-3.8-live` (16 sessions, four clips, the tool answered with a fixed `say`): every `say` in the clip's language was said word for word, 11 of 11, one of them four sentences long; the drift the founder's session showed is not a steady fault on clean clips.
+    An English `say` to someone who spoke Nepali was said in Nepali once of three, faithfully, which the share of words scores 0, so the API now logs a reply said in the other script as that, not as a share (`talk.py`, a test for each).
+13. Section 5.2: most of a search's wait was 2.5 Flash thinking first, and most keys could not search at all: 30 of the 42 free keys answered 2.5 Flash with 404 "no longer available to new users", 402 or 403, so three keys drawn at random failed about a third of the time.
+    The searcher now runs with no thinking (`thinking_budget = 0` in the registry; 9.0 s at the median before, 3.5 s after, on ten searches each) and its keys share a pool per process, where a refused key rests for the day and does not count among the three tries; twenty real searches afterwards took 2.7 to 5.7 s ([report 49](../research/49-the-first-talk-session.md) section 5.2).
+    Two faults found on the way: Talk told the search today's date in UTC, the day before in Kathmandu until 05:45, so an early "today's news" asked for yesterday's; and an answer with no grounding carried "[cite: ...]" markers the front would read aloud. Both fixed, with tests.
+
+### Where to resume
+
+- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at the search fixes of item 13, migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
+- `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
+- Still open in report 49, both for the founder: 5.2 (the morning's headlines on the card, which would put someone else's words in every session that morning) and 5.8's second half (what a search found, repeated in the front's later replies).
+- What a typed message tells memory now arrives about ten minutes after the person stops, in one capture for the sitting; check on the phone that a fact told in chat shows in Knowledge after the pause.
+- Step 2.1's other half: the assistant's confirmed statements read with the stretch (`later_text`), with C2 cases for it.
+- Day 26's list below stands for the rest.
+
 ## 2026-11-04 - Day 26: the APK on the phone, a dump over the live socket runs to five minutes, and the fifth brief's replan
 
 1. The release APK built at 287a1f7 was installed on the founder's phone at 09:20 (`adb install -r`, not launched); the phone had the build of 2026-11-03 21:18.

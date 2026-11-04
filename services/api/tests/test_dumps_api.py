@@ -33,8 +33,9 @@ from pa_sakha_api.workflows import (
 )
 from pa_sakha_core.crypto import DecryptionError, LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
+from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Event, IndexSegment, Item, User
+from pa_sakha_core.db.models import Event, IndexSegment, Item, Message, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump import extract
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -98,7 +99,7 @@ async def dumps(
         app.router.lifespan_context(app),
         httpx2.AsyncClient(transport=transport, base_url="http://test") as client,
     ):
-        state.api = Api(client, workos)
+        state.api = Api(client, workos, app)
         yield state
 
 
@@ -374,9 +375,24 @@ async def test_a_capture_whose_queueing_failed_is_sorted_by_the_replay_sweep(
     )
 
 
-async def test_a_chat_message_is_sorted_for_memory_after_its_turn(dumps: DumpApi) -> None:
-    """Chat is a capture surface (A-41): the person's message is sorted once the turn is
-    over, and only for facts; the tasks it names were the turn's to add."""
+async def _read_stretch(dumps: DumpApi, user: UUID) -> UUID:
+    """The capture a sitting of chat became, once its wait is over (replan 2.1)."""
+    async with user_session(dumps.sessions, user) as db:
+        [message] = await db.scalars(select(Message.id).where(Message.role == "user"))
+    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(f"stretch-{message}")
+    assert await wait.get_result() == "queued"
+    async with user_session(dumps.sessions, user) as db:
+        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+    return said
+
+
+async def test_a_chat_message_is_sorted_for_memory_after_its_turn(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chat is a capture surface (A-41): what the person said is read once they have been
+    quiet a while, as one stretch (replan 2.1), and only for facts; the tasks it names were
+    the turn's to add."""
+    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 1)
     headers = await dumps.api.adult("user_who_chats")
     response = await dumps.api.client.post(
         "/v1/chat", headers=headers, json={"text": DUMP, "timezone": KTM}
@@ -384,12 +400,40 @@ async def test_a_chat_message_is_sorted_for_memory_after_its_turn(dumps: DumpApi
     assert response.status_code == 200, response.text
     user = await find_identity(dumps.sessions, PROVIDER, "user_who_chats")
     assert user is not None
-    async with user_session(dumps.sessions, user) as db:
-        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+    said = await _read_stretch(dumps, user)
     done = await _settled(dumps.api, headers, str(said))
     assert (done["status"], done["message"]) == ("done", "Got it. Nothing to sort out.")
     async with user_session(dumps.sessions, user) as db:
         assert list(await db.scalars(select(Item.id))) == []
+
+
+async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each message waits for the person to be quiet; one said later reads the stretch, so the
+    earlier wait lets it (replan 2.1)."""
+    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 6)
+    headers = await dumps.api.adult("user_who_sits")
+    for said in ("I joined Himalayan Bank in March.", "My manager there is Sunita."):
+        response = await dumps.api.client.post(
+            "/v1/chat", headers=headers, json={"text": said, "timezone": KTM}
+        )
+        assert response.status_code == 200, response.text
+    user = await find_identity(dumps.sessions, PROVIDER, "user_who_sits")
+    assert user is not None
+    async with user_session(dumps.sessions, user) as db:
+        first, last = await db.scalars(
+            select(Message.id).where(Message.role == "user").order_by(Message.created_at)
+        )
+    waits: list[WorkflowHandleAsync[str]] = [
+        await DBOS.retrieve_workflow_async(f"stretch-{m}") for m in (first, last)
+    ]
+    assert [await w.get_result() for w in waits] == ["later", "queued"]
+    async with user_session(dumps.sessions, user) as db:
+        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+        assert dumps.api.app is not None
+        text_read = await read_event_text(db, dumps.api.app.state.keyring, said)
+    assert text_read == "I joined Himalayan Bank in March.\nMy manager there is Sunita."
 
 
 async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
@@ -399,6 +443,7 @@ async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
     files in their own partition of the memory queue (report 45, I10); asleep in the memory
     queue it would hold one of that queue's eight places."""
     monkeypatch.setattr(workflows, "QUIET_S", 5.0)  # the turn and the sorting take about 3 s
+    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 1)
     headers = await dumps.api.adult("user_who_pauses")
     started = time.monotonic()
     response = await dumps.api.client.post(
@@ -407,8 +452,7 @@ async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
     assert response.status_code == 200, response.text
     user = await find_identity(dumps.sessions, PROVIDER, "user_who_pauses")
     assert user is not None
-    async with user_session(dumps.sessions, user) as db:
-        [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
+    said = await _read_stretch(dumps, user)
     await _settled(dumps.api, headers, str(said))
     for _ in range(50):  # the capture reads as sorted a step before the wait is queued
         if await DBOS.get_workflow_status_async(f"quiet-{said}") is not None:

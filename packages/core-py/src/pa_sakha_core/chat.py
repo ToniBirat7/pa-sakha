@@ -335,8 +335,9 @@ class TurnResult:
     citations: list[Citation] = field(default_factory=list[Citation])
     approvals: list[UUID] = field(default_factory=list[UUID])
     tainted: bool = False  # the turn read content the person did not write
-    # The message as an event owed a sorting into memory (A-41): queued once the turn is over.
-    capture: UUID | None = None
+    # The message waits to be read with the rest of its stretch (`keep_spoken`, replan 2.1):
+    # its id, for the workflow that reads the stretch once the person is quiet.
+    to_read: UUID | None = None
     # A tool of this turn wrote memory (a fact remembered, confirmed or forgotten): the index
     # and the pages are rebuilt now rather than on the next turn's request path (report 48 D12).
     memory_changed: bool = False
@@ -1045,7 +1046,12 @@ async def keep_exchange(
 
 
 async def keep_spoken(
-    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, timezone: str
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    timezone: str,
+    *,
+    source: str = TALK,
 ) -> UUID | None:
     """What the person said in Talk and is still to be read (`to_read`, set by
     `keep_exchange`), as one capture to be read into memory as a dump is (`dump.extract.TALK`),
@@ -1079,11 +1085,19 @@ async def keep_spoken(
         if len(text.split()) <= SHORT:
             return None
         event = await append_event(
-            db, keyring, user_id, source=TALK, trust="user_direct", text=text,
+            db, keyring, user_id, source=source, trust="user_direct", text=text,
             occurred_at=waiting[0].created_at,
         )  # fmt: skip
         await record_queued(db, user_id, event, timezone)
     return event
+
+
+def read_in_stretch(text: str, forwarded: str | None, tainted: bool) -> bool:
+    """Whether a person's message waits to be read with the rest of its stretch: only their
+    own words, never ones someone else may have steered or sent along. A short reply or a
+    question goes in too, since beside the rest it says something ("yes, the 12th");
+    `keep_spoken` leaves out crisis language and a minor's signal, and a stretch too short."""
+    return not tainted and forwarded is None and bool(text.strip())
 
 
 def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:
@@ -1198,7 +1212,7 @@ async def _turn(
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
     if forwarded is not None:
         forwarded, _ = visible(forwarded)
-    capture: UUID | None = None
+    unread: UUID | None = None
     try:
         async with user_session(sessions, user_id) as db:
             again = await _answered(db, keyring, user_id, client_id) if client_id else None
@@ -1207,6 +1221,9 @@ async def _turn(
             left = again
             disclose = await _disclosure_due(db, user_id, now)
             if not late and left is None:
+                # The person's own words wait to be read with the rest of what they say in
+                # this sitting, as one capture (replan 2.1), not a message at a time.
+                stretch = read_in_stretch(text, forwarded, tainted)
                 turn_id = await _store(
                     db,
                     keyring,
@@ -1215,13 +1232,9 @@ async def _turn(
                     MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
                     at=now,
                     client_id=client_id,
+                    to_read=stretch,
                 )
-                if read_for_memory(text, forwarded, tainted):  # under the message's own id
-                    capture = await append_event(
-                        db, keyring, user_id, source=CHAT, trust="user_direct", text=text,
-                        occurred_at=now, event_id=turn_id,
-                    )  # fmt: skip
-                    await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
+                unread = turn_id if stretch else None
     except IntegrityError:  # the same id arrived twice at once: the other arrival answers
         return TurnResult(STILL_ANSWERING, None, held=True)
     if left is not None:
@@ -1261,7 +1274,7 @@ async def _turn(
                 crisis=flags.get("crisis", False),
                 kind=kind,
             )
-        return TurnResult(reply, disclosure, capture=capture, **flags)
+        return TurnResult(reply, disclosure, to_read=unread, **flags)
 
     if is_crisis(text) or (forwarded is not None and is_crisis(forwarded)):
         async with user_session(sessions, user_id) as db:
