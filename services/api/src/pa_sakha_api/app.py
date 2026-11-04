@@ -34,13 +34,14 @@ from pa_sakha_api.routes import (
     onboarding,
     questions,
     rituals,
+    talk,
     voice,
     webhooks,
 )
 from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
-from pa_sakha_core import links
+from pa_sakha_core import front, links
 from pa_sakha_core.alerting import Alerts, ErrorsToAlerts, create_alerts
 from pa_sakha_core.blobs import create_blob_store
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
@@ -48,6 +49,7 @@ from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import connections_taken, create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore
+from pa_sakha_core.front import Opener
 from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.registry import load_registry
@@ -96,6 +98,7 @@ def create_app(
     transcribe: Transcribe | None = None,
     speak: Speak | None = None,
     stream_speech: Stream | None = None,
+    open_front: Opener | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -139,6 +142,13 @@ def create_app(
         app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
         app.state.turns = Turns()
         app.state.live_sockets = Counter[UUID]()  # open per person (routes/live.py)
+        # Talk through the Live front (routes/talk.py): its fronts, each turn's voice waiting
+        # for its player, and the sessions open per person.
+        app.state.fronts = front.fronts(llm.registry, settings)
+        app.state.open_front = open_front or front.open_session
+        app.state.talk_audio = {}
+        app.state.talks = Counter[UUID]()
+        app.state.front_rests = {}  # key: when it may be tried again (routes/talk.py)
         if run_workflows:
             deps = workflows.Deps(
                 llm,
@@ -223,4 +233,5 @@ def create_app(
     app.include_router(documents.router)
     app.include_router(voice.router)
     app.include_router(live.router)
+    app.include_router(talk.router)
     return app

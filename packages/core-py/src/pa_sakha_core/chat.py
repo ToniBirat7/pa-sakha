@@ -338,6 +338,9 @@ class TurnResult:
     # A tool of this turn wrote memory (a fact remembered, confirmed or forgotten): the index
     # and the pages are rebuilt now rather than on the next turn's request path (report 48 D12).
     memory_changed: bool = False
+    # A tool of this turn read a connected provider's data (the calendar): its reply is never
+    # spoken by a voice that trains on what it gets (report 47, `llm.provenance`).
+    provider_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -544,6 +547,8 @@ def _shown(args: type[BaseModel]) -> tuple[dict[str, Any], frozenset[str]]:
 
 # The tools whose run changes what retrieval and the pages hold.
 MEMORY_TOOLS = frozenset({"remember_fact", "confirm_fact", "forget_fact"})
+# The tools that put a connected provider's data in front of the model (report 47).
+PROVIDER_TOOLS = frozenset({"calendar_for"})
 
 
 def _agent_tools(
@@ -556,7 +561,7 @@ def _agent_tools(
 ) -> list[AgentTool[None]]:
     """Model-facing tools; every call goes through the guard, which validates the arguments.
     The model reads and writes refs where a tool takes or returns a row id (`agent.refs`).
-    `wrote` collects the memory tools that ran."""
+    `wrote` collects the names of the tools that ran."""
 
     retried: set[str] = set()
 
@@ -577,7 +582,7 @@ def _agent_tools(
                 approvals.append(outcome.approval_id)
             match outcome.status:
                 case "executed":
-                    if wrote is not None and tool.name in MEMORY_TOOLS:
+                    if wrote is not None:
                         wrote.append(tool.name)
                     return outcome.result or "Done."
                 case "pending":
@@ -968,6 +973,47 @@ SHORT = 3  # words: "ok", "thank you", "yes do it" tell memory nothing
 _SENTENCE_END = re.compile(r"[.!?।\n]")
 
 
+@dataclass(frozen=True)
+class Kept:
+    """An exchange the spoken front answered itself, as `keep_exchange` stored it."""
+
+    said_id: UUID
+    capture: UUID | None  # the person's words as an event owed a sorting into memory
+    disclosure: str | None
+
+
+async def keep_exchange(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    said: str,
+    reply: str,
+    timezone: str,
+    *,
+    now: datetime | None = None,
+) -> Kept:
+    """What the person said and what the spoken front (`pa_sakha_core.front`) answered from
+    its card, kept as a turn of the conversation: the person's words are read into memory as
+    any chat message's are, and the reply carries the AI notice when it is due, as a turn's
+    does (ADR 0011). The front acted on nothing, so there is nothing else to store."""
+    now = now or datetime.now(UTC)
+    async with user_session(sessions, user_id) as db:
+        disclose = await _disclosure_due(db, user_id, now)
+        said_id = await _store(db, keyring, user_id, "user", MessageContent(text=said), at=now)
+        capture = None
+        if read_for_memory(said, None, False):
+            capture = await append_event(
+                db, keyring, user_id, source=CHAT, trust="user_direct", text=said,
+                occurred_at=now, event_id=said_id,
+            )  # fmt: skip
+            await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
+        await _store(
+            db, keyring, user_id, "assistant", MessageContent(text=reply), at=now,
+            disclosed=disclose, kind="chat:live",
+        )  # fmt: skip
+    return Kept(said_id, capture, DISCLOSURE if disclose else None)
+
+
 def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:
     """Whether a person's message is read into memory as a capture is (A-41): only their own
     words, never ones someone else may have steered or sent along, and not a short reply or
@@ -1230,7 +1276,7 @@ async def _turn(
             timezone=timezone,
         )
         approvals: list[UUID] = []
-        memory_writes: list[str] = []
+        ran: list[str] = []
         refs = Refs()
 
         def shown_text(text: str) -> str:  # a reply as the person reads it, also while it streams
@@ -1240,7 +1286,7 @@ async def _turn(
             deps_type=type(None),
             output_type=ChatReply,
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
-            tools=_agent_tools(guard, tools, quarantine, approvals, refs, memory_writes),
+            tools=_agent_tools(guard, tools, quarantine, approvals, refs, ran),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late)
@@ -1321,7 +1367,8 @@ async def _turn(
         reply = f"{reply.rstrip()}\n\n{NOT_DONE[wrote]} {note}"
     return await answer(
         reply, citations=citations, approvals=approvals, tainted=guard.session.tainted,
-        memory_changed=bool(memory_writes),
+        memory_changed=bool(MEMORY_TOOLS.intersection(ran)),
+        provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
     )  # fmt: skip
 
 

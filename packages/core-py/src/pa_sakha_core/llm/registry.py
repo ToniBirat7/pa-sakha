@@ -150,6 +150,30 @@ class Budget(BaseModel, frozen=True):
         return self
 
 
+class Front(BaseModel, frozen=True):
+    """A model that holds the spoken conversation itself (ADR 0038, A-98, A-99): it hears the
+    person, decides when they have finished, answers in its own voice, and hands what acts or
+    looks deeper to Sakha's brain through one tool. Billed by the tokens it reads and makes."""
+
+    provider: Literal["google"]
+    model: str
+    voice: str
+    usd_per_million_in: Decimal = Field(ge=0)
+    usd_per_million_out: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")  # as for a listener
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, tokens_in: int, tokens_out: int) -> Decimal:
+        return (self.usd_per_million_in * tokens_in + self.usd_per_million_out * tokens_out) / (
+            _MILLION
+        )
+
+
 class Registry(BaseModel, frozen=True):
     version: PositiveInt
     budgets: dict[str, Budget]
@@ -159,6 +183,8 @@ class Registry(BaseModel, frozen=True):
     listeners: dict[str, Listener] = {}
     # Text to speech, tried in order; only a speaker that keeps nothing says a reply.
     speakers: dict[str, Speaker] = {}
+    # The spoken conversation's front, tried in order (A-99).
+    fronts: dict[str, Front] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

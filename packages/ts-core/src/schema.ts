@@ -1170,6 +1170,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/talk/audio/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Talk Audio
+         * @description One turn of the front's voice as a WAV whose length is not known yet, sent as it is
+         *     said; opened once, by the person whose turn it is.
+         */
+        get: operations["talk_audio_v1_voice_talk_audio__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voice/timings": {
         parameters: {
             query?: never;
@@ -2368,6 +2389,12 @@ export interface components {
             disclosure: string | null;
             /** Held */
             held: boolean;
+            /**
+             * Provider Data
+             * @description The reply holds a connected provider's data (the calendar): a voice that trains on what it gets must not say it (report 47)
+             * @default false
+             */
+            provider_data?: boolean;
             /** Reply */
             reply: string;
         };
@@ -4888,6 +4915,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    talk_audio_v1_voice_talk_audio__token__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One turn's voice, as it is said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": unknown;
+                };
+            };
+            /** @description No such turn, or it was opened already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

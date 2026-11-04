@@ -77,6 +77,11 @@ class TurnOut(BaseModel):
     held: bool
     citations: list[CitationOut]
     approvals: list[ActionCard]
+    provider_data: bool = Field(
+        default=False,
+        description="The reply holds a connected provider's data (the calendar): a voice that "
+        "trains on what it gets must not say it (report 47)",
+    )
 
 
 class MessageOut(BaseModel):
@@ -207,6 +212,7 @@ async def run_turn(
         held=result.held,
         citations=[CitationOut(**asdict(c)) for c in result.citations],
         approvals=[ActionCard(**asdict(c)) for c in cards],
+        provider_data=result.provider_data,
     )
 
 

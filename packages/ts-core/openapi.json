@@ -2541,6 +2541,12 @@
             "title": "Held",
             "type": "boolean"
           },
+          "provider_data": {
+            "default": false,
+            "description": "The reply holds a connected provider's data (the calendar): a voice that trains on what it gets must not say it (report 47)",
+            "title": "Provider Data",
+            "type": "boolean"
+          },
           "reply": {
             "title": "Reply",
             "type": "string"
@@ -6777,6 +6783,64 @@
           }
         },
         "summary": "Voice Speech Streamed",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/talk/audio/{token}": {
+      "get": {
+        "description": "One turn of the front's voice as a WAV whose length is not known yet, sent as it is\nsaid; opened once, by the person whose turn it is.",
+        "operationId": "talk_audio_v1_voice_talk_audio__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "One turn's voice, as it is said"
+          },
+          "404": {
+            "description": "No such turn, or it was opened already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Talk Audio",
         "tags": [
           "voice"
         ]

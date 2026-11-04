@@ -476,3 +476,22 @@ zdr = true
 retention_days = 0
 checked = 2026-11-01
 source = "https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security"
+
+# The spoken conversation (ADR 0038, A-98, A-99): Gemini Live hears the person, decides when
+# they have finished, answers in Aoede from a card of what Sakha knows, and hands what acts or
+# looks deeper to the brain through one tool. Free keys, so `trains`, as for the listener and
+# the voices; measured on them 2026-11-04 (report 48): a tool call 0.3 to 0.5 s after the turn,
+# first sound 0.4 to 0.55 s after the tool's answer, said word for word in three scripts.
+[fronts.gemini_live]
+provider = "google"
+model = "gemini-3.8-live"
+voice = "Aoede"
+usd_per_million_in = "0"
+usd_per_million_out = "0"
+timeout_s = 15
+zdr = false
+trains = true
+allowed_by = "A-98"
+retention_days = 55
+checked = 2026-11-04
+source = "https://aistudio.google.com/docs/models/gemini-3.8-live"
