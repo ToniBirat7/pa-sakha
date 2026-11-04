@@ -1,4 +1,6 @@
+from collections.abc import AsyncGenerator
 from decimal import Decimal
+from typing import cast
 
 import httpx2
 import pytest
@@ -15,6 +17,17 @@ from pa_sakha_core.speaking import (
 )
 
 REGISTRY = load_registry()
+
+
+@pytest.fixture(autouse=True)
+def rested_voices(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with no voice resting: the rests are kept per process."""
+    import pa_sakha_core.speaking as speaking
+    from pa_sakha_core.speech import Rests
+
+    monkeypatch.setattr(speaking, "VOICE_RESTS", Rests(1))
+
+
 AZURE = REGISTRY.speakers["azure"]
 
 
@@ -273,3 +286,41 @@ async def test_a_stream_no_voice_starts_raises_before_any_audio() -> None:
         "gemini-3.8-flash-tts:streamGenerateContent",
         "gemini-3.8-flash-lite-tts:streamGenerateContent",
     }
+
+
+async def test_a_voice_that_does_not_start_a_stream_in_time_is_not_waited_on_whole() -> None:
+    import asyncio
+    import time
+
+    from pa_sakha_core.speaking import STREAM_FIRST_S, create_speaker, create_streamer
+
+    async def slow(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(30)
+        return gemini_stream(b"late")
+
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(slow))
+    settings = gemini_settings(["g1"])
+    started = time.monotonic()
+    with pytest.raises(NotSaidError):
+        _ = [p async for p in create_streamer(REGISTRY, settings, http)("Hello.", [])]
+    assert time.monotonic() - started < STREAM_FIRST_S + 1
+    # The voice that missed rests: the sentence asked for whole goes to the next one at once.
+    seen: list[httpx2.Request] = []
+    said = await create_speaker(REGISTRY, settings, client([gemini_ok()], seen))("Hello.")
+    assert said.call.endpoint == "gemini_lite"
+    assert [r.url.path.split("/")[-1] for r in seen] == [
+        "gemini-3.8-flash-lite-tts:generateContent"
+    ]
+
+
+async def test_a_stream_is_metered_as_it_starts_so_one_cut_off_still_counts() -> None:
+    from pa_sakha_core.llm.runtime import MeteredCall
+    from pa_sakha_core.speaking import create_streamer
+
+    http = client([gemini_stream(b"\x01\x00" * 4, b"\x02\x00" * 4)], [])
+    calls: list[MeteredCall] = []
+    made = create_streamer(REGISTRY, gemini_settings(["g1"]), http)("Hello.", calls)
+    pieces = cast(AsyncGenerator[bytes], made)
+    assert await anext(pieces) == b"\x01\x00" * 4
+    await pieces.aclose()  # the player went away after the first sound
+    assert [c.endpoint for c in calls] == ["gemini"]

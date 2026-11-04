@@ -10,15 +10,15 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | # | What | State |
 |---|---|---|
 | V1 | Chat replies on Gemini arrive whole: the reply is an output tool's arguments, which `gemini-3.5-flash-lite` sends in one piece (first text after 8.17 s, against 0.77 s for the same reply as JSON text with a schema, measured 2026-11-04), so nothing is shown or spoken until the reply is written | checked; native JSON output for Google endpoints on a `try/` branch, trial before merge |
-| V2 | The socket heard every utterance twice: the end's frame count never matched the peek's, because the silence that ends an utterance is streamed after it | done: `end` carries `peeked` when nothing was said after the peek |
-| V3 | Time to first sound can reach 21 s: the stream route waits on two Gemini voices of 8 s each, the phone gives up at 5 s and asks for the sentence whole, which waits on them again, and the stream given up keeps spending the shared keys | open |
+| V2 | The socket heard every utterance twice: the end's frame count never matched the peek's, because the silence that ends an utterance is streamed after it | done (1027fc5): `end` carries `peeked` when nothing was said after the peek |
+| V3 | Time to first sound can reach 21 s: the stream route waits on two Gemini voices of 8 s each, the phone gives up at 5 s and asks for the sentence whole, which waits on them again, and the stream given up keeps spending the shared keys | done: a stream's first sound is waited on 3 s over all voices (`speaking.STREAM_FIRST_S`), and one rest table serves both ways of saying a sentence |
 | V4 | Talking over Sakha while its reply is still being written loses the new turn: the interrupt stops the voice, not the request in flight, and socket replies carry no id | open |
-| V5 | A voice queue's `close()` after `stop()` still ends the old turn and can cancel the recording the person is in | open |
+| V5 | A voice queue's `close()` after `stop()` still ends the old turn and can cancel the recording the person is in | done: a stopped queue does not end again |
 | V6 | After a reconnect, `say` for the old reply is resent after the new `end`, and the old turn's `done` answers the new one | open |
-| V7 | The Live pill gets new callbacks on each chat render, which restarts listening mid-utterance; a stale `muted` can reopen the microphone | open |
+| V7 | The Live pill gets new callbacks on each chat render, which restarts listening mid-utterance; a stale `muted` can reopen the microphone | done: the pill reads what the chat passes from a ref, `muted` likewise, and a listen counter keeps an older listen from acting |
 | V8 | The socket has no heartbeat: a half-open socket leaves Live on "thinking" until the 30 s words timeout | open |
 | V9 | The server reads nothing on a socket while it hears an utterance, and a send that fails after a hearing escapes as an error log | open |
-| V10 | Spend never metered: cancelled peeks, hedge losers and a stream cut off by the player | open |
+| V10 | Spend never metered: cancelled peeks, hedge losers and a stream cut off by the player | part done: a stream is metered as it starts; peeks and hedge losers open |
 | V11 | Barge-in loses the words said between detection and the listener's start, and listening reopens on `mic`, not the echo-cancelled source | open |
 | V12 | The web's end-of-speech check runs on animation frames, which stop in a hidden tab while the microphone streams on | open |
 | V13 | Media3's start buffer may hold a short streamed sentence back near its length, and the 5 s guard then turns streaming off | open, measure first |

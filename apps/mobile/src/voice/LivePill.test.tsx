@@ -143,6 +143,22 @@ describe('LivePill', () => {
     expect(micStreams()).toHaveLength(0)
   })
 
+  it('keeps listening when the chat draws again with new functions', async () => {
+    const cancel = jest.fn()
+    recordSpy.mockImplementation(async () => ({ finish: () => {}, cancel, settle: () => {} }))
+    const { rerender } = render(
+      pill({ onVoiceTurn: async () => {}, onEarlyWords: async () => null }),
+    )
+    await act(async () => {})
+    expect(recordSpy).toHaveBeenCalledTimes(1)
+    rerender(pill({ onVoiceTurn: async () => {}, onEarlyWords: async () => null }))
+    rerender(pill({ onVoiceTurn: async () => {}, onEarlyWords: async () => null }))
+    await act(async () => {})
+    expect(recordSpy).toHaveBeenCalledTimes(1)
+    expect(cancel).not.toHaveBeenCalled()
+    recordSpy.mockReset()
+  })
+
   it('says how a long dump ends, and a tap on the wave ends it', async () => {
     let onLong: () => void = () => {}
     const finish = jest.fn()
