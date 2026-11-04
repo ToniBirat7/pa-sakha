@@ -26,7 +26,7 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_api.routes.live import wav
+from pa_sakha_api.routes.live import STRETCH_FRAMES, wav
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -36,7 +36,7 @@ from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.speech import Heard
+from pa_sakha_core.speech import Heard, NotHeardError
 
 KTM = "Asia/Kathmandu"
 SPOKEN = [bytes([n]) * 3200 for n in range(1, 4)]  # three 100 ms frames of PCM
@@ -206,7 +206,7 @@ async def test_the_socket_is_refused_as_the_routes_are(api: Api) -> None:
         assert await closed(adult, json.dumps({"type": "hello", "timezone": "Nowhere"})) == 1008
         socket = await opened(url, adult)
         await socket.send(json.dumps({"type": "start", "id": str(uuid4())}))
-        for n in range(700):  # past 2 MB of audio
+        for n in range(3300):  # past 10 MB of audio, five and a half minutes
             await socket.send(frame(n, b"\x00" * 3200))
         assert (await got(socket))["status"] == 413
         await socket.send(json.dumps({"type": "end", "frames": 1}))
@@ -284,3 +284,71 @@ async def test_words_heard_at_a_pause_are_used_when_nothing_follows(api: Api) ->
         assert (await got(socket))["type"] == "words"
         await socket.close()
     assert [audio for audio, _ in given[1:]] == [wav(b"".join(SPOKEN[:2])), wav(b"".join(SPOKEN))]
+
+
+def heard_by_length(app: FastAPI, fail_first: bool = False) -> list[int]:
+    """A fake listener that hears "<n> frames" for a WAV of n frames; returns the lengths it
+    was given. With `fail_first` its first hearing fails, as a slow Gemini and Whisper do."""
+    given: list[int] = []
+
+    async def transcribe(audio: bytes, kind: str) -> Heard:
+        frames = (len(audio) - 44) // 3200
+        given.append(frames)
+        if fail_first and len(given) == 1:
+            raise NotHeardError("no listener answered")
+        return Heard(
+            text=f"{frames} frames", language="english" if frames > 50 else "nepali",
+            seconds=frames / 10,
+            call=MeteredCall(
+                tier="stt", endpoint="whisper", model="whisper-large-v3", input_tokens=0,
+                cache_read_tokens=0, cache_write_tokens=0, output_tokens=0,
+                cost_usd=Decimal("0.0001"), fallback=False, zdr=True,
+            ),
+        )  # fmt: skip
+
+    app.state.transcribe = transcribe
+    return given
+
+
+async def test_a_long_dump_is_heard_a_stretch_at_a_time_and_joined(api: Api) -> None:
+    """A pause 20 s after the last cut ends a stretch, heard at once while the person goes on;
+    the end hears only what came after it, so a dump of minutes is never one hearing."""
+    assert api.app is not None
+    headers = await api.adult("user_live_dump")
+    given = heard_by_length(api.app)
+    pcm = bytes(3200)
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        said = str(uuid4())
+        await socket.send(json.dumps({"type": "start", "id": said}))
+        for n in range(STRETCH_FRAMES + 30):
+            await socket.send(frame(n, pcm))
+        await socket.send(json.dumps({"type": "peek", "frames": 30}))  # short: a head start
+        await socket.send(json.dumps({"type": "peek", "frames": STRETCH_FRAMES + 10}))  # a cut
+        for n in range(STRETCH_FRAMES + 30, STRETCH_FRAMES + 70):
+            await socket.send(frame(n, pcm))
+        await socket.send(json.dumps({"type": "end", "frames": STRETCH_FRAMES + 70}))
+        words = await until(socket, "words")
+        await socket.close()
+    assert words["text"] == f"{STRETCH_FRAMES + 10} frames 60 frames"
+    assert words["language"] == "english"  # the longest stretch's
+    # The short peek was dropped by the cut; the stretch and the tail were heard once each.
+    assert given[-2:] == [STRETCH_FRAMES + 10, 60]
+
+
+async def test_a_stretch_that_failed_is_heard_again_at_the_end(api: Api) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_live_dump_again")
+    given = heard_by_length(api.app, fail_first=True)
+    pcm = bytes(3200)
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        await socket.send(json.dumps({"type": "start", "id": str(uuid4())}))
+        for n in range(STRETCH_FRAMES + 5):
+            await socket.send(frame(n, pcm))
+        await socket.send(json.dumps({"type": "peek", "frames": STRETCH_FRAMES}))
+        await socket.send(json.dumps({"type": "end", "frames": STRETCH_FRAMES + 5, "turn": False}))
+        words = await until(socket, "words")
+        await socket.close()
+    assert words["text"] == f"{STRETCH_FRAMES} frames 5 frames"
+    assert sorted(given) == sorted([STRETCH_FRAMES, STRETCH_FRAMES, 5])

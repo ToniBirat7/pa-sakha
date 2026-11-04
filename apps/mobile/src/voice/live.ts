@@ -20,6 +20,8 @@ export type Streamed = {
   speaking: () => void
   /** At a pause: hear what was said so far while the silence is waited out. */
   peek: () => void
+  /** At a pause in a dump: hear the stretch said since the last one, if it is long. */
+  pause: () => void
   /** The utterance is over: its words, and with `turn` a chat turn on them at once. */
   end: (turn: boolean) => Promise<LiveWords>
   /** Drops the utterance unheard. */
@@ -39,6 +41,7 @@ export function streamed(live: LiveVoice, id: string, onEarly: (text: string) =>
     },
     speaking: () => said.speaking(),
     peek: () => said.peek(),
+    pause: () => said.pause(),
     end: async (turn) => {
       try {
         const words = await said.end(turn)

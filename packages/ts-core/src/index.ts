@@ -61,7 +61,13 @@ export {
   kindLabel,
   tomorrowMorning,
 } from './items'
-export { LiveError, type LiveOptions, LiveVoice, type LiveWords } from './live'
+export {
+  LIVE_LONGEST_MS,
+  LiveError,
+  type LiveOptions,
+  LiveVoice,
+  type LiveWords,
+} from './live'
 export {
   auditLine,
   type CoreLine,
