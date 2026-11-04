@@ -32,6 +32,7 @@ from pa_sakha_core.db.models import ModelCall, ProviderAttempt, User, UserDailyS
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import active_consent
 from pa_sakha_core.debug import capture as debug_capture
+from pa_sakha_core.llm import provenance
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.masked import masked_request, restored
 from pa_sakha_core.llm.registry import Budget, Registry, Tier, cost, prompt_hash
@@ -194,6 +195,7 @@ class LlmRuntime:
         on_events: EventStreamHandler[None] | None = None,
         also: Sequence[str] = (),
         vault: Vault | None = None,
+        provider_data: Sequence[str] = (),
     ) -> AgentRunResult[OutputT]:
         """`capture` says whether this run may be kept for debugging while the user shares
         (#70): False, or a test on the output, for turns that must never be kept. With
@@ -202,7 +204,9 @@ class LlmRuntime:
         in the prompt, tool descriptions, the output schema): it is hashed with them into the
         name each request is recorded under. `vault` holds the figures masked in this run's
         requests; a caller that shows text while it is written passes its own and reads the
-        handles back with it (`llm.masked.restored_so_far`)."""
+        handles back with it (`llm.masked.restored_so_far`). `provider_data` names the providers
+        whose API data the prompt holds (a plan's calendar lines): no endpoint that trains serves
+        the run, nor any run whose tool returns such data later (`llm.provenance`)."""
         vault = vault or Vault()
         budget = self.registry.budgets[plan]
         async with user_session(self._sessions, user_id) as session:
@@ -210,16 +214,19 @@ class LlmRuntime:
             subject = await session.scalar(select(User.telemetry_subject).where(User.id == user_id))
         state = budget_state(spent, budget)
         # Metadata only (ADR 0020): the random telemetry subject, never the user id or content.
-        with self._tracer.start_as_current_span(
-            "pa_sakha.turn",
-            attributes={
-                "pa_sakha.subject": str(subject),
-                "pa_sakha.requested_tier": tier,
-                "pa_sakha.budget_state": state,
-                "pa_sakha.intimate": intimate,
-                "pa_sakha.registry_version": self.registry.version,
-            },
-        ) as span:
+        with (
+            self._tracer.start_as_current_span(
+                "pa_sakha.turn",
+                attributes={
+                    "pa_sakha.subject": str(subject),
+                    "pa_sakha.requested_tier": tier,
+                    "pa_sakha.budget_state": state,
+                    "pa_sakha.intimate": intimate,
+                    "pa_sakha.registry_version": self.registry.version,
+                },
+            ) as span,
+            provenance.run_holding(*provider_data),
+        ):
             tier = effective_tier(tier, state)
             chain = self.router.chain(tier, intimate=intimate)
             span.set_attribute("pa_sakha.tier", tier)

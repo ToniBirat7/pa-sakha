@@ -479,3 +479,44 @@ def test_all_day_and_untitled_events_parse() -> None:
     )
     assert all_day.all_day and all_day.start == datetime(2026, 9, 28, tzinfo=UTC)
     assert all_day.title == "Busy"  # a private event with no title shared
+
+
+async def test_google_calendar_data_never_reaches_an_endpoint_that_trains(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Google's Workspace policy forbids putting its API data where it trains a model, and the
+    free Gemini keys train (report 47 section 1): the calendar tool marks its run, and a plan
+    built from calendar lines is served from its first request by an endpoint that does not."""
+    from pathlib import Path
+
+    from pa_sakha_core.llm import provenance, registry
+
+    google = _day()
+    google.put(_event("dentist", "Dentist", _at(15), _at(16)))
+    user = await _connected(sessions, keyring, google)
+    await sync(sessions, keyring, google, user, webhook=None, now=NOW)
+    tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
+    guard = Guard(tools, sessions, keyring, user, Session(tools=frozenset(t.name for t in tools)))
+    with provenance.run_holding():
+        assert (await guard.call("add_item", {"title": "Pay rent"})).status == "executed"
+        assert provenance.held() == ()  # the person's own items mark nothing
+        await guard.call("calendar_for", {"day": TODAY.isoformat()})
+        assert provenance.held() == ("google",)
+
+    free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+    served: list[str] = []
+    named = {id(e): name for name, e in free.endpoints.items()}
+
+    def build(endpoint: Endpoint) -> FunctionModel:
+        def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            served.append(named[id(endpoint)])
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, {"priorities": []})]
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(free, settings, build), sessions)
+    await run_ritual(runtime, sessions, keyring, user, "morning", TODAY, NOW)
+    assert served and not any(free.endpoints[name].trains for name in served)

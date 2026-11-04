@@ -42,6 +42,7 @@ from pa_sakha_core.life import (
     outline,
     parent_kind,
 )
+from pa_sakha_core.llm import provenance
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
@@ -625,6 +626,7 @@ def user_tools(
             events = await events_on(db, keyring, user_id, args.day, zone)
         if not events:
             return f"Nothing on the calendar for {args.day:%A %Y-%m-%d}."
+        provenance.hold("google")  # Google API data: no training endpoint from here on
         return others_words(
             "\n".join(e.line() for e in events), "the calendar, which other people can write to"
         )

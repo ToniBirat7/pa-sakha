@@ -155,6 +155,7 @@ A person's own export is not "API data" under the developer terms read here (my 
 ## 7. Build order (my design)
 
 1. Route connector content only to non-training endpoints: a turn or a plan that holds Google API data (or any connector's content) sends every later request to Groq or a billed endpoint, never to the free Gemini keys; and state Google's Limited Use affirmation in the privacy policy.
+   The routing was built on 2026-11-04 (`llm.provenance`, the router's `NotOnProviderData`); the privacy policy line is not written yet.
 2. Device calendar on Android beside Google Calendar's OAuth, and Calendar verified with the narrowest scopes.
 3. Picked files: Drive with `drive.file` and the Picker, the Photos Picker, the Android share sheet (ADR 0025).
 4. Microsoft personal calendar and To Do, Google Tasks, then Todoist and Notion (API or MCP).
