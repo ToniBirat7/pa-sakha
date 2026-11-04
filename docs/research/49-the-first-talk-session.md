@@ -135,3 +135,11 @@ Done the same night in a simpler form: the messages carry `to_read` until their 
 
 Hindi came back where Nepali was said; the transcript's language codes and the instruction should end it, and the trial counts the turns written in Hindi.
 The API logs each Devanagari reply of the front as Hindi or Nepali by the words only one of them writes (`front.devanagari_as`, no word of the reply), so the count needs no transcript.
+
+### 5.8 What a search found stays in the session (found 2026-11-05)
+
+A search's answer goes into the Live session as the tool's response, and stays there until the session's window drops it.
+Two ways it could come back as the person's or Sakha's own words: the front calls the brain with its own copy of what the person said when no transcript came, and the front's later replies repeat what it read.
+The first is closed (314ca30): such a turn runs tainted after a search that found something, so whatever it would change waits for the person.
+The second is open (my design): keep the front's later exchanges in that session tainted with a clean line of their own, which costs the brain the rest of the talk, or end the Live session after a search and open a new one from the card, which costs a second of silence and the session's memory of the talk; a page that tries to steer the front is the case the injection suite would need for either.
+

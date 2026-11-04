@@ -86,4 +86,5 @@ What the founder's first session showed, and the plan for each, is [report 49](.
 
 - The front does not always say `say` as written: on a spoken "born 2070, now 20" it called `sakha` with its own answer as the argument and then said that answer (2026-11-04). The brain runs on the transcript, so it is not misled, but what was said can differ from the stored reply; the API logs the share of the reply's words the front said in order (`chat.said_share`, a number with no content) after each turn the brain answered, so a week of `journalctl` gives the drift. Each Devanagari reply the front gave itself is logged as Hindi or Nepali the same way (`front.devanagari_as`).
 
+- After a search that found something, what it found stays in the Live session, and the front's later replies may repeat it; those are stored as the front's own words, which later prompts read as conversation (ADR 0030). Keeping every later exchange tainted would hide the rest of the talk from the brain; report 49 section 5.8 weighs the two.
 - The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.
