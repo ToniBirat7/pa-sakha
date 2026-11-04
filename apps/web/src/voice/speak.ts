@@ -31,7 +31,9 @@ export type Voice = Speaking & {
 
 /** Asks the server's voice for one sentence (`cloudSpeech`); null audio means the device says
  * it, and `off` that later sentences need not ask. */
-export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
+/** `waiting`: nothing is said or queued before this sentence, so the person waits on its
+ * first sound and it may be streamed; later ones are asked for whole, ahead of their turn. */
+export type Cloud = (text: string, signal: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
 
 /** The words of `text`, each with where it starts. */
 function wordStarts(text: string): number[] {
@@ -101,8 +103,11 @@ export function openVoice(
     synth.speak(utterance)
   }
 
-  const play = (part: Part, audio: Blob) => {
-    const sound = new Audio(URL.createObjectURL(audio))
+  // Characters a voice says a second, for a streamed sentence whose length is not known yet.
+  const CHARS_A_SECOND = 14
+
+  const play = (part: Part, got: CloudSaid) => {
+    const sound = new Audio(got.url ?? URL.createObjectURL(got.audio as Blob))
     spokeCloud = true
     player = sound
     const starts = wordStarts(part.text)
@@ -111,7 +116,10 @@ export function openVoice(
     // same share of itself as the text before the word is of the sentence.
     const follow = () => {
       if (player !== sound) return
-      const share = sound.duration > 0 ? sound.currentTime / sound.duration : 0
+      const length = Number.isFinite(sound.duration)
+        ? sound.duration
+        : part.text.length / CHARS_A_SECOND
+      const share = length > 0 ? sound.currentTime / length : 0
       while (said + 1 < starts.length && (starts[said + 1] ?? 0) <= share * part.text.length) {
         said += 1
         onWord(part.at + (starts[said] ?? 0))
@@ -131,6 +139,13 @@ export function openVoice(
       cancelAnimationFrame(frame)
       URL.revokeObjectURL(sound.src)
       player = null
+      // A stream that could not be opened is asked for once more, whole, as a sentence the
+      // server did not say is, so a reply begun in Sakha's voice stays in it.
+      if (got.url && !part.again && cloud && asking) {
+        queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal, false) })
+        next()
+        return
+      }
       onDevice(part)
     }
     sound.play().then(
@@ -157,8 +172,8 @@ export function openVoice(
     const mine = round
     part.audio.then((got) => {
       if (stopped || mine !== round) return
-      if (got.audio) {
-        play(part, got.audio)
+      if (got.audio || got.url) {
+        play(part, got)
         return
       }
       if (spokeCloud && !part.again && cloud && asking && !got.off) {
@@ -175,7 +190,8 @@ export function openVoice(
   return {
     add: (sentence) => {
       if (!sentence.text.trim()) return
-      const audio = cloud && asking ? cloud(sentence.text, asking.signal) : null
+      const waiting = !busy && queue.length === 0
+      const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
       if (!busy) next()
     },

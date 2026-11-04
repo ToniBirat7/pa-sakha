@@ -42,7 +42,7 @@ export type VoiceSession = Pick<
 > & {
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
-  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
+  cloudSpeech?: (text: string, signal?: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
   /** The live voice socket when this phone has it on, else null (`Session.live`). */
   live?: () => Promise<LiveVoice | null>
 }
@@ -192,7 +192,8 @@ export function VoiceHome({
       setWordSpan({ from: 0, to: 0 })
       setLight('speaking')
       const cloud: Cloud | undefined = session.cloudSpeech
-        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        ? (t, sig, waiting) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       const voice = speak(readout, onWord, done, cloud)
       if (!mounted.current) {
@@ -296,7 +297,8 @@ export function VoiceHome({
       let shown = ''
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       const cloud: Cloud | undefined = session.cloudSpeech
-        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        ? (t, sig, waiting) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       const voice = openVoice(
         (at) => {

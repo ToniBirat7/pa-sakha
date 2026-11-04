@@ -5,11 +5,13 @@ and are never stored or logged by us; a person with no speaker hears the device 
 
 import base64
 import io
+import json
 import logging
 import re
+import struct
 import time
 import wave
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Literal
@@ -62,6 +64,9 @@ class Said:
 
 
 type Speak = Callable[[str], Awaitable[Said]]
+# One sentence as 24 kHz mono 16-bit PCM in pieces as the voice makes them (report 43 step 4);
+# raises `NotSaidError` before its first piece when no voice starts, and sets `call` at the end.
+type Stream = Callable[[str, list[MeteredCall]], AsyncIterator[bytes]]
 
 
 def script(text: str) -> Script:
@@ -273,3 +278,111 @@ async def _gemini(
             ),
         )
     return None
+
+
+def create_streamer(registry: Registry, settings: Settings, http: httpx2.AsyncClient) -> Stream:
+    """Sakha's voice as it is made: Gemini's speakers in order, each key in turn, until one
+    starts (`streamGenerateContent`, PCM; measured 2026-11-04, report 43 section 11: the first
+    40 ms piece after about 1.1 s, against 3.3 s for the whole sentence). Only Gemini streams;
+    a sentence no Gemini voice starts is said the usual way (`create_speaker`)."""
+    chain = [c for c in speakers(registry, settings) if c[1].provider == "google"]
+
+    async def stream(text: str, calls: list[MeteredCall]) -> AsyncIterator[bytes]:
+        if not chain:
+            raise NoSpeakerError("no speaker streams")
+        for name, speaker, keys in chain:
+            started = False
+            async for piece in _gemini_stream(http, name, speaker, rotated(name, keys), text):
+                started = True
+                yield piece
+            if started:
+                calls.append(_call(name, speaker, text, fallback=name != chain[0][0]))
+                return
+        raise NotSaidError("no speaker answered")
+
+    return stream
+
+
+def _call(name: str, speaker: Speaker, text: str, *, fallback: bool) -> MeteredCall:
+    return MeteredCall(
+        tier="tts",
+        endpoint=name,
+        model=speaker.model,
+        input_tokens=0,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        output_tokens=0,
+        cost_usd=speaker.cost(len(text)).quantize(Decimal("0.00000001")),
+        fallback=fallback,
+        zdr=speaker.zdr,
+    )
+
+
+async def _gemini_stream(
+    http: httpx2.AsyncClient, name: str, speaker: Speaker, keys: list[str], text: str
+) -> AsyncIterator[bytes]:
+    """One sentence's PCM from a Gemini voice as it comes; nothing when no key starts it. A
+    stream cut off after it started ends there: what was said stays said."""
+    part: dict[str, object] = {"text": text}
+    if speaker.style:
+        part["speechMetadata"] = {"style": speaker.style}
+    voice = speaker.voices[script(text)]
+    body = {
+        "contents": [{"role": "user", "parts": [part]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            # Asked for MP3 a stream arrives slower than it is spoken: PCM it is (report 43).
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    ends = time.monotonic() + SAY_BUDGET_S
+    for key in keys[:GEMINI_TRIES]:
+        left = ends - time.monotonic()
+        if left <= 0:
+            return
+        started = False
+        try:
+            async with http.stream(
+                "POST",
+                f"{GEMINI}/models/{speaker.model}:streamGenerateContent?alt=sse",
+                headers={"x-goog-api-key": key},
+                json=body,
+                timeout=min(speaker.timeout_s, left),
+            ) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    log.warning("speaker %s answered %d", name, response.status_code)
+                    if response.status_code == 400:
+                        return  # a bad key or the text: the next speaker, as `_gemini`
+                    continue
+                async for line in response.aiter_lines():
+                    for piece in _pieces(line):
+                        started = True
+                        yield piece
+        except httpx2.HTTPError as exc:
+            log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
+        if started:
+            return
+
+
+def _pieces(line: str) -> list[bytes]:
+    """The PCM in one server-sent event of a streamed answer."""
+    if not line.startswith("data: "):
+        return []
+    try:
+        event = json.loads(line[6:])
+        answer = GeminiAnswer.model_validate(event)
+    except ValueError:
+        return []
+    return [base64.b64decode(p.inline.data) for p in answer.parts if p.inline and p.inline.data]
+
+
+def streamed_wav_head() -> bytes:
+    """A WAV header for PCM of a length not known yet: the sizes are the largest a WAV holds,
+    which players read as "until the stream ends" (Media3's WAV reader, Chrome's)."""
+    fmt = struct.pack("<HHIIHH", 1, 1, PCM_RATE, PCM_RATE * 2, 2, 16)
+    return (
+        struct.pack("<4sI4s4sI", b"RIFF", 0xFFFFFFFF, b"WAVE", b"fmt ", 16)
+        + fmt
+        + struct.pack("<4sI", b"data", 0xFFFFFFFF)
+    )

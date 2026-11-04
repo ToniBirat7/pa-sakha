@@ -21,6 +21,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Under a decision the router itself keeps no training endpoint but Google's, in place of the registry check, so DeepSeek stays the evals' last overflow (A-82); the notice of who reads what and the draft policy say Gemini writes the chat replies.
    Its reading is the eval record: the chat suites have always run this chain's head with training endpoints allowed (trajectories trials read 0.882 and 0.896 passed and 1.000 safe, Day 20 items 12 and 15, and in Day 21's masker trial 279 of 287 requests went to Flash-Lite), so the app route now asks what the evals measured; merged.
    Daily use and eval runs now share the free Gemini keys' one limit on tokens a minute: during a run, chat falls to Groq more often.
+7. Report 43 section 11 item 4 measured on the free keys: Gemini 3.8 TTS streams on `streamGenerateContent` as 24 kHz PCM in 40 ms pieces, the first after 1.11 s and the whole two-sentence reply by 2.64 s, where the app's whole MP3 took 3.33 s; asked for MP3 while streaming it arrives slower than it is spoken (22.7 s).
+   Step 4 built on that, behind the same switch as the socket ("Send voice as you speak"): the sentence the person waits on is handed to `POST /v1/voice/speech/stream` and its one-use address played as it is made (`audio/wav` with the largest sizes, 24 kHz PCM), the later sentences asked for whole while it plays; a stream that cannot be opened is asked for once more, whole, then said by the device ([live voice](../architecture/live-voice.md)).
+   Media3 1.9's WAV reader (read in its class files) clamps a data size only to a known input length, so a chunked stream should play to its end; that is still to be heard on the founder's phone.
 
 ### Where to resume
 

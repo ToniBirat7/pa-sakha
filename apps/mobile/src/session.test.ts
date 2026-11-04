@@ -103,6 +103,14 @@ function fakeApi() {
       })
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
+    if (path === '/v1/voice/speech/stream') {
+      if (!bearer) return json(401, {})
+      return json(201, { url: '/v1/voice/speech/stream/t1' })
+    }
+    if (path === '/v1/voice/speech') {
+      if (!bearer) return json(401, {})
+      return new Response('ID3 said', { headers: { 'content-type': 'audio/mpeg' } })
+    }
     if (path === '/v1/voice/words') {
       if (!bearer) return json(401, {})
       return json(200, { transcript: 'dosro', language: 'nepali' })
@@ -1099,6 +1107,21 @@ describe('the live voice socket', () => {
       { type: 'start', id: '0192f0c0-0000-7000-8000-000000000042' },
     ])
     live?.close()
+  })
+
+  it('streams the sentence a person waits on once the socket is on, and asks for others whole', async () => {
+    const { api, vault, session } = await signedIn()
+    expect((await session.cloudSpeech('Hi.', undefined, true)).url).toBeUndefined()
+    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech')
+    vault.set(LIVE_KEY, 'on')
+    const streamed = await session.cloudSpeech('Hi.', undefined, true)
+    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech/stream')
+    expect(streamed).toMatchObject({
+      url: 'http://api.test/v1/voice/speech/stream/t1',
+      headers: { Authorization: 'Bearer access-1' },
+    })
+    expect((await session.cloudSpeech('Then this.', undefined, false)).url).toBeUndefined()
+    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech')
   })
 
   it('refreshes the sign-in when the socket is closed for an expired token, and opens it again with the new one', async () => {

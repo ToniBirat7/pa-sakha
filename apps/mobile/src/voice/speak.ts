@@ -72,7 +72,9 @@ export type Voice = Speaking & {
 
 /** Asks the server's voice for one sentence (`cloudSpeech`); null audio means the device says
  * it, and `off` that later sentences need not ask. */
-export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
+/** `waiting`: nothing is said or queued before this sentence, so the person waits on its
+ * first sound and it may be streamed; later ones are asked for whole, ahead of their turn. */
+export type Cloud = (text: string, signal: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
 
 /** The bytes of `blob`. React Native's `Blob` has no `arrayBuffer` (0.86), so on a phone they
  * are read through its `FileReader`, which has `readAsArrayBuffer`. */
@@ -190,13 +192,20 @@ export function openVoice(
     }
   }
 
-  const play = async (part: Part, audio: Blob) => {
+  // Characters a voice says a second, for a streamed sentence whose length is not known yet.
+  const CHARS_A_SECOND = 14
+  const LONGEST_SENTENCE_S = 600
+  // A stream with no sound by now is taken as one that could not be opened.
+  const STREAM_OPENS_MS = 10_000
+
+  const play = async (part: Part, got: CloudSaid) => {
     const mine = round
     try {
       let tempFile: { uri: string; delete?: () => void } | null = null
-      let uri = ''
+      let uri = got.url ?? ''
+      const audio = got.audio as Blob
 
-      if (FileSystem?.Paths?.cache && FileSystem.File) {
+      if (!uri && FileSystem?.Paths?.cache && FileSystem.File) {
         const buffer = await bytesOf(audio)
         const bytes = new Uint8Array(buffer)
         // Gemini's voices answer MP3 since 2026-11-03 (report 42); WAV from older ones.
@@ -229,7 +238,10 @@ export function openVoice(
         return
       }
 
-      const player = ExpoAudio.createAudioPlayer(uri)
+      // A streamed sentence is opened as it is made, with the sign-in (report 43, step 4).
+      const player = ExpoAudio.createAudioPlayer(
+        got.url ? { uri, ...(got.headers ? { headers: got.headers } : {}) } : uri,
+      )
       spokeCloud = true
       activePlayer = player
       activeTempFile = tempFile
@@ -251,21 +263,49 @@ export function openVoice(
         if (activeTempFile === tempFile) activeTempFile = null
       }
 
+      // A stream that cannot be opened (refused, or the sign-in out of date) is asked for once
+      // more, whole, as a sentence the server did not say is, so the reply stays in one voice.
+      let begun = false
+      const failed = () => {
+        if (stopped || mine !== round || activePlayer !== player) return
+        cleanup()
+        if (got.url && !part.again && cloud && asking) {
+          queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal, false) })
+          next()
+          return
+        }
+        void onDevice(part)
+      }
+      const opening = got.url ? setTimeout(() => begun || failed(), STREAM_OPENS_MS) : null
+
       const sub = player.addListener?.('playbackStatusUpdate', (status: unknown) => {
         if (stopped || mine !== round || activePlayer !== player) return
         const st = status as {
           duration?: number
           currentTime?: number
           didJustFinish?: boolean
+          error?: string | null
         } | null
-        if (st?.duration && st.duration > 0 && typeof st.currentTime === 'number') {
-          const share = st.currentTime / st.duration
+        if (st?.error) {
+          if (opening) clearTimeout(opening)
+          failed()
+          return
+        }
+        if ((st?.currentTime ?? 0) > 0) begun = true
+        // A stream's WAV gives no length (its player reads it as a day): estimated from the text.
+        const length =
+          st?.duration && st.duration > 0 && st.duration < LONGEST_SENTENCE_S
+            ? st.duration
+            : part.text.length / CHARS_A_SECOND
+        if (typeof st?.currentTime === 'number' && length > 0) {
+          const share = st.currentTime / length
           while (said + 1 < starts.length && (starts[said + 1] ?? 0) <= share * part.text.length) {
             said += 1
             onWord(part.at + (starts[said] ?? 0))
           }
         }
         if (st?.didJustFinish) {
+          if (opening) clearTimeout(opening)
           cleanup()
           busy = false
           next()
@@ -298,8 +338,8 @@ export function openVoice(
     part.audio.then(
       (got) => {
         if (stopped || mine !== round) return
-        if (got.audio && got.audio.size > 0) {
-          void play(part, got.audio)
+        if (got.url || (got.audio && got.audio.size > 0)) {
+          void play(part, got)
           return
         }
         if (spokeCloud && !part.again && cloud && asking && !got.off) {
@@ -320,7 +360,8 @@ export function openVoice(
   return {
     add: (sentence: Sentence) => {
       if (stopped || !sentence.text.trim()) return
-      const audio = cloud && asking ? cloud(sentence.text, asking.signal) : null
+      const waiting = !busy && queue.length === 0
+      const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
       if (!busy) next()
     },

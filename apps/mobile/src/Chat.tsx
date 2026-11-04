@@ -62,7 +62,7 @@ export type ChatSession = Pick<
   | 'correct'
   | 'deleteFact'
 > & {
-  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
+  cloudSpeech?: (text: string, signal?: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   timings?: (clock: VoiceClock) => void
@@ -336,8 +336,8 @@ export function Chat({
     if (live) {
       setLiveState('thinking')
       const cloud = session.cloudSpeech
-        ? (t: string, sig: AbortSignal) =>
-            session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        ? (t: string, sig: AbortSignal, waiting?: boolean) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       voiceQueue = openVoice(
         () => {
@@ -568,8 +568,8 @@ export function Chat({
     quiet()
     if (again) return
     const cloud = session.cloudSpeech
-      ? (t: string, sig: AbortSignal) =>
-          session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+      ? (t: string, sig: AbortSignal, waiting?: boolean) =>
+          session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
       : undefined
     const voice: Speaking | null = speak(
       replyText,

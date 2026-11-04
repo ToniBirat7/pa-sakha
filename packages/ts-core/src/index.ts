@@ -108,6 +108,7 @@ export {
 export {
   type CloudSaid,
   cloudSpeech,
+  cloudStream,
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,

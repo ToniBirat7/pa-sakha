@@ -54,6 +54,15 @@ From the server:
 | `failed` | | The turn broke; the message is stored and answered later |
 | `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
 
+## Speech streamed down (report 43 step 4)
+
+With the same switch on, the sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, and the later ones are asked for whole while it plays, as before.
+- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits in the process's memory (`pa_sakha_api.tickets`) until that address is opened once or five minutes pass, so the address carries no words.
+- `GET` on it, with the person's sign-in (the phone's player sends the bearer token as a header; the browser its cookie), answers `audio/wav` whose sizes are the largest a WAV holds, read by Media3 and Chrome as "until the stream ends", then 24 kHz PCM as Gemini's `streamGenerateContent` sends it (`speaking.create_streamer`); a voice that never starts answers 503, and the call is metered when the stream ends.
+- Measured on the free keys (report 43 section 11): the first 40 ms of sound after 1.11 s, against 3.33 s for the whole sentence as MP3.
+- A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 10 s counts as one that could not be opened.
+- One process holds its own tickets: a deploy with several processes needs a ticket's stream asked of the process that took it.
+
 ## Rules it keeps
 
 - A `peek` keeps today's head start of the clip routes' early words (A28): when `end` names the same number of frames, its words are used and nothing is heard twice; when more was said, the whole utterance is heard.

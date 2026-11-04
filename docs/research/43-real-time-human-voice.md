@@ -325,6 +325,10 @@ Step 6 can run beside 4 once 2 exists, because the transport is shared; the numb
 2. How many Live sessions a free project may hold at once; Google's forum reply says limits are per tokens a minute only.
 3. Time to first audio of `gemini-3.8-live` on any tier: no Google figure, no third-party measurement found; the 1 s and 9 to 15 s figures are for the 3.1 preview.
 4. Whether 3.8 TTS streams on `streamGenerateContent` as 3.1 did, its chunk size and time to first audio, and whether `speechMetadata.style` is honoured when streaming.
+   Measured 2026-11-04 on the free keys (`gemini-3.8-flash-tts`, Aoede, the app's style, one two-sentence reply in romanised Nepali and English, one call each way): it streams.
+   Unformatted, `streamGenerateContent?alt=sse` sends `audio/l16; rate=24000; channels=1` in pieces of 1,920 bytes (40 ms), the first after 1.11 s and the whole reply by 2.64 s, faster than it is spoken; `generateContent` with MP3, as the app asks today, answered after 3.33 s.
+   Asked for MP3 while streaming, the first piece came after 1.24 s but the rest arrived at less than speaking speed (22.7 s in all, much larger), so a stream is taken as PCM.
+   Whether the style is honoured when streaming was not judged by ear.
 5. Whether `gemini-3.8-live` speaks Nepali well, or at all on Vertex, where Google's page omits it; whether it keeps romanised Nepali and English mixed in one sentence natural.
 6. Whether 3.8 Live adapts its tone to the speaker now that affective dialog is removed as a setting.
 7. How often a 3.8 Live front with proactive audio answers on its own instead of calling the tool, and how closely it says a given reply word for word.

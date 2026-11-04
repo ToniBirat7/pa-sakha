@@ -2212,6 +2212,20 @@
         "title": "StoredOut",
         "type": "object"
       },
+      "StreamOut": {
+        "properties": {
+          "url": {
+            "description": "Where the sentence is streamed, once, within five minutes",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "StreamOut",
+        "type": "object"
+      },
       "StreamedTurnIn": {
         "properties": {
           "forwarded": {
@@ -6496,6 +6510,123 @@
           }
         },
         "summary": "Voice Speech",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/speech/stream": {
+      "post": {
+        "description": "One sentence handed over to be streamed in the server's voice as it is made (report 43\nstep 4): the address it gives is for a player, which opens it with the person's sign-in\nand no body. Within the day's budget, as `POST /v1/voice/speech`.",
+        "operationId": "voice_speech_stream_v1_voice_speech_stream_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Nothing to say, or more than one sentence's worth"
+          },
+          "429": {
+            "description": "Today's spend cap is reached"
+          }
+        },
+        "summary": "Voice Speech Stream",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/speech/stream/{ticket}": {
+      "get": {
+        "description": "The sentence as a WAV whose length is not known yet, sent as the voice makes it; a\nvoice that starts and then stops leaves what was said. Metered when it ends.",
+        "operationId": "voice_speech_streamed_v1_voice_speech_stream__ticket__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "title": "Ticket",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "The sentence, as it is said"
+          },
+          "404": {
+            "description": "No such sentence waiting, or it was streamed already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "No voice could start it: the client says it another way"
+          }
+        },
+        "summary": "Voice Speech Streamed",
         "tags": [
           "voice"
         ]
