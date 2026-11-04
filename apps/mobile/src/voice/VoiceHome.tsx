@@ -36,6 +36,7 @@ import {
   microphoneAllowed,
   type Recording,
   record,
+  type Watcher,
   watchForSpeech,
 } from './listen'
 import { replyOver, type Source, type Streamed, streamed, wordsOf } from './live'
@@ -141,9 +142,9 @@ export function VoiceHome({
   const pendingRef = useRef<Card[]>([])
   askedRef.current = asked
   pendingRef.current = pending
-  const listenRef = useRef<(lead?: ArrayBuffer[]) => void>(() => {})
-  // Stops the microphone watching for someone talking over Sakha (A-96), while it watches.
-  const watching = useRef<(() => Promise<void>) | null>(null)
+  const listenRef = useRef<(from?: Watcher) => void>(() => {})
+  // The microphone watching for someone talking over Sakha (A-96), while it watches.
+  const watching = useRef<Watcher | null>(null)
 
   const clearChoiceTimer = useCallback(() => {
     if (choiceTimer.current) {
@@ -482,12 +483,12 @@ export function VoiceHome({
   )
 
   const listen = useCallback(
-    async (lead: ArrayBuffer[] = []) => {
+    async (from?: Watcher) => {
       quietNow()
       const watcher = watching.current
       watching.current = null
-      // One microphone at a time: the watcher lets go before listening opens it.
-      if (watcher) await watcher()
+      // One microphone at a time: a watcher not handed on lets go before listening opens it.
+      if (watcher && watcher !== from) await watcher.stop()
       recording.current?.cancel()
       recording.current = null
       clearChoiceTimer()
@@ -530,7 +531,7 @@ export function VoiceHome({
           said
             ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
             : undefined,
-          lead,
+          from,
         )
         if (mine !== listens.current || !mounted.current) {
           rec.cancel()
@@ -547,7 +548,7 @@ export function VoiceHome({
     },
     [clearChoiceTimer, onClip, quietNow, session, trouble],
   )
-  listenRef.current = (lead) => void listen(lead)
+  listenRef.current = (from) => void listen(from)
 
   const allowAndListen = useCallback(async () => {
     const granted = await askMicrophone()
@@ -616,19 +617,24 @@ export function VoiceHome({
   useEffect(() => {
     if (light !== 'speaking' || !session.bargeIn) return
     let gone = false
+    let handedOn = false
     void (async () => {
       if (!(await session.bargeIn?.().catch(() => false)) || gone) return
-      const stop = await watchForSpeech((lead) => {
-        if (!gone) listenRef.current(lead)
+      const watcher = await watchForSpeech((heard) => {
+        if (gone) return
+        gone = true
+        handedOn = true
+        watching.current = null // handed on to the listen, not stopped
+        listenRef.current(heard)
       })
-      if (gone) void stop?.()
-      else watching.current = stop
+      if (!gone) watching.current = watcher
+      else if (!handedOn) void watcher?.stop()
     })()
     return () => {
       gone = true
       const watcher = watching.current
       watching.current = null
-      void watcher?.()
+      void watcher?.stop()
     }
   }, [light, session])
 

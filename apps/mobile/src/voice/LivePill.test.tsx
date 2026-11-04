@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { ThemeProvider } from '../theme'
 import { LivePill } from './LivePill'
+import type { Watcher } from './listen'
 import * as listenModule from './listen'
 import { micStreams, speech } from './testing'
 
@@ -130,9 +131,15 @@ describe('LivePill', () => {
     rerender(pill({ onInterrupt, bargeIn, externalState: undefined }))
     await act(async () => {})
     expect(recordSpy).toHaveBeenCalledTimes(1)
-    const lead = recordSpy.mock.calls[0]?.[5] as ArrayBuffer[]
-    expect(lead).toHaveLength(1)
-    expect(new Uint8Array(lead[0] as ArrayBuffer)).toEqual(new Uint8Array(over.data, 0, 3200))
+    // The listen is handed the open microphone with what was said, and what is said next.
+    const handed = recordSpy.mock.calls[0]?.[5] as Watcher
+    const taken: ArrayBuffer[] = []
+    expect(handed.handOver((pcm) => taken.push(pcm))).not.toBeNull()
+    expect(taken).toHaveLength(1)
+    expect(new Uint8Array(taken[0] as ArrayBuffer)).toEqual(new Uint8Array(over.data, 0, 3200))
+    act(() => mic?.push({ data: speech(1600).data, sampleRate: 16_000, channels: 1 }))
+    expect(taken).toHaveLength(2)
+    expect(micStreams()).toHaveLength(1) // not closed and opened again
     recordSpy.mockReset()
   })
 

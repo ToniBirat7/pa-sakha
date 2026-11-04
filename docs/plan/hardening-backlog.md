@@ -19,7 +19,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | V8 | The socket has no heartbeat: a half-open socket leaves Live on "thinking" until the 30 s words timeout | done: `ping` every 4 s while something is owed, and a socket silent for 10 s is opened again |
 | V9 | The server reads nothing on a socket while it hears an utterance, and a send that fails after a hearing escapes as an error log | done: the end is heard in its own task, a send to a device that left is dropped, and a new `start` gives up the hearing |
 | V10 | Spend never metered: cancelled peeks, hedge losers and a stream cut off by the player | part done: a stream is metered as it starts; peeks and hedge losers open |
-| V11 | Barge-in loses the words said between detection and the listener's start, and listening reopens on `mic`, not the echo-cancelled source | open |
+| V11 | Barge-in loses the words said between detection and the listener's start, and listening reopens on `mic`, not the echo-cancelled source | done over the socket: the watcher's microphone, still open on the echo-cancelled source, is handed to the listen with every frame since speech was heard; on the clip routes the first word is still cut |
 | V12 | The web's end-of-speech check runs on animation frames, which stop in a hidden tab while the microphone streams on | open |
 | V13 | Media3's start buffer may hold a short streamed sentence back near its length, and the 5 s guard then turns streaming off | open, measure first |
 | V14 | Serial waits before the words and the first sound: a budget read and a commit between the provider's answer and the words; the stream starts only at its GET; a dump's pieces heard one after another | open |

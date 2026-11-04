@@ -89,7 +89,7 @@ type QuickCaptureRecorder = NativeModule & {
 
 const nativeCapture = requireOptionalNativeModule<QuickCaptureRecorder>('QuickCapture')
 
-type RecorderHandle = {
+export type RecorderHandle = {
   prepareToRecordAsync: () => Promise<void>
   record: () => void
   stop: () => Promise<void>
@@ -263,7 +263,7 @@ export async function record(
   onEarly: (file: DeviceFile) => void = () => {},
   onLong: () => void = () => {},
   stream?: Stream,
-  lead: readonly ArrayBuffer[] = [],
+  from?: Watcher,
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -272,11 +272,16 @@ export async function record(
   if (ExpoAudio?.setAudioModeAsync) {
     await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
   }
-  const recorder = stream ? createStreamRecorder(stream.frame) : createRecorder()
-  // What was said over Sakha before this listen began goes first (A-96); a clip has no way in.
-  for (const pcm of lead) stream?.frame(pcm)
-  await recorder.prepareToRecordAsync()
-  recorder.record()
+  // After someone talked over Sakha (A-96) the watcher's microphone, still open, is this
+  // listen's, with everything said since the start of it; a clip cannot take it, so the watcher
+  // lets go first and the clip starts after.
+  const adopted = stream && from ? from.handOver(stream.frame) : null
+  if (!adopted) await from?.stop()
+  const recorder = adopted ?? (stream ? createStreamRecorder(stream.frame) : createRecorder())
+  if (!adopted) {
+    await recorder.prepareToRecordAsync()
+    recorder.record()
+  }
 
   let ended = false
   let heardSpeech = false
@@ -446,21 +451,36 @@ export const LEAD_FRAMES = 6
  * listening, since what is left of Sakha's own voice after the echo canceller is heard too. */
 const BARGE_OVER_FLOOR_DB = 14
 
+/** The microphone watching while Sakha speaks. */
+export type Watcher = {
+  /** Lets the microphone go. */
+  stop: () => Promise<void>
+  /** After someone talked over Sakha: the microphone, still open, for the listen that follows,
+   * so nothing said while it starts is lost (Android gives an app one capture at a time, and a
+   * microphone closed and opened again missed the words said meanwhile). Every frame from the
+   * start of what was said goes to `onFrame` first, then each as it comes; null once stopped. */
+  handOver: (onFrame: (pcm: ArrayBuffer) => void) => RecorderHandle | null
+}
+
 /** Watches the microphone while Sakha speaks, through Android's `voice_communication` source,
  * where the phone's echo canceller and noise suppressor run (A-96; read from the founder's phone's
- * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it, with
- * the last `LEAD_FRAMES` frames, which hold the start of what was said. Nothing else is kept or
- * sent. Resolves to a stop function, or null when the microphone cannot be had. */
+ * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it. Until
+ * then only the last `LEAD_FRAMES` frames are kept, which hold the start of what was said; from
+ * then on every frame, until the listen takes them (`Watcher.handOver`). Nothing is sent.
+ * Resolves to the watcher, or null when the microphone cannot be had. */
 export async function watchForSpeech(
-  onSpeech: (lead: ArrayBuffer[]) => void,
-): Promise<(() => Promise<void>) | null> {
+  onSpeech: (watcher: Watcher) => void,
+): Promise<Watcher | null> {
   if (!(await microphoneAllowed())) return null
-  const lead: ArrayBuffer[] = []
+  const kept: ArrayBuffer[] = []
+  let told = false
+  let sink: ((pcm: ArrayBuffer) => void) | null = null
   let recorder: RecorderHandle
   try {
     recorder = createStreamRecorder((pcm) => {
-      lead.push(pcm)
-      if (lead.length > LEAD_FRAMES) lead.shift()
+      if (sink) return sink(pcm)
+      kept.push(pcm)
+      if (!told && kept.length > LEAD_FRAMES) kept.shift()
     }, 'voice_communication')
     await recorder.prepareToRecordAsync()
     recorder.record()
@@ -469,7 +489,27 @@ export async function watchForSpeech(
   }
   let floorDb: number | null = null
   let loudSince = 0
-  let told = false
+  let stopped = false
+  const watcher: Watcher = {
+    stop: async () => {
+      if (stopped) return
+      stopped = true
+      clearInterval(timer)
+      try {
+        await recorder.stop()
+      } catch {
+        // already stopped
+      }
+    },
+    handOver: (onFrame) => {
+      if (stopped) return null
+      stopped = true
+      clearInterval(timer)
+      for (const pcm of kept.splice(0)) onFrame(pcm)
+      sink = onFrame
+      return recorder
+    },
+  }
   const timer = setInterval(() => {
     if (told) return
     const m = recorder.getStatus().metering
@@ -483,18 +523,8 @@ export async function watchForSpeech(
     loudSince ||= now
     if (now - loudSince >= BARGE_MS) {
       told = true
-      onSpeech(lead.slice())
+      onSpeech(watcher)
     }
   }, METER_INTERVAL_MS)
-  let stopped = false
-  return async () => {
-    if (stopped) return
-    stopped = true
-    clearInterval(timer)
-    try {
-      await recorder.stop()
-    } catch {
-      // already stopped
-    }
-  }
+  return watcher
 }

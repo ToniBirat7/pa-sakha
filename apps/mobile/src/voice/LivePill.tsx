@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
-import { type Clip, type Recording, record, watchForSpeech } from './listen'
+import { type Clip, type Recording, record, type Watcher, watchForSpeech } from './listen'
 import { type Streamed, streamed } from './live'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
@@ -67,8 +67,9 @@ export function LivePill({
   const earlyWords = useRef<Promise<string | null> | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
-  // What was said over Sakha before the reply stopped: the next utterance starts with it.
-  const lead = useRef<ArrayBuffer[]>([])
+  // The microphone that heard someone talk over Sakha, still open: the next listen takes it
+  // with what was said, so nothing said while listening starts is lost.
+  const handed = useRef<Watcher | null>(null)
   // The latest of what the chat passes in, read when used: the chat makes new functions each
   // time it draws, and a listen restarted on each of them cut the person off mid-sentence.
   const given = useRef({ onVoiceTurn, onEarlyWords, onInterrupt, bargeIn })
@@ -110,8 +111,8 @@ export function LivePill({
         })
       : null
     utterance.current = said
-    const heardFirst = lead.current
-    lead.current = []
+    const from = handed.current
+    handed.current = null
     try {
       const rec = await record(
         (val) => {
@@ -161,7 +162,7 @@ export function LivePill({
         said
           ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
           : undefined,
-        heardFirst,
+        from ?? undefined,
       )
       if (mounted.current && mine === listens.current) {
         recording.current = rec
@@ -185,6 +186,14 @@ export function LivePill({
       stopRecording()
     }
   }, [armed, muted, externalState, startListening, stopRecording])
+  // A microphone handed on and never taken (muted meanwhile, or the pill gone) is let go.
+  useEffect(
+    () => () => {
+      void handed.current?.stop()
+      handed.current = null
+    },
+    [],
+  )
 
   const interrupt = useCallback(() => {
     busy.current = false
@@ -199,40 +208,44 @@ export function LivePill({
     const ask = given.current.bargeIn
     if (light !== 'speaking' || muted || !canInterrupt || !canBargeIn || !ask) return
     let gone = false
-    let stop: (() => Promise<void>) | null = null
+    let watching: Watcher | null = null
     void (async () => {
       if (!(await ask().catch(() => false)) || gone) return
-      const watching = await watchForSpeech((said) => {
+      const watcher = await watchForSpeech((heard) => {
         if (gone) return
         gone = true
-        void (async () => {
-          // One microphone at a time: the watcher lets go before listening opens it.
-          await stop?.()
-          stop = null
-          lead.current = said
-          interrupt()
-        })()
+        watching = null // handed on, not stopped: the next listen takes the microphone
+        void handed.current?.stop()
+        handed.current = heard
+        interrupt()
       })
-      if (gone) void watching?.()
-      else stop = watching
+      if (!gone) watching = watcher
+      else if (watcher !== handed.current) void watcher?.stop() // not the one handed on
     })()
     return () => {
       gone = true
-      void stop?.()
+      void watching?.stop()
     }
   }, [light, muted, canInterrupt, canBargeIn, interrupt])
+
+  const letGo = () => {
+    void handed.current?.stop()
+    handed.current = null
+  }
 
   const toggleMute = () => {
     if (muted) {
       setMuted(false)
     } else {
       setMuted(true)
+      letGo()
       stopRecording()
       setInternalLight('resting')
     }
   }
 
   const end = () => {
+    letGo()
     stopRecording()
     onEnd()
   }
