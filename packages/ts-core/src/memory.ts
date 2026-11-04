@@ -2,8 +2,9 @@ import type { Schemas } from './api'
 
 // How "What Sakha knows" reads on every client.
 
-export const dayLabel = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(at))
+const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }) // made once
+
+export const dayLabel = (at: string) => DAY.format(new Date(at))
 
 /** `daily_routine` reads as "Daily routine". */
 export const domainTitle = (domain: string) =>

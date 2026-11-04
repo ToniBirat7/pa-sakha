@@ -1,6 +1,7 @@
 import type { Schemas } from '@pa-sakha/ts-core'
 import { useState } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from './components'
 import type { Session } from './session'
 import { useTheme } from './theme'
@@ -24,6 +25,7 @@ export function Sources({
   onClose: () => void
 }) {
   const { color, font, radius, space } = useTheme()
+  const insets = useSafeAreaInsets()
   const [shown, setShown] = useState(citations)
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -71,6 +73,7 @@ export function Sources({
             borderTopLeftRadius: radius.lg,
             borderTopRightRadius: radius.lg,
             padding: space.lg,
+            paddingBottom: insets.bottom + space.lg, // clear of the navigation bar
             gap: space.md,
           }}
         >

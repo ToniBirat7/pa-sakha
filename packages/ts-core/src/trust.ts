@@ -6,10 +6,9 @@ export const securityEmpty =
 export const sharingIntro =
   'If Sakha gets something wrong, you can let the team see your conversations for 7 days to fix it. They stay sealed with your key, every look at them is listed here, and stopping deletes them at once.'
 
-export const trustWhen = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(at),
-  )
+const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export const trustWhen = (at: string) => WHEN.format(new Date(at))
 
 export const rotationLine = (rotation: Schemas['RotationOut']) =>
   rotation.finished

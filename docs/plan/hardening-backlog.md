@@ -42,6 +42,22 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | done: an 80 s drain and 25 s on turns (it was 110 and 100, so up to 210 s against ECS's 120); the API's keep-alive is 250 s, above the balancer's 240 s idle timeout that B5 raised (it was 75, which would have answered 502s); a test reads both from the tofu files |
 | B12 | The database connection budget per task is not written down or limited | done: 37 a task (`connections_per_task`, DBOS's pool now a setting), written against RDS's `max_connections` in infra/tofu/README.md, and a test holds the two to each other |
 
+## Interfaces: lag and access
+
+Two read-only reviews on 2026-11-04 against the skills the founder added that day: the web app against Vercel's [web interface guidelines](https://github.com/vercel-labs/web-interface-guidelines) (checked 2026-11-04), and the phone app against the React Native skill.
+
+| # | What | State |
+|---|---|---|
+| U1 | Phone chat: the end of every turn waited on the Today line (three more requests) before the reply being written gave way to its stored copy, so the reply showed twice and Send stayed off | done: the Today line is asked for beside the chat and never waited on, and the written reply goes in the same render as the stored one |
+| U2 | Phone chat: every keystroke and streamed chunk drew every message again, reading each reply's markdown and building date formatters per row | done: rows are memoised (`MessageRow`, one read of a reply), the latest reply and the day lines are worked out once a render, formatters are made once, and a look that finds nothing new changes nothing; a FlatList and the React Compiler are not taken yet |
+| U3 | Phone: animations re-attached native nodes on each render, and each message asked for the reduce-motion setting itself | done: interpolations made once, one setting for the app |
+| U4 | Phone: targets under 44 dp (composer, header, reply actions with overlapping slop, Live pill, drawer, code copy), the first tap with the keyboard up only hid it, the chat jumped to the foot while someone read higher up, Back did nothing on "Keep this file?", sheets ran under the navigation bar, the link sheet's scrim held its buttons, "Photo" opened the same picker as "Document", and the drawer's fade out never played | done |
+| U5 | Phone: the drawer's knowledge search only opens Knowledge; nothing searches, and there is no search route (facts load per group, so a filter on the phone would miss most) | open: a search route over retrieval, or the box goes |
+| U6 | Phone: the keyboard may cover the composer under edge-to-edge with `adjustResize`, and a long press on a reply may start text selection instead of its actions | open: to see on the device |
+| U7 | Web: deletes happened at the first click; the drawer kept focus behind it and ignored Escape; a screen reader could not approve (hold only); sheets dropped focus on close | done: a delete asks once (`DeleteButton`), the drawer is a modal (focus in, Escape, the page inert), a click with no pointer or key asks for a second press, and sheets give focus back |
+| U8 | Web: the voice wave painted at 60 fps for as long as the page was open and breathed under reduced motion; the browser bar kept its colour on the night voice home; number keys picked chat choices on Live; the streamed voice reply was announced whole at every chunk | done |
+| U9 | Web: loading words without an ellipsis, a reply's headings a level too low, no h1 on sign in, Settings and the age check with no busy state, "Copied" that stayed, buttons with no hover, report links under 44 px for a finger, the sticky bars over a focused control, inputs with no name | done |
+
 ## Brain: closer to what Sakha is for
 
 Items already on `try/` branches (semantic recall, follow-up queries, earlier values, shorter tool schemas) are left out.

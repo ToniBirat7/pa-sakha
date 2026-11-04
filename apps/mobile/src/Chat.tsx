@@ -18,12 +18,11 @@ import {
   reportReasons,
   type Schemas,
   STILL_COMING,
-  sentAt,
   type VoiceClock,
   voiceClock,
   withEarlier,
 } from '@pa-sakha/ts-core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppState,
   Clipboard,
@@ -35,9 +34,11 @@ import {
   TextInput,
   View,
 } from 'react-native'
-import { AccentFill, Breathing, Rise } from './Backdrop'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { AccentFill, Breathing } from './Backdrop'
 import { ApprovalCard, Button, QuestionCard } from './components'
 import { Icon } from './Icon'
+import { MessageRow, type RowActions } from './MessageRow'
 import { LinkSheet, ReplyText } from './ReplyText'
 import { Sources } from './Sources'
 import type { Session } from './session'
@@ -91,7 +92,18 @@ function useInFront(): boolean {
   return active
 }
 
+const NONE: Schemas['CitationOut'][] = []
+// Within this of the foot, the conversation follows what is added.
+const AT_FOOT_PX = 120
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** The list held, if the one just fetched says the same: a look every few seconds while a
+ * reply is owed then draws nothing. */
+function same<T>(held: T[], fetched: T[]): T[] {
+  return held.length === fetched.length && JSON.stringify(held) === JSON.stringify(fetched)
+    ? held
+    : fetched
+}
 
 function greetingText(): string {
   const hour = new Date().getHours()
@@ -116,6 +128,7 @@ export function Chat({
   liveWaitsForTap?: boolean
 }) {
   const { color, font, radius, space } = useTheme()
+  const insets = useSafeAreaInsets()
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
   const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
@@ -199,27 +212,16 @@ export function Chat({
   const [linkToKeep, setLinkToKeep] = useState('')
 
   const scroll = useRef<ScrollView>(null)
+  const atFoot = useRef(true)
   const unsent = useRef<{ said: string; id: string } | null>(null)
   // Which send is the current one: a turn spoken over a reply still being written takes over,
   // and the send it replaced ends with no error, no words put back and nothing shown.
   const sends = useRef(0)
 
-  const load = useCallback(async () => {
-    try {
-      const [log, pending, questions] = await Promise.all([
-        session.conversation(),
-        session.approvals(),
-        session.questions(),
-      ])
-      setMessages((held) => withEarlier(held, log))
-      setMore((known) => known ?? log.length >= CHAT_PAGE)
-      setCards(pending)
-      setAsked(questions)
-      setLoaded(true)
-    } catch (e) {
-      setError(message(e))
-    }
-
+  // The line about today, asked for beside the chat and never waited on: it costs three more
+  // requests (the calendar among them), and a turn's reply waited behind it, shown twice and
+  // with Send off, at the end of every message.
+  const loadToday = useCallback(async () => {
     if (session.today) {
       try {
         const today = await session.today()
@@ -237,6 +239,31 @@ export function Chat({
       } catch {}
     }
   }, [session])
+
+  /** `drawn` runs in the same render as the stored messages: the reply being written goes
+   * as its stored copy comes, never both at once. */
+  const load = useCallback(
+    async (drawn?: () => void) => {
+      void loadToday()
+      try {
+        const [log, pending, questions] = await Promise.all([
+          session.conversation(),
+          session.approvals(),
+          session.questions(),
+        ])
+        // A look that finds nothing new changes nothing, so the screen is not drawn again.
+        setMessages((held) => same(held, withEarlier(held, log)))
+        setMore((known) => known ?? log.length >= CHAT_PAGE)
+        setCards((held) => same(held, pending))
+        setAsked((held) => same(held, questions))
+        setLoaded(true)
+        drawn?.()
+      } catch (e) {
+        setError(message(e))
+      }
+    },
+    [session, loadToday],
+  )
 
   const earlier = async () => {
     const first = messages[0]
@@ -288,10 +315,10 @@ export function Chat({
       )
   }, [waiting, inFront, load, owedSince])
 
-  const shown = async (turn: Schemas['TurnOut'] | null) => {
+  const shown = async (turn: Schemas['TurnOut'] | null, drawn?: () => void) => {
     if (turn?.disclosure) setDisclosure(turn.disclosure)
     setCitations(turn?.citations ?? [])
-    await load()
+    await load(drawn)
   }
 
   const answer = async (
@@ -397,7 +424,12 @@ export function Chat({
         timing?.mark('total_ms')
         timed()
       }
-      await shown(turn)
+      await shown(turn, () => {
+        if (!current()) return
+        setSent('')
+        setWriting('')
+        setBusy(false)
+      })
     } catch (e) {
       if (!current()) return // replaced by the turn said over it, which is not an error
       timed()
@@ -640,6 +672,32 @@ export function Chat({
   }
 
   const last = messages.at(-1)
+  // Worked out once a render, not in every row: the latest reply (its actions show) and the
+  // day lines between messages.
+  const lastReplyId = messages.findLast((m) => m.role === 'assistant')?.id
+  const dividers = useMemo(() => {
+    const lines = new Map<string, string>()
+    let before = ''
+    for (const m of messages) {
+      const day = dayDivider(m.at)
+      if (day && day !== before) lines.set(m.id, day)
+      before = day
+    }
+    return lines
+  }, [messages])
+  const rowActions = useRef<RowActions>(null as unknown as RowActions)
+  rowActions.current = {
+    toggle: (id, actions) => {
+      setShowTimeId((cur) => (cur === id ? null : id))
+      if (actions) setShowActionsId((cur) => (cur === id ? null : id))
+    },
+    copy: copyReply,
+    sources: setSources,
+    read: readAloud,
+    report: openReport,
+    withdraw: (id) => void withdrawReport(id),
+    link: setOpening,
+  }
 
   return (
     <View style={{ flex: 1 }}>
@@ -659,11 +717,7 @@ export function Chat({
           accessibilityRole="button"
           accessibilityLabel="Open menu"
           onPress={onOpenMenu}
-          hitSlop={8}
-          style={{
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
         >
           <Icon name="menu" size={24} color={color.text} />
         </Pressable>
@@ -674,8 +728,9 @@ export function Chat({
           accessibilityRole="button"
           accessibilityLabel="Today's plan"
           onPress={onOpenToday}
-          hitSlop={8}
           style={{
+            minWidth: 44,
+            minHeight: 44,
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
@@ -708,9 +763,18 @@ export function Chat({
       <ScrollView
         ref={scroll}
         accessibilityLabel="Conversation"
+        // With the keyboard up, the first tap on Approve or an option acts, not only hides it.
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
+        // Follows the foot only for someone already there: a reply written or a row opened
+        // no longer pulls a person reading higher up to the bottom.
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          atFoot.current =
+            contentSize.height - contentOffset.y - layoutMeasurement.height < AT_FOOT_PX
+        }}
         onContentSizeChange={() => {
-          if (!reading.current) scroll.current?.scrollToEnd({ animated: false })
+          if (!reading.current && atFoot.current) scroll.current?.scrollToEnd({ animated: false })
           reading.current = false
         }}
       >
@@ -786,197 +850,19 @@ export function Chat({
         ) : null}
 
         {/* Conversation with Day Dividers */}
-        {messages.map((m, index) => {
-          const mine = m.role === 'user'
-          const prev = messages[index - 1]
-          const showDivider = !prev || dayDivider(m.at) !== dayDivider(prev.at)
-          const dividerLabel = dayDivider(m.at)
-
-          return (
-            <Rise key={m.id}>
-              <View style={{ gap: space.sm }}>
-                {showDivider && dividerLabel ? (
-                  <View style={{ alignItems: 'center', marginVertical: space.sm }}>
-                    <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                      {dividerLabel}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {mine ? (
-                  /* 3.2 User message bubble: right aligned in surfaceMuted with radius.lg */
-                  <Pressable
-                    accessibilityLabel={`You: ${m.text}`}
-                    onLongPress={() => setShowTimeId((cur) => (cur === m.id ? null : m.id))}
-                    style={{
-                      alignSelf: 'flex-end',
-                      maxWidth: '82%',
-                      backgroundColor: color.surfaceMuted,
-                      borderRadius: radius.lg,
-                      paddingHorizontal: space.lg,
-                      paddingVertical: space.md,
-                      gap: space.xs,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: color.text,
-                        fontSize: font.size.md,
-                        lineHeight: font.size.md * font.lineHeight,
-                      }}
-                    >
-                      {m.text}
-                    </Text>
-                    {showTimeId === m.id ? (
-                      <Text
-                        style={{
-                          color: color.textMuted,
-                          fontSize: font.size.sm,
-                          alignSelf: 'flex-end',
-                        }}
-                      >
-                        {sentAt(m.at)}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                ) : (
-                  /* 3.2 Sakha reply: plain text across width, no bubble */
-                  <Pressable
-                    accessibilityLabel={`Sakha: ${plainText(readReply(m.text))}`}
-                    onLongPress={() => {
-                      setShowTimeId((cur) => (cur === m.id ? null : m.id))
-                      setShowActionsId((cur) => (cur === m.id ? null : m.id))
-                    }}
-                    style={{
-                      width: '100%',
-                      paddingVertical: space.xs,
-                      gap: space.xs,
-                    }}
-                  >
-                    {m.kind === 'chat:late' ? (
-                      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                        Answered later
-                      </Text>
-                    ) : null}
-                    <ReplyText text={m.text} onLink={setOpening} />
-                    {showTimeId === m.id ? (
-                      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                        {sentAt(m.at)}
-                      </Text>
-                    ) : null}
-
-                    {/* 3.2 Action row: small icon buttons under latest reply only, or on long press */}
-                    {(() => {
-                      const lastReply = [...messages]
-                        .reverse()
-                        .find((item) => item.role === 'assistant')
-                      const isLatestReply = m.id === lastReply?.id
-                      const showActions = isLatestReply || showActionsId === m.id
-                      if (!showActions) return null
-                      return (
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            gap: space.md,
-                            alignItems: 'center',
-                            marginTop: space.xs,
-                          }}
-                        >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Copy reply"
-                            onPress={() => copyReply(plainText(readReply(m.text)))}
-                            hitSlop={8}
-                            style={{
-                              padding: space.xs,
-                              borderRadius: radius.sm,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Icon name="copy" size={16} color={color.textMuted} />
-                          </Pressable>
-
-                          {(() => {
-                            const used = m === last ? shownCitations : (m.citations ?? [])
-                            if (!used.length) return null
-                            return (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Sources"
-                                onPress={() => setSources(used)}
-                                hitSlop={8}
-                                style={{
-                                  padding: space.xs,
-                                  borderRadius: radius.sm,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
-                              >
-                                <Icon name="book" size={16} color={color.textMuted} />
-                              </Pressable>
-                            )
-                          })()}
-
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={readingId === m.id ? 'Stop reading' : 'Read aloud'}
-                            onPress={() => readAloud(m.id, plainText(readReply(m.text)))}
-                            hitSlop={8}
-                            style={{
-                              padding: space.xs,
-                              borderRadius: radius.sm,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Icon
-                              name={readingId === m.id ? 'x' : 'volume'}
-                              size={16}
-                              color={readingId === m.id ? color.accent : color.textMuted}
-                            />
-                          </Pressable>
-
-                          {reported.includes(m.id) ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Withdraw report for Sakha reply: ${m.text.slice(0, 60)}`}
-                              onPress={() => void withdrawReport(m.id)}
-                              hitSlop={8}
-                              style={{
-                                padding: space.xs,
-                                borderRadius: radius.sm,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Icon name="check" size={16} color={color.accent} />
-                            </Pressable>
-                          ) : (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Report Sakha reply: ${m.text.slice(0, 60)}`}
-                              onPress={() => openReport(m.id)}
-                              hitSlop={8}
-                              style={{
-                                padding: space.xs,
-                                borderRadius: radius.sm,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Icon name="flag" size={16} color={color.textMuted} />
-                            </Pressable>
-                          )}
-                        </View>
-                      )
-                    })()}
-                  </Pressable>
-                )}
-              </View>
-            </Rise>
-          )
-        })}
+        {messages.map((m) => (
+          <MessageRow
+            key={m.id}
+            message={m}
+            divider={dividers.get(m.id) ?? ''}
+            showTime={showTimeId === m.id}
+            showActions={m.id === lastReplyId || showActionsId === m.id}
+            citations={m === last ? shownCitations : (m.citations ?? NONE)}
+            reading={readingId === m.id}
+            reported={reported.includes(m.id)}
+            actions={rowActions}
+          />
+        ))}
 
         {/* Temporary bubble while message is sending */}
         {sent && !(last?.role === 'user' && last.text === sent) ? (
@@ -1075,6 +961,7 @@ export function Chat({
               borderTopLeftRadius: radius.lg,
               borderTopRightRadius: radius.lg,
               padding: space.lg,
+              paddingBottom: insets.bottom + space.lg, // clear of the navigation bar
               gap: space.sm,
             }}
           >
@@ -1165,14 +1052,18 @@ export function Chat({
               borderTopLeftRadius: radius.lg,
               borderTopRightRadius: radius.lg,
               padding: space.lg,
+              paddingBottom: insets.bottom + space.lg,
               gap: space.md,
             }}
           >
             <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '700' }}>
               Add to Sakha
             </Text>
-            <Button variant="secondary" label="Document" onPress={() => void pickAttachment()} />
-            <Button variant="secondary" label="Photo" onPress={() => void pickAttachment()} />
+            <Button
+              variant="secondary"
+              label="File or photo"
+              onPress={() => void pickAttachment()}
+            />
             <TextInput
               accessibilityLabel="A link to keep"
               placeholder="Or paste link"
@@ -1201,7 +1092,7 @@ export function Chat({
 
       {/* Confirmation when file chosen */}
       {fileToKeep ? (
-        <Modal visible transparent animationType="slide">
+        <Modal visible transparent animationType="slide" onRequestClose={() => setFileToKeep(null)}>
           <View
             style={{
               flex: 1,
@@ -1298,8 +1189,8 @@ export function Chat({
               accessibilityLabel="Add attachment"
               onPress={() => setAttachModal(true)}
               style={{
-                width: 36,
-                height: 36,
+                width: 44,
+                height: 44,
                 borderRadius: radius.pill,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1333,8 +1224,8 @@ export function Chat({
               accessibilityLabel="Dictate"
               onPress={() => void toggleDictation()}
               style={{
-                width: 36,
-                height: 36,
+                width: 44,
+                height: 44,
                 borderRadius: radius.pill,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1355,33 +1246,30 @@ export function Chat({
                 accessibilityLabel="Send"
                 disabled={busy}
                 onPress={() => void send()}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: radius.pill,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
-                <AccentFill radius={18} />
-                <Icon name="arrow-up" size={18} color={color.accentText} />
+                {/* A 36 circle to see, in a 44 box to hit. */}
+                <View
+                  style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <AccentFill radius={18} />
+                  <Icon name="arrow-up" size={18} color={color.accentText} />
+                </View>
               </Pressable>
             ) : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Live"
                 onPress={() => setLive(true)}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: radius.pill,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
+                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
-                <AccentFill radius={18} />
-                <Breathing size={36} />
-                <Icon name="audio-lines" size={18} color={color.accentText} />
+                <View
+                  style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <AccentFill radius={18} />
+                  <Breathing size={36} />
+                  <Icon name="audio-lines" size={18} color={color.accentText} />
+                </View>
               </Pressable>
             )}
           </View>

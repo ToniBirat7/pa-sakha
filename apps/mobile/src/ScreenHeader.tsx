@@ -33,11 +33,7 @@ export function ScreenHeader({
           accessibilityRole="button"
           accessibilityLabel="Back to chat"
           onPress={onBack}
-          hitSlop={8}
-          style={{
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
         >
           <Icon name="arrow-left" size={24} color={color.text} />
         </Pressable>

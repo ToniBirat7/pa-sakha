@@ -1,5 +1,5 @@
 import { motion } from '@pa-sakha/ui/tokens'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { AccessibilityInfo, Animated, Easing, StyleSheet } from 'react-native'
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { useTheme } from './theme'
@@ -45,15 +45,28 @@ export function AccentFill({ radius }: { radius: number }) {
 
 const EASE = Easing.bezier(0.22, 1, 0.36, 1)
 
-// Under the system's reduce-motion setting nothing moves; everything is shown at rest.
+// Under the system's reduce-motion setting nothing moves; everything is shown at rest. One
+// setting for the whole app, asked once: each message asking for itself added a listener and
+// a native call per row.
+let stillNow = false
+const stillWatchers = new Set<() => void>()
+let stillAsked = false
+function watchStill(changed: () => void): () => void {
+  stillWatchers.add(changed)
+  if (!stillAsked) {
+    stillAsked = true
+    const set = (still: boolean) => {
+      stillNow = still
+      for (const watcher of stillWatchers) watcher()
+    }
+    void AccessibilityInfo.isReduceMotionEnabled().then(set)
+    AccessibilityInfo.addEventListener('reduceMotionChanged', set)
+  }
+  return () => stillWatchers.delete(changed)
+}
+
 function useStill(): boolean {
-  const [still, setStill] = useState(false)
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setStill)
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setStill)
-    return () => sub.remove()
-  }, [])
-  return still
+  return useSyncExternalStore(watchStill, () => stillNow)
 }
 
 // The Live button breathes, a slow ring in its own colours, as `.chat-live::after` does.
@@ -69,24 +82,24 @@ export function Breathing({ size }: { size: number }) {
     loop.start()
     return () => loop.stop()
   }, [still, t])
-  if (still) return null
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        width: size + 6,
-        height: size + 6,
-        borderRadius: (size + 6) / 2,
-        borderWidth: 2,
-        borderColor: color.accentFillEnd,
-        opacity: t.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.55, 0, 0] }),
-        transform: [
-          { scale: t.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.92, 1.35, 1.35] }) },
-        ],
-      }}
-    />
+  // Made once: new interpolations each render re-attached the native animation nodes.
+  const style = useMemo(
+    () => ({
+      position: 'absolute' as const,
+      width: size + 6,
+      height: size + 6,
+      borderRadius: (size + 6) / 2,
+      borderWidth: 2,
+      borderColor: color.accentFillEnd,
+      opacity: t.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.55, 0, 0] }),
+      transform: [
+        { scale: t.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0.92, 1.35, 1.35] }) },
+      ],
+    }),
+    [size, color.accentFillEnd, t],
   )
+  if (still) return null
+  return <Animated.View pointerEvents="none" style={style} />
 }
 
 // Things arrive: a message or card rises a few pixels as it fades in, from a visible start.
@@ -101,15 +114,13 @@ export function Rise({ children }: { children: ReactNode }) {
       useNativeDriver: true,
     }).start()
   }, [t])
-  if (still) return <>{children}</>
-  return (
-    <Animated.View
-      style={{
-        opacity: t.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
-        transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
-      }}
-    >
-      {children}
-    </Animated.View>
+  const style = useMemo(
+    () => ({
+      opacity: t.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
+      transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
+    }),
+    [t],
   )
+  if (still) return <>{children}</>
+  return <Animated.View style={style}>{children}</Animated.View>
 }

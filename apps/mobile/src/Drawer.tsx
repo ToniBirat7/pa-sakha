@@ -62,8 +62,7 @@ export function Drawer({
     }
   }, [initialUserName])
 
-  if (!visible) return null
-
+  // The Modal stays drawn and is told it is not visible, so its fade out plays.
   const search = () => {
     const text = query.trim()
     if (!text) return
@@ -241,8 +240,8 @@ export function Drawer({
                 onClose()
               }}
               style={{
-                width: 40,
-                height: 40,
+                width: 44,
+                height: 44,
                 borderRadius: radius.pill,
                 alignItems: 'center',
                 justifyContent: 'center',

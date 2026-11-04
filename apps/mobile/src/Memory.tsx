@@ -479,7 +479,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
                         accessibilityLabel={`Close ${line.text}`}
                         onPress={() => setOpenFactId(null)}
                         style={{
-                          minHeight: 36,
+                          minHeight: 44,
                           justifyContent: 'center',
                           paddingVertical: space.xs,
                           borderTopColor: color.border,

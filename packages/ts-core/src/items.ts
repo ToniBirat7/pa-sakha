@@ -8,12 +8,14 @@ const KIND: Record<string, string> = { task: 'Task', commitment: 'Promise', note
 
 export const kindLabel = (kind: string): string => KIND[kind] ?? kind
 
+// Made once, not for every item on every render (slow to build on Hermes).
+const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+
 export function dueLabel(item: Item): string | undefined {
   if (!item.due_at) return undefined
-  const options: Intl.DateTimeFormatOptions = item.all_day
-    ? { dateStyle: 'medium' }
-    : { dateStyle: 'medium', timeStyle: 'short' }
-  return new Intl.DateTimeFormat(undefined, options).format(new Date(item.due_at))
+  return (item.all_day ? DATE : DATE_TIME).format(new Date(item.due_at))
 }
 
 export function itemMeta(item: Item): string {
@@ -33,8 +35,7 @@ export function tomorrowMorning(now: Date = new Date()): string {
   return at.toISOString()
 }
 
-const clock = (at: string) =>
-  new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
+const clock = (at: string) => TIME.format(new Date(at))
 
 /** "All day", or the start and end times in the device's own clock. */
 export function eventSpan(event: Schemas['CalendarEventOut']): string {
