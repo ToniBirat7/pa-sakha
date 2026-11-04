@@ -7,7 +7,8 @@ asks for care goes to Sakha's brain through one tool, `sakha`, whose answer it s
 word: the brain's turn keeps every rule (Guard and approvals, taint, the masker, refs, crisis
 care), and the front never acts.
 
-The card holds no row id (the brain's refs are its own), no highly sensitive fact (core.md
+The card holds no row id (the brain's refs are its own), no figure the masker knows (the
+brain's prompts carry them as handles; the card says to ask), no highly sensitive fact (core.md
 never does), and nothing from a connected provider: Google's API data never reaches an
 endpoint that trains (report 47), and the front is one.
 """
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Front, Registry
 from pa_sakha_core.llm.router import api_keys
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.settings import Settings
 
 TOOL = "sakha"
@@ -43,6 +45,8 @@ unless they say whole sentences in Hindi; never answer in Hindi otherwise. Answe
 three short sentences of plain spoken words, never a list.
 
 What you know about them is below. Use it; never invent anything about them or their life. \
+Where it says (a figure: ask sakha), you do not know that figure: call sakha when they ask for \
+it. \
 When they only talk, tell you how they are, or ask something the card answers, answer them \
 yourself, briefly and warmly, and ask at most one question back. When what they say does \
 not add up (a birth year and an age that disagree, two dates for one thing), say so kindly \
@@ -71,11 +75,20 @@ ITEM_LINES = 15
 EARLIER = 12
 
 _ID = re.compile(r"\s*\[[0-9a-f]{8}-[0-9a-f-]{27}\]")
+_HANDLE = re.compile(r"\[m[0-9]+(?: [a-z_ ]+)?\]")
+# What the card says where a figure was (a phone number, an account, a reading, an amount):
+# the front never holds one, and asks the brain, whose prompts carry them masked (A-99).
+KEPT_BACK = "(a figure: ask sakha)"
 
 
 def no_ids(text: str) -> str:
     """`text` without the row ids core.md and the outline cite each line by."""
     return _ID.sub("", text)
+
+
+def kept_back(text: str) -> str:
+    """`text` with every figure the masker knows put as `KEPT_BACK`."""
+    return _HANDLE.sub(KEPT_BACK, Vault().mask(text))
 
 
 def may_front(front: Front) -> bool:
@@ -127,19 +140,23 @@ async def card(
         + ("\n".join(f"{m.role}: {later_text(m.content)}" for m in past) or "(none)"),
         f"Now: {local:%A %d %B %Y, %H:%M}, time zone {timezone}.",
     ]
-    return "\n\n".join(parts)
+    return kept_back("\n\n".join(parts))
 
 
 def instruction(card_text: str) -> str:
     return f"{INSTRUCTIONS}\n\n{card_text}"
 
 
-type Opener = Callable[[str, str, str, str], Any]
+type Opener = Callable[..., Any]  # (key, model, voice, system, handle=None)
+
+# Heard as "सरिता" in the founder's first session, and read into memory as a person.
+VOCABULARY = ["Sakha", "सखा"]
 
 
-def open_session(key: str, model: str, voice: str, system: str) -> Any:
+def open_session(key: str, model: str, voice: str, system: str, handle: str | None = None) -> Any:
     """A Live session to Gemini as an async context manager, its SDK imported only here, when
-    the first is opened (CLAUDE.md)."""
+    the first is opened (CLAUDE.md). With `handle` the session Google ended is taken up again
+    where it was (the same key's), so the conversation carries over a reconnect."""
     from google import genai
     from google.genai import types
 
@@ -180,7 +197,10 @@ def open_session(key: str, model: str, voice: str, system: str) -> Any:
         tools=[tool],
         # Nepali first: heard with no hint, Nepali was written as Hindi and answered in Hindi
         # (the founder's test, 2026-11-04).
-        input_audio_transcription=types.AudioTranscriptionConfig(language_codes=["ne-NP", "en-US"]),
+        input_audio_transcription=types.AudioTranscriptionConfig(
+            language_codes=["ne-NP", "en-US"], custom_vocabulary=VOCABULARY
+        ),
+        session_resumption=types.SessionResumptionConfig(handle=handle),
         output_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(

@@ -31,8 +31,9 @@ from pa_sakha_core.chat import LOOKED_UP
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.models import Event, Extraction, ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.dump.extract import TALK
 from pa_sakha_core.front import TOOL, card
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
@@ -42,6 +43,7 @@ from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import streamed_wav_head
 
 KTM = "Asia/Kathmandu"
+WEARY = "Aaja ma thakeko chhu, kaam dherai thiyo."
 NEWS = "The Kathmandu Post says the budget was passed today."
 VOICE = b"\x01\x02" * 6000  # 0.25 s of the front's 24 kHz voice: more than a silent turn
 
@@ -56,6 +58,7 @@ class FakeLive:
         self.answered = asyncio.Event()
         self.says: asyncio.Queue[Any] = asyncio.Queue()
         self.closed = False
+        self.handle: str | None = None  # what it was opened to take up again
 
     async def send_realtime_input(self, *, audio: dict[str, Any]) -> None:
         assert audio["mime_type"] == "audio/pcm;rate=16000"
@@ -83,9 +86,12 @@ def fronted(app: FastAPI) -> list[FakeLive]:
     opened: list[FakeLive] = []
 
     @asynccontextmanager
-    async def open_front(key: str, model: str, voice: str, system: str) -> AsyncGenerator[FakeLive]:
+    async def open_front(
+        key: str, model: str, voice: str, system: str, handle: str | None = None
+    ) -> AsyncGenerator[FakeLive]:
         assert (key, model, voice) == ("a key", "gemini-3.8-live", "Aoede")
         live = FakeLive(system)
+        live.handle = handle
         opened.append(live)
         yield live
 
@@ -135,6 +141,15 @@ async def serving(app: FastAPI) -> AsyncGenerator[int]:
         await task
 
 
+async def ended_talks(app: FastAPI) -> None:
+    """Waits until every Talk on the app has run to its end (what it keeps at its close)."""
+    for _ in range(200):
+        if not any(app.state.talks.values()):
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("a Talk did not end")
+
+
 async def got(socket: ClientConnection) -> dict[str, Any]:
     return json.loads(await asyncio.wait_for(socket.recv(), 10))
 
@@ -163,16 +178,16 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
         live = sessions_opened[0]
         assert "You are Sakha" in live.system and "Open items:" in live.system
         await socket.send(b"\x00\x01" * 800)  # the microphone, as it is
-        live.says.put_nowait(heard("Kasto "))
-        assert await got(socket) == {"type": "hearing", "text": "Kasto"}
-        live.says.put_nowait(heard("chha?"))
-        assert await got(socket) == {"type": "hearing", "text": "Kasto chha?"}
+        live.says.put_nowait(heard("Aaja ma "))
+        assert await got(socket) == {"type": "hearing", "text": "Aaja ma"}
+        live.says.put_nowait(heard("thakeko chhu, kaam dherai thiyo."))
+        assert await got(socket) == {"type": "hearing", "text": WEARY}
         live.says.put_nowait(said(VOICE, "Ramro chha, tapai?"))
         audio = await got(socket)
         assert audio["type"] == "audio"
         live.says.put_nowait(ended())
         kept = await until(socket, "kept")
-        assert (kept["said"], kept["reply"]) == ("Kasto chha?", "Ramro chha, tapai?")
+        assert (kept["said"], kept["reply"]) == (WEARY, "Ramro chha, tapai?")
         assert await got(socket) == {"type": "done"}
         async with httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
             # Another person cannot open it; its owner can, and again from the start when the
@@ -184,10 +199,11 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
             again = await http.get(audio["url"], headers=headers)
             assert again.content == streamed_wav_head() + VOICE
         await socket.close()
+        await ended_talks(api.app)
     assert live.heard == [b"\x00\x01" * 800]
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     assert [(m["role"], m["text"]) for m in messages] == [
-        ("user", "Kasto chha?"),
+        ("user", WEARY),
         ("assistant", "Ramro chha, tapai?"),
     ]
     identity = await find_identity(sessions, PROVIDER, "user_talk")
@@ -195,6 +211,13 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
     async with user_session(sessions, identity) as db:
         metered = (await db.scalars(select(ModelCall).where(ModelCall.tier == "front"))).all()
     assert [(c.input_tokens, c.output_tokens) for c in metered] == [(900, 60)]
+    # The person's words were read into memory once, as a stretch of the session, not as a
+    # chat message each.
+    async with user_session(sessions, identity) as db:
+        sources = (await db.scalars(select(Event.source))).all()
+        held = (await db.scalars(select(Extraction.reason))).all()
+    assert sources == [TALK]
+    assert held == ["queued"]
 
 
 async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_device(
@@ -305,8 +328,10 @@ async def test_a_key_google_refuses_rests_and_two_turns_share_one_session(api: A
     made: list[FakeLive] = []
 
     @asynccontextmanager
-    async def open_front(key: str, model: str, voice: str, system: str) -> AsyncGenerator[FakeLive]:
-        del model, voice
+    async def open_front(
+        key: str, model: str, voice: str, system: str, handle: str | None = None
+    ) -> AsyncGenerator[FakeLive]:
+        del model, voice, handle
         tried.append(key)
         if key == "refused":
             raise RuntimeError("1008 free tier is not available for this project")
@@ -386,3 +411,19 @@ async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
     assert tiers == ["front", "search"]
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     assert messages[-1]["text"] == NEWS
+
+
+async def test_a_session_google_ends_is_taken_up_again_with_its_handle(api: Api) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_talk_resume")
+    sessions_opened = fronted(api.app)
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        first = sessions_opened[0]
+        assert first.handle is None
+        update = SimpleNamespace(resumable=True, new_handle="handle-1")
+        first.says.put_nowait(SimpleNamespace(session_resumption_update=update))
+        first.says.put_nowait(SimpleNamespace(go_away=SimpleNamespace(time_left="10s")))
+        assert await got(socket) == {"type": "ready"}  # the next session, at once
+        assert [s.handle for s in sessions_opened] == [None, "handle-1"]
+        await socket.close()

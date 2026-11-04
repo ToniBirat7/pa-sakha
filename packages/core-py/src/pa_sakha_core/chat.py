@@ -50,6 +50,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
     CHAT,
     CHAT_QUEUED,
+    TALK,
     ItemContent,
     kind_word,
     load_items,
@@ -994,6 +995,7 @@ async def keep_exchange(
     timezone: str,
     *,
     tainted: bool = False,
+    capture: bool = True,
     now: datetime | None = None,
 ) -> Kept:
     """What the person said and what the spoken front (`pa_sakha_core.front`) answered from
@@ -1001,18 +1003,19 @@ async def keep_exchange(
     any chat message's are, and the reply carries the AI notice when it is due, as a turn's
     does (ADR 0011). The front acted on nothing, so there is nothing else to store. A reply
     `tainted` carries what a search found, someone else's words: later turns read only that
-    something was looked up (ADR 0030)."""
+    something was looked up (ADR 0030). With `capture` false the person's words are not read
+    here: Talk reads a stretch of them at once (`keep_spoken`)."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         disclose = await _disclosure_due(db, user_id, now)
         said_id = await _store(db, keyring, user_id, "user", MessageContent(text=said), at=now)
-        capture = None
-        if read_for_memory(said, None, False):
-            capture = await append_event(
+        kept = None
+        if capture and read_for_memory(said, None, False):
+            kept = await append_event(
                 db, keyring, user_id, source=CHAT, trust="user_direct", text=said,
                 occurred_at=now, event_id=said_id,
             )  # fmt: skip
-            await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
+            await record_queued(db, user_id, kept, timezone, CHAT_QUEUED)
         content = (
             MessageContent(text=reply, tainted=True, clean=LOOKED_UP)
             if tainted
@@ -1022,7 +1025,33 @@ async def keep_exchange(
             db, keyring, user_id, "assistant", content, at=now, disclosed=disclose,
             kind="chat:live",
         )  # fmt: skip
-    return Kept(said_id, capture, DISCLOSURE if disclose else None)
+    return Kept(said_id, kept, DISCLOSURE if disclose else None)
+
+
+async def keep_spoken(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    words: Sequence[str],
+    timezone: str,
+    *,
+    at: datetime,
+) -> UUID | None:
+    """What the person said to the spoken front over a stretch of a Talk session, as one
+    capture to be read into memory as a dump is (`dump.extract.TALK`), in the order said; the
+    messages themselves were kept as they were said (`keep_exchange`). Crisis language and a
+    minor's signal are left out, as `read_for_memory` leaves them out of a message; a stretch
+    with too little in it is not read. Returns the capture, or None."""
+    said = [w.strip() for w in words if w.strip() and not is_crisis(w) and not is_minor_signal(w)]
+    text = "\n".join(said)
+    if len(text.split()) <= SHORT:
+        return None
+    async with user_session(sessions, user_id) as db:
+        event = await append_event(
+            db, keyring, user_id, source=TALK, trust="user_direct", text=text, occurred_at=at
+        )
+        await record_queued(db, user_id, event, timezone)
+    return event
 
 
 def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:

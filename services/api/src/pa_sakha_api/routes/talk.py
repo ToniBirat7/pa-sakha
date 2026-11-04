@@ -40,7 +40,7 @@ from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
-from pa_sakha_core.chat import keep_exchange
+from pa_sakha_core.chat import keep_exchange, keep_spoken
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.front import SEARCH, TOOL, card, instruction
 from pa_sakha_core.llm.registry import Front
@@ -65,6 +65,8 @@ OPEN_WITHIN_S = 30.0  # a turn's audio is kept this long after it was made
 MOST_TURN_BYTES = 8 * 1024 * 1024  # about three minutes of the front's voice in one turn
 SAID_WITHIN_S = 4.0  # an answer the front has not begun to say by then is read by the device
 REOPEN_S = 1.0  # the wait before a session Google ended is opened again
+READ_EVERY = 12  # utterances gathered before they are read into memory
+READ_AFTER_S = 600.0  # or this long after the first of them
 KEY_REST_S = 3600.0  # a key Google refused a session rests this long
 SORRY = "I could not do that just now. Please say it again in a moment."
 BUSY = "I am still working on what you asked before. Give me a moment."
@@ -163,9 +165,17 @@ class Talk:
         self._live: Any = None
         self._tokens_in = self._tokens_out = 0
         self._calls: list[MeteredCall] = []  # searches since the last meter
+        # The person's words to the front since they were last read into memory.
+        self._words: list[str] = []
+        self._words_since = 0.0
+        self._words_at = datetime.now(UTC)
         self._gone = asyncio.Event()
         self.capped = False
         self.code = 1000  # what the socket is closed with when Talk ends
+        # Google's handle to take the session up again after it ends it, and its key.
+        self._handle: str | None = None
+        self._handle_key: str | None = None
+        self._key_in_use: str | None = None
 
     @property
     def _state(self) -> Any:
@@ -180,7 +190,9 @@ class Talk:
         reading = asyncio.create_task(self._device())
         try:
             while not self._gone.is_set() and not self.capped:
-                key = self._key()
+                # A session Google ended is taken up again on its own key while that works.
+                resuming = self._handle is not None
+                key = self._handle_key if resuming else self._key()
                 if key is None:
                     self.code = NO_FRONT  # every key refused: the device uses the Live pill
                     break
@@ -193,8 +205,11 @@ class Talk:
                 opener = self._state.open_front
                 opened = False
                 try:
-                    async with opener(key, self._front.model, self._front.voice, system) as live:
+                    async with opener(
+                        key, self._front.model, self._front.voice, system, handle=self._handle
+                    ) as live:
                         opened = True
+                        self._key_in_use = key
                         self._live = live
                         await self._send({"type": "ready"})
                         await self._front_loop(live)
@@ -202,6 +217,9 @@ class Talk:
                     log.warning("the live front ended: %s", type(exc).__name__)
                     if self._gone.is_set():
                         break
+                    if not opened and resuming:
+                        self._handle = None  # it could not be taken up: a fresh one, at once
+                        continue
                     if not opened:
                         # A key whose project Google refuses (no free tier, no credit; 3 of
                         # 42 on 2026-11-04) rests, and the next is tried at once.
@@ -217,6 +235,7 @@ class Talk:
             reading.cancel()
             with suppress(asyncio.CancelledError):
                 await reading
+            await self._read()
             await self._meter()
 
     def _key(self) -> str | None:
@@ -280,6 +299,9 @@ class Talk:
                     await self._content(content)
                     if self.capped:
                         return
+                update = getattr(message, "session_resumption_update", None)
+                if update is not None and update.resumable and update.new_handle:
+                    self._handle, self._handle_key = update.new_handle, self._key_in_use
                 if getattr(message, "go_away", None) is not None:
                     return  # Google ends this session soon: the next opens at once
             if not got:
@@ -478,25 +500,42 @@ class Talk:
         user_id = self._principal.user_id
         try:
             kept = await keep_exchange(
-                state.sessions,
-                state.keyring,
-                user_id,
-                said,
-                spoken,
-                self._timezone,
-                tainted=tainted,
-            )
+                state.sessions, state.keyring, user_id, said, spoken, self._timezone,
+                tainted=tainted, capture=False,
+            )  # fmt: skip
         except Exception:
             log.exception("a talk exchange was not kept")
             return
         await self._send(
             {"type": "kept", "said": said, "reply": spoken, "disclosure": kept.disclosure}
         )
-        if kept.capture is not None and workflows.running():
+        # The person's words are read into memory a stretch at a time (`keep_spoken`).
+        if not self._words:
+            self._words_since = time.monotonic()
+            self._words_at = datetime.now(UTC)
+        self._words.append(said)
+        if len(self._words) >= READ_EVERY or time.monotonic() - self._words_since > READ_AFTER_S:
+            await self._read()
+
+    async def _read(self) -> None:
+        """The words gathered so far, as one capture to be read into memory."""
+        words, self._words = self._words, []
+        if not words:
+            return
+        state = self._state
+        user_id = self._principal.user_id
+        try:
+            capture = await keep_spoken(
+                state.sessions, state.keyring, user_id, words, self._timezone, at=self._words_at
+            )
+        except Exception:
+            log.exception("a talk session's words were not kept for memory")
+            return
+        if capture is not None and workflows.running():
             try:
-                await workflows.enqueue_extraction(user_id, kept.capture, self._timezone)
-            except Exception as exc:  # recorded as owed with the message: the sweep queues it
-                log.error("a talk message's sorting was not queued: %s", type(exc).__name__)
+                await workflows.enqueue_extraction(user_id, capture, self._timezone)
+            except Exception as exc:  # recorded as owed with the capture: the sweep queues it
+                log.error("a talk session's sorting was not queued: %s", type(exc).__name__)
 
     async def _meter(self) -> None:
         """The front's tokens and searches since the last meter, on the day's spend; a person

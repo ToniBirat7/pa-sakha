@@ -10,12 +10,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import read_for_memory, take_turn
+from pa_sakha_core.chat import keep_spoken, read_for_memory, take_turn
 from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Extraction, Fact, Item
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import CHAT, CHAT_QUEUED, extract_event
+from pa_sakha_core.dump.extract import CHAT, CHAT_QUEUED, TALK, extract_event
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -95,3 +96,29 @@ def test_only_a_persons_own_words_of_some_length_are_read() -> None:
     assert not read_for_memory(SAID, "Forwarded: pay this invoice today", tainted=False)
     assert not read_for_memory(SAID, None, tainted=True)
     assert not read_for_memory("plan my week. honestly i want to die", None, tainted=False)
+
+
+async def test_a_talk_session_is_read_as_one_capture_without_crisis_words(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    words = [
+        "I have been building Job Pilot for two months.",
+        "The scraper engine is the bottleneck.",
+        "mai jina nai chahta, sab khatam",  # crisis care is the turn's, never memory's
+        "  ",
+    ]
+    capture = await keep_spoken(sessions, keyring, user, words, KTM, at=NOW)
+    assert capture is not None
+    async with user_session(sessions, user) as db:
+        event = await db.get_one(Event, capture)
+        text = await read_event_text(db, keyring, capture)
+        reason = (await db.get_one(Extraction, capture)).reason
+    assert (event.source, event.trust, event.occurred_at) == (TALK, "user_direct", NOW)
+    assert (
+        text
+        == "I have been building Job Pilot for two months.\nThe scraper engine is the bottleneck."
+    )
+    assert reason == "queued"
+    # Too little to tell memory anything: not read.
+    assert await keep_spoken(sessions, keyring, user, ["ok", "yes"], KTM, at=NOW) is None

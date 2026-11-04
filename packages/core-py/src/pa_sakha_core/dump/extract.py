@@ -435,6 +435,10 @@ async def record_queued(
 
 
 CHAT = "chat"  # an event that is a person's chat message, read again for memory (A-41)
+# What a person said to the spoken front over a stretch of one Talk session, read at once as a
+# dump is (docs/architecture/talk.md): a message at a time gave four facts from twenty
+# minutes, one of them wrong (the founder's test, 2026-11-04).
+TALK = "talk"
 
 
 class _Called(BaseModel):

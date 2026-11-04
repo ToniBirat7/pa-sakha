@@ -1,0 +1,19 @@
+"""The spoken front's card (pa_sakha_core.front)."""
+
+from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, kept_back, no_ids
+
+
+def test_the_card_holds_no_figure_and_no_row_id() -> None:
+    card = (
+        "- Rent is Rs 25,000 a month [01a1a6bc-b6f6-7690-91d0-c804a566d327]\n"
+        "- Phone 9841234567, blood pressure 130/85\n"
+        "- Works on Job Pilot"
+    )
+    shown = kept_back(no_ids(card))
+    assert "25,000" not in shown and "9841234567" not in shown and "130/85" not in shown
+    assert shown.count(KEPT_BACK) == 3
+    assert "01a1a6bc" not in shown and "Works on Job Pilot" in shown
+
+
+def test_the_front_is_told_what_a_kept_back_figure_means() -> None:
+    assert KEPT_BACK in INSTRUCTIONS

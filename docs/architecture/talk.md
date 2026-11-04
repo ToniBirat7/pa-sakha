@@ -68,7 +68,11 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 ## Rules it keeps
 
 - Audio and transcripts stay in memory for the turn; nothing of either is written, logged or traced (ADR 0035).
-- The front's own exchanges are stored by `chat.keep_exchange` (kind `chat:live`) and read into memory as any message.
+- The front's own exchanges are stored by `chat.keep_exchange` (kind `chat:live`) as they are said, and the person's words in them are read into memory a stretch at a time, as a dump is (`chat.keep_spoken`, source `talk`): every twelve utterances, ten minutes after the first of a stretch, and when Talk ends. Turns the brain answered are read as their own chat messages.
+  On the founder's first session the stretch read gave six facts, a note on the scraper bottleneck and three episodes where a message at a time had given four facts, one wrong, and both sides of a contradiction (dry run, 2026-11-04).
+- A session Google ends is taken up again with its resumption handle on the same key, so the conversation carries over a reconnect; a handle that fails opens a fresh session with the card.
+- The card holds no figure the masker knows (phone and account numbers, readings, amounts): each is "(a figure: ask sakha)", and the front calls the brain when asked for one (`front.kept_back`).
+- The transcript is biased to "Sakha" and "सखा" (`front.VOCABULARY`): it was heard as "सरिता" and read into memory as a person.
 - Crisis words in the transcript stop the front's audio for that turn; the brain answers and the device reads it (ADR 0011).
 - A reply that called a provider's tool (`TurnResult.provider_data`) is never said by the front, which trains: it says "It is on your screen." and the device's own voice reads the reply (report 47).
 - A turn with transcribed words and under 9,600 bytes of audio, or a brain answer not begun within 4 s, is read by the device.
@@ -76,9 +80,10 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 
 ## Not done yet
 
-- Memory reads the front's exchanges a message at a time, as a typed chat: a long spoken conversation gave four facts, one of them wrong, and a contradiction was stored on both sides (the founder's test, 2026-11-04). Reading a whole session at once (the replan's Phase 2.1) is next.
+What the founder's first session showed, and the plan for each, is [report 49](../research/49-the-first-talk-session.md) section 5.
 
-- The card is not masked: figures in core.md and the last messages reach the front as written, where the brain's prompts carry handles.
+- The front does not always say `say` as written: on a spoken "born 2070, now 20" it called `sakha` with its own answer as the argument and then said that answer (2026-11-04). The brain runs on the transcript, so it is not misled, but what was said can differ from the stored reply; the drift is the trial's to measure, and nothing yet keeps what the front said beside the reply.
+- A stretch read into memory is held in the process until it is read: an API that stops mid-session loses up to twelve utterances for memory (the messages themselves are stored as they are said).
+
 - The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.
-- No session resumption: a closed session reopens with a fresh card, so the front forgets what was said in the closed one beyond the last 12 messages.
 - The drift between `say` and what the front said is not measured; that is the trial's (the replan's step 1.6).
