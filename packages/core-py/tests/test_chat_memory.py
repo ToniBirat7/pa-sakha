@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid7
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import Model
@@ -17,10 +18,11 @@ from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Extraction, Fact, Item, Message
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import CHAT, TALK, extract_event
+from pa_sakha_core.dump.extract import CHAT, TALK, ItemContent, extract_event
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -164,3 +166,49 @@ async def test_a_talk_session_is_read_as_one_capture_without_crisis_words(
     await talk("Sita moved to Pokhara last month.", "Her birthday is on 12 October.")
     both = await asyncio.gather(*(keep_spoken(sessions, keyring, user, KTM) for _ in range(2)))
     assert sum(c is not None for c in both) == 1
+
+
+def _sorting_talk(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    """What the extraction model made of a stretch of Talk in a probe (2026-11-05): an open
+    bill closed on "remind me to pay it", a reminder that is already open, and beside them a
+    note and a fact said in passing."""
+    output = {
+        "tasks": [{"title": "Pay the electricity bill", "quote": "remind me to pay the bill"}],
+        "notes": [{"text": "The scraper engine is the bottleneck",
+                   "quote": "The scraper engine is the bottleneck."}],
+        "facts": [{"person": None, "kind": "goal_context", "sensitivity": "low",
+                   "predicate": "working on", "value": "Job Pilot", "confidence": 0.95,
+                   "quote": "I have been building Job Pilot for two months."}],
+        "done": [{"item": "i1", "quote": "remind me to pay the bill"}],
+    }  # fmt: skip
+    return ModelResponse([ToolCallPart(info.output_tools[0].name, output)], model_name="test")
+
+
+async def test_a_stretch_of_talk_keeps_what_was_said_in_passing_and_acts_on_nothing(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Talk's front hands every request to act to the brain, whose tools did it: the stretch
+    makes no task and closes or moves none, but keeps the notes and facts no turn made."""
+    user = await create_account(sessions, keyring)
+    bill = uuid7()
+    async with user_session(sessions, user) as db:
+        title = ItemContent(title="Pay the electricity bill", quote="Pay the electricity bill")
+        content = await Sealer(db, keyring, user).seal("items", bill, title)
+        db.add(Item(id=bill, user_id=user, kind="task", content=content))
+    for n, said in enumerate(
+        ["I have been building Job Pilot for two months.",
+         "The scraper engine is the bottleneck.", "Sakha, remind me to pay the bill Thursday."]
+    ):  # fmt: skip
+        await keep_exchange(sessions, keyring, user, said, "Hmm.", KTM, capture=False,
+                            now=NOW + timedelta(seconds=n))  # fmt: skip
+    capture = await keep_spoken(sessions, keyring, user, KTM)
+    assert capture is not None
+    result = await extract_event(
+        _runtime(sessions, _sorting_talk), sessions, keyring, user, capture, KTM
+    )
+    assert result.status == "done"
+    async with user_session(sessions, user) as db:
+        made = (await db.scalars(select(Item.kind).where(Item.source_event_id == capture))).all()
+        assert made == ["note"]
+        assert (await db.get_one(Item, bill)).status == "open"
+        assert await db.scalar(select(func.count()).select_from(Fact)) == 1

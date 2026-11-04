@@ -454,13 +454,17 @@ async def said_in_chat(
     since: datetime,
     out: DumpExtraction,
     *,
-    keep_items: bool = False,
+    talk: bool = False,
 ) -> DumpExtraction:
     """What a stretch of chat adds to memory: the facts said in passing, and the spellings of
     the names in them. The turns' own tools did what the person asked, and an item or goal
-    worded another way here would be a second one (`keep_items` for Talk, whose front acts on
-    nothing); a fact a turn stored `since` the stretch began is not stored again, since a
-    reworded value would stand against it as a conflict."""
+    worded another way here would be a second one; a fact a turn stored `since` the stretch
+    began is not stored again, since a reworded value would stand against it as a conflict.
+    Of a stretch of Talk (`talk`) the notes and goals said in passing are kept too, which no
+    turn makes; but Talk's front hands every request to act to the brain, so its tasks,
+    commitments and the items it closes or moves are a turn's, as in chat. (Kept whole, a
+    stretch on the `extract` tier closed an open bill on "remind me to pay it on Thursday"
+    and added a reminder a second time, 2026-11-05.)"""
     sealer = Sealer(session, keyring, user_id)
     stored: set[tuple[str, str]] = set()
     entries = await session.scalars(
@@ -479,8 +483,11 @@ async def said_in_chat(
     facts = [
         f for f in out.facts if (normalize(f.person or "me"), normalize(f.predicate)) not in stored
     ]
-    if keep_items:
-        return out.model_copy(update={"facts": facts})
+    if talk:
+        return DumpExtraction(
+            facts=facts, people=out.people, episodes=out.episodes, notes=out.notes,
+            goals=out.goals,
+        )  # fmt: skip
     return DumpExtraction(facts=facts, people=out.people, episodes=out.episodes)
 
 
@@ -543,7 +550,7 @@ async def extract_event(
         output = run.output
         if source in (CHAT, TALK):  # stretches of chat and Talk, whose turns may have stored
             output = await said_in_chat(
-                session, keyring, user_id, spoken_at, output, keep_items=source == TALK
+                session, keyring, user_id, spoken_at, output, talk=source == TALK
             )
         with written_by(runtime.registry.version, EXTRACT_INSTRUCTIONS, *EXTRACT_WORDS):
             counts, goals = await _apply(
