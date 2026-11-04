@@ -108,6 +108,8 @@ describe('TalkPill', () => {
     expect(screen.getByTestId('talk-state')).toHaveTextContent('Bholi Sita lai')
     await act(async () => socket.answer({ type: 'thinking', heard: 'Bholi Sita lai phone' }))
     expect(screen.getByTestId('talk-state')).toHaveTextContent(/Sakha is working on it/)
+    await act(async () => socket.answer({ type: 'searching', query: 'Nepal news today' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/Looking it up on the web/)
   })
 
   it('plays each turn with the sign-in, hears silence meanwhile, and a tap stops it', async () => {

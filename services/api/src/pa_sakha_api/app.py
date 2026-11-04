@@ -41,7 +41,7 @@ from pa_sakha_api.routes import (
 from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
-from pa_sakha_core import front, links
+from pa_sakha_core import front, links, search
 from pa_sakha_core.alerting import Alerts, ErrorsToAlerts, create_alerts
 from pa_sakha_core.blobs import create_blob_store
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
@@ -55,6 +55,7 @@ from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.search import LookUp
 from pa_sakha_core.settings import Settings, refuse_eval_routes
 from pa_sakha_core.speaking import Speak, Stream, create_speaker, create_streamer
 from pa_sakha_core.speech import Transcribe, create_transcriber
@@ -99,6 +100,7 @@ def create_app(
     speak: Speak | None = None,
     stream_speech: Stream | None = None,
     open_front: Opener | None = None,
+    look_up: LookUp | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -145,6 +147,8 @@ def create_app(
         # Talk through the Live front (routes/talk.py): its fronts, each turn's voice waiting
         # for its player, and the sessions open per person.
         app.state.fronts = front.fronts(llm.registry, settings)
+        app.state.searchers = search.searchers(llm.registry, settings)
+        app.state.look_up = look_up or search.search
         app.state.open_front = open_front or front.open_session
         app.state.talk_audio = {}
         app.state.talks = Counter[UUID]()

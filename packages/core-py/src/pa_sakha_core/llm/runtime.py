@@ -81,7 +81,7 @@ class BudgetExceededError(RuntimeError):
 
 @dataclass(frozen=True)
 class MeteredCall:
-    tier: Tier | Literal["stt", "tts", "front"]
+    tier: Tier | Literal["stt", "tts", "front", "search"]
     endpoint: str
     model: str
     input_tokens: int

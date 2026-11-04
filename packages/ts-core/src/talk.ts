@@ -8,6 +8,8 @@ export type TalkEvents = {
   hearing?: (text: string) => void
   /** Sakha's brain is working on what was heard. */
   thinking?: (heard: string) => void
+  /** Sakha is looking something up on the web for this turn. */
+  searching?: (query: string) => void
   /** One turn's voice, streamed at this path of the API (opened once, with the sign-in). */
   audio?: (path: string) => void
   /** A turn the brain answered and stored. */
@@ -120,6 +122,9 @@ export class TalkVoice {
         break
       case 'thinking':
         e.thinking?.(String(message.heard ?? ''))
+        break
+      case 'searching':
+        e.searching?.(String(message.query ?? ''))
         break
       case 'audio':
         e.audio?.(String(message.url ?? ''))

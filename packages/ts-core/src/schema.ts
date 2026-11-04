@@ -1180,7 +1180,7 @@ export interface paths {
         /**
          * Talk Audio
          * @description One turn of the front's voice as a WAV whose length is not known yet, sent as it is
-         *     said; opened once, by the person whose turn it is.
+         *     said; opened by the person whose turn it is, again from the start if their player asks.
          */
         get: operations["talk_audio_v1_voice_talk_audio__token__get"];
         put?: never;

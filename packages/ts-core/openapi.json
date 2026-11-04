@@ -6790,7 +6790,7 @@
     },
     "/v1/voice/talk/audio/{token}": {
       "get": {
-        "description": "One turn of the front's voice as a WAV whose length is not known yet, sent as it is\nsaid; opened once, by the person whose turn it is.",
+        "description": "One turn of the front's voice as a WAV whose length is not known yet, sent as it is\nsaid; opened by the person whose turn it is, again from the start if their player asks.",
         "operationId": "talk_audio_v1_voice_talk_audio__token__get",
         "parameters": [
           {

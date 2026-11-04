@@ -982,6 +982,9 @@ class Kept:
     disclosure: str | None
 
 
+LOOKED_UP = "(Sakha read out what a web search found.)"
+
+
 async def keep_exchange(
     sessions: async_sessionmaker[AsyncSession],
     keyring: Keyring,
@@ -990,12 +993,15 @@ async def keep_exchange(
     reply: str,
     timezone: str,
     *,
+    tainted: bool = False,
     now: datetime | None = None,
 ) -> Kept:
     """What the person said and what the spoken front (`pa_sakha_core.front`) answered from
     its card, kept as a turn of the conversation: the person's words are read into memory as
     any chat message's are, and the reply carries the AI notice when it is due, as a turn's
-    does (ADR 0011). The front acted on nothing, so there is nothing else to store."""
+    does (ADR 0011). The front acted on nothing, so there is nothing else to store. A reply
+    `tainted` carries what a search found, someone else's words: later turns read only that
+    something was looked up (ADR 0030)."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         disclose = await _disclosure_due(db, user_id, now)
@@ -1007,9 +1013,14 @@ async def keep_exchange(
                 occurred_at=now, event_id=said_id,
             )  # fmt: skip
             await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
+        content = (
+            MessageContent(text=reply, tainted=True, clean=LOOKED_UP)
+            if tainted
+            else MessageContent(text=reply)
+        )
         await _store(
-            db, keyring, user_id, "assistant", MessageContent(text=reply), at=now,
-            disclosed=disclose, kind="chat:live",
+            db, keyring, user_id, "assistant", content, at=now, disclosed=disclose,
+            kind="chat:live",
         )  # fmt: skip
     return Kept(said_id, capture, DISCLOSURE if disclose else None)
 

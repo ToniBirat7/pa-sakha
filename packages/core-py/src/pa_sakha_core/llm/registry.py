@@ -174,6 +174,29 @@ class Front(BaseModel, frozen=True):
         )
 
 
+class Searcher(BaseModel, frozen=True):
+    """A model that answers from a Google search (A-100): for the news and anything else about
+    the world now. What it returns is someone else's words. Billed by the tokens it reads and
+    makes; the searches themselves are counted by Google against the key's day."""
+
+    provider: Literal["google"]
+    model: str
+    usd_per_million_in: Decimal = Field(ge=0)
+    usd_per_million_out: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, tokens_in: int, tokens_out: int) -> Decimal:
+        return (self.usd_per_million_in * tokens_in + self.usd_per_million_out * tokens_out) / (
+            _MILLION
+        )
+
+
 class Registry(BaseModel, frozen=True):
     version: PositiveInt
     budgets: dict[str, Budget]
@@ -185,6 +208,7 @@ class Registry(BaseModel, frozen=True):
     speakers: dict[str, Speaker] = {}
     # The spoken conversation's front, tried in order (A-99).
     fronts: dict[str, Front] = {}
+    searchers: dict[str, Searcher] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

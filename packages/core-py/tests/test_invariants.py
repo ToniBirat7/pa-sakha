@@ -66,6 +66,7 @@ def test_only_the_chat_gives_an_agent_tools_and_only_the_guard_runs_one() -> Non
 HTTP_CLIENTS = {
     "packages/core-py/src/pa_sakha_core/front.py",  # Gemini Live, Google's fixed address
     "packages/core-py/src/pa_sakha_core/links.py",  # a link the person gave: checked addresses
+    "packages/core-py/src/pa_sakha_core/search.py",  # Google's search, its fixed address
     "packages/core-py/src/pa_sakha_core/llm/router.py",  # model providers
     "services/api/src/pa_sakha_api/app.py",  # Google's API, fixed addresses
     "services/pilot-bot/src/pa_sakha_pilot/__main__.py",  # Pushover's API, for the alerts

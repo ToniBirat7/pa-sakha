@@ -72,6 +72,7 @@ describe('TalkVoice', () => {
       ready: () => seen.push('ready'),
       hearing: (text) => seen.push(`hearing ${text}`),
       thinking: (heard) => seen.push(`thinking ${heard}`),
+      searching: (query) => seen.push(`searching ${query}`),
       audio: (path) => seen.push(`audio ${path}`),
       turn: (said, turn) => seen.push(`turn ${said}: ${turn.reply}`),
       kept: (said, reply) => seen.push(`kept ${said}: ${reply}`),
@@ -90,6 +91,7 @@ describe('TalkVoice', () => {
     for (const message of [
       { type: 'hearing', text: 'Kasto' },
       { type: 'thinking', heard: 'What first?' },
+      { type: 'searching', query: 'Nepal news today' },
       { type: 'audio', url: '/v1/voice/talk/audio/abc' },
       { type: 'turn', said: 'What first?', turn },
       { type: 'kept', said: 'Kasto chha?', reply: 'Ramro.' },
@@ -102,6 +104,7 @@ describe('TalkVoice', () => {
       'ready',
       'hearing Kasto',
       'thinking What first?',
+      'searching Nepal news today',
       'audio /v1/voice/talk/audio/abc',
       'turn What first?: Start with the report.',
       'kept Kasto chha?: Ramro.',

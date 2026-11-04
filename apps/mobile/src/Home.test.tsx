@@ -5,6 +5,8 @@ import {
   type Schemas,
   STILL_COMING,
   sentAt,
+  type TalkEvents,
+  TalkVoice,
   UNSORTED,
   UNSORTED_NOTE,
 } from '@pa-sakha/ts-core'
@@ -2200,6 +2202,46 @@ describe('A29 Chat layout and shell', () => {
     fireEvent.changeText(screen.getByLabelText('Message'), '')
     expect(screen.getByRole('button', { name: 'Live' })).toBeOnTheScreen()
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+  })
+
+  it('keeps one Talk socket for the whole conversation, however often the chat reloads', async () => {
+    LiveSocket.all = []
+    const talk = jest.fn(
+      async (events: TalkEvents) =>
+        new TalkVoice(
+          {
+            url: 'ws://test/v1/voice/talk',
+            timezone: 'Asia/Kathmandu',
+            open: (url) => new LiveSocket(url) as unknown as WebSocket,
+            againMs: [],
+          },
+          events,
+        ),
+    )
+    const session = fakeSession(signedIn, {
+      talk,
+      talkAudio: (path: string) => ({ uri: `https://api.test${path}`, headers: {} }),
+    })
+    // The conversation grows by one exchange each time a turn is stored, as the server's does.
+    const said: ReturnType<typeof message>[] = []
+    jest.mocked(session.conversation).mockImplementation(async () => [...said])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    expect(await screen.findByLabelText('Talk')).toBeOnTheScreen()
+    await waitFor(() => expect(LiveSocket.all).toHaveLength(1))
+    const socket = LiveSocket.all[0] as LiveSocket
+    await act(async () => socket.accept())
+    // Each stored turn reloads the conversation; Talk must stay on the same session.
+    for (const reply of ['Ramro.', 'Ma pani.']) {
+      said.push(message(`u${said.length}`, 'user', 'chat', 'Kasto chha?'))
+      said.push(message(`a${said.length}`, 'assistant', 'chat:live', reply))
+      await act(async () => socket.answer({ type: 'kept', said: 'Kasto chha?', reply }))
+      expect(await screen.findByText(reply)).toBeOnTheScreen()
+      await act(async () => socket.answer({ type: 'done' }))
+    }
+    await waitFor(() => expect(session.conversation).toHaveBeenCalled())
+    expect(talk).toHaveBeenCalledTimes(1)
+    expect(LiveSocket.all).toHaveLength(1)
   })
 
   it('toggles Live voice mode on tap and ends on ✕', async () => {

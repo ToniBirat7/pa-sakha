@@ -11,6 +11,10 @@ Google's voice activity detection ends the person's turn (low end sensitivity, 9
 The front answers talk and what the card answers itself, in about a second.
 For anything that adds, changes, reminds, plans, remembers, forgets, looks into the past or asks for care, it calls the blocking tool `sakha`; the API runs the chat turn on the input transcript (the tool's argument only when the transcript is empty), spoken, under `Turns`, and returns `{"status": "ok", "say": reply}` for the front to say word for word.
 The brain's turn keeps every rule it keeps on a typed message: Guard and approvals, taint, the masker, refs, the deadline.
+For the news and anything else about the world now, the front calls its second blocking tool, `search` (A-100): `pa_sakha_core.search` asks the registry's `searchers` (`gemini-2.5-flash` with Google Search, three keys at most) for four spoken sentences naming their sources, in Nepali when the words were in Devanagari, and the front says what came back.
+That exchange is kept tainted, with the clean line "(Sakha read out what a web search found.)" for later prompts.
+On the founder's spoken Nepali question the search took about 9 s and the first sound came 12 s after the question; the phone shows "Looking it up on the web" meanwhile.
+The front's instruction names a contradiction instead of agreeing with both sides (a birth year and an age that disagree), and the transcript is asked for in Nepali and English (`language_codes`), since Nepali heard with no hint was written as Hindi and answered in Hindi.
 
 Measured on the free keys on 2026-11-04 (google-genai 2.25.0, a blocking tool):
 
@@ -50,6 +54,7 @@ The server sends:
 | `ready` | a Live session is open (again after `reconnecting`) |
 | `hearing` `text` | the person's words so far, for the caption |
 | `thinking` `heard` | the brain is working on what was heard |
+| `searching` `query` | the front is searching the web for this turn |
 | `audio` `url` | one turn's voice, a WAV streamed at `GET /v1/voice/talk/audio/{token}`, opened once by its owner within 30 s |
 | `turn` `said` `turn` | the brain's stored turn (as `POST /v1/chat` answers) |
 | `kept` `said` `reply` `disclosure` | the front's own exchange, stored as two messages |
@@ -70,6 +75,8 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 - The front's tokens are metered per turn as tier `front`; a spent budget closes the socket.
 
 ## Not done yet
+
+- Memory reads the front's exchanges a message at a time, as a typed chat: a long spoken conversation gave four facts, one of them wrong, and a contradiction was stored on both sides (the founder's test, 2026-11-04). Reading a whole session at once (the replan's Phase 2.1) is next.
 
 - The card is not masked: figures in core.md and the last messages reach the front as written, where the brain's prompts carry handles.
 - The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.

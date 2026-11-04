@@ -19,6 +19,7 @@ import asyncio
 import base64
 import logging
 import random
+import re
 import secrets
 import time
 from collections import Counter
@@ -41,10 +42,11 @@ from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
 from pa_sakha_core.chat import keep_exchange
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.front import TOOL, card, instruction
+from pa_sakha_core.front import SEARCH, TOOL, card, instruction
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
 from pa_sakha_core.safety import is_crisis
+from pa_sakha_core.search import LookUp, SearchError
 from pa_sakha_core.speaking import streamed_wav_head
 
 router = APIRouter(tags=["voice"])
@@ -59,7 +61,8 @@ MOST_FRAME = 64 * 1024  # bytes of PCM in one frame: 2 s of 16 kHz 16-bit mono
 # Less sound than this in a turn whose words were transcribed is a turn the front left silent
 # (report 48 section 2.4, an open fault of 3.8): 0.2 s of 24 kHz 16-bit mono.
 SILENT_BYTES = 9_600
-OPEN_WITHIN_S = 30.0  # a turn's audio not opened by then is dropped
+OPEN_WITHIN_S = 30.0  # a turn's audio is kept this long after it was made
+MOST_TURN_BYTES = 8 * 1024 * 1024  # about three minutes of the front's voice in one turn
 SAID_WITHIN_S = 4.0  # an answer the front has not begun to say by then is read by the device
 REOPEN_S = 1.0  # the wait before a session Google ended is opened again
 KEY_REST_S = 3600.0  # a key Google refused a session rests this long
@@ -68,6 +71,8 @@ BUSY = "I am still working on what you asked before. Give me a moment."
 # What the front says of a reply that holds a connected provider's data, which a voice that
 # trains may not say (report 47): the reply is on the screen, read by the device's own voice.
 ON_SCREEN = "It is on your screen."
+NOT_FOUND = "The search did not answer just now."
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
 
 class Hello(BaseModel):
@@ -77,22 +82,45 @@ class Hello(BaseModel):
 
 @dataclass
 class Pipe:
-    """One turn's voice, from the front to the player that opened its address."""
+    """One turn's voice, from the front to the player that opens its address. It is kept for
+    the turn and `OPEN_WITHIN_S` after, and each opening reads it from the start: Android's
+    player opened a turn's address again partway through, and a voice read only once answered
+    that with a 404 (the founder's test, 2026-11-04)."""
 
     user_id: UUID
     token: str = field(default_factory=lambda: secrets.token_urlsafe(18))
     made: float = field(default_factory=time.monotonic)
-    queue: asyncio.Queue[bytes | None] = field(default_factory=asyncio.Queue[bytes | None])
+    chunks: list[bytes] = field(default_factory=list[bytes])
+    size: int = 0
     closed: bool = False
+    more: asyncio.Event = field(default_factory=asyncio.Event)
 
     def put(self, pcm: bytes) -> None:
-        if not self.closed:
-            self.queue.put_nowait(pcm)
+        if self.closed or self.size + len(pcm) > MOST_TURN_BYTES:
+            return
+        self.chunks.append(pcm)
+        self.size += len(pcm)
+        self._wake()
 
     def close(self) -> None:
         if not self.closed:
             self.closed = True
-            self.queue.put_nowait(None)
+            self._wake()
+
+    def _wake(self) -> None:
+        more, self.more = self.more, asyncio.Event()
+        more.set()
+
+    async def read(self) -> AsyncIterator[bytes]:
+        at = 0
+        while True:
+            more = self.more
+            while at < len(self.chunks):
+                yield self.chunks[at]
+                at += 1
+            if self.closed:
+                return
+            await more.wait()
 
 
 @dataclass
@@ -107,6 +135,7 @@ class Turn:
     answered: bool = False  # the brain's answer went back to the front
     reply: str | None = None  # the brain's reply, as stored
     provider_data: bool = False
+    searched: bool = False  # the front searched: the reply holds someone else's words
     crisis: bool = False
     stopped: bool = False  # the person tapped to stop it: what is left is not played
 
@@ -133,6 +162,7 @@ class Talk:
         self._turn = Turn()
         self._live: Any = None
         self._tokens_in = self._tokens_out = 0
+        self._calls: list[MeteredCall] = []  # searches since the last meter
         self._gone = asyncio.Event()
         self.capped = False
         self.code = 1000  # what the socket is closed with when Talk ends
@@ -240,8 +270,12 @@ class Talk:
                 if (call := getattr(message, "tool_call", None)) is not None:
                     calls: list[Any] = call.function_calls or []
                     for fc in calls:
-                        if fc.name == TOOL and self._turn.asking is None:
+                        if self._turn.asking is not None:
+                            continue  # one call a turn: the first is being answered
+                        if fc.name == TOOL:
                             self._ask(live, fc)
+                        elif fc.name == SEARCH:
+                            self._look(live, fc)
                 if (content := getattr(message, "server_content", None)) is not None:
                     await self._content(content)
                     if self.capped:
@@ -260,7 +294,6 @@ class Talk:
 
     async def _brain(self, live: Any, turn: Turn, fc: Any, said: str) -> None:
         """The chat turn on what the person said, its reply handed back for the front to say."""
-        from google.genai import types  # the front's SDK, imported once a front is open
 
         await self._send({"type": "thinking", "heard": said})
         say = SORRY
@@ -278,18 +311,48 @@ class Talk:
                 await self._send({"type": "read", "text": out.reply, "cloud": False})
         if turn.crisis:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
+        await self._answer(live, turn, fc, {"status": "ok", "say": say})
+
+    async def _answer(self, live: Any, turn: Turn, fc: Any, response: dict[str, Any]) -> None:
+        """A tool's answer to the front, and the device's voices for it when the front leaves
+        it unsaid."""
+        from google.genai import types
+
         with suppress(Exception):
             await live.send_tool_response(
                 function_responses=[
-                    types.FunctionResponse(
-                        id=fc.id, name=fc.name, response={"status": "ok", "say": say}
-                    )
+                    types.FunctionResponse(id=fc.id, name=fc.name, response=response)
                 ]
             )
         turn.answered = True
         await asyncio.sleep(SAID_WITHIN_S)
         if turn is self._turn and turn.audio == 0:
             await self._finish(turn)  # the front left the answer unsaid: the device says it
+
+    def _look(self, live: Any, fc: Any) -> None:
+        turn = self._turn
+        args: dict[str, Any] = fc.args or {}
+        query = str(args.get("query", "")).strip() or turn.words()
+        turn.searched = True
+        turn.asking = asyncio.create_task(self._search(live, turn, fc, query))
+
+    async def _search(self, live: Any, turn: Turn, fc: Any, query: str) -> None:
+        """A Google search for the front (A-100); what it found is someone else's words, so the
+        exchange is kept tainted."""
+        await self._send({"type": "searching", "query": query})
+        heard = f"{turn.words()} {query}"
+        language = "Nepali, in Devanagari" if _DEVANAGARI.search(heard) else "English"
+        try:
+            look_up: LookUp = self._state.look_up
+            found = await look_up(self._state.searchers, query, language, datetime.now(UTC))
+        except SearchError:
+            turn.reply = NOT_FOUND
+            response: dict[str, Any] = {"status": "error", "found": NOT_FOUND}
+        else:
+            self._calls.append(found.call)
+            turn.reply = found.text
+            response = {"status": "ok", "found": found.text, "sources": found.sources}
+        await self._answer(live, turn, fc, response)
 
     async def _turn_on(self, said: str) -> TurnOut:
         state = self._state
@@ -350,7 +413,8 @@ class Talk:
     def _pipe(self) -> Pipe:
         pipes: dict[str, Pipe] = self._state.talk_audio
         now = time.monotonic()
-        for token in [t for t, p in pipes.items() if now - p.made > OPEN_WITHIN_S]:
+        old = [t for t, p in pipes.items() if now - p.made > (OPEN_WITHIN_S if p.closed else 300)]
+        for token in old:
             pipes.pop(token).close()
         pipe = Pipe(self._principal.user_id)
         pipes[pipe.token] = pipe
@@ -376,8 +440,8 @@ class Talk:
         if turn.crisis:
             await self._crisis(turn, said)
         else:
-            if turn.asking is None and said and spoken:
-                await self._keep(said, spoken)
+            if (turn.asking is None or turn.searched) and said and spoken:
+                await self._keep(said, spoken, tainted=turn.searched)
             text = turn.reply if turn.asking is not None else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
                 await self._send({"type": "read", "text": text, "cloud": True})
@@ -409,12 +473,18 @@ class Talk:
             self._turn.pipe.close()
         self._turn = Turn()
 
-    async def _keep(self, said: str, spoken: str) -> None:
+    async def _keep(self, said: str, spoken: str, *, tainted: bool = False) -> None:
         state = self._state
         user_id = self._principal.user_id
         try:
             kept = await keep_exchange(
-                state.sessions, state.keyring, user_id, said, spoken, self._timezone
+                state.sessions,
+                state.keyring,
+                user_id,
+                said,
+                spoken,
+                self._timezone,
+                tainted=tainted,
             )
         except Exception:
             log.exception("a talk exchange was not kept")
@@ -429,23 +499,26 @@ class Talk:
                 log.error("a talk message's sorting was not queued: %s", type(exc).__name__)
 
     async def _meter(self) -> None:
-        """The front's tokens since the last meter, on the day's spend; a person whose budget
-        is spent hears no more of it today."""
+        """The front's tokens and searches since the last meter, on the day's spend; a person
+        whose budget is spent hears no more of it today."""
         tokens_in, tokens_out = self._tokens_in, self._tokens_out
-        if not (tokens_in or tokens_out):
+        calls, self._calls = self._calls, []
+        if tokens_in or tokens_out:
+            self._tokens_in = self._tokens_out = 0
+            cost = self._front.cost(tokens_in, tokens_out).quantize(Decimal("0.00000001"))
+            front = MeteredCall(
+                tier="front", endpoint=self._name, model=self._front.model,
+                input_tokens=tokens_in, cache_read_tokens=0, cache_write_tokens=0,
+                output_tokens=tokens_out, cost_usd=cost, fallback=False, zdr=self._front.zdr,
+            )  # fmt: skip
+            calls.append(front)
+        if not calls:
             return
-        self._tokens_in = self._tokens_out = 0
-        cost = self._front.cost(tokens_in, tokens_out).quantize(Decimal("0.00000001"))
-        call = MeteredCall(
-            tier="front", endpoint=self._name, model=self._front.model,
-            input_tokens=tokens_in, cache_read_tokens=0, cache_write_tokens=0,
-            output_tokens=tokens_out, cost_usd=cost, fallback=False, zdr=self._front.zdr,
-        )  # fmt: skip
         state = self._state
         user_id = self._principal.user_id
         try:
             async with user_session(state.sessions, user_id) as db:
-                await record_calls(db, user_id, [call], state.runtime.registry.version)
+                await record_calls(db, user_id, calls, state.runtime.registry.version)
                 spent = await spent_today(db, user_id)
         except Exception:
             log.exception("a talk session was not metered")
@@ -496,7 +569,7 @@ async def talk(socket: WebSocket) -> None:
 
 async def _played(pipe: Pipe) -> AsyncIterator[bytes]:
     yield streamed_wav_head()
-    while (pcm := await pipe.queue.get()) is not None:
+    async for pcm in pipe.read():
         yield pcm
 
 
@@ -512,12 +585,11 @@ async def talk_audio(
     request: Request, token: str, principal: AdultPrincipalDep
 ) -> StreamingResponse:
     """One turn of the front's voice as a WAV whose length is not known yet, sent as it is
-    said; opened once, by the person whose turn it is."""
+    said; opened by the person whose turn it is, again from the start if their player asks."""
     pipes: dict[str, Pipe] = request.app.state.talk_audio
     pipe = pipes.get(token)
     if pipe is None or pipe.user_id != principal.user_id:
         raise HTTPException(status_code=404, detail="no such turn")
-    del pipes[token]
     return StreamingResponse(
         _played(pipe), media_type="audio/wav", headers={"cache-control": "no-store"}
     )

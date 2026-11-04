@@ -7,6 +7,8 @@ import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,19 +27,22 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_core.chat import LOOKED_UP
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.front import TOOL
+from pa_sakha_core.front import TOOL, card
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
+from pa_sakha_core.search import Found
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import streamed_wav_head
 
 KTM = "Asia/Kathmandu"
+NEWS = "The Kathmandu Post says the budget was passed today."
 VOICE = b"\x01\x02" * 6000  # 0.25 s of the front's 24 kHz voice: more than a silent turn
 
 
@@ -170,12 +175,14 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
         assert (kept["said"], kept["reply"]) == ("Kasto chha?", "Ramro chha, tapai?")
         assert await got(socket) == {"type": "done"}
         async with httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
-            # Another person cannot open it; its owner can, once.
+            # Another person cannot open it; its owner can, and again from the start when the
+            # phone's player opens it a second time.
             other = await api.adult("user_talk_other")
             assert (await http.get(audio["url"], headers=other)).status_code == 404
             played = await http.get(audio["url"], headers=headers)
             assert played.content == streamed_wav_head() + VOICE
-            assert (await http.get(audio["url"], headers=headers)).status_code == 404
+            again = await http.get(audio["url"], headers=headers)
+            assert again.content == streamed_wav_head() + VOICE
         await socket.close()
     assert live.heard == [b"\x00\x01" * 800]
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
@@ -330,3 +337,52 @@ async def test_a_key_google_refuses_rests_and_two_turns_share_one_session(api: A
         await socket.close()
     assert len(made) == 1  # both turns on one session
     assert tried.count("refused") == 1  # resting, it was not tried again
+
+
+async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
+    api: Api, sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_talk_news")
+    sessions_opened = fronted(api.app)
+    asked: list[tuple[str, str]] = []
+
+    async def look_up(chain: Any, query: str, language: str, now: Any) -> Found:
+        del chain, now
+        asked.append((query, language))
+        call = MeteredCall(
+            tier="search", endpoint="gemini_grounded", model="gemini-2.5-flash", input_tokens=40,
+            cache_read_tokens=0, cache_write_tokens=0, output_tokens=60, cost_usd=Decimal(0),
+            fallback=False, zdr=False,
+        )  # fmt: skip
+        return Found(NEWS, ["The Kathmandu Post"], call)
+
+    api.app.state.look_up = look_up
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        live = sessions_opened[0]
+        live.says.put_nowait(heard("आजको समाचार के छ?"))
+        call = SimpleNamespace(id="call-2", name="search", args={"query": "Nepal news today"})
+        live.says.put_nowait(SimpleNamespace(tool_call=SimpleNamespace(function_calls=[call])))
+        assert await until(socket, "searching") == {
+            "type": "searching",
+            "query": "Nepal news today",
+        }
+        await asyncio.wait_for(live.answered.wait(), 10)
+        assert live.answers == [{"status": "ok", "found": NEWS, "sources": ["The Kathmandu Post"]}]
+        live.says.put_nowait(said(VOICE, NEWS))
+        live.says.put_nowait(ended())
+        kept = await until(socket, "kept")
+        assert kept["reply"] == NEWS
+        await socket.close()
+    assert asked == [("Nepal news today", "Nepali, in Devanagari")]
+    identity = await find_identity(sessions, PROVIDER, "user_talk_news")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        # The person sees what was read out; later prompts read only that a search was made.
+        seen = await card(db, keyring, identity, KTM, datetime.now(UTC))
+        tiers = sorted((await db.scalars(select(ModelCall.tier))).all())
+    assert NEWS not in seen and LOOKED_UP in seen
+    assert tiers == ["front", "search"]
+    messages = (await api.client.get("/v1/chat", headers=headers)).json()
+    assert messages[-1]["text"] == NEWS

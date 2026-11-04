@@ -80,6 +80,8 @@ export function TalkPill({
   const [phase, setPhase] = useState<Phase>(waitForTap ? 'waiting' : 'opening')
   const [caption, setCaption] = useState('')
   const [trouble, setTrouble] = useState('')
+  // The front is looking something up for this turn (a search takes about ten seconds).
+  const [looking, setLooking] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const voice = useRef<TalkVoice | null>(null)
   const mic = useRef<Microphone | null>(null)
@@ -119,6 +121,7 @@ export function TalkPill({
   const settle = useCallback(() => {
     if (!sounding() && turnDone.current) {
       setCaption('')
+      setLooking(false)
       show('listening')
     }
   }, [show, sounding])
@@ -177,6 +180,11 @@ export function TalkPill({
       thinking: (heard) => {
         turnDone.current = false
         if (heard) setCaption(heard)
+        show('thinking')
+      },
+      searching: () => {
+        turnDone.current = false
+        setLooking(true)
         show('thinking')
       },
       audio: (path) => play(path),
@@ -316,7 +324,9 @@ export function TalkPill({
           : phase === 'hearing'
             ? caption
             : phase === 'thinking'
-              ? 'Sakha is working on it…'
+              ? looking
+                ? 'Looking it up on the web…'
+                : 'Sakha is working on it…'
               : phase === 'speaking'
                 ? 'Speaking. Tap the wave to stop.'
                 : phase === 'paused'

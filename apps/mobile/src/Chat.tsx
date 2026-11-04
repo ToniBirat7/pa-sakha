@@ -645,6 +645,20 @@ export function Chat({
     setReportStatus('Copied to clipboard.')
   }
 
+  // One object for the life of the chat: a new one at each render restarted Talk, which opened
+  // a new Live session every turn and lost the conversation (the founder's test, 2026-11-04).
+  const talkSession = useMemo<TalkSession | null>(
+    () =>
+      session.talk && session.talkAudio
+        ? {
+            talk: session.talk.bind(session),
+            talkAudio: session.talkAudio.bind(session),
+            ...(session.bargeIn ? { bargeIn: session.bargeIn.bind(session) } : {}),
+          }
+        : null,
+    [session],
+  )
+
   /** Words Talk asks the phone to say itself (a turn the front left silent, a crisis answer,
    * or a reply with a provider's data, which only a voice on the device may say). */
   const speakTalk = useCallback(
@@ -1185,15 +1199,11 @@ export function Chat({
       ) : null}
 
       {/* 3.3 The Composer or 3.4 Live Floating Pill */}
-      {live && !talkOff && session.talk && session.talkAudio ? (
+      {live && !talkOff && talkSession ? (
         /* Talk through the Live front (A-99): hands-free, nothing to send */
         <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
           <TalkPill
-            session={{
-              talk: session.talk.bind(session),
-              talkAudio: session.talkAudio.bind(session),
-              ...(session.bargeIn ? { bargeIn: session.bargeIn.bind(session) } : {}),
-            }}
+            session={talkSession}
             speakText={speakTalk}
             onChanged={() => void load()}
             onUnavailable={() => setTalkOff(true)}
