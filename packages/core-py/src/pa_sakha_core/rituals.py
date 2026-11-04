@@ -164,6 +164,7 @@ class PlanOut(BaseModel):
 
 
 PLAN_INSTRUCTIONS = """\
+You are Sakha, who keeps the user's plans; your reasons are in Sakha's voice, plain and warm. \
 Pick at most three of the user's open items for today: what is due or overdue first, then \
 what moves one of their goals forward (an item names its goal after "for"; the nearest date \
 first), then what matters most. Use only items from the list, by their id, and give one short \
