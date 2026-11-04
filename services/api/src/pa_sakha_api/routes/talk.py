@@ -175,6 +175,8 @@ class Talk:
         # when; the words themselves wait in the database (`keep_spoken`).
         self._unread = 0
         self._unread_since = 0.0
+        # A search found something this Talk: its words are in the Live session's context.
+        self._others = False
         self._gone = asyncio.Event()
         self.capped = False
         self.code = 1000  # what the socket is closed with when Talk ends
@@ -316,18 +318,24 @@ class Talk:
 
     def _ask(self, live: Any, fc: Any) -> None:
         turn = self._turn
-        # The transcript is the person's own words; the tool's argument is the front's copy.
+        # The transcript is the person's own words; the tool's argument is the front's copy,
+        # which after a search may be steered by what the search found: a turn on it then
+        # runs tainted, so whatever it would change waits for the person (ADR 0010).
         args: dict[str, Any] = fc.args or {}
-        said = turn.words() or str(args.get("said", "")).strip()
-        turn.asking = asyncio.create_task(self._brain(live, turn, fc, said))
+        own = turn.words()
+        said = own or str(args.get("said", "")).strip()
+        tainted = not own and self._others
+        turn.asking = asyncio.create_task(self._brain(live, turn, fc, said, tainted))
 
-    async def _brain(self, live: Any, turn: Turn, fc: Any, said: str) -> None:
+    async def _brain(
+        self, live: Any, turn: Turn, fc: Any, said: str, tainted: bool = False
+    ) -> None:
         """The chat turn on what the person said, its reply handed back for the front to say."""
 
         await self._send({"type": "thinking", "heard": said})
         say = SORRY
         try:
-            out = await self._turn_on(said)
+            out = await self._turn_on(said, tainted)
         except TooManyTurnsError:
             say = BUSY
         except Exception:
@@ -383,19 +391,19 @@ class Talk:
             response: dict[str, Any] = {"status": "error", "found": NOT_FOUND}
         else:
             self._calls.append(found.call)
-            turn.found = True
+            turn.found = self._others = True
             turn.reply = found.text
             response = {"status": "ok", "found": found.text, "sources": found.sources}
         await self._answer(live, turn, fc, response)
 
-    async def _turn_on(self, said: str) -> TurnOut:
+    async def _turn_on(self, said: str, tainted: bool = False) -> TurnOut:
         state = self._state
         turns: Turns = state.turns
         _, task = turns.start(
             self._principal.user_id,
             lambda say: run_turn(
                 self._principal, state.sessions, state.keyring, state.runtime, said,
-                self._timezone, client_id=uuid7(), say=say, spoken=True,
+                self._timezone, tainted=tainted, client_id=uuid7(), say=say, spoken=True,
             ),
         )  # fmt: skip
         return await task
