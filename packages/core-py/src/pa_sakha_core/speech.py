@@ -67,12 +67,26 @@ HEAR = (
 # Where the next request starts in a listener's keys: free keys are limited per project, so
 # turns are spread over them rather than spending the first key's quota first.
 _turn: dict[str, int] = {}
+# A key the provider refuses for itself (401, 402, 403) rests a day, as the chat key pool's do
+# (`llm.keys`): on 2026-11-04 two free Gemini keys answered 402 and 403 to every clip and each
+# took one of a clip's `GEMINI_TRIES`.
+REFUSED_REST_S = 86_400.0
+_refused: dict[str, float] = {}
+
+
+def refused(key: str, status: int) -> None:
+    """Rests `key` when `status` says the provider refuses the key itself."""
+    if status in (401, 402, 403):
+        _refused[key] = time.monotonic() + REFUSED_REST_S
 
 
 def rotated(name: str, keys: list[str]) -> list[str]:
-    start = _turn.get(name, 0) % len(keys)
+    """The keys that are not refused, starting one further along each time."""
+    now = time.monotonic()
+    usable = [k for k in keys if _refused.get(k, 0.0) <= now] or keys
+    start = _turn.get(name, 0) % len(usable)
     _turn[name] = start + 1
-    return keys[start:] + keys[:start]
+    return usable[start:] + usable[:start]
 
 
 def may_hear(listener: Listener) -> bool:
@@ -384,6 +398,7 @@ async def _gemini(
             raise ValueError("the clip was refused")
         if response.status_code != 200:
             log.warning("listener %s answered %d", name, response.status_code)
+            refused(key, response.status_code)
             continue
         answer = GeminiAnswer.model_validate(response.json())
         text = "".join(p.text for p in answer.parts)

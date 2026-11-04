@@ -68,6 +68,8 @@ export type ChatSession = Pick<
   timings?: (clock: VoiceClock) => void
   /** The live voice socket when this phone has it on, else null (`Session.live`). */
   live?: () => Promise<LiveVoice | null>
+  /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
+  bargeIn?: () => Promise<boolean>
   today?: () => Promise<{
     rituals: Schemas['RitualOut'][]
     items: Schemas['ItemOut'][]
@@ -1242,6 +1244,9 @@ export function Chat({
               quiet()
               setLiveState(undefined)
             }}
+            bargeIn={
+              session.bargeIn ? () => session.bargeIn?.() ?? Promise.resolve(false) : undefined
+            }
             externalState={liveState}
             onWordBeatRef={(beatFn) => {
               wordBeatRef.current = beatFn

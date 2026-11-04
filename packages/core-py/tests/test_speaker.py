@@ -161,8 +161,8 @@ async def test_a_slow_voice_uses_up_its_share_and_the_next_one_says_it(
 ) -> None:
     import pa_sakha_core.speaking as speaking
 
-    # The first try takes 9 s of the 8 s share (the voices' rests read the clock as well).
-    clock = iter([0.0, 0.0, 0.0])
+    # The first try takes 9 s of the 8 s share (the rests and the key rotation read it too).
+    clock = iter([0.0, 0.0, 0.0, 0.0])
     monkeypatch.setattr(speaking.time, "monotonic", lambda: next(clock, 9.0))
     seen: list[httpx2.Request] = []
     http = client([httpx2.Response(503), gemini_ok()], seen)

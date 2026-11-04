@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
-import { type Clip, type Recording, record } from './listen'
+import { type Clip, type Recording, record, watchForSpeech } from './listen'
 import { type Streamed, streamed } from './live'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
@@ -16,7 +16,8 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
  * voice is never heard as the person's. With `live` giving a socket, each utterance is streamed
  * over it as it is said and handed to `onVoiceTurn` with no file (docs/architecture/live-voice.md).
  * A line under the pill always says what it is doing and what a tap on the wave does; a tap
- * while Sakha speaks stops it (`onInterrupt`) and listens.
+ * while Sakha speaks stops it (`onInterrupt`) and listens, and so does talking over it when
+ * `bargeIn` says this phone has that on (A-96), with what was said over it heard first.
  */
 export function LivePill({
   onVoiceTurn,
@@ -27,6 +28,7 @@ export function LivePill({
   waitForTap = false,
   live,
   onInterrupt,
+  bargeIn,
 }: {
   onVoiceTurn: (
     file: DeviceFile | null,
@@ -42,6 +44,8 @@ export function LivePill({
   live?: (() => LiveVoice | null) | undefined
   /** Stops Sakha speaking, so the pill listens at once. */
   onInterrupt?: (() => void) | undefined
+  /** Whether talking over Sakha stops it on this phone. */
+  bargeIn?: (() => Promise<boolean>) | undefined
 }) {
   const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
@@ -65,6 +69,8 @@ export function LivePill({
   const busy = useRef(false)
   // The reply was cut short by a tap: listening has started already, not when the turn ends.
   const interrupted = useRef(false)
+  // What was said over Sakha before the reply stopped: the next utterance starts with it.
+  const lead = useRef<ArrayBuffer[]>([])
 
   const light = externalState ?? internalLight
 
@@ -97,6 +103,8 @@ export function LivePill({
         })
       : null
     utterance.current = said
+    const heardFirst = lead.current
+    lead.current = []
     try {
       const rec = await record(
         (val) => {
@@ -150,6 +158,7 @@ export function LivePill({
         said
           ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
           : undefined,
+        heardFirst,
       )
       if (mounted.current) {
         recording.current = rec
@@ -173,6 +182,39 @@ export function LivePill({
       stopRecording()
     }
   }, [armed, muted, externalState, startListening, stopRecording])
+
+  const interrupt = useCallback(() => {
+    if (busy.current) interrupted.current = true
+    busy.current = false
+    onInterrupt?.()
+  }, [onInterrupt])
+
+  // While Sakha speaks, talking over it stops it and listens, when this phone has that on.
+  useEffect(() => {
+    if (light !== 'speaking' || muted || !onInterrupt || !bargeIn) return
+    let gone = false
+    let stop: (() => Promise<void>) | null = null
+    void (async () => {
+      if (!(await bargeIn().catch(() => false)) || gone) return
+      const watching = await watchForSpeech((said) => {
+        if (gone) return
+        gone = true
+        void (async () => {
+          // One microphone at a time: the watcher lets go before listening opens it.
+          await stop?.()
+          stop = null
+          lead.current = said
+          interrupt()
+        })()
+      })
+      if (gone) void watching?.()
+      else stop = watching
+    })()
+    return () => {
+      gone = true
+      void stop?.()
+    }
+  }, [light, muted, onInterrupt, bargeIn, interrupt])
 
   const toggleMute = () => {
     if (muted) {
@@ -261,11 +303,8 @@ export function LivePill({
               if (muted) toggleMute()
               else if (!armed) setArmed(true)
               else if (light === 'listening') recording.current?.finish()
-              else if (light === 'speaking' && onInterrupt) {
-                if (busy.current) interrupted.current = true
-                busy.current = false
-                onInterrupt()
-              } else if (light === 'resting' || light === 'trouble') void startListening()
+              else if (light === 'speaking' && onInterrupt) interrupt()
+              else if (light === 'resting' || light === 'trouble') void startListening()
             }}
           />
         </View>

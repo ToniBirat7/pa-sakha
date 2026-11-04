@@ -33,7 +33,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    A trial of `try/hedged-hearing` the same hour (22 one-sentence clips cached from item 3's voice, through the app's whole chain): every free Gemini key answered 429, 503, 402, 403 or nothing, and main waited 8.6 s at p50 and 12.8 s at most for Whisper's words, the hedge 2.8 s and 3.1 s, the same words (word error 0.547 both, most of it Whisper on Devanagari).
    Merged, with a rest: a first listener overtaken or wordless twice in a row rests two minutes, and so does a voice that said nothing for a sentence, so the next sentences do not each wait out its 8 s share ([live voice](../architecture/live-voice.md)).
    The sentence a person waits on is now streamed with the socket's switch off as well; after a stream that did not play, the phone and the browser ask for sentences whole for two minutes.
-   The pill says under it what it is doing and what a tap on the wave does ("Listening. Tap the wave to send.", "Speaking. Tap the wave to talk."), and a tap while Sakha speaks stops it and listens.
+   The pill says under it what it is doing and what a tap on the wave does ("Listening. Tap the wave to send.", "Speaking. Tap the wave to talk."), and a tap while Sakha speaks stops it and listens; with "Interrupt by talking" on, talking over Sakha does the same in the pill as on the voice home.
+   A key Google refuses for itself (401, 402, 403) is no longer asked by the listeners or the voices for a day: two keys answered so to every clip in the trial.
 
 ### Where to resume
 

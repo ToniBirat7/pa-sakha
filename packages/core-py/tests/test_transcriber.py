@@ -316,3 +316,16 @@ async def test_a_first_listener_that_keeps_missing_rests_and_is_asked_again_afte
     monkeypatch.setattr(speech, "time", Clock)
     await transcribe(b"clip", "audio/webm")
     assert seen[0] == "gemini"
+
+
+async def test_a_key_google_refuses_for_itself_is_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(speech, "_refused", {})
+    monkeypatch.setattr(speech, "_turn", {})
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(403), gemini_ok("Hello"), gemini_ok("Again")], seen)
+    transcribe = create_transcriber(REGISTRY, gemini_settings(["dead", "live"]), http)
+    assert (await transcribe(b"clip", "audio/webm")).text == "Hello"
+    assert (await transcribe(b"clip", "audio/webm")).text == "Again"
+    assert [r.headers["x-goog-api-key"] for r in seen] == ["dead", "live", "live"]

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { ThemeProvider } from '../theme'
 import { LivePill } from './LivePill'
 import * as listenModule from './listen'
+import { micStreams, speech } from './testing'
 
 function pill(props: Partial<Parameters<typeof LivePill>[0]> = {}) {
   return (
@@ -106,6 +107,40 @@ describe('LivePill', () => {
     await act(async () => answered())
     expect(recordSpy).toHaveBeenCalledTimes(2)
     recordSpy.mockReset()
+  })
+
+  it('with it on, talking over Sakha stops it, and what was said over it is heard first', async () => {
+    recordSpy.mockImplementation(async () => ({
+      finish: () => {},
+      cancel: () => {},
+      settle: () => {},
+    }))
+    micStreams().length = 0
+    const onInterrupt = jest.fn()
+    const bargeIn = async () => true
+    const { rerender } = render(pill({ onInterrupt, bargeIn, externalState: 'speaking' }))
+    await act(async () => {})
+    expect(recordSpy).not.toHaveBeenCalled()
+    const mic = micStreams()[0]
+    expect(mic?.mockOptions.audioSource).toBe('voice_communication')
+    const over = speech(1601)
+    act(() => mic?.push({ data: over.data, sampleRate: 16_000, channels: 1 }))
+    await act(() => new Promise((done) => setTimeout(done, 400)))
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    rerender(pill({ onInterrupt, bargeIn, externalState: undefined }))
+    await act(async () => {})
+    expect(recordSpy).toHaveBeenCalledTimes(1)
+    const lead = recordSpy.mock.calls[0]?.[5] as ArrayBuffer[]
+    expect(lead).toHaveLength(1)
+    expect(new Uint8Array(lead[0] as ArrayBuffer)).toEqual(new Uint8Array(over.data, 0, 3200))
+    recordSpy.mockReset()
+  })
+
+  it('with it off, the microphone stays closed while Sakha speaks', async () => {
+    micStreams().length = 0
+    render(pill({ onInterrupt: () => {}, bargeIn: async () => false, externalState: 'speaking' }))
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+    expect(micStreams()).toHaveLength(0)
   })
 
   it('says how a long dump ends, and a tap on the wave ends it', async () => {

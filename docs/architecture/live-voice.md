@@ -66,7 +66,7 @@ The sentence a person waits on (nothing said or queued before it) is streamed as
 
 ## Talking over Sakha (A-96, phone)
 
-While Sakha speaks on the phone's voice home, starting to talk stops it and listens, as a tap on the light does.
+While Sakha speaks on the phone, on the voice home or in the chat's Live pill, starting to talk stops it and listens, as a tap on the light or the wave does.
 - It has its own switch in Settings, "Interrupt by talking", off until it is proven on the founder's phone: A-96 keeps it off on the loudspeaker until the echo canceller is shown to hold Sakha's own voice back.
 - The microphone is watched through Android's `voice_communication` source, the one the founder's phone runs its echo canceller and noise suppressor on (AOSP and MediaTek effects, read from its `/vendor/etc/audio_effects.xml`, 2026-11-04); `expo-audio` 57.0.5 always opened `MIC`, so `patches/expo-audio@57.0.5.patch` adds an `audioSource` option to its stream (an upgrade of `expo-audio` needs the patch made again or dropped).
 - Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) and lets the microphone go before listening opens it.
@@ -76,6 +76,7 @@ While Sakha speaks on the phone's voice home, starting to talk stops it and list
 
 - A clip the first listener has not heard in 2.5 s goes to the rest of the chain as well, and the first words back are taken (`speech.HEDGE_S`); a first listener overtaken or wordless twice in a row rests two minutes (`speech.Rests`), and Whisper leads meanwhile.
 - A voice that said nothing for a sentence rests two minutes as well, so the sentences after it do not each wait out its 8 s share (`speaking.create_speaker`, `create_streamer`).
+- A key Google refuses for itself (401, 402, 403) is not asked again for a day, by the listeners or the voices (`speech.refused`), as the chat key pool rests one.
 - Measured 2026-11-04, when every free Gemini key answered 429, 503 or nothing: 22 one-sentence clips waited 8.6 s at p50 and 12.8 s at most for Whisper's words before, 2.8 s and 3.1 s with the hedge, with the same words.
 
 ## Rules it keeps

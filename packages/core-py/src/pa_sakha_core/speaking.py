@@ -33,7 +33,7 @@ from pa_sakha_core.llm.runtime import (
 )
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, Rests, rotated
+from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, Rests, refused, rotated
 
 log = logging.getLogger(__name__)
 
@@ -251,6 +251,7 @@ async def _gemini(
             raise ValueError("the text was refused")
         if response.status_code != 200:
             log.warning("speaker %s answered %d", name, response.status_code)
+            refused(key, response.status_code)
             continue
         answer = GeminiAnswer.model_validate(response.json())
         data = next((p.inline.data for p in answer.parts if p.inline and p.inline.data), None)
@@ -359,6 +360,7 @@ async def _gemini_stream(
                 if response.status_code != 200:
                     await response.aread()
                     log.warning("speaker %s answered %d", name, response.status_code)
+                    refused(key, response.status_code)
                     if response.status_code == 400:
                         return  # a bad key or the text: the next speaker, as `_gemini`
                     continue
