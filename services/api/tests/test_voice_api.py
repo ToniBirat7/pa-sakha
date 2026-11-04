@@ -315,6 +315,11 @@ async def test_a_stream_no_voice_starts_answers_503_and_a_capped_day_none(
     )).json()["url"]  # fmt: skip
     response = await api.client.get(url, headers=headers)
     assert (response.status_code, response.json()["detail"]) == (503, "could not speak just now")
+    # The sentence waits on under its ticket, so the player's retry gets a fresh try (report 48
+    # D16); once a stream starts, the ticket is spent.
+    streams(api)
+    assert (await api.client.get(url, headers=headers)).status_code == 200
+    assert (await api.client.get(url, headers=headers)).status_code == 404
     for text in ["", "\u200b ", "x" * 601]:
         refused = await api.client.post(
             "/v1/voice/speech/stream", headers=headers, json={"text": text}

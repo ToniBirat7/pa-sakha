@@ -179,14 +179,17 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     streamsPlayAgain()
   })
 
-  test('a reply begun in the cloud voice asks once more instead of switching voice', async () => {
+  test('a sentence the server could not say goes to the device at once, not after a second ask', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const answers: CloudSaid[] = [
       { audio: blob as unknown as Blob, off: false },
       { audio: null, off: false },
-      { audio: blob as unknown as Blob, off: false },
     ]
     const cloud: Cloud = jest.fn(async () => answers.shift() ?? { audio: null, off: false })
+    jest.mocked(Speech.speak).mockImplementationOnce((_text, options) => {
+      options?.onStart?.()
+      setTimeout(() => options?.onDone?.(), 5)
+    })
     let ended = false
     const voice = openVoice(
       () => {},
@@ -200,9 +203,41 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     voice.add({ text: 'Second sentence.', at: 16 })
     voice.close()
     await new Promise((resolve) => setTimeout(resolve, 60))
-    expect(cloud).toHaveBeenCalledTimes(3)
-    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
-    expect(Speech.speak).not.toHaveBeenCalled()
+    expect(cloud).toHaveBeenCalledTimes(2)
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(1)
+    expect(Speech.speak).toHaveBeenCalledWith('Second sentence.', expect.anything())
+    expect(ended).toBe(true)
+  })
+
+  test('the sentences after the first are asked for together, in pieces of one script', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const calls: string[] = []
+    const cloud: Cloud = jest.fn(async (text: string) => {
+      calls.push(text)
+      return { audio: blob as unknown as Blob, off: false }
+    })
+    const words: number[] = []
+    let ended = false
+    const voice = openVoice(
+      (at) => words.push(at),
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second one.', at: 16 })
+    voice.add({ text: 'Third one here.', at: 28 })
+    voice.add({ text: 'भोलि बिहान।', at: 44 })
+    expect(calls).toEqual(['First sentence.']) // the rest waits for the reply to be complete
+    voice.close()
+    expect(calls).toEqual(['First sentence.', 'Second one. Third one here.', 'भोलि बिहान।'])
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(3)
+    // Words of a piece are placed in the whole reply, not in the piece's own text.
+    expect(words).toEqual(expect.arrayContaining([16, 28]))
+    expect(words.every((at) => at < 44 + 'भोलि बिहान।'.length)).toBe(true)
     expect(ended).toBe(true)
   })
 

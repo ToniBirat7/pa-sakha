@@ -212,6 +212,9 @@ async def voice_speech_streamed(
         first = await anext(pieces)
     except NotSaidError, StopAsyncIteration:
         await keep_attempts(sessions, user_id, attempts)
+        # The sentence waits on for the player's retry of the same address (report 48 D16).
+        async with user_session(sessions, user_id) as session:
+            await tickets.give_back(session, keyring, user_id, ticket, text)
         raise HTTPException(status_code=503, detail="could not speak just now") from None
     finally:
         ATTEMPTS.reset(collecting)

@@ -78,6 +78,15 @@ _turn: dict[str, int] = {}
 # took one of a clip's `GEMINI_TRIES`.
 REFUSED_REST_S = 86_400.0
 _refused: dict[str, float] = {}
+# A key the provider says is over its limit (429) rests a minute, the window the free tier's
+# per-minute limits count in; the voice itself goes on with its other keys (report 48 D8).
+LIMITED_REST_S = 60.0
+# How many requests a minute one key takes for one voice or listener before the next key is
+# asked instead: the free TTS voices allow about three a minute a project (report 43, third
+# party), and a fourth met a 429 that cost one of a sentence's tries (report 48 D9).
+A_MINUTE = 3
+MINUTE_S = 60.0
+_asked: dict[tuple[str, str], list[float]] = {}
 
 
 # Each key's place in its provider's list, which `provider_attempts` names in place of the key.
@@ -107,15 +116,31 @@ def note_slots(keys: list[str]) -> list[str]:
 
 
 def refused(key: str, status: int) -> None:
-    """Rests `key` when `status` says the provider refuses the key itself."""
+    """Rests `key` when `status` says the provider refuses the key itself, or a minute when it
+    says the key is over its limit."""
     if status in (401, 402, 403):
         _refused[key] = time.monotonic() + REFUSED_REST_S
+    elif status == 429:
+        _refused[key] = max(_refused.get(key, 0.0), time.monotonic() + LIMITED_REST_S)
+
+
+def asked(name: str, key: str) -> None:
+    """One request to `key` for `name`, counted against its minute."""
+    now = time.monotonic()
+    times = [t for t in _asked.get((name, key), []) if now - t < MINUTE_S]
+    times.append(now)
+    _asked[(name, key)] = times
+
+
+def _fresh(name: str, key: str, now: float) -> bool:
+    return sum(1 for t in _asked.get((name, key), []) if now - t < MINUTE_S) < A_MINUTE
 
 
 def rotated(name: str, keys: list[str]) -> list[str]:
-    """The keys that are not refused, starting one further along each time."""
+    """The keys that are not refused nor asked `A_MINUTE` times this minute for `name`, starting
+    one further along each time; all of them when none is left."""
     now = time.monotonic()
-    usable = [k for k in keys if _refused.get(k, 0.0) <= now] or keys
+    usable = [k for k in keys if _refused.get(k, 0.0) <= now and _fresh(name, k, now)] or keys
     start = _turn.get(name, 0) % len(usable)
     _turn[name] = start + 1
     return usable[start:] + usable[:start]
@@ -180,11 +205,12 @@ REST_S = 120.0
 
 class Rests:
     """The links of a chain of voices or listeners that missed lately: one that missed
-    `misses` times in a row rests `REST_S` and the next leads meanwhile; its next answer clears
+    `misses` times in a row rests `rest_s` and the next leads meanwhile; its next answer clears
     the count. Kept per process, like the key pool's rests."""
 
-    def __init__(self, misses: int) -> None:
+    def __init__(self, misses: int, rest_s: float = REST_S) -> None:
         self._needed = misses
+        self._rest_s = rest_s
         self._missed: dict[str, int] = {}
         self._until: dict[str, float] = {}
 
@@ -200,7 +226,7 @@ class Rests:
         self._missed[name] = self._missed.get(name, 0) + 1
         if self._missed[name] >= self._needed:
             log.warning("%s rests: it missed %d times in a row", name, self._missed[name])
-            self._until[name] = time.monotonic() + REST_S
+            self._until[name] = time.monotonic() + self._rest_s
             self._missed[name] = 0
 
 

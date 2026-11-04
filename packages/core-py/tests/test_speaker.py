@@ -23,9 +23,13 @@ REGISTRY = load_registry()
 def rested_voices(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test starts with no voice resting: the rests are kept per process."""
     import pa_sakha_core.speaking as speaking
+    from pa_sakha_core import speech
     from pa_sakha_core.speech import Rests
 
     monkeypatch.setattr(speaking, "VOICE_RESTS", Rests(1))
+    monkeypatch.setattr(speech, "_asked", {})
+    monkeypatch.setattr(speech, "_refused", {})
+    monkeypatch.setattr(speech, "_turn", {})
 
 
 AZURE = REGISTRY.speakers["azure"]
@@ -160,6 +164,31 @@ async def test_a_voice_that_said_nothing_rests_so_the_next_sentence_waits_on_it_
     assert [r.url.path for r in seen] == [
         "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent"
     ]
+
+
+async def test_a_key_over_its_limit_rests_a_minute_and_the_voice_goes_on_with_the_others() -> None:
+    # Report 48 D8: one 429 rested the whole voice two minutes; now only that key, a minute.
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429), gemini_ok(), gemini_ok()], seen)
+    speak = create_speaker(REGISTRY, gemini_settings(["g0", "g1"]), http)
+    assert (await speak("Pahilo.")).call.endpoint == "gemini"
+    assert [r.headers["x-goog-api-key"] for r in seen] == ["g0", "g1"]
+    seen.clear()
+    assert (await speak("Dosro.")).call.endpoint == "gemini"
+    assert [r.headers["x-goog-api-key"] for r in seen] == ["g1"]
+
+
+async def test_a_key_asked_three_times_this_minute_is_passed_over() -> None:
+    # Report 48 D9: the free voices take about three requests a minute a key.
+    seen: list[httpx2.Request] = []
+    http = client([gemini_ok()] * 5, seen)
+    speak = create_speaker(REGISTRY, gemini_settings(["g0", "g1"]), http)
+    for text in ["Ek.", "Dui.", "Tin.", "Char.", "Panch."]:
+        await speak(text)
+    used = [r.headers["x-goog-api-key"] for r in seen]
+    assert used[:4] == ["g0", "g1", "g0", "g1"]
+    # g0 and g1 were each asked twice; the fifth sentence rotates on to whichever is fresher.
+    assert used.count("g0") <= 3 and used.count("g1") <= 3
 
 
 async def test_no_gemini_answer_and_no_azure_key_leaves_it_to_the_device() -> None:

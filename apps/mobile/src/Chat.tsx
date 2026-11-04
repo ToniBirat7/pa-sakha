@@ -98,6 +98,8 @@ function useInFront(): boolean {
 const NONE: Schemas['CitationOut'][] = []
 // Within this of the foot, the conversation follows what is added.
 const AT_FOOT_PX = 120
+/** Shown under the pill when a sentence had no voice, in the cloud or on this phone. */
+export const UNVOICED = 'Voice unavailable, reading on screen.'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** The list held, if the one just fetched says the same: a look every few seconds while a
@@ -166,6 +168,7 @@ export function Chat({
     if (initialLive) setLive(true)
   }, [initialLive])
   const [liveState, setLiveState] = useState<LightState | undefined>(undefined)
+  const [liveNote, setLiveNote] = useState<string | undefined>(undefined)
   const wordBeatRef = useRef<(() => void) | null>(null)
   const speakingRef = useRef<Speaking | null>(null)
   // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
@@ -397,7 +400,9 @@ export function Chat({
           if (speakingRef.current === voiceQueue) speakingRef.current = null
           setLiveState(undefined)
         },
-        undefined,
+        // No voice for the sentence, in the cloud or on this phone: it is on the screen, and
+        // the person is told so instead of hearing nothing (report 48 D7).
+        () => setLiveNote(UNVOICED),
         cloud,
       )
       speakingRef.current = voiceQueue
@@ -482,6 +487,7 @@ export function Chat({
     if (!session.words && !session.voice) return
     const timing = voiceClock('android')
     setLiveState('thinking')
+    setLiveNote(undefined)
     try {
       let clip = clipFile
       let more: DeviceFile[] = []
@@ -1175,6 +1181,7 @@ export function Chat({
               session.bargeIn ? () => session.bargeIn?.() ?? Promise.resolve(false) : undefined
             }
             externalState={liveState}
+            note={liveNote}
             onWordBeatRef={(beatFn) => {
               wordBeatRef.current = beatFn
             }}

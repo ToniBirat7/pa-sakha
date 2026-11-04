@@ -33,6 +33,7 @@ export function LivePill({
   live,
   onInterrupt,
   bargeIn,
+  note,
 }: {
   onVoiceTurn: (
     file: DeviceFile | null,
@@ -50,6 +51,9 @@ export function LivePill({
   onInterrupt?: (() => void) | undefined
   /** Whether talking over Sakha stops it on this phone. */
   bargeIn?: (() => Promise<boolean>) | undefined
+  /** Something the person should know about this reply (a sentence with no voice), shown in
+   * place of the state line until the next turn. */
+  note?: string | undefined
 }) {
   const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
@@ -294,23 +298,25 @@ export function LivePill({
       ? 'Tap the wave to talk.'
       : opening
         ? 'Opening the microphone...'
-        : light === 'listening'
-          ? long
-            ? "Take your time. Tap Send when you're done."
-            : heard
-              ? 'Go on. A pause sends it, or tap Send.'
-              : "Listening. Speak when you're ready."
-          : light === 'thinking'
-            ? sent
-              ? 'Sent.'
-              : 'Thinking...'
-            : light === 'speaking'
-              ? onInterrupt
-                ? 'Speaking. Tap the wave to talk.'
-                : 'Speaking.'
-              : light === 'trouble'
-                ? 'Something went wrong. Tap the wave to try again.'
-                : 'Tap the wave to talk.'
+        : note
+          ? note
+          : light === 'listening'
+            ? long
+              ? "Take your time. Tap Send when you're done."
+              : heard
+                ? 'Go on. A pause sends it, or tap Send.'
+                : "Listening. Speak when you're ready."
+            : light === 'thinking'
+              ? sent
+                ? 'Sent.'
+                : 'Thinking...'
+              : light === 'speaking'
+                ? onInterrupt
+                  ? 'Speaking. Tap the wave to talk.'
+                  : 'Speaking.'
+                : light === 'trouble'
+                  ? 'Something went wrong. Tap the wave to try again.'
+                  : 'Tap the wave to talk.'
 
   return (
     <View style={{ gap: space.xs }}>

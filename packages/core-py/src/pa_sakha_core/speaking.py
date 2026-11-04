@@ -41,6 +41,7 @@ from pa_sakha_core.speech import (
     GEMINI_TRIES,
     GeminiAnswer,
     Rests,
+    asked,
     attempted,
     keep_attempts,
     note_slots,
@@ -224,8 +225,12 @@ SAY_BUDGET_S = 8.0
 # 11), and past this the device asks for the sentence whole, so a voice that does not start is
 # not waited on twice (V3, docs/plan/hardening-backlog.md).
 STREAM_FIRST_S = 3.0
-# The voices that said nothing lately, the same for a sentence said whole and one streamed.
-VOICE_RESTS = Rests(1)
+# The voices that said nothing lately, the same for a sentence said whole and one streamed: a
+# voice rests after two misses in a row, for half a minute; a key over its limit rests on its
+# own (`speech.refused`), so one slow start no longer cost two minutes of the lighter voice
+# (report 48 D8).
+VOICE_REST_S = 30.0
+VOICE_RESTS = Rests(2, VOICE_REST_S)
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -264,6 +269,7 @@ async def _gemini(
         if left <= 0:
             break
         started = time.perf_counter()
+        asked(name, key)
         try:
             response = await http.post(
                 f"{GEMINI}/models/{speaker.model}:generateContent",
@@ -393,8 +399,9 @@ async def _gemini_stream(
         if left <= 0:
             return
         started = False
-        asked = time.perf_counter()
+        sent = time.perf_counter()
         answered = False
+        asked(name, key)
         try:
             # Until the first sound, whatever comes before it (headers, empty events): from there
             # the stream runs as long as it keeps sending.
@@ -406,7 +413,7 @@ async def _gemini_stream(
                     json=body,
                     timeout=speaker.timeout_s,
                 ) as response:
-                    attempted(f"google:{speaker.model}", key, response.status_code, asked)
+                    attempted(f"google:{speaker.model}", key, response.status_code, sent)
                     answered = True
                     if response.status_code != 200:
                         await response.aread()
@@ -423,12 +430,12 @@ async def _gemini_stream(
                             yield piece
         except TimeoutError:
             if not answered:
-                attempted(f"google:{speaker.model}", key, 0, asked)
+                attempted(f"google:{speaker.model}", key, 0, sent)
             log.warning("speaker %s did not start in time", name)
             return
         except httpx2.HTTPError as exc:
             if not answered:
-                attempted(f"google:{speaker.model}", key, 0, asked)
+                attempted(f"google:{speaker.model}", key, 0, sent)
             log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
         if started:
             return

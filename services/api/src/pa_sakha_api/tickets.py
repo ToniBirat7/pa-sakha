@@ -33,8 +33,11 @@ def _hash(ticket: str) -> str:
     return hashlib.sha256(ticket.encode()).hexdigest()
 
 
-async def put(db: AsyncSession, keyring: Keyring, user_id: UUID, said: str) -> str:
-    """A ticket for `said`, written in the caller's transaction (inside `user_session`)."""
+async def put(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, said: str, ticket: str | None = None
+) -> str:
+    """A ticket for `said`, written in the caller's transaction (inside `user_session`); with
+    `ticket`, the same one again (`give_back`)."""
     mine = SpeechTicket.user_id == user_id
     await db.execute(delete(SpeechTicket).where(mine, SpeechTicket.expires_at <= func.now()))
     held = list(await db.scalars(select(SpeechTicket.id).where(mine).order_by(SpeechTicket.id)))
@@ -42,7 +45,7 @@ async def put(db: AsyncSession, keyring: Keyring, user_id: UUID, said: str) -> s
         await db.execute(
             delete(SpeechTicket).where(SpeechTicket.id.in_(held[: len(held) - MOST + 1]))
         )
-    ticket, row_id = secrets.token_urlsafe(18), uuid7()
+    ticket, row_id = ticket or secrets.token_urlsafe(18), uuid7()
     sealed = await Sealer(db, keyring, user_id).seal(TABLE, row_id, _Said(text=said))
     db.add(
         SpeechTicket(
@@ -54,6 +57,15 @@ async def put(db: AsyncSession, keyring: Keyring, user_id: UUID, said: str) -> s
         )
     )
     return ticket
+
+
+async def give_back(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, ticket: str, said: str
+) -> None:
+    """The sentence back under its ticket when no voice started it, so the player's retry of
+    the same address gets a fresh try instead of 404 (report 48 D16); a stream that started
+    keeps the ticket spent."""
+    await put(db, keyring, user_id, said, ticket)
 
 
 async def take(db: AsyncSession, keyring: Keyring, user_id: UUID, ticket: str) -> str | None:

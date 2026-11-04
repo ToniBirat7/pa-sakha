@@ -147,6 +147,20 @@ describe('LivePill', () => {
     recordSpy.mockReset()
   })
 
+  it('shows a note about the reply in place of its state line', async () => {
+    recordSpy.mockImplementation(async () => ({
+      finish: () => {},
+      cancel: () => {},
+      settle: () => {},
+    }))
+    render(pill({ externalState: 'speaking', note: 'Voice unavailable, reading on screen.' }))
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      'Voice unavailable, reading on screen.',
+    )
+    recordSpy.mockReset()
+  })
+
   it('says so when the microphone could not be opened, and a tap tries again', async () => {
     recordSpy.mockRejectedValueOnce(new Error('no microphone'))
     render(pill())
