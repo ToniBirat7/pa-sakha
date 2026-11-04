@@ -35,14 +35,24 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    The sentence a person waits on is now streamed with the socket's switch off as well; after a stream that did not play, the phone and the browser ask for sentences whole for two minutes.
    The pill says under it what it is doing and what a tap on the wave does ("Listening. Tap the wave to send.", "Speaking. Tap the wave to talk."), and a tap while Sakha speaks stops it and listens; with "Interrupt by talking" on, talking over Sakha does the same in the pill as on the voice home.
    A key Google refuses for itself (401, 402, 403) is no longer asked by the listeners or the voices for a day: two keys answered so to every clip in the trial.
+10. The founder asked for every part to be robust, scalable and built to current practice; three read-only reviews (the voice path, the backend for production, the brain) gave the [hardening backlog](hardening-backlog.md), and each item was checked in the code before it was fixed.
+    Done on `main`, each behind `tools/check.sh`:
+    - Voice (V2 to V9, V11, V12): the socket no longer hears an utterance twice (1027fc5); a stream's first sound is waited on 3 s over all voices and one rest table serves both ways of saying a sentence; the Live pill no longer restarts the microphone when the chat draws again (12945b1).
+    - The socket is asked with `ping` every 4 s while something is owed, so a half-open one is found in 10 s, not the words' 30 s. The server reads it while it hears. Reply events name their turn, and a turn said over a reply still being written is sent and replaces it (c157049).
+    - The microphone that heard someone talk over Sakha is handed to the listen, so nothing said while listening starts is lost (e2c715f). The web sees the end of speech in a hidden tab (6280ac5).
+    - Backend (B1, B2, B4 to B8, B11, B12): `/ready` stays ready while the pool is busy and goes red when the lock watcher stops (a264fe8). Blob calls are off the event loop, and the load balancer's idle timeout (240 s) is above the turn deadline (c157049). A deletion writes its restore record and nothing else (1e32bef). Migrations give up on a lock after 5 s (cf7e0d2).
+    - One person runs three turns and holds three live sockets at most (0beb627). The connection budget per task is written against RDS's limit (1f50f55). A stop ends inside ECS's 120 s, and keep-alive outlasts the balancer, which B5 had broken (99309d2). Two file readers run at once per process.
+    - Not taken yet: V10, V13 to V15, B3 (per-process tickets, rests and throttles; `api_tasks` stays 1 until they are shared), B9, B10, and the brain items M1 to M8, each a trial.
+    The four phone turns `ops voice` holds (all on the clip routes, before these fixes) took 9.4 s at p50 for the words and 19.5 s for the first sound: about 10 s between the words and the first sound is the chat reply arriving whole on Gemini (V1), whose fix waits on its trial (`try/native-reply`).
+    The socket itself ("Send voice as you speak") is still off on the phone and has never been tried there.
 
 ### Where to resume
 
-- The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
+- The frozen trial on bb005b0 started 14:15 (`~/.cache/pa-sakha/queue/frozen-1.log`); nothing else spends the shared keys before it ends. Then `try/native-reply` (V1: chat replies on Gemini streamed as JSON text, the largest wait left in a spoken turn) gets the first trajectories run.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
 - When `try/vectors` merges, the API finds the fetched model in `embed.DEFAULT_DIR` with no setting (deea244), as the evals do; restart it after the merge.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at 10a25cf (item 9) is installed (13:05); the daily API runs 10a25cf; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
+- On the phone: the APK built at the end of item 10 is installed, and the daily API runs `main`; turn on Settings, Voice, "Send voice as you speak" to try the socket; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
 - For the founder: Q-73, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
