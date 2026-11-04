@@ -379,7 +379,8 @@ export async function record(
         const speechThreshold = Math.max(MOBILE_SPEECH_THRESHOLD_DB, currentFloor + 8)
         const silenceThreshold = Math.max(MOBILE_SILENCE_THRESHOLD_DB, currentFloor + 4)
         if (m >= speechThreshold) {
-          if (!heardSpeech) stream?.speech()
+          // At its start and again after a pause, so the socket knows a peek is not all of it.
+          if (!heardSpeech || early !== 'none') stream?.speech()
           heardSpeech = true
           spokeSince ||= now
           if (!long && now - spokeSince >= DUMPING_AFTER_MS) {

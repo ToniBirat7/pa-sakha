@@ -282,8 +282,22 @@ async def test_words_heard_at_a_pause_are_used_when_nothing_follows(api: Api) ->
         await socket.send(frame(2, SPOKEN[2]))
         await socket.send(json.dumps({"type": "end", "frames": 3, "turn": False}))
         assert (await got(socket))["type"] == "words"
+        # The silence after the pause streamed as well, and the device says nothing was said
+        # after its peek: the peek's words stand for the whole, with no second hearing.
+        await socket.send(json.dumps({"type": "start", "id": str(uuid4())}))
+        for n in range(2):
+            await socket.send(frame(n, SPOKEN[n]))
+        await socket.send(json.dumps({"type": "peek", "frames": 2}))
+        assert (await got(socket))["type"] == "early"
+        await socket.send(frame(2, bytes(len(SPOKEN[2]))))
+        await socket.send(json.dumps({"type": "end", "frames": 3, "turn": False, "peeked": 2}))
+        assert (await got(socket))["text"] == "Call Sita"
         await socket.close()
-    assert [audio for audio, _ in given[1:]] == [wav(b"".join(SPOKEN[:2])), wav(b"".join(SPOKEN))]
+    assert [audio for audio, _ in given[1:]] == [
+        wav(b"".join(SPOKEN[:2])),
+        wav(b"".join(SPOKEN)),
+        wav(b"".join(SPOKEN[:2])),
+    ]
 
 
 def heard_by_length(app: FastAPI, fail_first: bool = False) -> list[int]:

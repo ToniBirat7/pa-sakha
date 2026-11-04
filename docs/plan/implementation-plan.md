@@ -124,6 +124,8 @@ What moves the count is no longer mostly code: each of the eight brain gate item
 
 ### Order of work from here
 
+Since 2026-11-04 the reviews of the voice path, the backend and the brain are ranked in the [hardening backlog](hardening-backlog.md), worked through beside the steps below.
+
 1. Done 2026-10-01: a 68-case trajectories baseline (64 passed, 68 safe, 5 cases filled by `--retry`) and v0.8.0. Next here: read its four misses, the candor one first.
 2. Done 2026-10-01: G2, G3, G5 and G6, and the dumps and follow-ups baseline (precision 0.913, facts grounded 0.98).
 3. Done 2026-10-01: the label for facts read from captures (C3), a small call of its own on the memory queue right after extraction, with its suite (`areas`: 137 of 144 on a first trial, 0.93 in romanised Nepali).

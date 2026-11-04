@@ -132,7 +132,8 @@ export async function record(
       if (!speaking || (now - started < 300 && rms < 0.15)) floor = floor * 0.95 + rms * 0.05
       level(Math.min(1, rms * 6))
       if (speaking) {
-        if (!heardSpeech) onSpeech()
+        // At its start and again after a pause, so the socket knows a peek is not all of it.
+        if (!heardSpeech || early !== 'none') onSpeech()
         heardSpeech = true
         spokeSince ||= now
         if (!long && now - spokeSince >= DUMPING_AFTER_MS) {

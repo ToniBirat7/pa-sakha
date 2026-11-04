@@ -46,6 +46,10 @@ class End(BaseModel):
     type: Literal["end"]
     frames: int = Field(ge=1, le=MOST_FRAMES)
     turn: bool = True
+    # The frame count of the last peek when nothing was said after it: the device streams the
+    # silence that ends an utterance, so its frames grow past the peek's while its words do not,
+    # and the peek's hearing stands for the whole (without this every turn was heard twice).
+    peeked: int | None = Field(default=None, ge=1, le=MOST_FRAMES)
 
 
 class Peek(BaseModel):
@@ -245,7 +249,12 @@ class Talk:
             return
         self._utterance = None
         peeked, utterance.peeked = utterance.peeked, None
-        tail = await peeked[1] if peeked is not None and peeked[0] == end.frames else None
+        quiet_after = peeked is not None and end.peeked == peeked[0] <= end.frames
+        tail = (
+            await peeked[1]
+            if peeked is not None and (peeked[0] == end.frames or quiet_after)
+            else None
+        )
         if peeked is not None:
             peeked[1].cancel()  # done already, or about less than was said
         try:

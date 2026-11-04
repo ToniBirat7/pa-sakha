@@ -50,11 +50,26 @@ type Spoken = {
   // Where each stretch heard at a pause in a dump ends, and the last pause's frame count.
   cuts: number[]
   peeked: number
+  // Speech was heard after the last peek, so the peek's words are not all of it.
+  spokeSincePeek: boolean
   ended: { turn: boolean } | null
   waiting: ReturnType<typeof setTimeout> | null
   onEarly: (text: string) => void
   heard: (words: LiveWords) => void
   fail: (error: Error) => void
+}
+
+/** The `end` of an utterance; with nothing said since its last peek, the peek's frame count, so
+ * the server takes the words it heard then instead of hearing it all again. */
+function ending(spoken: Spoken): { type: 'end'; frames: number; turn: boolean; peeked?: number } {
+  const turn = spoken.ended?.turn ?? true
+  const quiet = spoken.peeked > 0 && !spoken.spokeSincePeek
+  return {
+    type: 'end',
+    frames: spoken.frames.length,
+    turn,
+    ...(quiet ? { peeked: spoken.peeked } : {}),
+  }
 }
 
 const SIGN_IN_AGAIN = 4401
@@ -115,6 +130,7 @@ export class LiveVoice {
       sent: false,
       cuts: [],
       peeked: 0,
+      spokeSincePeek: false,
       ended: null,
       waiting: null,
       onEarly,
@@ -137,7 +153,10 @@ export class LiveVoice {
       if (onlyStretch && !stretch) return
       send()
       if (stretch) spoken.cuts.push(n)
-      else spoken.peeked = n
+      else {
+        spoken.peeked = n
+        spoken.spokeSincePeek = false
+      }
       this.sendText({ type: 'peek', frames: n })
     }
     return {
@@ -148,9 +167,12 @@ export class LiveVoice {
         spoken.frames.push(data)
         if (spoken.sent) this.sendData(data)
       },
-      /** Speech was heard: what was kept is sent, and each frame from here as it comes. */
+      /** Speech was heard (at its start, and again after each pause): what was kept is sent,
+       * and each frame from here as it comes. */
       speaking: () => {
-        if (mine() && !spoken.ended) send()
+        if (!mine() || spoken.ended) return
+        send()
+        spoken.spokeSincePeek = true
       },
       /** At a pause: hear what was said so far while the silence is waited out. */
       peek: () => peek(false),
@@ -169,7 +191,7 @@ export class LiveVoice {
             fail(new LiveError(0, 'Nothing was streamed.'))
           } else {
             send()
-            this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+            this.sendText(ending(spoken))
             spoken.waiting = setTimeout(() => {
               if (!mine()) return
               this.spoken = null
@@ -346,8 +368,7 @@ export class LiveVoice {
       for (const n of spoken.cuts) this.sendText({ type: 'peek', frames: n })
       if (spoken.peeked > (spoken.cuts.at(-1) ?? 0) && !spoken.ended)
         this.sendText({ type: 'peek', frames: spoken.peeked })
-      if (spoken.ended)
-        this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
+      if (spoken.ended) this.sendText(ending(spoken))
     }
     // A reply can still be owed while a new utterance is open (a tap to talk while Sakha
     // speaks): it is asked for as well, or its turn would never be heard from again.
@@ -377,7 +398,7 @@ export class LiveVoice {
           const data = spoken.frames[n]
           if (data) this.sendData(data)
         }
-        this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
+        this.sendText(ending(spoken))
         return
       case 'early':
         if (spoken && message.id === spoken.id) spoken.onEarly(String(message.text))

@@ -318,3 +318,28 @@ describe('LiveVoice in a long dump', () => {
     expect(again.filter((m) => 'frame' in m)).toHaveLength(STRETCH_FRAMES + 30)
   })
 })
+
+describe('LiveVoice and the peek at a pause', () => {
+  it('ends with the peek when nothing was said after it, and without it when something was', async () => {
+    const voice = live()
+    const ends = () => last().sent.filter((m) => 'type' in m && m.type === 'end')
+    const quiet = voice.begin('p1')
+    await tick()
+    last().accept()
+    quiet.speaking()
+    for (let n = 0; n < 12; n++) quiet.frame(pcm())
+    quiet.peek()
+    for (let n = 0; n < 8; n++) quiet.frame(pcm()) // the silence that ends it is streamed too
+    void quiet.end(true)
+    expect(ends()).toEqual([{ type: 'end', frames: 20, turn: true, peeked: 12 }])
+
+    const more = voice.begin('p2')
+    more.speaking()
+    for (let n = 0; n < 12; n++) more.frame(pcm())
+    more.peek()
+    more.speaking() // talked again after the pause: the peek is not all of it
+    for (let n = 0; n < 8; n++) more.frame(pcm())
+    void more.end(true)
+    expect(ends().at(-1)).toEqual({ type: 'end', frames: 20, turn: true })
+  })
+})
