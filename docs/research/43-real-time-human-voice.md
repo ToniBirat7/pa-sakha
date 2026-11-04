@@ -338,5 +338,7 @@ Step 6 can run beside 4 once 2 exists, because the transport is shared; the numb
 11. ChatGPT Voice FAQ wording: the page refused a direct read (403) and was read through a search summary.
 12. `react-native-audio-api` 0.13.6 with React Native 0.86.3, Expo 57 and the New Architecture; and `react-native-worklets`' fit with the app.
 13. Android echo cancellation on the founder's phone (`AcousticEchoCanceler.isAvailable()` and its quality on the loudspeaker).
+    Read 2026-11-04 from the phone itself (Oppo CPH2285, Android 13, `adb shell cat /vendor/etc/audio_effects.xml`): AOSP and MediaTek echo cancellers and noise suppressors are applied to the `voice_communication` capture source only, not to `mic`, which `expo-audio`'s stream opened; the app now opens the former for barge-in ([live voice](../architecture/live-voice.md)).
+    Its quality on the loudspeaker, with Sakha's voice played as media and not as a call, is still to be heard.
 14. Smart Turn v3 on Nepali speech, and its run time on the founder's phone.
 15. Where Google serves `generativelanguage.googleapis.com` from for a client in Kathmandu or Mumbai, and so the network share of each request.
