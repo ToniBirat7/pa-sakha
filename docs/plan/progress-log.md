@@ -45,6 +45,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     - Not taken yet: V10, V13 to V15, B3 (per-process tickets, rests and throttles; `api_tasks` stays 1 until they are shared), B9, B10, and the brain items M1 to M8, each a trial.
     The four phone turns `ops voice` holds (all on the clip routes, before these fixes) took 9.4 s at p50 for the words and 19.5 s for the first sound: about 10 s between the words and the first sound is the chat reply arriving whole on Gemini (V1), whose fix waits on its trial (`try/native-reply`).
     The socket itself ("Send voice as you speak") is still off on the phone and has never been tried there.
+11. With the design and accessibility skills the founder added, the web app was read against Vercel's web interface guidelines and the phone app against the React Native skill; the findings and their states are the backlog's U1 to U9.
+    - Phone (a7ec326): the end of every chat turn waited on the Today line, so the reply showed twice and Send stayed off; now the line loads beside the chat. Messages are memoised rows that read a reply once, and taps, sheets and targets follow the platform.
+    - Web (3d708e8): deletes ask first, the drawer is a modal, a screen reader can approve without a hold, sheets give focus back, and the voice wave no longer paints at 60 fps at rest.
+    - Two flakes seen under load were fixed: ts-core's live tests leaked voices into each other, and the e2e menu helper looked for a link the closed drawer had hidden.
+    - Open: the drawer's knowledge search searches nothing and no route exists (U5); the keyboard over the composer and a long press on a reply are to see on the device (U6).
+    `git push` is refused since d11fb19 (`Permission denied (publickey)` for the key in `~/.ssh/config`), so d11fb19 to a7ec326 are on the laptop only.
 
 ### Where to resume
 
@@ -52,8 +58,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
 - When `try/vectors` merges, the API finds the fetched model in `embed.DEFAULT_DIR` with no setting (deea244), as the evals do; restart it after the merge.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at the end of item 10 is installed, and the daily API runs `main`; turn on Settings, Voice, "Send voice as you speak" to try the socket; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
-- For the founder: Q-73, the blocked paid key (I8) and the daily caps (I11).
+- On the phone: the APK built at a7ec326 waits to be installed (the phone was not connected), and the daily API runs `main`; turn on Settings, Voice, "Send voice as you speak" to try the socket; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
+- For the founder: Q-73, the blocked paid key (I8), the daily caps (I11), GitHub's refusal of the push key, and whether the drawer's search gets a route or goes (U5).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
 
