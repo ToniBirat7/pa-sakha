@@ -25,9 +25,10 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
-- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts`, or of `try/vectors` instead if the founder says yes to Q-75, and one trajectories run of `try/lean-context` (Day 25's list).
+- Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
+- When `try/vectors` merges, the API needs the model's folder: `embedding_dir` in `.env`, or a fallback to `embed.DEFAULT_DIR` outside tests as the evals have.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at 61442a0 is installed (09:59, with item 2) and the daily API was restarted on it; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on, try a dump of two minutes, and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
+- On the phone: the APK built at 7f894f7 is installed (10:37, with items 2, 4 and 6's notice) and the daily API runs the same commit; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on, try a dump of two minutes, and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
 - For the founder: Q-73, Q-74, Q-75, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
