@@ -11,6 +11,7 @@ transcript directly, so the score is what a user of the app would get. Synthetic
 """
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from time import monotonic
@@ -31,11 +32,12 @@ from pa_sakha_core.dump.extract import ItemContent, extract_event
 from pa_sakha_core.llm.registry import Budget, Registry
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import PREFERENCE_KINDS
+from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import Sealer, load_facts
 from pa_sakha_core.memory.text import tokens
 from pa_sakha_evals.membench.generate import INJECTION_DOMAIN, PROFILES
 from pa_sakha_evals.membench.model import Question, Session
-from pa_sakha_evals.membench.score import contains, normalize
+from pa_sakha_evals.membench.score import contains, is_correct, normalize
 
 type Sessions = async_sessionmaker[AsyncSession]
 SPOKEN_AT = time(19, 0)  # sessions happen in the evening, local time
@@ -60,6 +62,31 @@ def zones() -> dict[str, str]:
     }
 
 
+@dataclass(frozen=True)
+class Stages:
+    """Where the answer to one question was kept or lost (M5): `stored`, a live fact names an
+    accepted answer when it is asked; `retrieved`, the turn's first retrieval finds one (run
+    again just before it, as for a turn with no guard, nothing marked used); `cited`, the reply
+    cites one; `correct`, the answer is right. A right answer need not come from a fact."""
+
+    stored: bool
+    retrieved: bool
+    cited: bool
+    correct: bool
+
+    @property
+    def lost(self) -> str:
+        """For a wrong answer, the first stage it was lost at."""
+        if self.correct:
+            return "correct"
+        if not self.stored:
+            return "never stored"
+        return "stored, not retrieved" if not self.retrieved else "retrieved, answered wrong"
+
+
+RETRIEVED = 8  # as many facts as a chat turn's first retrieval gets
+
+
 class MemoryPathSystem:
     name = "memory"
 
@@ -80,6 +107,7 @@ class MemoryPathSystem:
         self.extractions: dict[str, int] = {}  # extraction status: count, for the report
         self.unanswered = 0  # questions whose turn was held (cap, busy, no model): not a reading
         self.cut_at_deadline = False
+        self.stages: dict[str, Stages] = {}  # question id: its stages, for those with an answer
 
     async def ingest(
         self,
@@ -176,11 +204,44 @@ class MemoryPathSystem:
 
     async def answer(self, persona_id: str, question: Question) -> str:
         user_id, zone, ask_at = self._users[persona_id]
+        found = await self._found(user_id, question, ask_at)
         turn = await take_turn(
             self._runtime, self._sessions, self._keyring, user_id, question.text, zone, now=ask_at
         )
         self.unanswered += turn.held
+        if found is not None:
+            named, retrieved = found
+            self.stages[question.id] = Stages(
+                stored=bool(named),
+                retrieved=bool(named & retrieved),
+                cited=bool(named & {c.fact_id for c in turn.citations}),
+                correct=is_correct(question, turn.reply),
+            )
         return turn.reply
+
+    async def _found(
+        self, user_id: UUID, question: Question, at: datetime
+    ) -> tuple[set[UUID], set[UUID]] | None:
+        """The live facts that name an accepted answer, and the facts retrieval gives for the
+        question, before it is asked; None for a question with no answer to keep."""
+        if question.abstain or not question.accept:
+            return None
+        async with user_session(self._sessions, user_id) as db:
+            sealer = Sealer(db, self._keyring, user_id)
+            facts = await load_facts(sealer, db, ("active", "pending"))
+            hits = await retrieve(
+                db, self._keyring, user_id, question.text, now=at, limit=RETRIEVED,
+                include_pending=True, mark_used=False,
+            )  # fmt: skip
+        named = {
+            f.row.id
+            for f in facts
+            if any(
+                contains(normalize(f"{f.content.predicate} {f.content.value}"), w)
+                for w in question.accept
+            )
+        }
+        return named, {h.fact_id for h in hits}
 
     def dumps(self, sessions: list[Session]) -> list[tuple[date, Trust, str]]:
         """(day, trust, text) in order: one per user turn, or one per week of user turns;

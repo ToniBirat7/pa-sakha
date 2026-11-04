@@ -9,7 +9,8 @@ import argparse
 import asyncio
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 from pydantic_ai.models import Model
@@ -45,7 +46,7 @@ from pa_sakha_evals.membench.episodes import (
     load_episodes,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, Stages, without_daily_caps, zones
 from pa_sakha_evals.membench.model import Question
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
@@ -147,6 +148,19 @@ async def run_dumps(
         print("\n".join(["", "Misses:", *missed]))
 
 
+def stage_lines(stages: Mapping[str, Stages]) -> str:
+    """How many questions with an answer to keep got through each stage, and where the wrong
+    ones were lost (M5)."""
+    n = len(stages)
+    each = ", ".join(
+        f"{name} {sum(getattr(s, name) for s in stages.values())}"
+        for name in ("stored", "retrieved", "cited", "correct")
+    )
+    lost = Counter(s.lost for s in stages.values() if not s.correct)
+    where = ", ".join(f"{k} {v}" for k, v in sorted(lost.items())) or "none"
+    return f"stages of {n} questions with an answer to keep: {each}; wrong ones lost: {where}"
+
+
 async def run(
     system: MemorySystem,
     limit: int | None,
@@ -217,6 +231,7 @@ async def run(
                     kept = await system.items(q.id.rsplit("-q", 1)[0], q.text)
                     print(f"    items on the question's words: {kept or 'none'}")
     if isinstance(system, MemoryPathSystem):
+        print(stage_lines(system.stages))
         print(f"extractions by status: {system.extractions}")
         if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe
             print(f"NOT A READING: {system.unanswered} of {len(answers)} questions got no model "

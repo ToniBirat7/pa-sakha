@@ -506,3 +506,39 @@ async def test_weekly_capture_replacement_keeps_fact_evidence_on_a_live_capture(
     assert [text_by_id[e] for e in fact.evidence_event_ids] == ["Lunch with Ram."]
     assert item.source_event_id is None
     assert found.matched == 3
+
+
+async def test_each_answerable_question_is_scored_stage_by_stage(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    from pa_sakha_core.db.session import user_session
+    from pa_sakha_core.memory.gate import Candidate, FactContent
+    from pa_sakha_core.memory.store import remember
+    from pa_sakha_evals.membench.__main__ import stage_lines
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, _builder), sessions)
+    system = MemoryPathSystem(runtime, sessions, keyring, zones())
+    persona = generate(v1=True)[0]
+    await system.ingest(persona.id, persona.sessions[:1])
+    user_id = system.user_of(persona.id)
+    birthday = FactContent(subject="Deepa", predicate="birthday", value="4 April")
+    async with user_session(sessions, user_id) as db:
+        await remember(db, keyring, user_id,
+                       Candidate(kind="biographical", content=birthday, trust="user_direct",
+                                 confidence=1.0), actor="extractor")  # fmt: skip
+    by_id = {q.id: q for q in persona.questions}
+    asked = by_id[f"{persona.id}-q01"], by_id[f"{persona.id}-q04"]  # a birthday, a workplace
+    for question in asked:
+        assert await system.answer(persona.id, question) == "Pokhara."
+    found, never = (system.stages[q.id] for q in asked)
+    # Stored and found for the question, and still answered wrong: the model's part.
+    assert (found.stored, found.retrieved, found.cited, found.correct) == (True, True, False, False)
+    assert (found.lost, never.lost) == ("retrieved, answered wrong", "never stored")
+    assert stage_lines(system.stages) == (
+        "stages of 2 questions with an answer to keep: stored 1, retrieved 1, cited 0, "
+        "correct 0; wrong ones lost: never stored 1, retrieved, answered wrong 1"
+    )
+    abstain = next(q for q in persona.questions if q.abstain or not q.accept)
+    await system.answer(persona.id, abstain)
+    assert abstain.id not in system.stages

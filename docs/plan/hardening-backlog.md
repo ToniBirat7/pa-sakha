@@ -68,7 +68,7 @@ Items already on `try/` branches (semantic recall, follow-up queries, earlier va
 | M2 | The dated recent log (`recent.md`) in the chat and morning prompts' stable part | open, trial |
 | M3 | Contradictions caught beyond an exact predicate: canonical single-valued predicates per life area, and a check that can only flag or supersede | open, trial |
 | M4 | The morning plan grounded in free time, rules and routines, and checked in code (LLM-Modulo) | open, trial |
-| M5 | Each memory stage scored on its own: stored, retrieved, cited, correct | open; model-free parts first |
+| M5 | Each memory stage scored on its own: stored, retrieved, cited, correct | part done: the memory run scores each question with an answer to keep by stage and says where each wrong one was lost, with no model call; the numbers come with the next memory reading |
 | M6 | Time read from the question in code (English, romanised, Devanagari, Bikram Sambat) to filter retrieval | suite first, done: the recall suite's when group (n1 to n10, a day, a few days ago, this and last week, a weekday, in three scripts) finds none of ten today; the reader and the retrieval change are on `try/time-words` for its reading (in the suite: ten of ten, MRR 0.93) |
 | M7 | Nightly consolidation that writes a shadow set, promoted by code checks or confirm cards | open, later |
 | M8 | A weekly review that reads what happened to plans, cards and approvals | open, trial |
