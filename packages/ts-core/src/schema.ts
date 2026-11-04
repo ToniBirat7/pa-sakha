@@ -33,7 +33,9 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Readiness: the database answers and, where workflows run, DBOS is launched.
+         * @description Readiness: the database answers and, where workflows run, they run and this process
+         *     still holds its lock. Every connection taken is busy, not broken: it answers ready then
+         *     without waiting for one, or a burst would take a healthy task out of the balancer.
          */
         get: operations["ready_ready_get"];
         put?: never;

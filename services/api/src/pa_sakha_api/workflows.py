@@ -1029,7 +1029,8 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
 
 
 def running() -> bool:
-    return _deps is not None
+    """Started, and still holding this process's lock as far as it knows (`Alive.well`)."""
+    return _deps is not None and (_alive is None or _alive.well())
 
 
 async def stop() -> None:

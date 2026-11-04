@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -43,7 +44,7 @@ from pa_sakha_core.blobs import create_blob_store
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.db.session import connections_taken, create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.keys import create_key_wrapper
 from pa_sakha_core.links import LinkFetcher, Throttle
@@ -74,6 +75,7 @@ def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | No
 # are about starting and stopping the process, before any person's request.
 ALERTING_LOGGERS = ("pa_sakha_api", "pa_sakha_core", "uvicorn.error")
 LINK_TRIES, LINK_WINDOW_S = 20, 600.0  # links one person may try in ten minutes
+READY_S = 2.0  # how long `/ready` waits on the database, inside the balancer's 5 s
 
 
 def create_app(
@@ -185,12 +187,16 @@ def create_app(
 
     @app.get("/ready", responses={503: {"description": "Not ready to take traffic"}})
     async def ready() -> Health:  # pyright: ignore[reportUnusedFunction]
-        """Readiness: the database answers and, where workflows run, DBOS is launched."""
-        try:
-            async with app.state.sessions() as db:
-                await db.execute(text("SELECT 1"))
-        except Exception as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database") from exc
+        """Readiness: the database answers and, where workflows run, they run and this process
+        still holds its lock. Every connection taken is busy, not broken: it answers ready then
+        without waiting for one, or a burst would take a healthy task out of the balancer."""
+        most = settings.database_pool_size + settings.database_pool_overflow
+        if connections_taken(app.state.sessions) < most:
+            try:
+                async with asyncio.timeout(READY_S), app.state.sessions() as db:
+                    await db.execute(text("SELECT 1"))
+            except Exception as exc:
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database") from exc
         if run_workflows and not workflows.running():
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "workflows")
         return Health(status="ok", environment=settings.environment)

@@ -29,7 +29,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 
 | # | What | State |
 |---|---|---|
-| B1 | `/ready` is held by the busy check and shares the pool with workflows, so a burst marks a healthy task unhealthy; it stays green when DBOS or the lock has died | open |
+| B1 | `/ready` is held by the busy check and shares the pool with workflows, so a burst marks a healthy task unhealthy; it stays green when DBOS or the lock has died | done: `/ready` is never turned away and answers ready while every connection is busy, waits 2 s at most on the database, and is not ready once the lock watcher has not looked for 90 s (`alive.LATE`); DBOS's own health is not read |
 | B2 | Blocking S3 calls (get, a 10 MB put, deletes, keys) run on the event loop, up to 30 s with retries | done for requests (store, read, delete); the key rotator and the restore replay are commands and stay as they are, and the undo of an upload rolled back is still on the loop |
 | B3 | Per-process state breaks with more than one task: voice tickets, the link throttle, key and voice rests | open; tickets first |
 | B4 | No process-wide cap on file-reading child processes (1 to 2 GiB each) in a 1 GiB task | open |

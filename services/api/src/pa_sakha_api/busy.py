@@ -10,6 +10,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from pa_sakha_core.db.session import connections_taken, timed_out
 
 LOOK_EVERY_S = 0.05
+# Never turned away: `/health` touches no database, and `/ready` answers for itself when the
+# pool is busy, since a burst turning it away would take a healthy task out of the balancer.
+OPEN = frozenset({"/health", "/ready"})
 RETRY_AFTER_S = 5
 
 
@@ -56,7 +59,7 @@ class TurnAwayWhenBusy:
         self.wait_s = wait_s
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] != "/health" and await self._busy(scope):
+        if scope["type"] == "http" and scope["path"] not in OPEN and await self._busy(scope):
             await _come_back()(scope, receive, send)
             return
         await self.app(scope, receive, send)

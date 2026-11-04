@@ -9,8 +9,9 @@ resource "aws_lb" "main" {
   drop_invalid_header_fields = true
 }
 
-# The API counts as ready on /ready (the database answers within its deadline), and a task
-# that is not ready takes no traffic. /health is the container's own check.
+# The API counts as ready on /ready (the database answers within 2 s, or every connection is
+# busy, which is not broken; its workflows run and it still holds its lock), and a task that
+# is not ready takes no traffic. /health is the container's own check.
 resource "aws_lb_target_group" "api" {
   name                 = "${local.name}-api"
   port                 = 8000
