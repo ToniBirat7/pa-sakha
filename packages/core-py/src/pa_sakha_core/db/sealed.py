@@ -41,6 +41,7 @@ SEALED = (
     Sealed("questions"),
     Sealed("reply_reports"),
     Sealed("rituals"),
+    Sealed("speech_tickets"),
 )
 
 # An uploaded file's bytes, outside Postgres: bound to this label and the attachment's id.

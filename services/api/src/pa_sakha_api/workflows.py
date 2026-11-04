@@ -524,15 +524,24 @@ async def purge_pending_calendar_connections() -> int:
         return await db.scalar(text("SELECT purge_pending_calendar_connections()")) or 0
 
 
+@DBOS.step()
+async def purge_speech_tickets() -> int:
+    async with _get().sessions.begin() as db:
+        return await db.scalar(text("SELECT purge_speech_tickets()")) or 0
+
+
 @DBOS.workflow()
 async def debug_purge(scheduled_at: datetime, context: object) -> None:
-    """Daily: delete expired debug captures and Calendar connection codes."""
+    """Daily: delete expired debug captures, Calendar connection codes and sentences no
+    stream was opened for."""
     del scheduled_at, context
     await purge_expired_captures()
     if await DBOS.patch_async("purge-calendar-handoffs"):
         await purge_expired_calendar_handoffs()
     if await DBOS.patch_async("purge-pending-calendar-connections"):
         await purge_pending_calendar_connections()
+    if await DBOS.patch_async("purge-speech-tickets"):
+        await purge_speech_tickets()
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=10.0)

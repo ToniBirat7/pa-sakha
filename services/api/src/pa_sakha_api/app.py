@@ -37,7 +37,6 @@ from pa_sakha_api.routes import (
     voice,
     webhooks,
 )
-from pa_sakha_api.tickets import Tickets
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
@@ -137,7 +136,6 @@ def create_app(
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
         app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
-        app.state.tickets = Tickets()
         app.state.turns = Turns()
         app.state.live_sockets = Counter[UUID]()  # open per person (routes/live.py)
         if run_workflows:

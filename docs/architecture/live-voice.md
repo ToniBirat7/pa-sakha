@@ -61,11 +61,11 @@ From the server:
 
 The sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, with the socket's switch on or off (since 2026-11-04, after the founder found speech slow to start), and the later ones are asked for whole while it plays, as before.
 - After a stream that did not play (the server's voice could not start it, or the player gave no sound in time), the device asks for each sentence whole for two minutes, as the server rests a voice that said nothing, so it waits on a stream once and not once a sentence.
-- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits in the process's memory (`pa_sakha_api.tickets`) until that address is opened once or five minutes pass, so the address carries no words.
+- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits sealed with the person's key in `speech_tickets` (`pa_sakha_api.tickets`, under its ticket's hash) until that address is opened once or five minutes pass, so the address carries no words and any API task can stream it.
 - `GET` on it, with the person's sign-in (the phone's player sends the bearer token as a header; the browser its cookie), answers `audio/wav` whose sizes are the largest a WAV holds, read by Media3 and Chrome as "until the stream ends", then 24 kHz PCM as Gemini's `streamGenerateContent` sends it (`speaking.create_streamer`); a voice that never starts answers 503, and the call is metered when the stream ends.
 - Measured on the free keys (report 43 section 11): the first 40 ms of sound after 1.11 s, against 3.33 s for the whole sentence as MP3.
 - A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 5 s counts as one that could not be opened.
-- One process holds its own tickets: a deploy with several processes needs a ticket's stream asked of the process that took it.
+- Tickets were one process's memory until 2026-11-04 (hardening backlog B3); a daily step deletes the ones no stream was opened for.
 
 ## Talking over Sakha (A-96, phone)
 

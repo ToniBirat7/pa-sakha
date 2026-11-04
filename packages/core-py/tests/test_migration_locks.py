@@ -41,9 +41,11 @@ def test_a_migration_behind_a_held_lock_gives_up_and_runs_again_later(database: 
         held.execute(text("LOCK TABLE voice_timings IN ACCESS SHARE MODE"))
         started = time.monotonic()
         with pytest.raises(OperationalError, match="lock timeout"):
-            command.upgrade(config, "head")
+            command.upgrade(
+                config, "0059"
+            )  # alters voice_timings; named, so later ones don't move it
         assert time.monotonic() - started < 15
-    command.upgrade(config, "head")  # the lock let go: the same migration runs
+    command.upgrade(config, "0059")  # the lock let go: the same migration runs
     with reader.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0059"
     reader.dispose()
