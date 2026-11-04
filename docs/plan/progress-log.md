@@ -42,7 +42,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
 - When `try/vectors` merges, the API finds the fetched model in `embed.DEFAULT_DIR` with no setting (deea244), as the evals do; restart it after the merge.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at 10a25cf (item 9) waits for the phone on adb (installed at abcb872 before); the daily API runs 10a25cf; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
+- On the phone: the APK built at 10a25cf (item 9) is installed (13:05); the daily API runs 10a25cf; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
 - For the founder: Q-73, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
