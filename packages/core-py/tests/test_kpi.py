@@ -347,6 +347,8 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     await said("user", at + timedelta(hours=2))  # nothing came before the next message
     await said("user", at + timedelta(hours=3))  # answered
     await said("assistant", at + timedelta(hours=3))
+    await said("user", at + timedelta(hours=4))  # answered by Talk's front itself
+    await said("assistant", at + timedelta(hours=4), "chat:live")
 
     async def captured(source: str, sorted_after: timedelta | None, status: str = "done") -> None:
         event = uuid7()
@@ -361,6 +363,7 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     await captured("android", timedelta(minutes=1), "held")  # every model busy: not sorted
     await captured("pilot:user", None)  # stored, never owed a sorting: not counted
     await captured("chat", None)  # a chat message is read later on purpose: not counted
+    await captured("talk", timedelta(minutes=12))  # a stretch of Talk too, dated by its start
 
     # Due in the window, for each person: the evening of the 30th (21:00 in Kathmandu is
     # 15:15 UTC) and the morning of the 1st (07:30 is 01:45 UTC). The first person's morning
@@ -373,7 +376,7 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     async with db.reporting.connect() as connection:
         found = await ops.levels(connection, 24, later)
     added = [(f.name, f.met - before[f.name][0], f.total - before[f.name][1]) for f in found]
-    assert added == [("turn", 2, 4), ("capture", 1, 3), ("ritual", 1, 4)]
+    assert added == [("turn", 3, 5), ("capture", 1, 3), ("ritual", 1, 4)]
     async with db.sessions() as app:  # the API's hourly watch runs as the app role
         assert await ops.levels(app, 24, later) == found
     mine = [ops.Level(name, met, total) for name, met, total in added]
@@ -381,7 +384,7 @@ async def test_three_service_levels_counted_without_a_user_in_sight(
     monkeypatch.setattr(ops, "JUDGED_FROM", 2)
     assert [f.name for f in mine if f.below] == ["turn", "capture", "ritual"]
     shown = "\n".join(ops.level_lines(mine, 24))
-    assert "turn: 2 of 4 chat messages answered in their own turn (50.0%, target 99%)" in shown
+    assert "turn: 3 of 5 chat messages answered in their own turn (60.0%, target 99%)" in shown
     assert "ritual: 1 of 4 rituals due made within fifteen minutes of their hour" in shown
     async with db.reporting.connect() as connection:
         with pytest.raises(ProgrammingError, match="permission denied"):
