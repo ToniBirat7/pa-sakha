@@ -50,7 +50,13 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
     - Web (3d708e8): deletes ask first, the drawer is a modal, a screen reader can approve without a hold, sheets give focus back, and the voice wave no longer paints at 60 fps at rest.
     - Two flakes seen under load were fixed: ts-core's live tests leaked voices into each other, and the e2e menu helper looked for a link the closed drawer had hidden.
     - Open: the drawer's knowledge search searches nothing and no route exists (U5); the keyboard over the composer and a long press on a reply are to see on the device (U6).
-    `git push` is refused since d11fb19 (`Permission denied (publickey)` for the key in `~/.ssh/config`), so d11fb19 to a7ec326 are on the laptop only.
+    GitHub refused the SSH key in `~/.ssh/config` from d11fb19 on (`Permission denied (publickey)`, not an outage: `ssh -T` reached GitHub); the commits were pushed over HTTPS with the founder's `gh` sign-in, with no change to the git config.
+12. Three more backlog items, each behind the gate:
+    - B10 (bb5f1ac): the retrieval cache holds 256 MiB a process as well as 256 users; a snapshot is about 800 bytes a fact (tracemalloc, 2,000 and 20,000 facts), so 256 users of 20,000 facts had been about 3.9 GiB in a 1 GiB task.
+    - B9 (2e57342): a segment's format is a fingerprint of what the code builds from probe facts in three scripts, not a hash of four modules' source, so an edit that changes no segment no longer starts every user cold; the change itself does once.
+    - B3, tickets: a sentence waiting to be streamed is a sealed row in `speech_tickets` (migration 0060), so any API task can stream it; the link throttle and the provider rests are still one process's.
+    - Seen on the way: the API tests share one database a run with a new root key a test, so two tests that sign in the same subject break once a route seals; the stream test now has its own subject.
+13. Storage: the system disk was at 95 percent; all of Docker's build cache (`docker buildx prune -f --all`) freed 4.0 GB, to 9.4 GB free. Nothing else of pa-sakha's was large (its databases are under 70 MB together); the rest of the disk is other tools' data. One merged worktree (`ag/what-used-a32`) holds the other assistant's uncommitted work and stays.
 
 ### Where to resume
 
@@ -58,8 +64,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
 - When `try/vectors` merges, the API finds the fetched model in `embed.DEFAULT_DIR` with no setting (deea244), as the evals do; restart it after the merge.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at a7ec326 waits to be installed (the phone was not connected), and the daily API runs `main`; turn on Settings, Voice, "Send voice as you speak" to try the socket; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
-- For the founder: Q-73, the blocked paid key (I8), the daily caps (I11), GitHub's refusal of the push key, and whether the drawer's search gets a route or goes (U5).
+- On the phone: the APK built at a7ec326 is installed (not opened), and the daily API runs `main`; turn on Settings, Voice, "Send voice as you speak" to try the socket; check the web fixes of Day 25 item 38 by hand, try voice in the Live pill and the voice home with and without "Send voice as you speak", turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and read `python -m pa_sakha_core.ops voice` against the four slow turns of item 9.
+- For the founder: Q-73, the blocked paid key (I8), the daily caps (I11), GitHub's refusal of the SSH key (pushes go over HTTPS with `gh` meanwhile), and whether the drawer's search gets a route or goes (U5).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
 
