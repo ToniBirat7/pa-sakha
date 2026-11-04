@@ -101,7 +101,7 @@ The transcript is now biased to "Sakha" and "सखा".
 
 On a spoken "born 2070, now 20" the front called `sakha` with its own answer as the argument and then said that answer, not the tool's `say` (probe, 2026-11-04).
 The brain runs on the transcript, so it is not misled, but the reply stored is not what was said.
-Plan: keep what the front said beside the brain's reply (the output transcript), measure the drift over a week of the founder's use (the replan's step 1.6), and when it is above the bar, have the device read the brain's replies itself while the front keeps the talk; a `NON_BLOCKING` tool with `say` sent as the front's next turn is the other route, and its faults on 3.8 are open on Google's forum (report 48 section 2.4).
+Plan: keep what the front said beside the brain's reply (the output transcript), measure the drift over a week of the founder's use (the replan's step 1.6; the API logs the share of each brain reply the front said, `chat.said_share`, since the same night), and when it is above the bar, have the device read the brain's replies itself while the front keeps the talk; a `NON_BLOCKING` tool with `say` sent as the front's next turn is the other route, and its faults on 3.8 are open on Google's forum (report 48 section 2.4).
 
 ### 5.2 News takes about twelve seconds
 

@@ -1,5 +1,6 @@
 """The spoken front's card (pa_sakha_core.front)."""
 
+from pa_sakha_core.chat import said_share
 from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, kept_back, no_ids
 
 
@@ -17,3 +18,10 @@ def test_the_card_holds_no_figure_and_no_row_id() -> None:
 
 def test_the_front_is_told_what_a_kept_back_figure_means() -> None:
     assert KEPT_BACK in INSTRUCTIONS
+
+
+def test_the_share_of_a_reply_said_as_written() -> None:
+    reply = "Done. I will remind you to call Sita tomorrow at 9."
+    assert said_share(reply, reply) == 1.0
+    assert said_share(reply, "Done, I will remind you to call Sita tomorrow at nine.") == 10 / 11
+    assert said_share(reply, "Okay! Anything else?") == 0.0

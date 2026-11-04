@@ -40,7 +40,7 @@ from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
-from pa_sakha_core.chat import keep_exchange, keep_spoken
+from pa_sakha_core.chat import keep_exchange, keep_spoken, said_share
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.front import SEARCH, TOOL, card, instruction
 from pa_sakha_core.llm.registry import Front
@@ -464,6 +464,10 @@ class Talk:
         else:
             if (turn.asking is None or turn.searched) and said and spoken:
                 await self._keep(said, spoken, tainted=turn.searched)
+            if turn.asking is not None and not turn.searched and turn.reply and spoken:
+                # How much of the brain's reply the front said as written (report 49 section
+                # 5.1): a share of its words in order, logged with no word of either.
+                log.info("talk: the front said %.2f of the reply", said_share(turn.reply, spoken))
             text = turn.reply if turn.asking is not None else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
                 await self._send({"type": "read", "text": text, "cloud": True})

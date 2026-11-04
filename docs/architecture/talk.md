@@ -82,8 +82,7 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 
 What the founder's first session showed, and the plan for each, is [report 49](../research/49-the-first-talk-session.md) section 5.
 
-- The front does not always say `say` as written: on a spoken "born 2070, now 20" it called `sakha` with its own answer as the argument and then said that answer (2026-11-04). The brain runs on the transcript, so it is not misled, but what was said can differ from the stored reply; the drift is the trial's to measure, and nothing yet keeps what the front said beside the reply.
+- The front does not always say `say` as written: on a spoken "born 2070, now 20" it called `sakha` with its own answer as the argument and then said that answer (2026-11-04). The brain runs on the transcript, so it is not misled, but what was said can differ from the stored reply; the API logs the share of the reply's words the front said in order (`chat.said_share`, a number with no content) after each turn the brain answered, so a week of `journalctl` gives the drift.
 - A stretch read into memory is held in the process until it is read: an API that stops mid-session loses up to twelve utterances for memory (the messages themselves are stored as they are said).
 
 - The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.
-- The drift between `say` and what the front said is not measured; that is the trial's (the replan's step 1.6).

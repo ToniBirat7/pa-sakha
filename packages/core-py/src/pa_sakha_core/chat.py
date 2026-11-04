@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from difflib import SequenceMatcher
 from functools import cache
 from typing import Any, Literal
 from uuid import UUID, uuid7
@@ -651,6 +652,16 @@ def heard_of(said: str, reply: str) -> bool:
     them, and none may be added."""
     words = iter(_words(reply))
     return all(word in words for word in _words(said))  # each found after the one before
+
+
+def said_share(reply: str, said: str) -> float:
+    """The share of `reply`'s words that `said` has in the same order, 0 to 1: how much of a
+    reply a voice said as written, where `heard_of` asks whether it said nothing else."""
+    wanted = _words(reply)
+    if not wanted:
+        return 1.0
+    match = SequenceMatcher(None, wanted, _words(said), autojunk=False)
+    return sum(block.size for block in match.get_matching_blocks()) / len(wanted)
 
 
 async def keep_heard(

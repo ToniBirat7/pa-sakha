@@ -4,6 +4,7 @@ uvicorn, since the ASGI transport has no WebSocket."""
 import asyncio
 import contextlib
 import json
+import logging
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx2
+import pytest
 import uvicorn
 from api_harness import Api
 from fastapi import FastAPI
@@ -221,8 +223,10 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
 
 
 async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_device(
-    sessions: async_sessionmaker[AsyncSession],
+    sessions: async_sessionmaker[AsyncSession], caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO, logger="pa_sakha_api.routes.talk")
+
     def model(endpoint: Endpoint) -> Model:
         async def respond(
             messages: list[ModelMessage], info: AgentInfo
@@ -268,6 +272,9 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
             assert await until(socket, "done") == {"type": "done"}
             await socket.close()
         messages = (await c.get("/v1/chat", headers=headers)).json()
+    # How much of the reply the front said is logged as a share, with no word of it.
+    drift = [r.getMessage() for r in caplog.records if "of the reply" in r.getMessage()]
+    assert drift == ["talk: the front said 0.25 of the reply"]
     # The brain's turn stored the exchange once; the front's words are not kept again.
     assert [(m["role"], m["text"]) for m in messages] == [
         ("user", "What should I do first?"),
