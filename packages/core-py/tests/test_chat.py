@@ -1803,8 +1803,9 @@ def test_no_prompt_is_built_from_a_stored_message_except_through_later_text() ->
 
 # `later_text` itself; the reply handed back to a client that sent its message again; the
 # crisis screen over a message still waiting; the way of writing of that message, for the
-# note that it was lost; and a held message given to its own late turn.
-CONTENT_TEXT_READS = 5
+# note that it was lost; a held message given to its own late turn; and a spoken reply, which
+# words said to have been heard of it are checked against (`keep_heard`), never shown to a model.
+CONTENT_TEXT_READS = 6
 
 
 async def test_a_lost_message_is_told_so_once_when_two_runs_say_it_at_once(

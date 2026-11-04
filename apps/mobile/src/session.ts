@@ -365,6 +365,14 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
+  /** How much of the spoken reply to the person's message `saidId` they heard before they
+   * talked over it or stopped it: the reply's words as read aloud, up to there. Kept with the
+   * reply; a reply not found, or words the server does not take for its own, are let go. */
+  async heard(saidId: string, said: string): Promise<void> {
+    const params = { path: { said_id: saidId } }
+    await this.authed(() => this.api.POST('/v1/chat/{said_id}/heard', { params, body: { said } }))
+  }
+
   /** One chat turn, streamed: `show` gets the reply as far as it has been written, and the
    * turn returned replaces it. A reply held while every model is busy comes later as a
    * `chat:late` message in the conversation, and so does the answer to a turn that broke

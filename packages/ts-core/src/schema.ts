@@ -288,6 +288,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat/{said_id}/heard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heard Of Reply
+         * @description How much of the spoken reply to the person's message `said_id` (the id the client made
+         *     for it) they heard before they talked over it or stopped it.
+         */
+        post: operations["heard_of_reply_v1_chat__said_id__heard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors": {
         parameters: {
             query?: never;
@@ -1742,6 +1763,14 @@ export interface components {
              */
             status: "ok";
         };
+        /** HeardIn */
+        HeardIn: {
+            /**
+             * Said
+             * @description The reply's words as the device read them aloud, up to where it stopped
+             */
+            said: string;
+        };
         /** InboxOut */
         InboxOut: {
             /** Approvals */
@@ -2935,6 +2964,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heard_of_reply_v1_chat__said_id__heard_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                said_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeardIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

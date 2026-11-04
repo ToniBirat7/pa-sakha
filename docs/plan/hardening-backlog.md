@@ -23,7 +23,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | V12 | The web's end-of-speech check runs on animation frames, which stop in a hidden tab while the microphone streams on | done: a 20 ms timer, which a hidden tab still runs at least once a second |
 | V13 | Media3's start buffer may hold a short streamed sentence back near its length, and the 5 s guard then turns streaming off | open, measure first |
 | V14 | Serial waits before the words and the first sound: a budget read and a commit between the provider's answer and the words; the stream starts only at its GET; a dump's pieces heard one after another | open |
-| V15 | An old turn runs on after a barge-in and stores its whole reply as if said | open |
+| V15 | An old turn runs on after a barge-in and stores its whole reply as if said | part done: the phone tells the server how much of a reply stopped early was heard, kept sealed beside it (`messages.heard`); later turns reading only that much is on `try/heard-cut` for its trial; the old turn still runs to its end |
 
 ## Backend: production and scale
 

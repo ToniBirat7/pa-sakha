@@ -56,3 +56,13 @@ export function readAlong(say: (sentence: Sentence) => void, hush: () => void): 
     end: (reply) => take(reply, true),
   }
 }
+
+/** What a person heard of `aloud` when its voice stopped on the word starting at `at`: the
+ * text up to the end of that word, or '' when no word was said. Null when they heard it all,
+ * so there is nothing to tell (the reply's spoken length is kept for a reply cut short). */
+export function heardUpTo(aloud: string, at: number): string | null {
+  if (at < 0) return ''
+  const rest = aloud.slice(at).search(/\s/)
+  const heard = (rest < 0 ? aloud : aloud.slice(0, at + rest)).trim()
+  return heard.length >= aloud.trim().length ? null : heard
+}

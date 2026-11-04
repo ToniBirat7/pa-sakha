@@ -85,6 +85,7 @@ function makeVoiceSession(overrides: Partial<VoiceSession> = {}): VoiceSession {
       transcript: 'What should I do first?',
       language: 'english',
     })),
+    heard: jest.fn(async (_saidId: string, _said: string) => {}),
     ...overrides,
   }
 }
@@ -129,7 +130,7 @@ describe('VoiceHome on Android', () => {
       expect(session.say).toHaveBeenCalledWith(
         'What should I do first?',
         expect.any(Function),
-        undefined,
+        expect.any(String),
         true,
       )
       expect(screen.getByTestId('voice-transcript')).toHaveTextContent('What should I do first?')
@@ -154,6 +155,9 @@ describe('VoiceHome on Android', () => {
       expect(Speech.stop).toHaveBeenCalled()
       expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening')
     })
+    // The server is told the person heard only the first word, under the message's own id.
+    const saidId = jest.mocked(session.say).mock.calls[0]?.[2]
+    await waitFor(() => expect(session.heard).toHaveBeenCalledWith(saidId, 'Start'))
   })
 
   it('lights the chosen card for 800 ms on a spoken choice, 240 ms on a tapped choice, and requires a 600 ms hold for approvals', async () => {

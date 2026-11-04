@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readAlong, type Sentence, sentencesFrom } from './aloud'
+import { heardUpTo, readAlong, type Sentence, sentencesFrom } from './aloud'
 
 const texts = (s: Sentence[]) => s.map((x) => x.text)
 
@@ -92,5 +92,17 @@ describe('readAlong', () => {
     reader.end('Call Sita now.')
     expect(said).toEqual(['Call r12 now.', 'Call Sita now.'])
     expect(hushed()).toBe(1)
+  })
+})
+
+describe('heardUpTo', () => {
+  const reply = 'Sita’s birthday is on 6 December. She likes cake.'
+  it('ends at the end of the word the voice stopped on', () => {
+    expect(heardUpTo(reply, reply.indexOf('birthday'))).toBe('Sita’s birthday')
+    expect(heardUpTo(reply, reply.indexOf('She'))).toBe('Sita’s birthday is on 6 December. She')
+  })
+  it('is empty before the first word and null once the last was said', () => {
+    expect(heardUpTo(reply, -1)).toBe('')
+    expect(heardUpTo(reply, reply.indexOf('cake'))).toBeNull()
   })
 })

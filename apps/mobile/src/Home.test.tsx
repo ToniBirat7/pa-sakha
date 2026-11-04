@@ -2326,6 +2326,40 @@ describe('A29 Chat layout and shell', () => {
     recordSpy.mockRestore()
   })
 
+  it('in Live, a reply talked over is told to the server as heard up to the word being said', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: 'What first?', language: 'english' })),
+      heard: jest.fn(async (_saidId: string, _said: string) => {}),
+    })
+    const quick = session.say
+    const reply = '**Pay** rent first. Then call Sita.'
+    session.say = jest.fn(async (said: string, show: (chunk: string) => void, ...rest: never[]) => {
+      const turn = await quick(said, () => {}, ...rest)
+      show(reply)
+      return turn ? { ...turn, reply } : turn
+    }) as typeof session.say
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    // The device voice was on the first word; the reply is told as read aloud, without markup.
+    const saidId = (session.say as jest.Mock).mock.calls[0]?.[2]
+    await waitFor(() => expect(session.heard).toHaveBeenCalledWith(saidId, 'Pay'))
+    recordSpy.mockRestore()
+  })
+
   it('in Live with the socket on, streams what is said, takes the turn over it, and times it as the socket turn', async () => {
     micStreams().length = 0
     const live = liveVoice()

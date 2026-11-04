@@ -1175,6 +1175,22 @@
         "title": "Health",
         "type": "object"
       },
+      "HeardIn": {
+        "properties": {
+          "said": {
+            "description": "The reply's words as the device read them aloud, up to where it stopped",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "said"
+        ],
+        "title": "HeardIn",
+        "type": "object"
+      },
       "InboxOut": {
         "properties": {
           "approvals": {
@@ -3565,6 +3581,69 @@
           }
         },
         "summary": "Report Message",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/v1/chat/{said_id}/heard": {
+      "post": {
+        "description": "How much of the spoken reply to the person's message `said_id` (the id the client made\nfor it) they heard before they talked over it or stopped it.",
+        "operationId": "heard_of_reply_v1_chat__said_id__heard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "said_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Said Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Heard Of Reply",
         "tags": [
           "chat"
         ]
