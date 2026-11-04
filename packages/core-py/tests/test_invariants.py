@@ -60,7 +60,7 @@ def test_only_the_chat_gives_an_agent_tools_and_only_the_guard_runs_one() -> Non
     assert runs == {"packages/core-py/src/pa_sakha_core/agent/guard.py"}
     # And the tools the chat hands over are the guarded ones, built in one place.
     chat = (PYTHON[0] / "chat.py").read_text()
-    assert "tools=_agent_tools(guard, tools, quarantine, approvals, refs)" in chat
+    assert "tools=_agent_tools(guard, tools, quarantine, approvals, refs, memory_writes)" in chat
 
 
 HTTP_CLIENTS = {
