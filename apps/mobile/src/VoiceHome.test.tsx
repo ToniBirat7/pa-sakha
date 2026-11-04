@@ -900,6 +900,53 @@ describe('VoiceHome over the live voice socket', () => {
     live.close()
   })
 
+  it('streams a dump past the 55 s of a clip, a stretch heard at a pause once it is 20 s long', async () => {
+    jest.useFakeTimers()
+    try {
+      const live = liveVoice()
+      const session = makeVoiceSession({ live: async () => live })
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+      const socket = LiveSocket.all[0] as LiveSocket
+      act(() => socket.accept())
+      await act(async () => {
+        jest.advanceTimersByTime(200)
+      })
+      const loud = speech(1600).data
+      const quiet = new ArrayBuffer(3200)
+      const talk = async (ms: number, data: ArrayBuffer) => {
+        for (let t = 0; t < ms; t += 100) {
+          act(() => micStreams()[0]?.push({ data, sampleRate: 16_000, channels: 1 }))
+          await act(async () => {
+            jest.advanceTimersByTime(100)
+          })
+        }
+      }
+      const peeks = () => socket.messages().filter((m) => m.type === 'peek')
+      await talk(10_000, loud)
+      await talk(EARLY_MS + 200, quiet) // a breath 10 s in, before the dump: early words
+      expect(peeks()).toHaveLength(1)
+      await talk(15_000, loud)
+      await talk(EARLY_MS + 200, quiet) // a breath in the dump, 25 s since the start: a cut
+      expect(peeks()).toHaveLength(2)
+      expect(Number(peeks()[1]?.frames)).toBeGreaterThanOrEqual(250)
+      await talk(5_000, loud)
+      await talk(EARLY_MS + 200, quiet) // 5 s after the cut: nothing asked for
+      expect(peeks()).toHaveLength(2)
+      await talk(LONGEST_MS - 25_000, loud)
+      expect(socket.messages().some((m) => m.type === 'end')).toBe(false)
+      await talk(DUMP_QUIET_MS + 400, quiet)
+      expect(socket.messages().at(-1)).toEqual({
+        type: 'end',
+        frames: socket.frames().length,
+        turn: true,
+      })
+      live.close()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('with a card open, ends the utterance for its words only and answers the card', async () => {
     const live = liveVoice()
     const session = makeVoiceSession({ live: async () => live })

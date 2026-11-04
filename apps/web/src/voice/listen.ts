@@ -1,4 +1,4 @@
-import { DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
+import { DUMPING_AFTER_MS, LIVE_LONGEST_MS, quietToEnd } from '@pa-sakha/ts-core'
 import pcmWorklet from './pcm-worklet.js?url'
 
 // One recording: the microphone, a level for the light, and the end of speech found by
@@ -12,7 +12,8 @@ export const SILENCE_MS = 1200
 export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
-/** The server takes 60 seconds; stop a little before. */
+/** The server takes 60 seconds of a clip; stop a little before. Streamed to the live socket,
+ * an utterance may run to `LIVE_LONGEST_MS`. */
 export const LONGEST_MS = 55_000
 
 /** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
@@ -41,8 +42,9 @@ function recorderType(): string {
  * has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the clip early; `onPcm`,
  * when given, gets the microphone as 100 ms frames of 16 kHz PCM for the live socket, beside
  * the clip, which stays the way back if the socket fails; `onSpeech` is told when speech is
- * first heard, from when those frames may leave the device. Throws when the microphone cannot be
- * had (denied, missing, or no MediaRecorder). */
+ * first heard, from when those frames may leave the device; `onPause` is told at each pause in
+ * a dump, where the socket may hear the stretch said so far. Throws when the microphone cannot
+ * be had (denied, missing, or no MediaRecorder). */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
@@ -50,6 +52,7 @@ export async function record(
   onLong: () => void = () => {},
   onPcm?: (pcm: ArrayBuffer) => void,
   onSpeech: () => void = () => {},
+  onPause: () => void = () => {},
 ): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
     throw new Error('no microphone')
@@ -62,7 +65,7 @@ export async function record(
   let dropped = false
   let heardSpeech = false
   // An early clip asked for (`requestData`), then given; any speech after it makes it stale.
-  let early: 'none' | 'asked' | 'given' = 'none'
+  let early: 'none' | 'asked' | 'given' | 'paused' = 'none'
   // The early clip's words sound finished and nothing was said after them.
   let settled = false
   let raf = 0
@@ -143,7 +146,10 @@ export async function record(
         quietSince ||= now
         if (now - quietSince > quietToEnd(now - spokeSince, settled, SILENCE_MS)) return end(false)
         // In a dump no early words are asked for: its pauses are not the end.
-        if (
+        if (long && early === 'none' && now - quietSince > EARLY_MS) {
+          early = 'paused'
+          onPause()
+        } else if (
           !long &&
           early === 'none' &&
           now - quietSince > EARLY_MS &&
@@ -156,7 +162,7 @@ export async function record(
       } else if (now - started > NO_SPEECH_MS) {
         return end(false)
       }
-      if (now - started > LONGEST_MS) return end(false)
+      if (now - started > (onPcm ? LIVE_LONGEST_MS : LONGEST_MS)) return end(false)
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)

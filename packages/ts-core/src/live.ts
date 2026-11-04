@@ -47,6 +47,8 @@ type Spoken = {
   frames: Uint8Array<ArrayBuffer>[]
   // Speech was heard, or the utterance ended: until then nothing of it leaves the device.
   sent: boolean
+  // Where each stretch heard at a pause in a dump ends, and the last pause's frame count.
+  cuts: number[]
   peeked: number
   ended: { turn: boolean } | null
   waiting: ReturnType<typeof setTimeout> | null
@@ -61,6 +63,12 @@ const AGAIN_MS = [250, 1000, 3000] as const
 // network with no close; without these the turn waited on it for ever.
 const OPEN_MS = 10_000
 const WORDS_MS = 30_000 // hearing may take Gemini's 12 s and Whisper's after it
+/** The longest utterance the socket takes: five minutes, against a clip's 55 s, since a dump
+ * is heard a stretch at a time while it is said. */
+export const LIVE_LONGEST_MS = 300_000
+/** A pause this many frames (20 s) after the last stretch ends one: the server hears it at
+ * once, whatever is said after it (`STRETCH_FRAMES` in the live route). */
+export const STRETCH_FRAMES = 200
 
 function framed(n: number, pcm: ArrayBuffer): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(4 + pcm.byteLength)
@@ -105,6 +113,7 @@ export class LiveVoice {
       id,
       frames: [],
       sent: false,
+      cuts: [],
       peeked: 0,
       ended: null,
       waiting: null,
@@ -121,6 +130,16 @@ export class LiveVoice {
       this.sendText({ type: 'start', id })
       for (const data of spoken.frames) this.sendData(data)
     }
+    const peek = (onlyStretch: boolean) => {
+      if (!mine() || spoken.ended || spoken.frames.length === 0) return
+      const n = spoken.frames.length
+      const stretch = n - (spoken.cuts.at(-1) ?? 0) >= STRETCH_FRAMES
+      if (onlyStretch && !stretch) return
+      send()
+      if (stretch) spoken.cuts.push(n)
+      else spoken.peeked = n
+      this.sendText({ type: 'peek', frames: n })
+    }
     return {
       /** About 100 ms of 16 kHz mono 16-bit PCM. */
       frame: (pcm: ArrayBuffer) => {
@@ -134,12 +153,10 @@ export class LiveVoice {
         if (mine() && !spoken.ended) send()
       },
       /** At a pause: hear what was said so far while the silence is waited out. */
-      peek: () => {
-        if (!mine() || spoken.ended || spoken.frames.length === 0) return
-        send()
-        spoken.peeked = spoken.frames.length
-        this.sendText({ type: 'peek', frames: spoken.peeked })
-      },
+      peek: () => peek(false),
+      /** At a pause in a dump: what was said since the last stretch is heard now if it is a
+       * stretch of `STRETCH_FRAMES`, so the end waits only on what came after it. */
+      pause: () => peek(true),
       /** The utterance is over: its words, and with `turn` a chat turn on them at once; with
        * no frames at all, a `LiveError` of status 0, as when the socket cannot be had. */
       end: (turn: boolean): Promise<LiveWords> => {
@@ -326,7 +343,9 @@ export class LiveVoice {
     if (spoken?.sent) {
       this.sendText({ type: 'start', id: spoken.id })
       for (const data of spoken.frames) this.sendData(data)
-      if (spoken.peeked && !spoken.ended) this.sendText({ type: 'peek', frames: spoken.peeked })
+      for (const n of spoken.cuts) this.sendText({ type: 'peek', frames: n })
+      if (spoken.peeked > (spoken.cuts.at(-1) ?? 0) && !spoken.ended)
+        this.sendText({ type: 'peek', frames: spoken.peeked })
       if (spoken.ended)
         this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
     }

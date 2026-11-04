@@ -35,7 +35,7 @@ From the device:
 | `hello` | `timezone` | First message: the IANA zone the turn runs in |
 | `start` | `id` | A new utterance under the message id the client made (UUID); drops any utterance not yet ended |
 | (binary) | | 4 bytes of big-endian frame number from 0, then 16 kHz mono 16-bit little-endian PCM, about 100 ms |
-| `peek` | `frames` | At a pause: hear the first `frames` frames now, while the rest of the silence is waited out; the utterance stays open |
+| `peek` | `frames` | At a pause: hear the frames since the last stretch up to `frames` now, while the rest of the silence is waited out; the utterance stays open. A peek 200 frames (20 s) or more past the last stretch ends a stretch |
 | `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
 | `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
 
@@ -60,7 +60,12 @@ From the server:
   Without it the socket would hear only after the silence and be slower than the clip it replaces.
 - Audio stays in memory for one utterance and is dropped once it is heard; it is never written, logged or traced (ADR 0035).
 - Nothing of a listen leaves the device before speech is heard there: the socket opens when listening starts, but `start` and the frames kept so far go only when the device's level first passes its speech threshold (or the person ends the utterance), so a listen that hears nobody sends no audio, as the clip routes send no clip of silence.
-- An utterance holds at most `speech.MAX_BYTES` (2 MB, about 65 s of this PCM); a longer one is refused with 413, as a clip is.
+- A dump is heard a stretch at a time (`STRETCH_FRAMES` in the route and in `LiveVoice`): at a pause 20 s or more after the last stretch the device sends a `peek`, and the server hears that stretch at once while the person goes on; the end hears only what came after the last stretch, and the words of all are joined in order (language of the longest).
+  So an utterance over the socket may run to five minutes (`LIVE_LONGEST_MS`), where a clip stops at 55 s, and its end waits on one short hearing.
+  A stretch whose hearing failed is heard again at the end, where its error is the one given; after a reconnect the device sends its stretch peeks again in order, and the server cuts the same stretches.
+  In a dump the device asks for no early words at its pauses (they are not the end), so a dump costs one hearing a stretch.
+- An utterance holds at most 10 MB (`MOST_BYTES`, five and a half minutes of this PCM); a longer one is refused with 413.
+  The phone's way back when the socket cannot be had again is the kept frames as one WAV clip, which the clip routes refuse past 2 MB, so a dump longer than about a minute is lost then; a drop the socket can come back from loses nothing.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
 - Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.

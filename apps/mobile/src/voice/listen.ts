@@ -1,4 +1,4 @@
-import { type DeviceFile, DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
+import { type DeviceFile, DUMPING_AFTER_MS, LIVE_LONGEST_MS, quietToEnd } from '@pa-sakha/ts-core'
 import { type NativeModule, requireOptionalNativeModule } from 'expo'
 import type { AudioStreamBuffer, RecordingOptions } from 'expo-audio'
 import { framer, peakDb, RATE } from './pcm'
@@ -17,7 +17,8 @@ export const SILENCE_MS = 1200
 export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
-/** The server takes 60 seconds; stop a little before. */
+/** The server takes 60 seconds of a clip; stop a little before. Streamed to the live socket,
+ * an utterance may run to `LIVE_LONGEST_MS`. */
 export const LONGEST_MS = 55_000
 /** Input metering poll interval: 40 ms (25 Hz, within the 30 Hz cap from Report 37 / A24). */
 export const METER_INTERVAL_MS = 40
@@ -76,6 +77,8 @@ export type Stream = {
   pause: () => void
   /** Speech was first heard: from here the frames may leave the phone. */
   speech: () => void
+  /** A pause of `EARLY_MS` in a dump, where the socket may hear the stretch said so far. */
+  stretch: () => void
 }
 
 type QuickCaptureRecorder = NativeModule & {
@@ -269,7 +272,7 @@ export async function record(
   let sawMetering = false
   let floorDb: number | null = null
   let quietSince = 0
-  let early: 'none' | 'delivered' = 'none'
+  let early: 'none' | 'delivered' | 'paused' = 'none'
   let settled = false
   // When the person began to talk, and whether it has become a dump.
   let spokeSince = 0
@@ -326,6 +329,14 @@ export async function record(
     }
   }
 
+  // In a dump no early words are asked for (its pauses are not the end); the socket may hear
+  // the stretch said so far.
+  const atPause = () => {
+    if (!long) return giveEarly()
+    early = 'paused'
+    stream?.stretch()
+  }
+
   const poll = () => {
     if (ended) return
     try {
@@ -343,7 +354,7 @@ export async function record(
               void end(false)
               return
             }
-            if (!long && early === 'none' && now - quietSince >= EARLY_MS) giveEarly()
+            if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
             return
@@ -378,7 +389,7 @@ export async function record(
             void end(false)
             return
           }
-          if (!long && early === 'none' && now - quietSince >= EARLY_MS) giveEarly()
+          if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
         } else if (heardSpeech) {
           quietSince = 0
         } else {
@@ -399,9 +410,12 @@ export async function record(
   noSpeechTimer = setTimeout(() => {
     if (!heardSpeech) void end(false)
   }, NO_SPEECH_MS)
-  maxTimer = setTimeout(() => {
-    void end(false)
-  }, LONGEST_MS)
+  maxTimer = setTimeout(
+    () => {
+      void end(false)
+    },
+    stream ? LIVE_LONGEST_MS : LONGEST_MS,
+  )
 
   return {
     finish: () => void end(false),
