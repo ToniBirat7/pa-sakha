@@ -120,7 +120,9 @@ class Sealer:
 async def load_entities(
     sealer: Sealer, session: AsyncSession
 ) -> list[tuple[Entity, EntityContent]]:
-    rows = await session.scalars(select(Entity).where(Entity.user_id == sealer.user_id))
+    rows = await session.scalars(
+        select(Entity).where(Entity.user_id == sealer.user_id).order_by(Entity.id)
+    )
     return [(e, await sealer.open(EntityContent, "entities", e.id, e.content)) for e in rows]
 
 
@@ -140,7 +142,13 @@ async def load_facts(
     column, so a write about one person does not have to open what is known about everyone
     else (report 29, G5). `predicate` skips full validation of facts outside that slot,
     after each sealed blob has been authenticated and opened."""
-    query = select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+    # In write order (ids are UUIDv7): heap order changes once rows are updated or vacuumed,
+    # and retrieval's ties and `known_slots` follow this order.
+    query = (
+        select(Fact)
+        .where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+        .order_by(Fact.id)
+    )
     if about is not ANYONE:
         query = query.where(
             Fact.subject_entity_id.is_(None) if about is None else Fact.subject_entity_id == about
