@@ -161,18 +161,6 @@ class Registry(BaseModel, frozen=True):
     speakers: dict[str, Speaker] = {}
 
     @model_validator(mode="after")
-    def _allowed_training_is_gemini(self) -> Self:
-        """A tier's `allowed_by` lets in only Gemini's free endpoints: the decision named them."""
-        for tier, config in self.tiers.items():
-            if config.allowed_by is None:
-                continue
-            for name in config.chain:
-                endpoint = self.endpoints[name]
-                if endpoint.trains and endpoint.provider != "google":
-                    raise ValueError(f"tier {tier} lets {name} train under {config.allowed_by}")
-        return self
-
-    @model_validator(mode="after")
     def _complete(self) -> Self:
         if missing := [t for t in TIERS if t not in self.tiers]:
             raise ValueError(f"tiers missing: {missing}")

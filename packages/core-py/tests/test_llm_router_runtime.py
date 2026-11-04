@@ -85,22 +85,30 @@ def test_tiers_build_fallback_chains_in_registry_order() -> None:
     assert isinstance(chain, FallbackModel)
 
 
-def test_only_the_extract_tier_takes_gemini_free_keys_under_a92() -> None:
+def test_gemini_free_keys_serve_only_the_tiers_a_decision_names() -> None:
     free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
     app = Router(free, _settings(), _builder())
-    # Dumps and captures go to Gemini's free keys first (A-92); other tiers still drop every
-    # endpoint that trains, and an intimate dump still goes only where nothing is kept.
-    assert app.chain("extract", intimate=False)[:2] == ["flash_lite", "flash_31_lite"]
-    assert not [n for n in app.chain("fast", intimate=False) if free.endpoints[n].trains]
+    # Dumps and captures (A-92), chat, plans and decisions (A-97) go to Gemini's free keys
+    # first; other tiers still drop every endpoint that trains, and an intimate turn still
+    # goes only where nothing is kept.
+    for tier in ("extract", "fast", "decider"):
+        assert app.chain(tier, intimate=False)[:2] == ["flash_lite", "flash_31_lite"], tier
+    assert not [n for n in app.chain("agent", intimate=False) if free.endpoints[n].trains]
     assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b"]
+    assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
 
 
-def test_a_tier_may_not_let_a_non_gemini_endpoint_train() -> None:
+def test_a_decision_lets_in_no_endpoint_that_trains_but_gemini() -> None:
     free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
-    raw = free.model_dump(mode="json")
-    raw["tiers"]["extract"]["chain"].append("deepseek_flash")
-    with pytest.raises(ValueError, match="lets deepseek_flash train under A-92"):
-        type(free).model_validate(raw)
+    app = Router(free, _settings(), _builder())
+    assert free.endpoints["deepseek_flash"].trains
+    assert "deepseek_flash" in free.tiers["fast"].chain  # the evals' overflow (A-82)
+    for tier, config in free.tiers.items():
+        if config.allowed_by is not None:
+            kept = app.chain(tier, intimate=False)
+            assert all(
+                not free.endpoints[n].trains or free.endpoints[n].provider == "google" for n in kept
+            ), tier
 
 
 class Reply(BaseModel):

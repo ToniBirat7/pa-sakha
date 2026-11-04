@@ -424,14 +424,20 @@ def test_keys_come_from_lists_and_single_values_without_repeats() -> None:
 
 def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
     """Free tiers may train on what they get: real users' words never reach them, except in a
-    tier the founder named a decision for (A-92: dumps to Gemini's free keys)."""
+    tier the founder named a decision for (A-92: dumps to Gemini's free keys; A-97: chat,
+    plans and decisions)."""
     build = provider_builder(_settings())
     app = Router(FREE, _settings(), build)
     for tier, config in FREE.tiers.items():
         trains = [n for n in app.chain(tier, intimate=False) if FREE.endpoints[n].trains]
-        assert not trains or config.allowed_by == "A-92", tier
+        assert not trains or config.allowed_by in ("A-92", "A-97"), tier
+        assert all(FREE.endpoints[n].provider == "google" for n in trains), tier
     assert app.chain("fast", intimate=False) == [
-        "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"
+        "flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite",
+        "cerebras_qwen", "cerebras_gpt_oss", "gemma",
+    ]  # fmt: skip
+    assert app.chain("agent", intimate=False) == [
+        "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss"
     ]  # fmt: skip
     allowed = Router(FREE, _settings(allow_training_endpoints=True), build)
     assert allowed.chain("batch", intimate=False)[:2] == ["flash_lite", "gemma"]
@@ -461,7 +467,7 @@ def test_evals_reach_a_billed_endpoint_only_after_every_free_one() -> None:
     assert decider.index("flash_lite") < decider.index("paid_flash_lite")
     app = Router(FREE, _settings(), build)
     assert app.chain("decider", intimate=False) == [
-        "qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen"
+        "flash_lite", "flash_31_lite", "qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen"
     ]  # fmt: skip
 
 
@@ -481,7 +487,11 @@ def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
     model = Router(FREE, settings, provider_builder(settings)).model("fast", intimate=False)
     chain = cast(Steady, model).wrapped
     assert isinstance(chain, FallbackModel)
-    assert [m.model_name for m in chain.models] == ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+    # Gemini's free keys first (A-97), then Groq; Cerebras and the paid key have no keys here.
+    assert [m.model_name for m in chain.models] == [
+        FREE.endpoints[n].model
+        for n in ("flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "gemma")
+    ]
     bare = _settings(groq_api_keys=[])
     with pytest.raises(MissingApiKeyError):
         Router(FREE, bare, provider_builder(bare)).model("fast", intimate=False)
