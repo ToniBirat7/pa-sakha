@@ -380,7 +380,18 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
 
 # A predicate that names the wish as a wish ("dream job", "childhood dream") keeps it as the
 # person's own story, never as what they do.
-WISH_WORDS = ("dream", "wish", "want", "aspir", "ambition", "hope", "सपना", "इच्छा", "sapana")
+WISH_WORDS = (
+    "dream",
+    "wish",
+    "want",
+    "desire",
+    "aspir",
+    "ambition",
+    "hope",
+    "सपना",
+    "इच्छा",
+    "sapana",
+)
 
 
 def slipped(case: DumpCase, facts: list[FactOut], people: list[PersonOut]) -> list[str]:
