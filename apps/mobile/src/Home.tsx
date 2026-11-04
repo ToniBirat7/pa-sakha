@@ -63,6 +63,7 @@ export function Home({
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
   const [screen, setScreen] = useState<NavDestination>(initialScreen)
+  const [knowledgeQuery, setKnowledgeQuery] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [arrivals, setArrivals] = useState(0)
@@ -200,7 +201,12 @@ export function Home({
             }
           />
         ) : screen === 'knowledge' ? (
-          <Memory session={session} onBack={() => setScreen('chat')} />
+          <Memory
+            session={session}
+            onBack={() => setScreen('chat')}
+            query={knowledgeQuery}
+            onClearQuery={() => setKnowledgeQuery('')}
+          />
         ) : screen === 'documents' ? (
           <Documents session={session} onBack={() => setScreen('chat')} />
         ) : screen === 'connections' ? (
@@ -231,7 +237,10 @@ export function Home({
           visible={drawerOpen}
           current={screen}
           onClose={() => setDrawerOpen(false)}
-          onSelect={(destination) => setScreen(destination)}
+          onSelect={(destination, query) => {
+            setKnowledgeQuery(destination === 'knowledge' ? (query ?? '') : '')
+            setScreen(destination)
+          }}
         />
       </View>
     )

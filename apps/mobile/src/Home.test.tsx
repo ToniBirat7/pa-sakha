@@ -209,6 +209,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     factsIn: jest.fn((_domain: string, _offset: number) =>
       Promise.resolve<Schemas['FactView'][]>([]),
     ),
+    searchKnowledge: jest.fn((_q: string) => Promise.resolve<Schemas['FactView'][]>([])),
     keepDays: (shown: Schemas['EpisodeView'][]) => {
       days = shown
     },
@@ -1388,6 +1389,32 @@ describe('Memory', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Keep this' }))
     expect(await screen.findByText('Confirmed.')).toBeOnTheScreen()
     expect(session.confirm).toHaveBeenCalledWith('f3', true)
+  })
+
+  it('shows what the drawer search finds, and nothing found, until it is cleared', async () => {
+    const knee = { ...fact('f3', 'knee problem'), subject: 'Ama', domain: 'health' }
+    const session = fakeSession(signedIn, {
+      searchKnowledge: jest.fn((q: string) => Promise.resolve(q === 'knee' ? [knee] : [])),
+    })
+    render(<Home session={session} />)
+    const searchFor = async (words: string) => {
+      fireEvent.press(await screen.findByRole('button', { name: 'Open menu' }))
+      const box = await screen.findByLabelText('Search knowledge')
+      fireEvent.changeText(box, words)
+      fireEvent(box, 'submitEditing')
+    }
+
+    await searchFor('knee')
+    expect(await screen.findByText('Search: “knee”')).toBeOnTheScreen()
+    expect(session.searchKnowledge).toHaveBeenCalledWith('knee')
+    expect(screen.getAllByText('knee problem').length).toBeGreaterThan(0)
+
+    fireEvent.press(screen.getByRole('button', { name: 'Clear search' }))
+    await waitFor(() => expect(screen.queryByText('Search: “knee”')).toBeNull())
+
+    fireEvent.press(screen.getByRole('button', { name: 'Back to chat' }))
+    await searchFor('trekking')
+    expect(await screen.findByText('Nothing Sakha knows matches “trekking”.')).toBeOnTheScreen()
   })
 
   it('shows the rest of a domain past its first page', async () => {
