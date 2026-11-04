@@ -34,6 +34,7 @@ from pa_sakha_api.routes import (
     voice,
     webhooks,
 )
+from pa_sakha_api.tickets import Tickets
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
@@ -50,7 +51,7 @@ from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings, refuse_eval_routes
-from pa_sakha_core.speaking import Speak, create_speaker
+from pa_sakha_core.speaking import Speak, Stream, create_speaker, create_streamer
 from pa_sakha_core.speech import Transcribe, create_transcriber
 from pa_sakha_core.telemetry import configure_tracing
 
@@ -90,6 +91,7 @@ def create_app(
     fetch_link: LinkFetcher | None = None,
     transcribe: Transcribe | None = None,
     speak: Speak | None = None,
+    stream_speech: Stream | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -130,6 +132,8 @@ def create_app(
         app.state.runtime = llm
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
+        app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
+        app.state.tickets = Tickets()
         app.state.turns = Turns()
         if run_workflows:
             deps = workflows.Deps(

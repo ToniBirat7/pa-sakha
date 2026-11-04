@@ -44,7 +44,15 @@ export {
 } from './failures'
 export { fetchHealth, type Health } from './health'
 export type { InboxEntry } from './inbox'
-export { backLine, inboxEntries, seenLabel, waitingLines } from './inbox'
+export {
+  actionName,
+  argLabel,
+  asSentence,
+  backLine,
+  inboxEntries,
+  seenLabel,
+  waitingLines,
+} from './inbox'
 export {
   deletedSummary,
   dueLabel,
@@ -53,7 +61,13 @@ export {
   kindLabel,
   tomorrowMorning,
 } from './items'
-export { LiveError, type LiveOptions, LiveVoice, type LiveWords } from './live'
+export {
+  LIVE_LONGEST_MS,
+  LiveError,
+  type LiveOptions,
+  LiveVoice,
+  type LiveWords,
+} from './live'
 export {
   auditLine,
   type CoreLine,
@@ -62,6 +76,7 @@ export {
   factLabel,
   historyLine,
   needsSecondStep,
+  pageTitle,
   parseCorePage,
   SUMMARY_EMPTY,
   sourceLine,
@@ -93,6 +108,7 @@ export {
 export {
   type CloudSaid,
   cloudSpeech,
+  cloudStream,
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,

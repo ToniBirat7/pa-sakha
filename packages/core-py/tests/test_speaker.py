@@ -194,3 +194,69 @@ async def test_an_mp3_from_the_voice_goes_out_as_mp3() -> None:
         "Hello."
     )
     assert (said.kind, said.audio) == ("audio/mpeg", mp3)
+
+
+def gemini_stream(*pieces: bytes) -> httpx2.Response:
+    import base64
+    import json
+
+    lines = [
+        "data: "
+        + json.dumps(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "inlineData": {
+                                        "mimeType": "audio/l16; rate=24000; channels=1",
+                                        "data": base64.b64encode(p).decode(),
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        )
+        for p in pieces
+    ]
+    return httpx2.Response(200, content="\r\n\r\n".join(lines).encode() + b"\r\n\r\n")
+
+
+async def test_a_sentence_streams_as_pcm_from_the_first_voice_that_starts() -> None:
+    from pa_sakha_core.llm.runtime import MeteredCall
+    from pa_sakha_core.speaking import create_streamer, streamed_wav_head
+
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429), gemini_stream(b"\x01\x00" * 4, b"\x02\x00" * 4)], seen)
+    calls: list[MeteredCall] = []
+    stream = create_streamer(REGISTRY, gemini_settings(["g1", "g2"]), http)
+    pieces = [p async for p in stream("Aaja teen ota kaam cha.", calls)]
+    assert pieces == [b"\x01\x00" * 4, b"\x02\x00" * 4]
+    assert seen[1].url.path == "/v1beta/models/gemini-3.8-flash-tts:streamGenerateContent"
+    assert seen[1].url.params["alt"] == "sse"
+    body = seen[1].read().decode().replace(": ", ":")
+    assert '"voiceName":"Aoede"' in body and "AUDIO_MP3" not in body  # PCM, as measured
+    assert [(c.tier, c.endpoint, c.fallback) for c in calls] == [("tts", "gemini", False)]
+    head = streamed_wav_head()
+    assert len(head) == 44 and head[40:44] == b"\xff\xff\xff\xff"
+
+
+async def test_a_stream_no_voice_starts_raises_before_any_audio() -> None:
+    from pa_sakha_core.llm.runtime import MeteredCall
+    from pa_sakha_core.speaking import create_streamer
+
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(503)] * 8, seen)
+    calls: list[MeteredCall] = []
+    stream = create_streamer(REGISTRY, gemini_settings(["g1", "g2"]), http)
+    with pytest.raises(NotSaidError):
+        _ = [p async for p in stream("Hello.", calls)]
+    assert calls == []
+    # Both Gemini voices were tried, each on its keys, and nothing else.
+    assert {r.url.path.split("/")[-1] for r in seen} == {
+        "gemini-3.8-flash-tts:streamGenerateContent",
+        "gemini-3.8-flash-lite-tts:streamGenerateContent",
+    }

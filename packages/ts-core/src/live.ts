@@ -27,6 +27,10 @@ export type LiveOptions = {
   refresh?: () => Promise<void>
   /** Waits before each reopening, longer each time; three tries in all. */
   againMs?: readonly number[]
+  /** How long an opening may wait for `ready` before it counts as failed. */
+  openMs?: number
+  /** How long an ended utterance may wait for its words before the clip routes are tried. */
+  wordsMs?: number
 }
 
 type Reply = {
@@ -41,8 +45,13 @@ type Reply = {
 type Spoken = {
   id: string
   frames: Uint8Array<ArrayBuffer>[]
+  // Speech was heard, or the utterance ended: until then nothing of it leaves the device.
+  sent: boolean
+  // Where each stretch heard at a pause in a dump ends, and the last pause's frame count.
+  cuts: number[]
   peeked: number
   ended: { turn: boolean } | null
+  waiting: ReturnType<typeof setTimeout> | null
   onEarly: (text: string) => void
   heard: (words: LiveWords) => void
   fail: (error: Error) => void
@@ -50,6 +59,16 @@ type Spoken = {
 
 const SIGN_IN_AGAIN = 4401
 const AGAIN_MS = [250, 1000, 3000] as const
+// A socket can open and then hear nothing, or a connection go half open on a change of
+// network with no close; without these the turn waited on it for ever.
+const OPEN_MS = 10_000
+const WORDS_MS = 30_000 // hearing may take Gemini's 12 s and Whisper's after it
+/** The longest utterance the socket takes: five minutes, against a clip's 55 s, since a dump
+ * is heard a stretch at a time while it is said. */
+export const LIVE_LONGEST_MS = 300_000
+/** A pause this many frames (20 s) after the last stretch ends one: the server hears it at
+ * once, whatever is said after it (`STRETCH_FRAMES` in the live route). */
+export const STRETCH_FRAMES = 200
 
 function framed(n: number, pcm: ArrayBuffer): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(4 + pcm.byteLength)
@@ -76,8 +95,10 @@ export class LiveVoice {
 
   constructor(private readonly options: LiveOptions) {}
 
-  /** A new utterance under the message id `id`; it replaces one not yet ended. Its words come
-   * from `end`; `onEarly` gets the words of each `peek`. */
+  /** A new utterance under the message id `id`; it replaces one not yet ended. Its frames are
+   * kept on the device until `speaking` (or `end`), so a listen that hears nobody sends nothing;
+   * the socket is opened meanwhile, ready for the first word. Its words come from `end`;
+   * `onEarly` gets the words of each `peek`. */
   begin(id: string, onEarly: (text: string) => void = () => {}) {
     this.spoken?.fail(new LiveError(0, 'replaced'))
     this.unclaimed = []
@@ -88,32 +109,73 @@ export class LiveVoice {
       fail = reject
     })
     words.catch(() => {}) // an utterance dropped before its end is not an error to anyone
-    const spoken: Spoken = { id, frames: [], peeked: 0, ended: null, onEarly, heard, fail }
+    const spoken: Spoken = {
+      id,
+      frames: [],
+      sent: false,
+      cuts: [],
+      peeked: 0,
+      ended: null,
+      waiting: null,
+      onEarly,
+      heard,
+      fail,
+    }
     this.spoken = spoken
-    this.sendText({ type: 'start', id })
+    if (!this.socket) void this.connect()
     const mine = () => this.spoken === spoken
+    const send = () => {
+      if (spoken.sent) return
+      spoken.sent = true
+      this.sendText({ type: 'start', id })
+      for (const data of spoken.frames) this.sendData(data)
+    }
+    const peek = (onlyStretch: boolean) => {
+      if (!mine() || spoken.ended || spoken.frames.length === 0) return
+      const n = spoken.frames.length
+      const stretch = n - (spoken.cuts.at(-1) ?? 0) >= STRETCH_FRAMES
+      if (onlyStretch && !stretch) return
+      send()
+      if (stretch) spoken.cuts.push(n)
+      else spoken.peeked = n
+      this.sendText({ type: 'peek', frames: n })
+    }
     return {
       /** About 100 ms of 16 kHz mono 16-bit PCM. */
       frame: (pcm: ArrayBuffer) => {
         if (!mine() || spoken.ended) return
         const data = framed(spoken.frames.length, pcm)
         spoken.frames.push(data)
-        this.sendData(data)
+        if (spoken.sent) this.sendData(data)
+      },
+      /** Speech was heard: what was kept is sent, and each frame from here as it comes. */
+      speaking: () => {
+        if (mine() && !spoken.ended) send()
       },
       /** At a pause: hear what was said so far while the silence is waited out. */
-      peek: () => {
-        if (!mine() || spoken.ended || spoken.frames.length === 0) return
-        spoken.peeked = spoken.frames.length
-        this.sendText({ type: 'peek', frames: spoken.peeked })
-      },
-      /** The utterance is over: its words, and with `turn` a chat turn on them at once. */
+      peek: () => peek(false),
+      /** At a pause in a dump: what was said since the last stretch is heard now if it is a
+       * stretch of `STRETCH_FRAMES`, so the end waits only on what came after it. */
+      pause: () => peek(true),
+      /** The utterance is over: its words, and with `turn` a chat turn on them at once; with
+       * no frames at all, a `LiveError` of status 0, as when the socket cannot be had. */
       end: (turn: boolean): Promise<LiveWords> => {
         if (mine() && !spoken.ended) {
           spoken.ended = { turn }
           if (spoken.frames.length === 0) {
+            // Nothing came to stream (the web's worklet would not load, say): the socket cannot
+            // hear it, but a clip recorded beside it can, so the clip routes are tried.
             this.spoken = null
-            heard(null)
-          } else this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+            fail(new LiveError(0, 'Nothing was streamed.'))
+          } else {
+            send()
+            this.sendText({ type: 'end', frames: spoken.frames.length, turn })
+            spoken.waiting = setTimeout(() => {
+              if (!mine()) return
+              this.spoken = null
+              fail(new LiveError(0, 'Voice took too long. Check the connection and try again.'))
+            }, this.options.wordsMs ?? WORDS_MS)
+          }
         }
         return words
       },
@@ -154,8 +216,11 @@ export class LiveVoice {
     return reply
   }
 
+  /** Ends the socket for good. A caller still waiting on words or a reply is left waiting: the
+   * page that asked is going, and a rejection would send its clip by the other routes. */
   close(): void {
     this.closed = true
+    if (this.spoken?.waiting) clearTimeout(this.spoken.waiting)
     this.socket?.close()
     this.connecting?.close() // still opening: it would outlive the page that wanted it
     this.socket = null
@@ -222,6 +287,15 @@ export class LiveVoice {
       socket.binaryType = 'arraybuffer'
       this.connecting = socket
       let ready = false
+      const late = setTimeout(() => {
+        if (ready) return
+        // Settled here: a `ready` or a close after this belongs to no attempt.
+        if (this.connecting === socket) this.connecting = null
+        socket.onmessage = null
+        socket.onclose = null
+        socket.close()
+        settle(1006)
+      }, this.options.openMs ?? OPEN_MS)
       socket.onopen = () =>
         socket.send(JSON.stringify({ type: 'hello', timezone: this.options.timezone }))
       socket.onmessage = (event) => {
@@ -230,6 +304,7 @@ export class LiveVoice {
         if (!ready) {
           if (message.type === 'ready') {
             ready = true
+            clearTimeout(late)
             if (this.connecting === socket) this.connecting = null
             if (this.closed) {
               socket.close()
@@ -247,11 +322,15 @@ export class LiveVoice {
       }
       socket.onclose = (event) => {
         if (!ready) {
+          clearTimeout(late)
           if (this.connecting === socket) this.connecting = null
           settle(event.code || 1006)
           return
         }
-        if (this.socket === socket) this.socket = null
+        // A socket already replaced closing late owes nothing: opening again for it would
+        // leave two sockets feeding one reply.
+        if (this.socket !== socket) return
+        this.socket = null
         // Something is owed: open again and send it.
         if (!this.closed && (this.spoken || this.reply)) void this.connect()
       }
@@ -261,13 +340,18 @@ export class LiveVoice {
 
   private resend(): void {
     const spoken = this.spoken
-    if (spoken) {
+    if (spoken?.sent) {
       this.sendText({ type: 'start', id: spoken.id })
       for (const data of spoken.frames) this.sendData(data)
-      if (spoken.peeked && !spoken.ended) this.sendText({ type: 'peek', frames: spoken.peeked })
+      for (const n of spoken.cuts) this.sendText({ type: 'peek', frames: n })
+      if (spoken.peeked > (spoken.cuts.at(-1) ?? 0) && !spoken.ended)
+        this.sendText({ type: 'peek', frames: spoken.peeked })
       if (spoken.ended)
         this.sendText({ type: 'end', frames: spoken.frames.length, turn: spoken.ended.turn })
-    } else if (this.reply) {
+    }
+    // A reply can still be owed while a new utterance is open (a tap to talk while Sakha
+    // speaks): it is asked for as well, or its turn would never be heard from again.
+    if (this.reply) {
       // The words came back and the turn started: the same words under the same id get the
       // reply that turn stores, and start no second one.
       this.reply.onRestart()
@@ -276,6 +360,7 @@ export class LiveVoice {
   }
 
   private give(error: Error): void {
+    if (this.spoken?.waiting) clearTimeout(this.spoken.waiting)
     this.spoken?.fail(error)
     this.reply?.fail(error)
     this.spoken = null
@@ -301,6 +386,7 @@ export class LiveVoice {
       case 'unheard':
         if (!spoken || message.id !== spoken.id) return
         this.spoken = null
+        if (spoken.waiting) clearTimeout(spoken.waiting)
         spoken.heard(
           message.type === 'words'
             ? { text: String(message.text), language: (message.language as string | null) ?? null }
@@ -310,6 +396,7 @@ export class LiveVoice {
       case 'error':
         if (spoken?.ended) {
           this.spoken = null
+          if (spoken.waiting) clearTimeout(spoken.waiting)
           spoken.fail(new LiveError(Number(message.status), String(message.detail)))
         }
         return

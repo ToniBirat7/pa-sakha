@@ -1081,6 +1081,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voice/speech/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voice Speech Stream
+         * @description One sentence handed over to be streamed in the server's voice as it is made (report 43
+         *     step 4): the address it gives is for a player, which opens it with the person's sign-in
+         *     and no body. Within the day's budget, as `POST /v1/voice/speech`.
+         */
+        post: operations["voice_speech_stream_v1_voice_speech_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice/speech/stream/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Voice Speech Streamed
+         * @description The sentence as a WAV whose length is not known yet, sent as the voice makes it; a
+         *     voice that starts and then stops leaves what was said. Metered when it ends.
+         */
+        get: operations["voice_speech_streamed_v1_voice_speech_stream__ticket__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voice/timings": {
         parameters: {
             query?: never;
@@ -2126,6 +2169,14 @@ export interface components {
             queued: boolean;
             /** Status */
             status: string;
+        };
+        /** StreamOut */
+        StreamOut: {
+            /**
+             * Url
+             * @description Where the sentence is streamed, once, within five minutes
+             */
+            url: string;
         };
         /** StreamedTurnIn */
         StreamedTurnIn: {
@@ -4609,6 +4660,93 @@ export interface operations {
                 content?: never;
             };
             /** @description No voice could be reached, or none is set up: the device says it */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    voice_speech_stream_v1_voice_speech_stream_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeechIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamOut"];
+                };
+            };
+            /** @description Nothing to say, or more than one sentence's worth */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Today's spend cap is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    voice_speech_streamed_v1_voice_speech_stream__ticket__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sentence, as it is said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": unknown;
+                };
+            };
+            /** @description No such sentence waiting, or it was streamed already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description No voice could start it: the client says it another way */
             503: {
                 headers: {
                     [name: string]: unknown;

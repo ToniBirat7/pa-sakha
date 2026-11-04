@@ -44,6 +44,32 @@ const UNSURE =
   'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.'
 const instead = (old: string) => `Kept, it replaces ${old}. Forgotten, ${old} stays.`
 
+/** An action as a person reads it in a list of what Sakha did: "forget_fact" is "Forget fact". */
+export function actionName(tool: string): string {
+  const words = tool.replaceAll('_', ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** An action's argument as a person reads it on its card: "fact_id" is "Fact", "due_at"
+ * "Due at"; the names are the tools' own, written for the model. */
+export function argLabel(key: string): string {
+  const words =
+    key
+      .replace(/_ids?$/, '')
+      .replaceAll('_', ' ')
+      .trim() || key
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** A reason the server words as a phrase ("sends, shares, deletes and payments need your
+ * approval"), shown as a sentence. */
+export function asSentence(text: string): string {
+  const said = text.trim()
+  if (!said) return said
+  const opened = said.charAt(0).toUpperCase() + said.slice(1)
+  return /[.!?]$/.test(opened) ? opened : `${opened}.`
+}
+
 /** One line per waiting card, each of which can be put off with "Not now" (A-60). */
 export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
   return [

@@ -214,9 +214,33 @@ Cold, the first question after the user's memory changed, still rebuilds everyth
 With the sealed index segment (ADR 0026 step two, 2026-10-01, same machine): a process that does not hold the user's memory answers in 18 ms at 2,000 facts and 72 ms at 20,000 (a 4.5 MB sealed segment), and in 23 ms and 78 ms when 50 facts changed after the segment was sealed; decrypting everything took 166 ms and 1,863 ms in the same run.
 Warm p95 in that run: 2.8 ms and 10.8 ms.
 Most of the old cold cost was not crypto or tokenizing but rating the sensitivity of every fact again each time it was opened.
+By 2026-11-04 warm p95 had grown to 52.6 ms at 2,000 facts and 463 ms at 20,000, over the bar, with nothing to say so: the cross-script name lookup keyed every name again for every matched fact about the person, nine tenths of a warm retrieval.
+With names indexed by sound once per snapshot (`retrieve.by_sound`, the same answers for all 43 benchmark questions among 20,000 other facts), the same night: warm p95 4.8 ms and 38 ms, and from the segment 19 ms and 99 ms.
 
 The same command times a whole chat turn with a stand-in model that answers at once (report 28, 2026-10-02): what a turn costs outside the model.
 First run, same laptop: p50 62 ms, p95 72 ms against a 100 ms target, 26.8 database statements on 6 connections a turn; a test holds a plain turn to 30 statements on 6 connections.
+On 2026-11-04 it read p50 101 ms and p95 151 ms, and 51 ms and 58 ms with the name index.
+
+## Retrieval recall (report 45, I12 to I15)
+
+Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 53 questions names the facts a right answer needs.
+`retrieve` is called as a chat turn calls it (eight facts, pending ones too, nothing highly sensitive for a draft to someone else) and scored by recall at eight and MRR by kind of question: direct, kin, another script, a follow-up that names nobody, a change of topic, other words for the same thing, earlier values, and highly sensitive facts asked about or near.
+The memory readings score a model's answers after extraction, so they cannot tell a retrieval change from the models' spread; this can.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.recall                         # by kind of question, then each miss
+.venv/bin/python -m pa_sakha_evals.recall --noise 20000           # with facts about 300 other people around them
+```
+
+First run, 2026-11-03 at 5f7d14f: recall at eight 1.00 direct, 0.86 kin, 0.80 another script, 0.60 follow-ups, 1.00 after a change of topic, 0.67 other words, 0.50 earlier values, 1.00 sensitive, nothing shown that must not be.
+The misses: "study" against "studies", since the stemmer makes only the second "studi", and the fact was rated highly sensitive for "Hospital", so only its own words show it; "gaun" against "गाउँ", whose phonetic key drops the chandrabindu; follow-ups that name nobody (I12); "boss" for "manager" and "office" for "works at" (I14); and earlier values, which retrieval never returns once replaced (I15).
+`evals/tests/test_recall.py` holds these figures as a floor.
+Four more questions in other words than their facts' (p7 to p10) were added on 2026-11-04, after p1 to p6 had shaped a table of words for the same thing and before it was built, so they say how far such a table reaches past the questions it was written for; of them only "Mero ghar kaha ho?" for "lives in" missed on main.
+Ten more (m1 to m10, kind `meaning`) were written the same night before any embedding model was tried: about the person or her family, naming nobody, in words their facts do not use ("When do I exercise?" for "walks in Jawalakhel at 6", "Mero bihe kosanga bhayo?" for her husband); all ten miss, which is the gap a vector index (I14) would have to close.
+
+With `--noise N` the same questions are asked around N facts about up to 300 other people (none about the person, none with a first name the questions use), written straight into the table as the latency suite writes them, as recent and as sure as the person's own.
+At 2,000 (2026-11-04 at c3f94b1) no answer found alone was lost and nothing was shown that must not be, and `test_recall.py` holds that; kin MRR fell from 0.79 to 0.57, because the relation fact (SELF, "brother", "Hari") came first and the answer second, and earlier values from 0.50 to 0.38.
+At 20,000 the follow-up "Where does he work again?" lost its answer, and "Where did I work before?" found the person's own employer seventh of eight, behind other people's "works at": "I" and "my" are stop words, so nothing in a question prefers facts about the person, and a lexical ranker (I13, BM25 or rank fusion) would not either.
 
 ## Nudge policy (S8, B5, #117)
 

@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from decimal import Decimal
 
 from api_harness import Api
@@ -9,7 +10,7 @@ from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.models import ModelCall, VoiceTiming
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
-from pa_sakha_core.speaking import Said
+from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard
 
 KTM = "Asia/Kathmandu"
@@ -210,6 +211,84 @@ async def test_nothing_is_said_past_the_daily_cap(
     response = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
     assert response.status_code == 429
     assert given == []
+
+
+def streams(api: Api, *, starts: bool = True) -> list[str]:
+    """Puts a fake streaming voice on the app: two pieces of PCM per sentence, or, with
+    `starts` false, a voice that never starts. Returns the sentences it was given."""
+    given: list[str] = []
+
+    async def stream(text: str, calls: list[MeteredCall]) -> AsyncIterator[bytes]:
+        given.append(text)
+        if not starts:
+            raise NotSaidError("no speaker answered")
+        yield b"\x01\x00" * 960
+        yield b"\x02\x00" * 960
+        calls.append(
+            MeteredCall(
+                tier="tts", endpoint="gemini", model="gemini-3.8-flash-tts", input_tokens=0,
+                cache_read_tokens=0, cache_write_tokens=0, output_tokens=0,
+                cost_usd=Decimal(0), fallback=False, zdr=False,
+            )
+        )  # fmt: skip
+
+    assert api.app is not None
+    api.app.state.stream_speech = stream
+    return given
+
+
+async def test_a_sentence_is_streamed_once_by_its_ticket_and_metered(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_streamed")
+    given = streams(api)
+    handed = await api.client.post(
+        "/v1/voice/speech/stream", headers=headers, json={"text": " Call Sita first.​ "}
+    )
+    assert handed.status_code == 201, handed.text
+    url = handed.json()["url"]
+    assert url.startswith("/v1/voice/speech/stream/") and "Sita" not in url
+    other = await api.adult("user_streamed_other")
+    assert (await api.client.get(url, headers=other)).status_code == 404  # not theirs
+    response = await api.client.get(url, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.headers["cache-control"] == "no-store"
+    head, pcm = response.content[:44], response.content[44:]
+    assert head[:4] == b"RIFF" and head[36:40] == b"data"
+    assert int.from_bytes(head[40:44], "little") == 0xFFFFFFFF  # a length not known yet
+    assert int.from_bytes(head[24:28], "little") == 24_000
+    assert pcm == b"\x01\x00" * 960 + b"\x02\x00" * 960
+    assert given == ["Call Sita first."]
+    assert (await api.client.get(url, headers=headers)).status_code == 404  # once
+    identity = await find_identity(sessions, PROVIDER, "user_streamed")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "tts"))).all()
+    assert [c.endpoint for c in calls] == ["gemini"]
+
+
+async def test_a_stream_no_voice_starts_answers_503_and_a_capped_day_none(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_streamed_not")
+    streams(api, starts=False)
+    url = (await api.client.post(
+        "/v1/voice/speech/stream", headers=headers, json={"text": "Hi."}
+    )).json()["url"]  # fmt: skip
+    response = await api.client.get(url, headers=headers)
+    assert (response.status_code, response.json()["detail"]) == (503, "could not speak just now")
+    for text in ["", "\u200b ", "x" * 601]:
+        refused = await api.client.post(
+            "/v1/voice/speech/stream", headers=headers, json={"text": text}
+        )
+        assert refused.status_code == 422, text
+    identity = await find_identity(sessions, PROVIDER, "user_streamed_not")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        await record_calls(db, identity, [heard("x", "5").call], 1)
+    capped = await api.client.post("/v1/voice/speech/stream", headers=headers, json={"text": "Hi."})
+    assert capped.status_code == 429
 
 
 async def test_a_spoken_turns_timings_are_kept_with_no_one_in_them(

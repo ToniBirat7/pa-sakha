@@ -6,7 +6,7 @@ The audio is held for one utterance and never stored."""
 import asyncio
 import struct
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,13 +18,17 @@ from pa_sakha_api.deps import Principal, Said, socket_principal
 from pa_sakha_api.routes.chat import run_turn
 from pa_sakha_api.turns import Ended, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.speech import MAX_BYTES, Heard, NoListenerError, NotHeardError, listen
+from pa_sakha_core.speech import Heard, NoListenerError, NotHeardError, listen
 
 router = APIRouter(tags=["voice"])
 
 RATE = 16_000  # Hz, mono, 16-bit little-endian
 HEAD = 4  # bytes of big-endian frame number before each frame's audio
-MOST_FRAMES = 10_000  # 100 ms frames are 650 for the longest utterance; smaller ones fit too
+MOST_FRAMES = 10_000  # 100 ms frames are 3,000 for the longest utterance; smaller ones fit too
+# A peek this many frames past the last cut (20 s) is a cut: what was said up to that pause is
+# heard as one stretch while the person goes on, so a dump of minutes is never one hearing.
+STRETCH_FRAMES = 200
+MOST_BYTES = 10 * 1024 * 1024  # five minutes of this PCM, held for one utterance
 POLICY = 1008  # the close code for a first message that is not `hello`
 
 
@@ -69,20 +73,46 @@ def wav(pcm: bytes) -> bytes:
     return head + fmt + struct.pack("<4sI", b"data", len(pcm)) + pcm
 
 
+type Hearing = asyncio.Task[Heard | None]
+
+
+def joined(parts: list[Heard]) -> Heard:
+    """The stretches of one utterance heard as one: their words in order, the language of the
+    longest, and the seconds and calls of all (each stretch was metered as it was heard)."""
+    if len(parts) == 1:
+        return parts[0]
+    said = [p for p in parts if p.text]
+    longest = max(said, key=lambda p: len(p.text)) if said else parts[-1]
+    return replace(
+        longest,
+        text=" ".join(p.text for p in said),
+        seconds=sum(p.seconds for p in parts),
+    )
+
+
 @dataclass
 class Utterance:
     id: UUID
     frames: dict[int, bytes] = field(default_factory=dict[int, bytes])
     size: int = 0
-    # The words of the first `frames` frames, asked for at a pause; used at the end when
-    # nothing was said after them, as the clip routes' early words are (A28).
-    peeked: tuple[int, asyncio.Task[Heard | None]] | None = None
+    # Stretches already sent to be heard, each up to a pause (`STRETCH_FRAMES`), and the frame
+    # the next one starts at.
+    stretches: list[tuple[int, int, Hearing]] = field(
+        default_factory=list[tuple[int, int, Hearing]]
+    )
+    cut: int = 0
+    # The words from `cut` to a pause, asked for at that pause; used at the end when nothing
+    # was said after them, as the clip routes' early words are (A28).
+    peeked: tuple[int, Hearing] | None = None
 
-    def audio(self, frames: int) -> bytes:
-        return wav(b"".join(self.frames[n] for n in range(frames)))
+    def audio(self, start: int, end: int) -> bytes:
+        return wav(b"".join(self.frames[n] for n in range(start, end)))
 
     def drop(self) -> None:
         self.frames.clear()
+        for _, _, hearing in self.stretches:
+            hearing.cancel()
+        self.stretches.clear()
         if self.peeked is not None:
             self.peeked[1].cancel()
             self.peeked = None
@@ -145,23 +175,36 @@ class Talk:
 
     def _peek(self, frames: int) -> None:
         utterance = self._utterance
-        if utterance is None or any(n not in utterance.frames for n in range(frames)):
+        if (
+            utterance is None
+            or frames <= utterance.cut
+            or any(n not in utterance.frames for n in range(utterance.cut, frames))
+        ):
             return  # the early words are a head start, never a refusal
         if utterance.peeked is not None:
             utterance.peeked[1].cancel()
-        audio = utterance.audio(frames)
+            utterance.peeked = None
+        start, audio = utterance.cut, utterance.audio(utterance.cut, frames)
+        if frames - start >= STRETCH_FRAMES:
+            # A long stretch ends at this pause: heard now, whatever is said after it.
+            utterance.stretches.append((start, frames, asyncio.create_task(self._heard(audio))))
+            utterance.cut = frames
+            return
 
         async def early() -> Heard | None:
-            try:
-                heard = await self._hear(audio)
-            except Exception:  # at the end the whole utterance is heard instead
-                return None
-            if heard.text:
+            heard = await self._heard(audio)
+            if heard is not None and heard.text and not utterance.stretches:
                 with suppress(WebSocketDisconnect, RuntimeError):
                     await self._send({"type": "early", "id": str(utterance.id), "text": heard.text})
             return heard
 
         utterance.peeked = (frames, asyncio.create_task(early()))
+
+    async def _heard(self, audio: bytes) -> Heard | None:
+        try:
+            return await self._hear(audio)
+        except Exception:  # at the end this stretch is heard again, and its error given
+            return None
 
     async def _hear(self, audio: bytes) -> Heard:
         state = self._socket.app.state
@@ -182,9 +225,9 @@ class Talk:
         if number >= MOST_FRAMES or number in utterance.frames:
             return  # a frame sent again after a reconnect is already here
         utterance.size += len(data) - HEAD
-        if utterance.size > MAX_BYTES:
+        if utterance.size > MOST_BYTES:
             self._start(None)
-            await self._refuse(413, "the utterance is over 2 MB")
+            await self._refuse(413, "the utterance is over 10 MB")
             return
         utterance.frames[number] = data[HEAD:]
 
@@ -197,14 +240,26 @@ class Talk:
         if missing:
             await self._send({"type": "missing", "frames": missing})
             return
+        if end.frames < utterance.cut:
+            await self._refuse(422, "the utterance ends before a stretch already heard")
+            return
         self._utterance = None
         peeked, utterance.peeked = utterance.peeked, None
-        heard = await peeked[1] if peeked is not None and peeked[0] == end.frames else None
+        tail = await peeked[1] if peeked is not None and peeked[0] == end.frames else None
         if peeked is not None:
             peeked[1].cancel()  # done already, or about less than was said
         try:
-            if heard is None:
-                heard = await self._hear(utterance.audio(end.frames))
+            parts: list[Heard] = []
+            for start, stop, hearing in utterance.stretches:
+                part = await hearing
+                parts.append(
+                    part if part is not None else await self._hear(utterance.audio(start, stop))
+                )
+            if end.frames > utterance.cut:
+                if tail is None:
+                    tail = await self._hear(utterance.audio(utterance.cut, end.frames))
+                parts.append(tail)
+            heard = joined(parts)
         except BudgetExceededError:
             return await self._refuse(429, "today's limit is reached")
         except ValueError:

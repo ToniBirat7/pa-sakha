@@ -1,4 +1,4 @@
-import { factLabel } from '@pa-sakha/ts-core'
+import { argLabel, asSentence, factLabel } from '@pa-sakha/ts-core'
 import {
   type ButtonHTMLAttributes,
   type KeyboardEvent,
@@ -184,7 +184,7 @@ export function ApprovalCard({
 }) {
   return (
     <Card
-      label={`Approve ${tool}`}
+      label={`Approve ${tool.replaceAll('_', ' ')}`}
       title={`Approve: ${tool.replaceAll('_', ' ')}`}
       tone={tainted ? 'warning' : 'neutral'}
       actions={
@@ -198,12 +198,12 @@ export function ApprovalCard({
         </>
       }
     >
-      <p className="ps-muted">{reason}</p>
+      <p className="ps-muted">{asSentence(reason)}</p>
       <dl className="ps-args">
         {Object.entries(args).map(([key, value]) => (
           <div key={key}>
             <dt>
-              {key}
+              {argLabel(key)}
               {provenance[key] === 'untrusted' ? (
                 <Badge tone="warning">from content you did not write</Badge>
               ) : null}

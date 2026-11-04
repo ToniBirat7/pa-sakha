@@ -3,10 +3,12 @@ import {
   type CloudSaid,
   clientId,
   cloudSpeech,
+  cloudStream,
   createApi,
   type DeviceFile,
   hearWords,
   keepLink,
+  LiveVoice,
   type Schemas,
   sendVoice,
   tomorrowMorning,
@@ -44,6 +46,8 @@ export type Platform = {
   clearDownloads: () => Promise<void>
   /** The bytes of a file on the device, read when it is sent. */
   readFile: (uri: string) => Promise<Uint8Array>
+  /** Opens a WebSocket with these headers on its upgrade; React Native's takes them. */
+  socket: (url: string, headers: Record<string, string>) => WebSocket
 }
 
 export type Status = { signedIn: boolean; adult: boolean }
@@ -59,6 +63,12 @@ const POLL_MS = 600
 const AGAIN_MS = 800
 const OUTBOX = 'outbox'
 const ADULT = 'adult' // that the person confirmed 18+, for a start with no connection
+/** The live voice socket for spoken turns (docs/architecture/live-voice.md), while it is tried:
+ * on when this phone's store has it set to `on` (Settings, Voice), off by default, as the web's
+ * local storage key of the same name. */
+export const LIVE_KEY = 'pa-sakha-live'
+/** Talking over Sakha stops it (A-96), while it is tried: off unless this phone turns it on. */
+export const BARGE_KEY = 'pa-sakha-barge'
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -387,7 +397,7 @@ export class Session {
   /** A file Expo's fetch can send: it takes a part's `bytes()` and refuses one with only a `uri`
    * ("Unsupported FormDataPart implementation"). */
   private sendable(file: DeviceFile): DeviceFile {
-    return { ...file, bytes: () => this.platform.readFile(file.uri) }
+    return { ...file, bytes: file.bytes ?? (() => this.platform.readFile(file.uri)) }
   }
 
   /** Sends one recorded audio clip to `POST /v1/voice` and returns the recognized transcript
@@ -407,14 +417,48 @@ export class Session {
     return need(result)
   }
 
+  /** The live voice socket (docs/architecture/live-voice.md) when this phone has it on
+   * (`LIVE_KEY`), else null; nothing is opened until an utterance begins. The upgrade carries
+   * the access token as the API calls do, and one closed for an expired token (4401) is opened
+   * again after a refresh. */
+  async live(): Promise<LiveVoice | null> {
+    if ((await this.platform.vault.get(LIVE_KEY)) !== 'on') return null
+    return new LiveVoice({
+      url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/live`,
+      timezone: this.platform.timezone(),
+      // Read at each opening, so one opened after a refresh carries the new token; with none
+      // the server answers 4401 and the refresh below runs.
+      open: (url) => this.platform.socket(url, { Authorization: `Bearer ${this.access ?? ''}` }),
+      refresh: async () => {
+        if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
+      },
+    })
+  }
+
+  /** Whether talking over Sakha stops it on this phone (`BARGE_KEY`). */
+  async bargeIn(): Promise<boolean> {
+    return (await this.platform.vault.get(BARGE_KEY)) === 'on'
+  }
+
   /** How long a spoken turn's stages took, sent with no words in it (report 43, step 1). */
   timings(clock: VoiceClock): void {
     clock.send(this.api)
   }
 
-  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3). */
-  async cloudSpeech(text: string, signal?: AbortSignal): Promise<CloudSaid> {
-    return cloudSpeech(this.api, text, signal)
+  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3); with
+   * the live socket on (`LIVE_KEY`), a sentence the person waits on is streamed as it is made
+   * (report 43, step 4), so one switch tries both directions: the player opens the address with
+   * the access token. */
+  async cloudSpeech(text: string, signal?: AbortSignal, waiting = false): Promise<CloudSaid> {
+    if (!waiting || (await this.platform.vault.get(LIVE_KEY)) !== 'on')
+      return cloudSpeech(this.api, text, signal)
+    const got = await cloudStream(this.api, text, signal)
+    if (!got.url) return got.off ? got : cloudSpeech(this.api, text, signal)
+    return {
+      ...got,
+      url: `${this.baseUrl}${got.url}`,
+      headers: { Authorization: `Bearer ${this.access ?? ''}` },
+    }
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */

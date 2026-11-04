@@ -438,6 +438,7 @@ def main() -> None:
     _model["thinks"] = args.thinks
     models.ALLOW_MODEL_REQUESTS = False  # only the fake model below may answer
     workflows.LATE_EVERY = 2.0  # a held chat message is tried again within seconds
+    workflows.QUIET_S = 0.0  # facts are filed at once, so a spec sees them under their area
     settings = Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
         environment="test",
@@ -467,6 +468,7 @@ def main() -> None:
             fetch_link=fake_web,
             transcribe=fake_listener,
             speak=fake_speaker,
+            stream_speech=fake_streamer,
         )
         app.mount("/e2e/google", google_page(google))
         app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))
@@ -516,6 +518,20 @@ async def fake_speaker(text: str) -> Said:
             tier="tts", endpoint="fake", model="fake", input_tokens=0, cache_read_tokens=0,
             cache_write_tokens=0, output_tokens=0, cost_usd=Decimal(0), fallback=False, zdr=True,
         ),
+    )  # fmt: skip
+
+
+async def fake_streamer(text: str, calls: list[MeteredCall]) -> AsyncIterator[bytes]:
+    """The server's voice streamed, as `fake_speaker` says it: only a sentence naming
+    CLOUD_NAME starts, and its "PCM" is the sentence's words."""
+    if CLOUD_NAME not in text:
+        raise NotSaidError("the fake voice says only one name")
+    yield b"PCM " + text.encode()
+    calls.append(
+        MeteredCall(
+            tier="tts", endpoint="fake", model="fake", input_tokens=0, cache_read_tokens=0,
+            cache_write_tokens=0, output_tokens=0, cost_usd=Decimal(0), fallback=False, zdr=True,
+        )
     )  # fmt: skip
 
 

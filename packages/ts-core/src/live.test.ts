@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from './api'
-import { LiveError, LiveVoice } from './live'
+import { LiveError, type LiveOptions, LiveVoice, STRETCH_FRAMES } from './live'
 
 type Sent = Record<string, unknown> | { frame: number; bytes: number }
 
@@ -51,7 +51,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const pcm = () => new ArrayBuffer(3200)
 const TURN = { reply: 'Start with the report.', held: false } as Schemas['TurnOut']
 
-function live(refresh?: () => Promise<void>) {
+function live(refresh?: () => Promise<void>, more: Partial<LiveOptions> = {}) {
   FakeSocket.all = []
   return new LiveVoice({
     url: 'ws://test/v1/voice/live',
@@ -59,8 +59,11 @@ function live(refresh?: () => Promise<void>) {
     open: (url) => new FakeSocket(url) as unknown as WebSocket,
     againMs: [0, 0, 0],
     ...(refresh ? { refresh } : {}),
+    ...more,
   })
 }
+
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const last = () => FakeSocket.all.at(-1) as FakeSocket
 
@@ -151,11 +154,14 @@ describe('LiveVoice', () => {
     await tick()
     expect(refresh).toHaveBeenCalledTimes(1)
     last().accept()
+    said.speaking()
     said.frame(pcm())
     expect(last().sent.at(-1)).toEqual({ frame: 0, bytes: 3200 })
 
     const refused = live()
     const words = refused.begin('m5').end(true)
+    // Nothing was streamed in it: the clip routes are tried, as for a socket not had.
+    await expect(words).rejects.toMatchObject({ status: 0 })
     const other = refused.begin('m6')
     other.frame(pcm())
     const ended = other.end(true)
@@ -163,7 +169,6 @@ describe('LiveVoice', () => {
     last().drop(4403)
     await expect(ended).rejects.toBeInstanceOf(LiveError)
     expect(FakeSocket.all).toHaveLength(1) // no second try
-    expect(await words).toBeNull() // nothing was said in it
   })
 
   it('a refusal of the utterance reaches the page with its status', async () => {
@@ -178,6 +183,36 @@ describe('LiveVoice', () => {
   })
 })
 
+describe('LiveVoice before speech', () => {
+  it('opens the socket but sends nothing of a listen that hears nobody', async () => {
+    const voice = live()
+    const said = voice.begin('m14')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    said.frame(pcm())
+    said.cancel()
+    expect(last().sent).toEqual([{ type: 'hello', timezone: 'Asia/Kathmandu' }])
+  })
+
+  it('sends what was kept once speech is heard, then each frame as it comes', async () => {
+    const voice = live()
+    const said = voice.begin('m15')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    said.speaking()
+    said.speaking()
+    said.frame(pcm())
+    expect(last().sent).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm15' },
+      { frame: 0, bytes: 3200 },
+      { frame: 1, bytes: 3200 },
+    ])
+  })
+})
+
 describe('LiveVoice close', () => {
   it('closes a socket still opening, so none outlives the page', async () => {
     const voice = live()
@@ -186,5 +221,100 @@ describe('LiveVoice close', () => {
     const opening = last()
     voice.close()
     expect(opening.readyState).toBe(3)
+  })
+})
+
+describe('LiveVoice on a connection that goes quiet', () => {
+  it('gives up on words that never come, so the clip routes can be tried', async () => {
+    const voice = live(undefined, { wordsMs: 20 })
+    const said = voice.begin('m9')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    await expect(words).rejects.toMatchObject({ status: 0 })
+  })
+
+  it('tries again when a socket opens but never says ready', async () => {
+    const voice = live(undefined, { openMs: 10 })
+    voice.begin('m10').speaking()
+    await tick()
+    const silent = last()
+    await after(30)
+    expect(FakeSocket.all.length).toBeGreaterThan(1)
+    expect(silent.readyState).toBe(3)
+    last().accept()
+    expect(last().sent).toContainEqual({ type: 'start', id: 'm10' })
+  })
+
+  it('a socket already replaced closing late opens nothing more', async () => {
+    const voice = live()
+    const said = voice.begin('m11')
+    await tick()
+    const first = last()
+    first.accept()
+    first.readyState = 2 // closing, its close not yet come
+    said.speaking()
+    said.frame(pcm())
+    await tick()
+    const second = last()
+    expect(second).not.toBe(first)
+    second.accept()
+    first.drop()
+    await tick()
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('asks again for a reply still owed when a new utterance is open', async () => {
+    const voice = live()
+    const said = voice.begin('m12')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    last().answer({ type: 'words', id: 'm12', text: 'Plan my day', language: 'en' })
+    expect(await words).toMatchObject({ text: 'Plan my day' })
+    const reply = voice.answer('m12', 'Plan my day', () => {})
+    const next = voice.begin('m13') // a tap to talk while the reply is still coming
+    next.frame(pcm())
+    next.speaking()
+    last().drop()
+    await tick()
+    last().accept()
+    expect(last().sent).toContainEqual({ type: 'start', id: 'm13' })
+    expect(last().sent).toContainEqual({ type: 'say', id: 'm12', text: 'Plan my day' })
+    last().answer({ type: 'done', turn: TURN })
+    expect(await reply).toEqual(TURN)
+  })
+})
+
+describe('LiveVoice in a long dump', () => {
+  it('cuts a stretch at a pause once it is long, and sends the cuts again after a drop', async () => {
+    const voice = live()
+    const said = voice.begin('m9')
+    await tick()
+    last().accept()
+    said.speaking()
+    const peeks = () => last().sent.filter((m) => 'type' in m && m.type === 'peek')
+    for (let n = 0; n < 50; n++) said.frame(pcm())
+    said.pause() // a pause 5 s in: too short to be a stretch, so nothing is asked for
+    expect(peeks()).toEqual([])
+    for (let n = 50; n < STRETCH_FRAMES + 20; n++) said.frame(pcm())
+    said.pause()
+    said.pause() // the same pause again: under a stretch since the cut
+    expect(peeks()).toEqual([{ type: 'peek', frames: STRETCH_FRAMES + 20 }])
+    for (let n = 0; n < 10; n++) said.frame(pcm())
+    said.peek() // a short pause after the cut is a head start, as before
+    last().drop()
+    await tick()
+    last().accept()
+    const again = last().sent
+    expect(again.filter((m) => 'type' in m)).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm9' },
+      { type: 'peek', frames: STRETCH_FRAMES + 20 },
+      { type: 'peek', frames: STRETCH_FRAMES + 30 },
+    ])
+    expect(again.filter((m) => 'frame' in m)).toHaveLength(STRETCH_FRAMES + 30)
   })
 })

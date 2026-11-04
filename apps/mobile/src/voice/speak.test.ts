@@ -69,6 +69,87 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
+  test('the sentence the person waits on is streamed with the sign-in, later ones asked whole', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const waits: (boolean | undefined)[] = []
+    const cloud: Cloud = jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+      waits.push(waiting)
+      return waiting
+        ? {
+            audio: null,
+            off: false,
+            url: 'https://api.test/v1/voice/speech/stream/t1',
+            headers: { Authorization: 'Bearer a1' },
+          }
+        : { audio: blob as unknown as Blob, off: false }
+    })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second sentence.', at: 16 })
+    voice.close()
+    expect(waits).toEqual([true, false])
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenNthCalledWith(1, {
+      uri: 'https://api.test/v1/voice/speech/stream/t1',
+      headers: { Authorization: 'Bearer a1' },
+    })
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenNthCalledWith(
+      2,
+      expect.stringMatching(/^file:\/\/\/cache\/speech_.*\.mp3$/),
+    )
+    expect(ended).toBe(true)
+  })
+
+  test('a stream the player cannot open is asked for once more, whole, before the device', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const make = jest.mocked(ExpoAudio.createAudioPlayer)
+    const usual = make.getMockImplementation()
+    // The stream's player says it failed (a refused or expired sign-in), as Media3 does.
+    make.mockImplementationOnce((source) => {
+      const player = usual?.(source) as unknown as {
+        play: () => void
+        addListener: (event: string, cb: (status: unknown) => void) => void
+      }
+      let hear: (status: unknown) => void = () => {}
+      player.addListener = (_event, cb) => {
+        hear = cb
+      }
+      player.play = () => setTimeout(() => hear({ error: 'Response code: 401' }), 5)
+      return player as never
+    })
+    const waits: (boolean | undefined)[] = []
+    const cloud: Cloud = jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+      waits.push(waiting)
+      return waiting
+        ? { audio: null, off: false, url: 'https://api.test/v1/voice/speech/stream/t1' }
+        : { audio: blob as unknown as Blob, off: false }
+    })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'Only sentence.', at: 0 })
+    voice.close()
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(waits).toEqual([true, false])
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
+    expect(Speech.speak).not.toHaveBeenCalled()
+    expect(ended).toBe(true)
+  })
+
   test('a reply begun in the cloud voice asks once more instead of switching voice', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const answers: CloudSaid[] = [

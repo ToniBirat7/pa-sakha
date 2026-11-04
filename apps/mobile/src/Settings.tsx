@@ -18,7 +18,7 @@ import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
 import { Readers } from './Readers'
 import { ScreenHeader } from './ScreenHeader'
-import type { Session } from './session'
+import { BARGE_KEY, LIVE_KEY, type Session } from './session'
 import { useTheme } from './theme'
 
 export type SettingsSession = Pick<
@@ -483,6 +483,8 @@ export function Settings({
   const [notice, setNotice] = useState('')
   const [confirmDelete, setConfirmDelete] = useState('')
   const [openInLive, setOpenInLive] = useState(false)
+  const [streamVoice, setStreamVoice] = useState(false)
+  const [bargeIn, setBargeIn] = useState(false)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
 
@@ -490,7 +492,33 @@ export function Settings({
     void devicePlatform.vault.get('open_in_live').then((val) => {
       setOpenInLive(val !== 'false')
     })
+    void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val === 'on'))
+    void devicePlatform.vault.get(BARGE_KEY).then((val) => setBargeIn(val === 'on'))
   }, [])
+
+  // Talking over Sakha stops it (A-96), while it is tried on this phone's echo canceller.
+  const toggleBargeIn = async (val: boolean) => {
+    setBargeIn(val)
+    try {
+      if (val) await devicePlatform.vault.set(BARGE_KEY, 'on')
+      else await devicePlatform.vault.remove(BARGE_KEY)
+    } catch {
+      setBargeIn(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
+  }
+
+  // The live voice socket while it is tried (docs/architecture/live-voice.md): off unless set.
+  const toggleStreamVoice = async (val: boolean) => {
+    setStreamVoice(val)
+    try {
+      if (val) await devicePlatform.vault.set(LIVE_KEY, 'on')
+      else await devicePlatform.vault.remove(LIVE_KEY)
+    } catch {
+      setStreamVoice(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
+  }
 
   const toggleOpenInLive = async (val: boolean) => {
     setOpenInLive(val)
@@ -500,7 +528,10 @@ export function Settings({
       } else {
         await devicePlatform.vault.set('open_in_live', 'false')
       }
-    } catch {}
+    } catch {
+      setOpenInLive(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
   }
 
   const takeData = async (format: 'json' | 'markdown') => {
@@ -611,6 +642,42 @@ export function Settings({
               </Text>
               <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                 Start in Live voice mode whenever the app opens
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Send voice as you speak"
+              style={{ minHeight: 44 }}
+              value={streamVoice}
+              onValueChange={(val) => void toggleStreamVoice(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Send voice as you speak
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                A trial: Sakha hears you while you talk instead of after, so it can answer sooner
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Interrupt by talking"
+              style={{ minHeight: 44 }}
+              value={bargeIn}
+              onValueChange={(val) => void toggleBargeIn(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Interrupt by talking
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                A trial: start talking while Sakha speaks and it stops to listen
               </Text>
             </View>
           </View>

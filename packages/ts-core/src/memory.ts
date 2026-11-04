@@ -24,8 +24,16 @@ export function historyLine(entry: Schemas['Why']['history'][number]): string {
 
 /** Under an action Sakha took or was refused: how it ended, when, and why (report 29, C9). */
 export function auditLine(row: Pick<Schemas['AuditOut'], 'outcome' | 'at' | 'reason'>): string {
-  const ended = `${row.outcome}, ${dayLabel(row.at)}`
+  const outcome = row.outcome.charAt(0).toUpperCase() + row.outcome.slice(1)
+  const ended = `${outcome}, ${dayLabel(row.at)}`
   return row.reason ? `${ended}: ${row.reason}` : ended
+}
+
+/** A compiled page as a person reads its name: its own title ("About you", "Sita"), from the
+ * heading it starts with, else its path. */
+export function pageTitle(page: Pick<Schemas['PageOut'], 'path' | 'markdown'>): string {
+  const first = page.markdown.split('\n', 1)[0] ?? ''
+  return first.startsWith('# ') ? first.slice(2).trim() || page.path : page.path
 }
 
 /** Under a quoted source: where and when the words were said. */

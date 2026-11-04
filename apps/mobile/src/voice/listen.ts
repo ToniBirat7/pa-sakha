@@ -1,6 +1,7 @@
-import { type DeviceFile, DUMPING_AFTER_MS, quietToEnd } from '@pa-sakha/ts-core'
+import { type DeviceFile, DUMPING_AFTER_MS, LIVE_LONGEST_MS, quietToEnd } from '@pa-sakha/ts-core'
 import { type NativeModule, requireOptionalNativeModule } from 'expo'
-import type { RecordingOptions } from 'expo-audio'
+import type { AudioStreamBuffer, RecordingOptions } from 'expo-audio'
+import { framer, peakDb, RATE } from './pcm'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
 try {
@@ -16,7 +17,8 @@ export const SILENCE_MS = 1200
 export const EARLY_MS = 400
 /** No speech this long after the start: nothing is sent (a clip of silence costs a call). */
 export const NO_SPEECH_MS = 8000
-/** The server takes 60 seconds; stop a little before. */
+/** The server takes 60 seconds of a clip; stop a little before. Streamed to the live socket,
+ * an utterance may run to `LIVE_LONGEST_MS`. */
 export const LONGEST_MS = 55_000
 /** Input metering poll interval: 40 ms (25 Hz, within the 30 Hz cap from Report 37 / A24). */
 export const METER_INTERVAL_MS = 40
@@ -65,6 +67,18 @@ export type Recording = {
   /** The words given to `onEarly` sound finished: if nothing has been said since, end the clip
    * once the quiet reaches `SETTLED_MS` instead of the whole silence wait. */
   settle: () => void
+}
+
+/** The microphone as frames for the live voice socket (docs/architecture/live-voice.md). */
+export type Stream = {
+  /** About 100 ms of 16 kHz mono 16-bit little-endian PCM. */
+  frame: (pcm: ArrayBuffer) => void
+  /** A pause of `EARLY_MS` after speech, where a clip would give its early clip. */
+  pause: () => void
+  /** Speech was first heard: from here the frames may leave the phone. */
+  speech: () => void
+  /** A pause of `EARLY_MS` in a dump, where the socket may hear the stretch said so far. */
+  stretch: () => void
 }
 
 type QuickCaptureRecorder = NativeModule & {
@@ -124,6 +138,64 @@ function createRecorder(): RecorderHandle {
   }) as unknown as RecorderHandle
 }
 
+/** The microphone through `expo-audio`'s AudioStream, as a recorder with no file: its
+ * metering is each buffer's loudest sample, held until the next buffer, the way Android's
+ * recorder reports the loudest since it was last asked. 16 kHz mono is asked for; the rate each
+ * buffer says it has is the one resampled from. */
+function createStreamRecorder(
+  onFrame: (pcm: ArrayBuffer) => void,
+  audioSource?: 'voice_communication',
+): RecorderHandle {
+  const Ctor = ExpoAudio?.AudioModule?.AudioStream
+  if (!Ctor) throw new Error('AudioStream is not available on this device.')
+  const stream = new Ctor({
+    sampleRate: RATE,
+    channels: 1,
+    encoding: 'int16',
+    ...(audioSource ? { audioSource } : {}),
+  })
+  const toFrames = framer(onFrame)
+  let running = false
+  let metering = -160
+  let fresh = false
+  const listening = stream.addListener('audioStreamBuffer', (buffer: AudioStreamBuffer) => {
+    if (!running) return
+    const db = peakDb(buffer.data)
+    metering = fresh ? Math.max(metering, db) : db
+    fresh = true
+    toFrames(buffer)
+  })
+  return {
+    prepareToRecordAsync: async () => {
+      running = true
+      try {
+        await stream.start()
+      } catch (e) {
+        // The microphone held elsewhere: nothing of this stream may stay behind.
+        running = false
+        listening.remove()
+        stream.release()
+        throw e
+      }
+    },
+    record: () => {},
+    stop: async () => {
+      running = false
+      listening.remove()
+      try {
+        stream.stop()
+      } finally {
+        stream.release()
+      }
+    },
+    getStatus: () => {
+      fresh = false
+      return { isRecording: running, metering, url: null }
+    },
+    uri: null,
+  }
+}
+
 function fileForUri(uri: string | null): DeviceFile | null {
   if (!uri) return null
   if (uri.endsWith('.ogg')) {
@@ -181,12 +253,17 @@ export async function askMicrophone(): Promise<boolean> {
  * clip when it ends by `finish`, by silence after speech, by no-speech timeout, or at the
  * longest length; `onEarly` gets the recording so far at each pause of `EARLY_MS`; `onLong` is
  * told once the person has talked for `DUMPING_AFTER_MS`, from when a pause no longer ends the
- * clip early. Throws when microphone permission is denied or recording cannot start. */
+ * clip early. With `stream` the microphone is streamed instead (Android allows one capture at
+ * a time, so there is no clip beside it): its frames go to `stream.frame`, a pause goes to
+ * `stream.pause` in place of `onEarly`, and `onClip` gets no file. Throws when microphone
+ * permission is denied or recording cannot start. */
 export async function record(
   level: (value: number) => void,
   onClip: (clip: Clip) => void,
   onEarly: (file: DeviceFile) => void = () => {},
   onLong: () => void = () => {},
+  stream?: Stream,
+  lead: readonly ArrayBuffer[] = [],
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -195,7 +272,9 @@ export async function record(
   if (ExpoAudio?.setAudioModeAsync) {
     await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
   }
-  const recorder = createRecorder()
+  const recorder = stream ? createStreamRecorder(stream.frame) : createRecorder()
+  // What was said over Sakha before this listen began goes first (A-96); a clip has no way in.
+  for (const pcm of lead) stream?.frame(pcm)
   await recorder.prepareToRecordAsync()
   recorder.record()
 
@@ -204,7 +283,7 @@ export async function record(
   let sawMetering = false
   let floorDb: number | null = null
   let quietSince = 0
-  let early: 'none' | 'delivered' = 'none'
+  let early: 'none' | 'delivered' | 'paused' = 'none'
   let settled = false
   // When the person began to talk, and whether it has become a dump.
   let spokeSince = 0
@@ -246,6 +325,29 @@ export async function record(
     onClip({ file, heardSpeech: heardSpeech || !sawMetering, sameAsEarly })
   }
 
+  // At a pause: what was said so far, to be heard while the rest of the silence is waited out.
+  const giveEarly = () => {
+    if (stream) {
+      early = 'delivered'
+      stream.pause()
+      return
+    }
+    const earlyUri = recorder.uri ?? recorder.getStatus().url
+    const earlyFile = fileForUri(earlyUri)
+    if (earlyFile) {
+      early = 'delivered'
+      onEarly(earlyFile)
+    }
+  }
+
+  // In a dump no early words are asked for (its pauses are not the end); the socket may hear
+  // the stretch said so far.
+  const atPause = () => {
+    if (!long) return giveEarly()
+    early = 'paused'
+    stream?.stretch()
+  }
+
   const poll = () => {
     if (ended) return
     try {
@@ -263,14 +365,7 @@ export async function record(
               void end(false)
               return
             }
-            if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
-              const earlyUri = recorder.uri ?? recorder.getStatus().url
-              const earlyFile = fileForUri(earlyUri)
-              if (earlyFile) {
-                early = 'delivered'
-                onEarly(earlyFile)
-              }
-            }
+            if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
             return
@@ -284,6 +379,7 @@ export async function record(
         const speechThreshold = Math.max(MOBILE_SPEECH_THRESHOLD_DB, currentFloor + 8)
         const silenceThreshold = Math.max(MOBILE_SILENCE_THRESHOLD_DB, currentFloor + 4)
         if (m >= speechThreshold) {
+          if (!heardSpeech) stream?.speech()
           heardSpeech = true
           spokeSince ||= now
           if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
@@ -304,14 +400,7 @@ export async function record(
             void end(false)
             return
           }
-          if (!long && early === 'none' && now - quietSince >= EARLY_MS) {
-            const earlyUri = recorder.uri ?? recorder.getStatus().url
-            const earlyFile = fileForUri(earlyUri)
-            if (earlyFile) {
-              early = 'delivered'
-              onEarly(earlyFile)
-            }
-          }
+          if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
         } else if (heardSpeech) {
           quietSince = 0
         } else {
@@ -332,9 +421,12 @@ export async function record(
   noSpeechTimer = setTimeout(() => {
     if (!heardSpeech) void end(false)
   }, NO_SPEECH_MS)
-  maxTimer = setTimeout(() => {
-    void end(false)
-  }, LONGEST_MS)
+  maxTimer = setTimeout(
+    () => {
+      void end(false)
+    },
+    stream ? LIVE_LONGEST_MS : LONGEST_MS,
+  )
 
   return {
     finish: () => void end(false),
@@ -342,5 +434,66 @@ export async function record(
     settle: () => {
       if (early === 'delivered') settled = true
     },
+  }
+}
+
+/** Speech this long over the threshold while Sakha speaks stops it (A-96 barge-in). */
+export const BARGE_MS = 250
+/** The frames before it is heard that start the utterance, so the first word is not lost. */
+export const LEAD_FRAMES = 6
+/** How far over the room's level counts as someone talking over Sakha: stricter than when
+ * listening, since what is left of Sakha's own voice after the echo canceller is heard too. */
+const BARGE_OVER_FLOOR_DB = 14
+
+/** Watches the microphone while Sakha speaks, through Android's `voice_communication` source,
+ * where the phone's echo canceller and noise suppressor run (A-96; read from the founder's phone's
+ * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it, with
+ * the last `LEAD_FRAMES` frames, which hold the start of what was said. Nothing else is kept or
+ * sent. Resolves to a stop function, or null when the microphone cannot be had. */
+export async function watchForSpeech(
+  onSpeech: (lead: ArrayBuffer[]) => void,
+): Promise<(() => Promise<void>) | null> {
+  if (!(await microphoneAllowed())) return null
+  const lead: ArrayBuffer[] = []
+  let recorder: RecorderHandle
+  try {
+    recorder = createStreamRecorder((pcm) => {
+      lead.push(pcm)
+      if (lead.length > LEAD_FRAMES) lead.shift()
+    }, 'voice_communication')
+    await recorder.prepareToRecordAsync()
+    recorder.record()
+  } catch {
+    return null
+  }
+  let floorDb: number | null = null
+  let loudSince = 0
+  let told = false
+  const timer = setInterval(() => {
+    if (told) return
+    const m = recorder.getStatus().metering
+    if (m === undefined || Number.isNaN(m)) return
+    const now = Date.now()
+    if (floorDb === null && m > -100 && m < MOBILE_SPEECH_THRESHOLD_DB) floorDb = m
+    if (m < Math.max(MOBILE_SPEECH_THRESHOLD_DB, (floorDb ?? -30) + BARGE_OVER_FLOOR_DB)) {
+      loudSince = 0
+      return
+    }
+    loudSince ||= now
+    if (now - loudSince >= BARGE_MS) {
+      told = true
+      onSpeech(lead.slice())
+    }
+  }, METER_INTERVAL_MS)
+  let stopped = false
+  return async () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(timer)
+    try {
+      await recorder.stop()
+    } catch {
+      // already stopped
+    }
   }
 }

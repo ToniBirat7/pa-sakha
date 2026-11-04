@@ -1,5 +1,8 @@
 import {
+  argLabel,
+  asSentence,
   cloudSpeech,
+  cloudStream,
   decisionText,
   hearWords,
   isSpokenApprovalYes,
@@ -78,8 +81,10 @@ function written(
 }
 
 /** The server's voice (Gemini under A-92, or one that keeps nothing); without one the device
- * voice speaks. */
-const cloud: Cloud = (text, signal) => cloudSpeech(api, text, signal)
+ * voice speaks. With the live socket on, a sentence the person waits on is streamed as it is
+ * made (report 43, step 4), so one switch tries both directions. */
+const cloud: Cloud = (text, signal, waiting) =>
+  (waiting && liveWanted() ? cloudStream : cloudSpeech)(api, text, signal)
 
 /** Today and Chat load again when a voice turn has changed something. */
 export const VOICE_UPDATED = 'pa-sakha:voice-updated'
@@ -509,6 +514,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
           if (mine === listens.current) setLong(true)
         },
         said ? (pcm) => said.frame(pcm) : undefined,
+        () => said?.speaking(),
+        () => said?.pause(),
       )
       if (mine !== listens.current) return started.cancel()
       recording.current = started
@@ -678,16 +685,16 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         {approval && !question ? (
           <section
             className={`vh-approval${approval.tainted ? ' vh-tainted' : ''}`}
-            aria-label={`Approve ${approval.tool}`}
+            aria-label={`Approve ${approval.tool.replaceAll('_', ' ')}`}
           >
             <p className="vh-kicker">This needs your OK</p>
-            <p className="vh-what">{approval.reason}</p>
+            <p className="vh-what">{asSentence(approval.reason)}</p>
             <dl className="vh-args">
               {Object.entries(approval.args).map(([key, value]) => (
                 <div key={key}>
-                  <dt>{key.replaceAll('_', ' ')}</dt>
+                  <dt>{argLabel(key)}</dt>
                   <dd>
-                    {approval.names?.[String(value)] ??
+                    {approval.names?.[key] ??
                       (typeof value === 'string' ? value : JSON.stringify(value))}
                     {approval.provenance[key] === 'untrusted' ? (
                       <span className="vh-flag">from words you did not write</span>

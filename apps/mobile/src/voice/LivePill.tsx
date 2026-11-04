@@ -1,9 +1,10 @@
-import { type DeviceFile, soundsFinished } from '@pa-sakha/ts-core'
+import { clientId, type DeviceFile, type LiveVoice, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
 import { type Clip, type Recording, record } from './listen'
+import { type Streamed, streamed } from './live'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
 /**
@@ -12,7 +13,8 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
  * With `waitForTap` (the app opened in voice mode, A-93) nothing is heard until the wave is
  * tapped; after that it listens hands-free between replies, a tap on the wave while listening
  * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
- * voice is never heard as the person's.
+ * voice is never heard as the person's. With `live` giving a socket, each utterance is streamed
+ * over it as it is said and handed to `onVoiceTurn` with no file (docs/architecture/live-voice.md).
  */
 export function LivePill({
   onVoiceTurn,
@@ -21,13 +23,20 @@ export function LivePill({
   onWordBeatRef,
   onEarlyWords,
   waitForTap = false,
+  live,
 }: {
-  onVoiceTurn: (file: DeviceFile, earlyPromise?: Promise<string | null>) => Promise<void>
+  onVoiceTurn: (
+    file: DeviceFile | null,
+    earlyPromise?: Promise<string | null>,
+    said?: Streamed,
+  ) => Promise<void>
   onEnd: () => void
   externalState?: LightState | undefined
   onWordBeatRef?: ((beat: () => void) => void) | undefined
   onEarlyWords?: ((file: DeviceFile) => Promise<string | null>) | undefined
   waitForTap?: boolean
+  /** The live voice socket, when this phone has it on. */
+  live?: (() => LiveVoice | null) | undefined
 }) {
   const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
@@ -36,6 +45,11 @@ export function LivePill({
   )
   const answering = useRef(externalState)
   answering.current = externalState
+  // Read when listening starts, so a new function each render does not restart the microphone.
+  const liveRef = useRef(live)
+  liveRef.current = live
+  // The utterance the live socket is being sent, until it is handed to `onVoiceTurn`.
+  const utterance = useRef<Streamed | null>(null)
   const [muted, setMuted] = useState(false)
   // The person has talked long enough that this is a dump: only a long quiet or a tap ends it.
   const [long, setLong] = useState(false)
@@ -59,6 +73,8 @@ export function LivePill({
     } catch {}
     recording.current = null
     earlyWords.current = null
+    utterance.current?.cancel()
+    utterance.current = null
   }, [])
 
   const startListening = useCallback(async () => {
@@ -67,6 +83,13 @@ export function LivePill({
     setInternalLight('listening')
     setLong(false)
     earlyWords.current = null
+    const socket = liveRef.current?.() ?? null
+    const said = socket
+      ? streamed(socket, clientId(), (text) => {
+          if (soundsFinished(text)) recording.current?.settle()
+        })
+      : null
+    utterance.current = said
     try {
       const rec = await record(
         (val) => {
@@ -74,12 +97,13 @@ export function LivePill({
         },
         (clip: Clip) => {
           if (!mounted.current) return
-          if (clip.heardSpeech && clip.file) {
+          if (utterance.current === said) utterance.current = null
+          if (clip.heardSpeech && (clip.file || said)) {
             busy.current = true
             setInternalLight('thinking')
             const early = clip.sameAsEarly ? earlyWords.current : null
             earlyWords.current = null
-            void onVoiceTurn(clip.file, early ?? undefined)
+            void onVoiceTurn(clip.file, early ?? undefined, said ?? undefined)
               .catch(() => {
                 if (mounted.current) setInternalLight('resting')
               })
@@ -91,6 +115,7 @@ export function LivePill({
               })
           } else {
             earlyWords.current = null
+            said?.cancel()
             // No speech heard or quiet timeout: listen again
             if (mounted.current && !muted && !busy.current) {
               void startListening()
@@ -111,6 +136,9 @@ export function LivePill({
         () => {
           if (mounted.current) setLong(true)
         },
+        said
+          ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
+          : undefined,
       )
       if (mounted.current) {
         recording.current = rec
@@ -118,6 +146,8 @@ export function LivePill({
         rec.cancel()
       }
     } catch {
+      said?.cancel()
+      if (utterance.current === said) utterance.current = null
       if (mounted.current) setInternalLight('resting')
     }
   }, [muted, onEarlyWords, onVoiceTurn, stopRecording])

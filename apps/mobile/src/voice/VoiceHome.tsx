@@ -1,9 +1,14 @@
 import {
+  argLabel,
+  asSentence,
   type CloudSaid,
   clientId,
   type DeviceFile,
   decisionText,
   isSpokenApprovalYes,
+  LiveError,
+  type LiveVoice,
+  type LiveWords,
   parseSpokenChoice,
   readAlong,
   type Schemas,
@@ -25,7 +30,15 @@ import {
 import { Icon } from '../Icon'
 import type { Session } from '../session'
 import { HoldButton } from './Hold'
-import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
+import {
+  askMicrophone,
+  type Clip,
+  microphoneAllowed,
+  type Recording,
+  record,
+  watchForSpeech,
+} from './listen'
+import { replyOver, type Source, type Streamed, streamed, wordsOf } from './live'
 import { vh } from './palette'
 import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
@@ -36,7 +49,11 @@ export type VoiceSession = Pick<
 > & {
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
-  cloudSpeech?: (text: string, signal?: AbortSignal) => Promise<CloudSaid>
+  cloudSpeech?: (text: string, signal?: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
+  /** The live voice socket when this phone has it on, else null (`Session.live`). */
+  live?: () => Promise<LiveVoice | null>
+  /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
+  bargeIn?: () => Promise<boolean>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -115,13 +132,18 @@ export function VoiceHome({
   // The words of the clip so far, asked for at the first pause; used if nothing follows it (A28).
   const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
+  const live = useRef<LiveVoice | null>(null)
+  // The utterance the live socket is being sent.
+  const utterance = useRef<Streamed | null>(null)
   const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(true)
   const askedRef = useRef<Asked[]>([])
   const pendingRef = useRef<Card[]>([])
   askedRef.current = asked
   pendingRef.current = pending
-  const listenRef = useRef<() => void>(() => {})
+  const listenRef = useRef<(lead?: ArrayBuffer[]) => void>(() => {})
+  // Stops the microphone watching for someone talking over Sakha (A-96), while it watches.
+  const watching = useRef<(() => Promise<void>) | null>(null)
 
   const clearChoiceTimer = useCallback(() => {
     if (choiceTimer.current) {
@@ -181,7 +203,8 @@ export function VoiceHome({
       setWordSpan({ from: 0, to: 0 })
       setLight('speaking')
       const cloud: Cloud | undefined = session.cloudSpeech
-        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        ? (t, sig, waiting) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       const voice = speak(readout, onWord, done, cloud)
       if (!mounted.current) {
@@ -272,9 +295,11 @@ export function VoiceHome({
   )
 
   /** A message as a streamed turn: each sentence is said as soon as it is written (report 36,
-   * step 1), and the cards it leaves are read out after the reply. */
+   * step 1), and the cards it leaves are read out after the reply. With `source` the reply
+   * comes from the live socket's turn instead of the stream route; `sameId` is the message id
+   * an utterance already had on the socket, so a turn started there is answered once. */
   const chat = useCallback(
-    async (text: string) => {
+    async (text: string, source?: Source, sameId?: string) => {
       quietNow()
       setLight('thinking')
       setReply('')
@@ -283,7 +308,8 @@ export function VoiceHome({
       let shown = ''
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       const cloud: Cloud | undefined = session.cloudSpeech
-        ? (t, sig) => session.cloudSpeech?.(t, sig) ?? Promise.resolve({ audio: null, off: true })
+        ? (t, sig, waiting) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       const voice = openVoice(
         (at) => {
@@ -310,17 +336,13 @@ export function VoiceHome({
           )
         : null
       try {
+        const show = (written: string) => {
+          shown = written
+          setReply(written)
+          read?.show(written)
+        }
         // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
-        const turn = await session.say(
-          text,
-          (written) => {
-            shown = written
-            setReply(written)
-            read?.show(written)
-          },
-          undefined,
-          true,
-        )
+        const turn = source ? await source.reply(show) : await session.say(text, show, sameId, true)
         if (!turn) {
           voice?.stop()
           speaking.current = null
@@ -357,7 +379,7 @@ export function VoiceHome({
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string) => {
+    async (text: string, source?: Source, sameId?: string) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
@@ -372,7 +394,7 @@ export function VoiceHome({
         await say('Hold the button to approve.', 'Hold the button to approve.', 'rest')
         return
       }
-      await chat(text)
+      await chat(text, source, sameId)
     },
     [chat, choose, say],
   )
@@ -384,11 +406,47 @@ export function VoiceHome({
       if (!mounted.current) return
       const early = sameAsEarly ? earlyWords.current : null
       earlyWords.current = null
-      if (!heardSpeech || !file) {
+      const said = utterance.current
+      utterance.current = null
+      if (!heardSpeech || (!file && !said)) {
+        said?.cancel()
         trouble('I did not hear anything. Tap to try again.')
         return
       }
       setLight('thinking')
+      let clip = file
+      let more: DeviceFile[] = []
+      const socket = live.current
+      if (said && socket) {
+        // With no card open the words take their turn on the server at once; with one, they
+        // may be a choice, so only the words come back.
+        const turn = !askedRef.current[0] && !pendingRef.current[0]
+        let heard: LiveWords | undefined
+        try {
+          heard = await said.end(turn)
+        } catch (e) {
+          // A socket that could not be had again: the frames kept on the phone are the clip.
+          if (!(e instanceof LiveError && e.status === 0)) {
+            trouble(e instanceof Error ? e.message : String(e))
+            return
+          }
+          ;[clip = null, ...more] = said.clips()
+        }
+        if (heard !== undefined) {
+          const words = heard?.text.trim() ?? ''
+          setHeard(words)
+          if (!heard || !words) {
+            setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
+            return
+          }
+          await take(words, replyOver(socket, said.id, heard.text, turn))
+          return
+        }
+      }
+      if (!clip) {
+        trouble('I did not hear anything. Tap to try again.')
+        return
+      }
       try {
         let words = ''
         if (early) {
@@ -397,10 +455,13 @@ export function VoiceHome({
         }
         if (!words) {
           if (session.words) {
-            const out = await session.words(file)
+            const out = await session.words(clip)
             words = (typeof out === 'string' ? out : out.transcript).trim()
+            // A dump longer than one clip: the rest of it, in order.
+            const after = await wordsOf(more, session.words)
+            words = [words, after].filter(Boolean).join(' ')
           } else if (session.voice) {
-            const out = await session.voice(file, clientId())
+            const out = await session.voice(clip, said?.id ?? clientId())
             words = out.transcript.trim()
           } else {
             trouble('Voice is not available right now. Type below instead.')
@@ -412,7 +473,7 @@ export function VoiceHome({
           setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
           return
         }
-        await take(words)
+        await take(words, undefined, said?.id)
       } catch (e) {
         trouble(e instanceof Error ? e.message : String(e))
       }
@@ -420,50 +481,73 @@ export function VoiceHome({
     [session, take, trouble],
   )
 
-  const listen = useCallback(async () => {
-    quietNow()
-    recording.current?.cancel()
-    recording.current = null
-    clearChoiceTimer()
-    setNote('')
-    setQuiet(false)
-    setNeedsMicPrompt(false)
-    earlyWords.current = null
-    const mine = ++listens.current
-    try {
-      setLight('listening')
-      const rec = await record(
-        (value) => {
-          if (mine === listens.current) wave.current?.level(value)
-        },
-        (clip) => {
-          if (mine === listens.current) void onClip(clip)
-        },
-        (file) => {
-          if (mine === listens.current && session.words) {
-            const heard = session.words(file).catch(() => null)
-            earlyWords.current = heard
-            void heard.then((out) => {
-              const text = typeof out === 'string' ? out : out?.transcript
-              if (text && earlyWords.current === heard && soundsFinished(text)) {
-                recording.current?.settle()
-              }
-            })
-          }
-        },
-      )
-      if (mine !== listens.current || !mounted.current) {
-        rec.cancel()
-        return
-      }
-      recording.current = rec
-    } catch {
-      if (mine !== listens.current) return
+  const listen = useCallback(
+    async (lead: ArrayBuffer[] = []) => {
+      quietNow()
+      const watcher = watching.current
+      watching.current = null
+      // One microphone at a time: the watcher lets go before listening opens it.
+      if (watcher) await watcher()
+      recording.current?.cancel()
       recording.current = null
-      trouble('The microphone is not available. Allow it in Settings, or type instead.')
-    }
-  }, [clearChoiceTimer, onClip, quietNow, session, trouble])
-  listenRef.current = () => void listen()
+      clearChoiceTimer()
+      setNote('')
+      setQuiet(false)
+      setNeedsMicPrompt(false)
+      earlyWords.current = null
+      utterance.current?.cancel()
+      const socket = live.current
+      const said = socket
+        ? streamed(socket, clientId(), (text) => {
+            // Words that sound finished end the wait sooner, unless more was said meanwhile.
+            if (soundsFinished(text)) recording.current?.settle()
+          })
+        : null
+      utterance.current = said
+      const mine = ++listens.current
+      try {
+        setLight('listening')
+        const rec = await record(
+          (value) => {
+            if (mine === listens.current) wave.current?.level(value)
+          },
+          (clip) => {
+            if (mine === listens.current) void onClip(clip)
+          },
+          (file) => {
+            if (mine === listens.current && session.words) {
+              const heard = session.words(file).catch(() => null)
+              earlyWords.current = heard
+              void heard.then((out) => {
+                const text = typeof out === 'string' ? out : out?.transcript
+                if (text && earlyWords.current === heard && soundsFinished(text)) {
+                  recording.current?.settle()
+                }
+              })
+            }
+          },
+          undefined,
+          said
+            ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
+            : undefined,
+          lead,
+        )
+        if (mine !== listens.current || !mounted.current) {
+          rec.cancel()
+          return
+        }
+        recording.current = rec
+      } catch {
+        if (mine !== listens.current) return
+        recording.current = null
+        said?.cancel()
+        utterance.current = null
+        trouble('The microphone is not available. Allow it in Settings, or type instead.')
+      }
+    },
+    [clearChoiceTimer, onClip, quietNow, session, trouble],
+  )
+  listenRef.current = (lead) => void listen(lead)
 
   const allowAndListen = useCallback(async () => {
     const granted = await askMicrophone()
@@ -486,6 +570,8 @@ export function VoiceHome({
     if (!text || light === 'thinking') return
     recording.current?.cancel()
     recording.current = null
+    utterance.current?.cancel()
+    utterance.current = null
     quietNow()
     setTyped('')
     if (otherFor) {
@@ -505,6 +591,9 @@ export function VoiceHome({
     mounted.current = true
     void loadCards()
     void (async () => {
+      const socket = (await session.live?.().catch(() => null)) ?? null
+      if (!mounted.current) return socket?.close()
+      live.current = socket
       if (listenAtOnce || (await microphoneAllowed())) {
         if (mounted.current) void listen()
       } else if (mounted.current) {
@@ -515,11 +604,33 @@ export function VoiceHome({
       mounted.current = false
       recording.current?.cancel()
       recording.current = null
+      live.current?.close()
+      live.current = null
       speaking.current?.stop()
       speaking.current = null
       clearChoiceTimer()
     }
   }, [])
+
+  // While Sakha speaks, talking over it stops it and listens, when this phone has that on (A-96).
+  useEffect(() => {
+    if (light !== 'speaking' || !session.bargeIn) return
+    let gone = false
+    void (async () => {
+      if (!(await session.bargeIn?.().catch(() => false)) || gone) return
+      const stop = await watchForSpeech((lead) => {
+        if (!gone) listenRef.current(lead)
+      })
+      if (gone) void stop?.()
+      else watching.current = stop
+    })()
+    return () => {
+      gone = true
+      const watcher = watching.current
+      watching.current = null
+      void watcher?.()
+    }
+  }, [light, session])
 
   const question = asked[0]
   const approval = pending[0]
@@ -665,16 +776,16 @@ export function VoiceHome({
         {approval && !question ? (
           <View
             style={[styles.approval, approval.tainted ? styles.approvalTainted : null]}
-            accessibilityLabel={`Approve ${approval.tool}`}
+            accessibilityLabel={`Approve ${approval.tool.replaceAll('_', ' ')}`}
           >
             <Text style={styles.kicker}>This needs your OK</Text>
-            <Text style={styles.what}>{approval.reason}</Text>
+            <Text style={styles.what}>{asSentence(approval.reason)}</Text>
             <View style={styles.args}>
               {Object.entries(approval.args).map(([key, value]) => (
                 <View key={key} style={styles.argRow}>
-                  <Text style={styles.argKey}>{key.replaceAll('_', ' ')}</Text>
+                  <Text style={styles.argKey}>{argLabel(key)}</Text>
                   <Text style={styles.argVal}>
-                    {approval.names?.[String(value)] ??
+                    {approval.names?.[key] ??
                       (typeof value === 'string' ? value : JSON.stringify(value))}
                   </Text>
                   {approval.provenance[key] === 'untrusted' ? (

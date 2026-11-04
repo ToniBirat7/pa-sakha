@@ -8,7 +8,11 @@ Later steps change one side each: interim words from a live transcriber (step 3)
 
 - The web voice home sends a spoken turn over the socket when the browser has `pa-sakha-live` set to `on` in its local storage, and otherwise as a clip; it records the clip beside the frames, so a socket that cannot be had again falls back to it.
 - It stays off by default until `python -m pa_sakha_core.ops voice` shows its stages beside the clip's: each timed turn says which way it went (`transport`, migration 0059).
-- The phone's client (`expo-audio`'s `useAudioStream`, report 43 section 8.1) comes next and needs a device to try it on.
+- The phone sends Live's spoken turns (and the voice home's) over the socket when Settings, Voice, "Send voice as you speak" is on (`pa-sakha-live` set to `on` in its secure store), and otherwise as a clip.
+  It streams the microphone through `expo-audio`'s `AudioStream` (report 43 section 8.1), asks for 16 kHz mono 16-bit and resamples whatever rate each buffer says it has (`apps/mobile/src/voice/pcm.ts`).
+  Android gives an app one microphone capture at a time, so no clip is recorded beside the stream: the utterance's frames are kept in memory until its words come back, and a socket that cannot be had again sends them as a WAV clip to the clip routes.
+  It has not yet been tried on a device.
+  Read from `expo-audio` 57.0.5's Android source (`AudioStream.kt`, 2026-11-04): it records from `AudioSource.MIC` with no echo cancellation (barge-in on the loudspeaker needs `VOICE_COMMUNICATION`, report 43 section 8.1), keeps the 16 kHz asked for whenever `AudioRecord` gives that rate a buffer size, and emits 100 ms buffers in the device's byte order, so on most phones each buffer is one frame and nothing is resampled.
 - `LiveVoice` in `ts-core` is the client both apps share.
 
 ## The route
@@ -31,7 +35,7 @@ From the device:
 | `hello` | `timezone` | First message: the IANA zone the turn runs in |
 | `start` | `id` | A new utterance under the message id the client made (UUID); drops any utterance not yet ended |
 | (binary) | | 4 bytes of big-endian frame number from 0, then 16 kHz mono 16-bit little-endian PCM, about 100 ms |
-| `peek` | `frames` | At a pause: hear the first `frames` frames now, while the rest of the silence is waited out; the utterance stays open |
+| `peek` | `frames` | At a pause: hear the frames since the last stretch up to `frames` now, while the rest of the silence is waited out; the utterance stays open. A peek 200 frames (20 s) or more past the last stretch ends a stretch |
 | `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
 | `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
 
@@ -50,12 +54,35 @@ From the server:
 | `failed` | | The turn broke; the message is stored and answered later |
 | `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
 
+## Speech streamed down (report 43 step 4)
+
+With the same switch on, the sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, and the later ones are asked for whole while it plays, as before.
+- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits in the process's memory (`pa_sakha_api.tickets`) until that address is opened once or five minutes pass, so the address carries no words.
+- `GET` on it, with the person's sign-in (the phone's player sends the bearer token as a header; the browser its cookie), answers `audio/wav` whose sizes are the largest a WAV holds, read by Media3 and Chrome as "until the stream ends", then 24 kHz PCM as Gemini's `streamGenerateContent` sends it (`speaking.create_streamer`); a voice that never starts answers 503, and the call is metered when the stream ends.
+- Measured on the free keys (report 43 section 11): the first 40 ms of sound after 1.11 s, against 3.33 s for the whole sentence as MP3.
+- A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 10 s counts as one that could not be opened.
+- One process holds its own tickets: a deploy with several processes needs a ticket's stream asked of the process that took it.
+
+## Talking over Sakha (A-96, phone)
+
+While Sakha speaks on the phone's voice home, starting to talk stops it and listens, as a tap on the light does.
+- It has its own switch in Settings, "Interrupt by talking", off until it is proven on the founder's phone: A-96 keeps it off on the loudspeaker until the echo canceller is shown to hold Sakha's own voice back.
+- The microphone is watched through Android's `voice_communication` source, the one the founder's phone runs its echo canceller and noise suppressor on (AOSP and MediaTek effects, read from its `/vendor/etc/audio_effects.xml`, 2026-11-04); `expo-audio` 57.0.5 always opened `MIC`, so `patches/expo-audio@57.0.5.patch` adds an `audioSource` option to its stream (an upgrade of `expo-audio` needs the patch made again or dropped).
+- Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) and lets the microphone go before listening opens it.
+- With the socket on, those 600 ms are the utterance's first frames, so the first word said over Sakha is heard; on the clip routes a recording cannot start before itself, and the first word is cut.
+
 ## Rules it keeps
 
 - A `peek` keeps today's head start of the clip routes' early words (A28): when `end` names the same number of frames, its words are used and nothing is heard twice; when more was said, the whole utterance is heard.
   Without it the socket would hear only after the silence and be slower than the clip it replaces.
 - Audio stays in memory for one utterance and is dropped once it is heard; it is never written, logged or traced (ADR 0035).
-- An utterance holds at most `speech.MAX_BYTES` (2 MB, about 65 s of this PCM); a longer one is refused with 413, as a clip is.
+- Nothing of a listen leaves the device before speech is heard there: the socket opens when listening starts, but `start` and the frames kept so far go only when the device's level first passes its speech threshold (or the person ends the utterance), so a listen that hears nobody sends no audio, as the clip routes send no clip of silence.
+- A dump is heard a stretch at a time (`STRETCH_FRAMES` in the route and in `LiveVoice`): at a pause 20 s or more after the last stretch the device sends a `peek`, and the server hears that stretch at once while the person goes on; the end hears only what came after the last stretch, and the words of all are joined in order (language of the longest).
+  So an utterance over the socket may run to five minutes (`LIVE_LONGEST_MS`), where a clip stops at 55 s, and its end waits on one short hearing.
+  A stretch whose hearing failed is heard again at the end, where its error is the one given; after a reconnect the device sends its stretch peeks again in order, and the server cuts the same stretches.
+  In a dump the device asks for no early words at its pauses (they are not the end), so a dump costs one hearing a stretch.
+- An utterance holds at most 10 MB (`MOST_BYTES`, five and a half minutes of this PCM); a longer one is refused with 413.
+  The phone's way back when the socket cannot be had again is the kept frames as WAV clips of at most 50 s (under the clip routes' 2 MB), each but the last cut at its quietest 100 ms in its last 10 s, heard one after another by `POST /v1/voice/words` and joined (`pieces`, `wordsOf` in `apps/mobile/src/voice/live.ts`); a drop the socket can come back from loses nothing.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
 - Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.

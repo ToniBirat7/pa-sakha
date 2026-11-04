@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
 // Real API, Postgres and DBOS behind a fake WorkOS page and a fake model
@@ -7,6 +8,9 @@ import { defineConfig, devices } from '@playwright/test'
 // docker compose -f infra/docker-compose.yml up -d
 const API_PORT = 8011
 const WEB = 'http://localhost:5183'
+// Absolute, so Python reads its venv from a plain path (with `../../.venv` it warned that
+// sys.prefix was unexpected).
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 // Wherever pnpm put Vite (the workspace is hoisted for Expo).
 const VITE = join(
   dirname(createRequire(import.meta.url).resolve('vite/package.json')),
@@ -33,7 +37,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `../../.venv/bin/python ../../services/api/tests/e2e_server.py --port ${API_PORT} --web-origin ${WEB}`,
+      command: `"${join(ROOT, '.venv/bin/python')}" "${join(ROOT, 'services/api/tests/e2e_server.py')}" --port ${API_PORT} --web-origin ${WEB}`,
       url: `http://127.0.0.1:${API_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

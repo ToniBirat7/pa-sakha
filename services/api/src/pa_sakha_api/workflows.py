@@ -15,6 +15,7 @@ status code, and step errors are replaced by their type name before DBOS stores 
 import asyncio
 import contextlib
 import logging
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -22,7 +23,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from dbos import DBOS, DBOSContextSetAuth, SetEnqueueOptions, SetWorkflowID
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
 
@@ -40,7 +41,7 @@ from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import RitualKind
+from pa_sakha_core.db.models import Message, RitualKind, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.documents import BlobStore
@@ -80,6 +81,10 @@ MEMORY_QUEUE = "memory"  # one partition per user, one workflow at a time in eac
 # place in its queue, so on `QUEUE` eight of them stopped every ritual, reminder and
 # calendar sync until they were through (report 29, D7).
 WAIT_QUEUE = "waiting"
+# The quiet minute before filing a capture's facts (`file_when_quiet`): one sleeper per chat
+# message, so in a queue of its own a burst of messages never holds a turn being finished or a
+# deletion behind it.
+QUIET_QUEUE = "quiet"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -160,16 +165,73 @@ async def warm_memory(user_id: str) -> None:
         log.warning("warming memory failed: %s", type(exc).__name__)
 
 
+# Filing runs on the decider tier, Qwen on Groq first, whose 8,000 tokens a minute hold about
+# one chat request: it waits until a minute has passed since the person's last message, so it
+# does not spend the minute their next turn needs (report 45, I10), and never longer than
+# QUIET_MOST_S in all while they keep talking. The wait is a workflow of its own on
+# QUIET_QUEUE: asleep in the memory queue, eight people talking would hold its eight places
+# and stop everyone else's captures.
+QUIET_S = 60.0
+QUIET_MOST_S = 180.0
+
+
+@DBOS.step()
+async def quiet_left(user_id: str) -> int:
+    """Whole seconds until `QUIET_S` has passed since the person's last message; 0 when it
+    has, and 0 when it cannot be read: filing then goes ahead rather than not at all."""
+    try:
+        async with user_session(_get().sessions, UUID(user_id)) as db:
+            last = await db.scalar(
+                select(func.max(Message.created_at)).where(
+                    Message.user_id == UUID(user_id), Message.role == "user"
+                )
+            )
+    except Exception as exc:
+        log.warning("reading the quiet minute failed: %s", type(exc).__name__)
+        return 0
+    left = QUIET_S - (datetime.now(UTC) - last).total_seconds() if last else 0.0
+    return max(math.ceil(left), 0)
+
+
 @DBOS.step()
 async def file_facts(user_id: str) -> int:
-    """File the person's new facts under life areas (ADR 0029), before the index is built.
-    Best effort: unfiled facts only show under "About you" until the next capture."""
+    """File the person's new facts under life areas (ADR 0029); `file_and_warm` builds the
+    index again after it. Best effort: unfiled facts only show under "About you" until the
+    next capture."""
     deps = _get()
     try:
         return await label_areas(deps.runtime, deps.sessions, deps.keyring, UUID(user_id))
     except Exception as exc:
         log.warning("filing facts failed: %s", type(exc).__name__)
         return 0
+
+
+@DBOS.workflow()
+async def file_when_quiet(user_id: str, event_id: str) -> int:
+    """Wait for a quiet minute, then file the person's facts in their memory partition; the
+    seconds waited."""
+    waited = 0
+    while waited < QUIET_MOST_S and (left := await quiet_left(user_id)) > 0:
+        pause = min(left, math.ceil(QUIET_MOST_S) - waited)
+        await DBOS.sleep_async(pause)
+        waited += pause
+    # An account deleted during the wait had its workflows listed and cancelled already: one
+    # queued after that would outlive it.
+    if await still_here(user_id):
+        await _enqueue_memory(f"file-{event_id}", user_id, file_and_warm, user_id)
+    return waited
+
+
+@DBOS.step()
+async def still_here(user_id: str) -> bool:
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        return await db.scalar(select(User.id).where(User.id == UUID(user_id))) is not None
+
+
+@DBOS.workflow()
+async def file_and_warm(user_id: str) -> None:
+    await file_facts(user_id)
+    await warm_memory(user_id)
 
 
 @DBOS.workflow()
@@ -182,7 +244,13 @@ async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     if status == "done":
         # A step added to a workflow that may be in flight at a deploy goes behind a patch.
         if await DBOS.patch_async("file-facts-under-areas"):
-            await file_facts(user_id)
+            if await DBOS.patch_async("file-facts-when-quiet"):
+                with SetWorkflowID(f"quiet-{event_id}"), _theirs(user_id):
+                    await DBOS.enqueue_workflow_async(
+                        QUIET_QUEUE, file_when_quiet, user_id, event_id
+                    )
+            else:
+                await file_facts(user_id)
         await warm_memory(user_id)
     return status
 
@@ -888,6 +956,9 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     )
     await DBOS.register_queue_async(
         WAIT_QUEUE, worker_concurrency=200, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.register_queue_async(
+        QUIET_QUEUE, worker_concurrency=1000, polling_interval_sec=polling_interval_sec
     )
     await DBOS.register_queue_async(
         MEMORY_QUEUE,

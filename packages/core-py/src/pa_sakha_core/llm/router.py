@@ -275,10 +275,13 @@ class Router:
         config = self.registry.tiers[tier]
         chain = [*config.trial, *config.chain] if self._trials else config.chain
         if not self._allow_training:
+            # A founder's decision (`allowed_by`, A-92 and A-97) lets in Gemini's free keys and
+            # no other endpoint that trains: it named Google, whatever else the chain holds.
             chain = [
                 name
                 for name in chain
-                if not self.registry.endpoints[name].trains or config.allowed_by is not None
+                if not (endpoint := self.registry.endpoints[name]).trains
+                or (config.allowed_by is not None and endpoint.provider == "google")
             ]
             if not chain:
                 raise TrainingOnlyError(f"every endpoint of tier {tier} trains on content")

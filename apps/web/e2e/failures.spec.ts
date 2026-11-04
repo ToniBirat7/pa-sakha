@@ -288,8 +288,8 @@ test('an action Sakha was refused says why', async ({ page }) => {
   await page.route('**/v1/audit*', (route) => route.fulfill({ json: [row] }))
   await go(page, 'Knowledge')
   const did = page.getByRole('region', { name: 'What Sakha did' })
-  await expect(did.getByText('add task')).toBeVisible()
-  await expect(did.getByText(/^denied, .+: rejected by you$/)).toBeVisible()
+  await expect(did.getByText('Add task', { exact: true })).toBeVisible()
+  await expect(did.getByText(/^Denied, .+: rejected by you$/)).toBeVisible()
 })
 
 test('a second click while a link is being kept does not keep it twice', async ({ page }) => {

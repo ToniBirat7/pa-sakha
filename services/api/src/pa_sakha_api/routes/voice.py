@@ -2,11 +2,13 @@
 same turn typed words take, or come back alone when the client answers an open card with them.
 The audio is never stored."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,8 +21,25 @@ from pa_sakha_api.deps import (
 )
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_core.db.models import VoiceTiming
-from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
-from pa_sakha_core.speaking import KIND, MAX_CHARS, NoSpeakerError, NotSaidError, say
+from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.runtime import (
+    BudgetExceededError,
+    LlmRuntime,
+    MeteredCall,
+    budget_state,
+    record_calls,
+    spent_today,
+)
+from pa_sakha_core.safety import visible
+from pa_sakha_core.speaking import (
+    KIND,
+    MAX_CHARS,
+    NoSpeakerError,
+    NotSaidError,
+    Stream,
+    say,
+    streamed_wav_head,
+)
 from pa_sakha_core.speech import (
     KINDS,
     MAX_BYTES,
@@ -121,6 +140,82 @@ async def voice_speech(
     except NotSaidError:
         raise HTTPException(status_code=503, detail="could not speak just now") from None
     return Response(said.audio, media_type=said.kind, headers={"cache-control": "no-store"})
+
+
+class StreamOut(BaseModel):
+    url: str = Field(description="Where the sentence is streamed, once, within five minutes")
+
+
+@router.post(
+    "/v1/voice/speech/stream",
+    status_code=201,
+    responses={
+        422: {"description": "Nothing to say, or more than one sentence's worth"},
+        429: {"description": "Today's spend cap is reached"},
+    },
+)
+async def voice_speech_stream(
+    request: Request,
+    body: SpeechIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    runtime: RuntimeDep,
+) -> StreamOut:
+    """One sentence handed over to be streamed in the server's voice as it is made (report 43
+    step 4): the address it gives is for a player, which opens it with the person's sign-in
+    and no body. Within the day's budget, as `POST /v1/voice/speech`."""
+    text = visible(body.text)[0].strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="nothing to say")
+    async with user_session(sessions, principal.user_id) as session:
+        spent = await spent_today(session, principal.user_id)
+    if budget_state(spent, runtime.registry.budgets["free"]) == "hard":
+        raise HTTPException(status_code=429, detail="today's limit is reached")
+    ticket = request.app.state.tickets.put(principal.user_id, text)
+    return StreamOut(url=f"/v1/voice/speech/stream/{ticket}")
+
+
+@router.get(
+    "/v1/voice/speech/stream/{ticket}",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"audio/wav": {}}, "description": "The sentence, as it is said"},
+        404: {"description": "No such sentence waiting, or it was streamed already"},
+        503: {"description": "No voice could start it: the client says it another way"},
+    },
+)
+async def voice_speech_streamed(
+    request: Request,
+    ticket: str,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    runtime: RuntimeDep,
+) -> StreamingResponse:
+    """The sentence as a WAV whose length is not known yet, sent as the voice makes it; a
+    voice that starts and then stops leaves what was said. Metered when it ends."""
+    text = request.app.state.tickets.take(ticket, principal.user_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail="no such sentence")
+    stream: Stream = request.app.state.stream_speech
+    calls: list[MeteredCall] = []
+    pieces = aiter(stream(text, calls))
+    try:
+        first = await anext(pieces)
+    except NotSaidError, StopAsyncIteration:
+        raise HTTPException(status_code=503, detail="could not speak just now") from None
+    user_id, version = principal.user_id, runtime.registry.version
+
+    async def body() -> AsyncIterator[bytes]:
+        try:
+            yield streamed_wav_head() + first
+            async for piece in pieces:
+                yield piece
+        finally:
+            if calls:
+                async with user_session(sessions, user_id) as session:
+                    await record_calls(session, user_id, calls, version)
+
+    return StreamingResponse(body(), media_type="audio/wav", headers={"cache-control": "no-store"})
 
 
 async def _hear(
