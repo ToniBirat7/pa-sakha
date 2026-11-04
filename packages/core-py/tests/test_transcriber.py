@@ -1,12 +1,20 @@
 import asyncio
+import io
 import time
+import wave
 from dataclasses import replace
 from decimal import Decimal
 
 import httpx2
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core import speech
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.runtime import MeteredCall
 from pa_sakha_core.settings import Settings
@@ -16,6 +24,7 @@ from pa_sakha_core.speech import (
     NoListenerError,
     NotHeardError,
     create_transcriber,
+    listen,
     listeners,
 )
 
@@ -216,6 +225,10 @@ async def test_a_slow_gemini_is_overtaken_by_whisper() -> None:
     assert (heard.call.endpoint, heard.call.fallback) == ("whisper", True)
     assert seen == ["gemini", "whisper"]
     assert ended == ["whisper"]  # Gemini's request was given up, not waited for
+    # It was spent all the same: metered at the clip's 4 s Whisper heard, as Gemini counts it.
+    assert [(c.endpoint, c.input_tokens, c.cost_usd) for c in heard.unused] == [
+        ("gemini", 128, Decimal(0))
+    ]
 
 
 @pytest.mark.usefixtures("quick_hedge")
@@ -240,6 +253,10 @@ async def test_a_slow_gemini_that_still_comes_first_is_taken() -> None:
     assert (heard.text, heard.call.endpoint, heard.call.fallback) == ("भोलि", "gemini", False)
     assert seen == ["gemini", "whisper"]
     assert ended == ["gemini"]
+    # Whisper, given up, bills its minimum when the clip's length is not known.
+    minimum = REGISTRY.listeners["whisper"].cost(0).quantize(Decimal("0.00000001"))
+    assert [(c.endpoint, c.cost_usd) for c in heard.unused] == [("whisper", minimum)]
+    assert minimum > 0
 
 
 @pytest.mark.usefixtures("quick_hedge")
@@ -331,3 +348,59 @@ async def test_a_key_google_refuses_for_itself_is_not_asked_again(
     assert (await transcribe(b"clip", "audio/webm")).text == "Hello"
     assert (await transcribe(b"clip", "audio/webm")).text == "Again"
     assert [r.headers["x-goog-api-key"] for r in seen] == ["dead", "live", "live"]
+
+
+def silence(seconds: float) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(16_000)
+        clip.writeframes(b"\0\0" * int(16_000 * seconds))
+    return out.getvalue()
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_hearing_given_up_meters_what_it_had_sent() -> None:
+    # A peek overtaken by more words: both listeners were out, and both heard two seconds.
+    http = timed({"gemini": (5.0, gemini_ok("late")), "whisper": (5.0, ok())}, [], [])
+    cut: list[MeteredCall] = []
+    token = speech.CUT_OFF.set(cut)
+    try:
+        transcribe = create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)
+        hearing = asyncio.ensure_future(transcribe(silence(2.0), "audio/wav"))
+        await asyncio.sleep(0.3)
+        hearing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await hearing
+    finally:
+        speech.CUT_OFF.reset(token)
+    whisper = REGISTRY.listeners["whisper"].cost(2.0).quantize(Decimal("0.00000001"))
+    assert sorted((c.endpoint, c.input_tokens, c.cost_usd) for c in cut) == [
+        ("gemini", 64, Decimal(0)),
+        ("whisper", 0, whisper),
+    ]
+
+
+async def test_listen_records_a_cancelled_hearings_spend(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    out = asyncio.Event()
+
+    async def transcribe(_audio: bytes, _kind: str) -> Heard:
+        cut = speech.CUT_OFF.get()
+        assert cut is not None
+        cut.append(replace(CALL, input_tokens=64))
+        out.set()
+        await asyncio.sleep(60)
+        raise AssertionError("not given up")
+
+    hearing = asyncio.ensure_future(listen(sessions, REGISTRY, transcribe, user, b"", "audio/wav"))
+    await out.wait()
+    hearing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await hearing
+    async with user_session(sessions, user) as session:
+        rows = list(await session.scalars(select(ModelCall).where(ModelCall.user_id == user)))
+    assert [(r.tier, r.endpoint, r.input_tokens) for r in rows] == [("stt", "gemini", 64)]

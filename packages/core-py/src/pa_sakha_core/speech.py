@@ -5,9 +5,13 @@ through the same turn as typed words."""
 
 import asyncio
 import base64
+import io
 import logging
+import math
 import time
+import wave
 from collections.abc import Awaitable, Callable, Coroutine
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
@@ -144,6 +148,13 @@ class Heard:
 
 type Transcribe = Callable[[bytes, str], Awaitable[Heard]]
 
+# What a hearing that was given up had already sent (a peek overtaken by more words, the
+# socket gone): `listen` collects it here and meters it, since the provider heard the clip.
+CUT_OFF: ContextVar[list[MeteredCall] | None] = ContextVar("speech_cut_off", default=None)
+# Gemini counts 32 tokens a second of audio (https://aistudio.google.com/docs/audio, checked
+# 2026-11-04); a request given up never says what it used, so this is what it is metered at.
+GEMINI_TOKENS_A_SECOND = 32
+
 
 def listeners(registry: Registry, settings: Settings) -> list[tuple[str, Listener, list[str]]]:
     """The listeners a person's voice may go to, in order, each with its keys (`may_hear`),
@@ -211,10 +222,14 @@ def create_transcriber(
         return await _openai(http, name, listener, keys, audio, kind)
 
     async def walk(
-        links: list[tuple[str, Listener, list[str]]], audio: bytes, kind: str
-    ) -> Heard | None:
+        links: list[tuple[str, Listener, list[str]]], audio: bytes, kind: str,
+        sent: list[tuple[str, Listener]],
+    ) -> Heard | None:  # fmt: skip
         for name, listener, keys in links:
+            link = (name, listener)
+            sent.append(link)  # still here when the request is given up: it was spent
             heard = await one(name, listener, keys, audio, kind)
+            sent.remove(link)
             if heard is not None:
                 return heard
         return None
@@ -224,16 +239,65 @@ def create_transcriber(
             raise NoListenerError("no listener has a key")
         awake = rests.awake(chain)
         lead = awake[0][0]
-        heard = await _hedged(walk(awake[:1], audio, kind), walk(awake[1:], audio, kind))
+        sent: list[tuple[str, Listener]] = []
+        try:
+            heard = await _hedged(
+                walk(awake[:1], audio, kind, sent), walk(awake[1:], audio, kind, sent)
+            )
+        except asyncio.CancelledError:
+            if (cut := CUT_OFF.get()) is not None:
+                cut.extend(_given_up(sent, _seconds(audio)))
+            raise
         if heard is not None and heard.call.endpoint == lead:
             rests.answered(lead)
         else:
             rests.missed(lead)
         if heard is None:
             raise NotHeardError("no listener answered")
-        return replace(heard, call=replace(heard.call, fallback=heard.call.endpoint != chain[0][0]))
+        # The other listener's request, given up when these words came, was spent all the same.
+        lost = _given_up(sent, _seconds(audio) or heard.seconds)
+        return replace(
+            heard,
+            call=replace(heard.call, fallback=heard.call.endpoint != chain[0][0]),
+            unused=heard.unused + lost,
+        )
 
     return transcribe
+
+
+def _seconds(audio: bytes) -> float:
+    """The length of a wav clip (the live socket's stretches) from its header; 0 for any other
+    container, whose length only a listener can tell."""
+    try:
+        with wave.open(io.BytesIO(audio)) as clip:
+            return clip.getnframes() / clip.getframerate()
+    except wave.Error, EOFError:
+        return 0.0
+
+
+def _given_up(sent: list[tuple[str, Listener]], seconds: float) -> tuple[MeteredCall, ...]:
+    """The requests still out when their hearing ended, metered by the clip's length: Whisper
+    bills its minimum when that is not known, and Gemini counts it in tokens, as when it
+    answers (free keys cost nothing, but their tokens count against the person's budget)."""
+    return tuple(
+        MeteredCall(
+            tier="stt",
+            endpoint=name,
+            model=listener.model,
+            input_tokens=math.ceil(GEMINI_TOKENS_A_SECOND * seconds)
+            if listener.provider == "google"
+            else 0,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            output_tokens=0,
+            cost_usd=Decimal(0)
+            if listener.provider == "google"
+            else listener.cost(seconds).quantize(Decimal("0.00000001")),
+            fallback=False,
+            zdr=listener.zdr,
+        )
+        for name, listener in sent
+    )
 
 
 async def _hedged(
@@ -339,18 +403,38 @@ async def listen(
     if budget_state(spent, registry.budgets[plan]) == "hard":
         raise BudgetExceededError("daily spend cap reached")
     attempts: list[Attempt] = []
-    collecting = ATTEMPTS.set(attempts)
+    cut: list[MeteredCall] = []
+    collecting, cutting = ATTEMPTS.set(attempts), CUT_OFF.set(cut)
     try:
         heard = await transcribe(audio, kind)
+    except asyncio.CancelledError:
+        ATTEMPTS.reset(collecting)
+        CUT_OFF.reset(cutting)
+        # Given up (more words came, or the socket went): what was sent is metered, shielded
+        # so a second cancellation does not lose it.
+        await asyncio.shield(_keep_cut(sessions, registry, user_id, cut, attempts))
+        raise
     except Exception:
         ATTEMPTS.reset(collecting)
+        CUT_OFF.reset(cutting)
         await keep_attempts(sessions, user_id, attempts)
         raise
     ATTEMPTS.reset(collecting)
+    CUT_OFF.reset(cutting)
     async with user_session(sessions, user_id) as session:
         await record_calls(session, user_id, [heard.call, *heard.unused], registry.version)
         record_attempts(session, attempts)
     return heard
+
+
+async def _keep_cut(
+    sessions: async_sessionmaker[AsyncSession], registry: Registry, user_id: UUID,
+    cut: list[MeteredCall], attempts: list[Attempt],
+) -> None:  # fmt: skip
+    if cut or attempts:
+        async with user_session(sessions, user_id) as session:
+            await record_calls(session, user_id, cut, registry.version)
+            record_attempts(session, attempts)
 
 
 async def keep_attempts(
