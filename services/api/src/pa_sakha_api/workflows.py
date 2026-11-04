@@ -947,6 +947,7 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
             "name": "pa-sakha",
             "executor_id": _alive.executor_id,
             "system_database_url": settings.database_url,
+            "sys_db_pool_size": settings.database_dbos_pool_size,
             "dbos_system_schema": "dbos",
             "log_level": "WARNING",
             # One fixed application version (ADR 0030). The default names the version after

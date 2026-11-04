@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # new requests away with 503 once all of them have been taken for `database_busy_wait_s`.
     database_pool_size: int = 5
     database_pool_overflow: int = 10
+    # DBOS's own pool for its tables (schema `dbos`), beside the app's; its default, made
+    # explicit so the connection budget per task can be counted (`connections_per_task`).
+    database_dbos_pool_size: int = 20
     database_busy_wait_s: float = 2.0
     # Deadlines of our own on the database (report 29, D1). Without them a lock wait or an
     # unreachable host holds a pooled connection for as long as it lasts. A statement of ours

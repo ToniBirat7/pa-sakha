@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 from uuid import UUID, uuid7
 
 import pytest
@@ -11,8 +12,9 @@ from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.events import append_event, read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, User, UserKey
-from pa_sakha_core.db.session import timed_out, user_session
+from pa_sakha_core.db.session import connections_per_task, timed_out, user_session
 from pa_sakha_core.memory.store import one_writer
+from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -275,3 +277,11 @@ async def test_a_change_to_any_fact_column_retrieval_reads_is_seen(
     bumped, stamped = lists.values()
     assert bumped == stamped
     assert every - bumped == NOT_RETRIEVED, sorted((every - bumped) ^ NOT_RETRIEVED)
+
+
+def test_the_connection_budget_written_for_the_database_is_the_one_the_code_opens() -> None:
+    """The count of connections per task in infra/tofu/README.md is what the settings open,
+    so a pool made larger is weighed against the database's limit (hardening backlog B12)."""
+    readme = Path(__file__).parents[3] / "infra" / "tofu" / "README.md"
+    per_task = connections_per_task(Settings(_env_file=None))  # pyright: ignore[reportCallIssue]
+    assert f"opens at most {per_task} connections" in readme.read_text(encoding="utf-8")

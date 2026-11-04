@@ -40,7 +40,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B9 | The retrieval segment's format is a hash of source, so an edit to four modules cold-starts every user | open |
 | B10 | The retrieval cache is capped by users, not bytes | open |
 | B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | open |
-| B12 | The database connection budget per task is not written down or limited | open |
+| B12 | The database connection budget per task is not written down or limited | done: 37 a task (`connections_per_task`, DBOS's pool now a setting), written against RDS's `max_connections` in infra/tofu/README.md, and a test holds the two to each other |
 
 ## Brain: closer to what Sakha is for
 

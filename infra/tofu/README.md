@@ -20,6 +20,12 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
   The address must confirm the subscription in a mail from AWS.
 - Secrets Manager: the database URL and the cookie secret, written by OpenTofu from generated passwords; the operator's own secrets are given by ARN in `extra_secrets`.
 
+## Connections to the database
+
+One API task opens at most 37 connections (`pa_sakha_core.db.session.connections_per_task`): the app's pool of 5 with 10 more under load, DBOS's pool of 20 and its one listening connection, and the connection that holds the task's lock.
+RDS for PostgreSQL's default `max_connections` is `LEAST({DBInstanceClassMemory/9531392}, 5000)`, where the memory is the class's less what RDS keeps for itself ([AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html#RDS_Limits.MaxConnections), checked 2026-11-04), so under 225 on `db.t4g.small`'s 2 GiB.
+Five tasks (185) leave room for a migration and an operator; more need a larger class, smaller pools, or RDS Proxy.
+
 ## Using it
 
 1. Build and push the two images (`services/api/Dockerfile`, `apps/web/Dockerfile`) to a registry the tasks can pull from.
