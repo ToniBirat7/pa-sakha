@@ -76,6 +76,7 @@ While Sakha speaks on the phone, on the voice home or in the chat's Live pill, s
 
 - A clip the first listener has not heard in 2.5 s goes to the rest of the chain as well, and the first words back are taken (`speech.HEDGE_S`); a first listener overtaken or wordless twice in a row rests two minutes (`speech.Rests`), and Whisper leads meanwhile.
 - A voice that said nothing for a sentence rests two minutes as well, so the sentences after it do not each wait out its 8 s share (`speaking.create_speaker`, `create_streamer`).
+- Each request to a listener or a voice is kept in `provider_attempts` like a chat model's (endpoint, key slot, status, latency; no user, no content), so `python -m pa_sakha_core.ops health` shows hearing and speaking as well; before 2026-11-04 it showed only the chat models, which is why a day of Gemini's listener refusing every clip did not show there.
 - A key Google refuses for itself (401, 402, 403) is not asked again for a day, by the listeners or the voices (`speech.refused`), as the chat key pool rests one.
 - Measured 2026-11-04, when every free Gemini key answered 429, 503 or nothing: 22 one-sentence clips waited 8.6 s at p50 and 12.8 s at most for Whisper's words before, 2.8 s and 3.1 s with the hedge, with the same words.
 

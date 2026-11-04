@@ -17,12 +17,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Listener, Registry
 from pa_sakha_core.llm.router import BASE_URLS, api_keys
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     MeteredCall,
     budget_state,
+    record_attempts,
     record_calls,
     spent_today,
 )
@@ -72,6 +74,32 @@ _turn: dict[str, int] = {}
 # took one of a clip's `GEMINI_TRIES`.
 REFUSED_REST_S = 86_400.0
 _refused: dict[str, float] = {}
+
+
+# Each key's place in its provider's list, which `provider_attempts` names in place of the key.
+_slots: dict[str, int] = {}
+
+
+def attempted(endpoint: str, key: str, status: int, started: float) -> None:
+    """One request to one key, for `ops health` (no user, no content): kept where the caller
+    collects attempts (`ATTEMPTS`), as the chat's are. `started` is a `time.perf_counter()`."""
+    attempts = ATTEMPTS.get()
+    if attempts is not None:
+        attempts.append(
+            Attempt(
+                endpoint=endpoint,
+                slot=_slots.get(key, -1),
+                status=status,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+        )
+
+
+def note_slots(keys: list[str]) -> list[str]:
+    """`keys`, each remembered by its place in the list."""
+    for slot, key in enumerate(keys):
+        _slots.setdefault(key, slot)
+    return keys
 
 
 def refused(key: str, status: int) -> None:
@@ -124,7 +152,7 @@ def listeners(registry: Registry, settings: Settings) -> list[tuple[str, Listene
         (name, listener, keys)
         for name, listener in registry.listeners.items()
         if may_hear(listener)
-        if (keys := api_keys(settings, listener.provider))
+        if (keys := note_slots(api_keys(settings, listener.provider)))
     ]
 
 
@@ -248,7 +276,9 @@ async def _openai(
     base = BASE_URLS.get(listener.provider)
     if base is None:
         return None
+    endpoint = f"{listener.provider}:{listener.model}"
     for key in keys:
+        started = time.perf_counter()
         try:
             response = await http.post(
                 f"{base}/audio/transcriptions",
@@ -262,8 +292,10 @@ async def _openai(
                 timeout=listener.timeout_s,
             )
         except httpx2.HTTPError as exc:
+            attempted(endpoint, key, 0, started)
             log.warning("listener %s unreachable: %s", name, type(exc).__name__)
             continue
+        attempted(endpoint, key, response.status_code, started)
         if response.status_code in (400, 413, 415, 422):
             raise ValueError("the clip was refused")
         if response.status_code != 200:
@@ -306,10 +338,29 @@ async def listen(
         spent = await spent_today(session, user_id)
     if budget_state(spent, registry.budgets[plan]) == "hard":
         raise BudgetExceededError("daily spend cap reached")
-    heard = await transcribe(audio, kind)
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        heard = await transcribe(audio, kind)
+    except Exception:
+        ATTEMPTS.reset(collecting)
+        await keep_attempts(sessions, user_id, attempts)
+        raise
+    ATTEMPTS.reset(collecting)
     async with user_session(sessions, user_id) as session:
         await record_calls(session, user_id, [heard.call, *heard.unused], registry.version)
+        record_attempts(session, attempts)
     return heard
+
+
+async def keep_attempts(
+    sessions: async_sessionmaker[AsyncSession], user_id: UUID, attempts: list[Attempt]
+) -> None:
+    """The attempts of a hearing or a sentence that came to nothing: the failures are what
+    `ops health` is for."""
+    if attempts:
+        async with user_session(sessions, user_id) as session:
+            record_attempts(session, attempts)
 
 
 class _Inline(BaseModel):
@@ -379,6 +430,7 @@ async def _gemini(
         left = ends - time.monotonic()
         if left <= 0:
             break
+        started = time.perf_counter()
         try:
             response = await http.post(
                 f"{GEMINI}/models/{listener.model}:generateContent",
@@ -387,8 +439,10 @@ async def _gemini(
                 timeout=min(listener.timeout_s, left),
             )
         except httpx2.HTTPError as exc:
+            attempted(f"google:{listener.model}", key, 0, started)
             log.warning("listener %s unreachable: %s", name, type(exc).__name__)
             continue
+        attempted(f"google:{listener.model}", key, response.status_code, started)
         if response.status_code == 400:
             # Google answers 400 for a bad or disabled key as well as for the clip, so the next
             # listener hears it rather than nobody (report 42).

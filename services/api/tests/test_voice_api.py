@@ -1,3 +1,4 @@
+import time
 from collections.abc import AsyncIterator
 from decimal import Decimal
 
@@ -7,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.db.accounts import find_identity
-from pa_sakha_core.db.models import ModelCall, VoiceTiming
+from pa_sakha_core.db.models import ModelCall, ProviderAttempt, VoiceTiming
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
 from pa_sakha_core.speaking import NotSaidError, Said
-from pa_sakha_core.speech import Heard
+from pa_sakha_core.speech import Heard, NotHeardError, attempted
 
 KTM = "Asia/Kathmandu"
 CLIP = b"\x1aE\xdf\xa3" + b"\x00" * 2000  # a webm header and silence; the fake never reads it
@@ -308,3 +309,31 @@ async def test_a_spoken_turns_timings_are_kept_with_no_one_in_them(
         response = await api.client.post("/v1/voice/timings", headers=headers, json=wrong)
         assert response.status_code == 422
     assert (await api.client.post("/v1/voice/timings", json=times)).status_code in (401, 403)
+
+
+async def test_a_hearing_that_came_to_nothing_leaves_its_attempts_for_ops_health(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    headers = await api.adult("user_unheard")
+
+    async def transcribe(audio: bytes, kind: str) -> Heard:
+        attempted("google:listen-test", "k1", 429, time.perf_counter())
+        attempted("groq:listen-test", "k2", 0, time.perf_counter())
+        raise NotHeardError("no listener answered")
+
+    assert api.app is not None
+    api.app.state.transcribe = transcribe
+    response = await api.client.post(
+        "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}
+    )
+    assert response.status_code == 503
+    async with sessions() as db:
+        kept = (
+            await db.scalars(
+                select(ProviderAttempt).where(ProviderAttempt.endpoint.like("%:listen-test"))
+            )
+        ).all()
+    assert sorted((a.endpoint, a.status) for a in kept) == [
+        ("google:listen-test", 429),
+        ("groq:listen-test", 0),
+    ]

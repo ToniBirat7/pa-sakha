@@ -22,11 +22,13 @@ from pa_sakha_api.deps import (
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_core.db.models import VoiceTiming
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     LlmRuntime,
     MeteredCall,
     budget_state,
+    record_attempts,
     record_calls,
     spent_today,
 )
@@ -46,6 +48,7 @@ from pa_sakha_core.speech import (
     Heard,
     NoListenerError,
     NotHeardError,
+    keep_attempts,
     listen,
 )
 
@@ -198,22 +201,29 @@ async def voice_speech_streamed(
         raise HTTPException(status_code=404, detail="no such sentence")
     stream: Stream = request.app.state.stream_speech
     calls: list[MeteredCall] = []
+    attempts: list[Attempt] = []
+    user_id, version = principal.user_id, runtime.registry.version
     pieces = aiter(stream(text, calls))
+    collecting = ATTEMPTS.set(attempts)
     try:
         first = await anext(pieces)
     except NotSaidError, StopAsyncIteration:
+        await keep_attempts(sessions, user_id, attempts)
         raise HTTPException(status_code=503, detail="could not speak just now") from None
-    user_id, version = principal.user_id, runtime.registry.version
+    finally:
+        ATTEMPTS.reset(collecting)
 
     async def body() -> AsyncIterator[bytes]:
+        ATTEMPTS.set(attempts)  # the rest of the stream runs in the response's own task
         try:
             yield streamed_wav_head() + first
             async for piece in pieces:
                 yield piece
         finally:
-            if calls:
+            if calls or attempts:
                 async with user_session(sessions, user_id) as session:
                     await record_calls(session, user_id, calls, version)
+                    record_attempts(session, attempts)
 
     return StreamingResponse(body(), media_type="audio/wav", headers={"cache-control": "no-store"})
 

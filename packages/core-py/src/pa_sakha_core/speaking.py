@@ -22,18 +22,30 @@ import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Registry, Speaker
 from pa_sakha_core.llm.router import api_keys
 from pa_sakha_core.llm.runtime import (
     BudgetExceededError,
     MeteredCall,
     budget_state,
+    record_attempts,
     record_calls,
     spent_today,
 )
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, Rests, refused, rotated
+from pa_sakha_core.speech import (
+    GEMINI,
+    GEMINI_TRIES,
+    GeminiAnswer,
+    Rests,
+    attempted,
+    keep_attempts,
+    note_slots,
+    refused,
+    rotated,
+)
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +113,7 @@ def speakers(registry: Registry, settings: Settings) -> list[tuple[str, Speaker,
         (name, speaker, keys)
         for name, speaker in registry.speakers.items()
         if may_say(speaker)
-        if (keys := _keys(speaker, settings))
+        if (keys := note_slots(_keys(speaker, settings)))
     ]
 
 
@@ -125,6 +137,7 @@ def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncCli
                 continue
             body = ssml(speaker, text).encode()
             for key in keys:
+                started = time.perf_counter()
                 try:
                     response = await http.post(
                         f"https://{speaker.region}.tts.speech.microsoft.com/cognitiveservices/v1",
@@ -138,8 +151,10 @@ def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncCli
                         timeout=speaker.timeout_s,
                     )
                 except httpx2.HTTPError as exc:
+                    attempted(f"azure:{name}", key, 0, started)
                     log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
                     continue
+                attempted(f"azure:{name}", key, response.status_code, started)
                 if response.status_code in (400, 415):
                     raise ValueError("the text was refused")
                 if response.status_code != 200 or not response.content:
@@ -183,9 +198,18 @@ async def say(
         spent = await spent_today(session, user_id)
     if budget_state(spent, registry.budgets[plan]) == "hard":
         raise BudgetExceededError("daily spend cap reached")
-    said = await speak(text)
+    attempts: list[Attempt] = []
+    collecting = ATTEMPTS.set(attempts)
+    try:
+        said = await speak(text)
+    except Exception:
+        ATTEMPTS.reset(collecting)
+        await keep_attempts(sessions, user_id, attempts)
+        raise
+    ATTEMPTS.reset(collecting)
     async with user_session(sessions, user_id) as session:
         await record_calls(session, user_id, [said.call], registry.version)
+        record_attempts(session, attempts)
     return said
 
 
@@ -232,6 +256,7 @@ async def _gemini(
         left = ends - time.monotonic()
         if left <= 0:
             break
+        started = time.perf_counter()
         try:
             response = await http.post(
                 f"{GEMINI}/models/{speaker.model}:generateContent",
@@ -240,8 +265,10 @@ async def _gemini(
                 timeout=min(speaker.timeout_s, left),
             )
         except httpx2.HTTPError as exc:
+            attempted(f"google:{speaker.model}", key, 0, started)
             log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
             continue
+        attempted(f"google:{speaker.model}", key, response.status_code, started)
         if response.status_code == 400:
             # Google answers 400 for a bad or disabled key as well as for the text, so the
             # next speaker says it rather than nobody (report 42).
@@ -349,6 +376,8 @@ async def _gemini_stream(
         if left <= 0:
             return
         started = False
+        asked = time.perf_counter()
+        answered = False
         try:
             async with http.stream(
                 "POST",
@@ -357,6 +386,8 @@ async def _gemini_stream(
                 json=body,
                 timeout=min(speaker.timeout_s, left),
             ) as response:
+                attempted(f"google:{speaker.model}", key, response.status_code, asked)
+                answered = True
                 if response.status_code != 200:
                     await response.aread()
                     log.warning("speaker %s answered %d", name, response.status_code)
@@ -369,6 +400,8 @@ async def _gemini_stream(
                         started = True
                         yield piece
         except httpx2.HTTPError as exc:
+            if not answered:
+                attempted(f"google:{speaker.model}", key, 0, asked)
             log.warning("speaker %s unreachable: %s", name, type(exc).__name__)
         if started:
             return

@@ -309,6 +309,8 @@ async def test_a_first_listener_that_keeps_missing_rests_and_is_asked_again_afte
     later = time.monotonic() + speech.REST_S + 1
 
     class Clock:
+        perf_counter = staticmethod(time.perf_counter)
+
         @staticmethod
         def monotonic() -> float:
             return later
