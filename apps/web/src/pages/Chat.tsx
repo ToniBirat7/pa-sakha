@@ -5,6 +5,8 @@ import {
   decisionText,
   keepLooking,
   NOT_COMING,
+  plainText,
+  readReply,
   reportConsent,
   reportReasons,
   STILL_COMING,
@@ -124,8 +126,17 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
     }
   }, [])
 
+  // The sheet takes focus when it opens and gives it back to the reply's Report button.
+  const reportFrom = useRef<HTMLElement | null>(null)
   useEffect(() => {
-    if (reporting) firstReportReason.current?.focus()
+    if (reporting) {
+      const from = document.activeElement
+      reportFrom.current = from instanceof HTMLElement ? from : null
+      firstReportReason.current?.focus()
+      return
+    }
+    if (reportFrom.current?.isConnected) reportFrom.current.focus()
+    reportFrom.current = null
   }, [reporting])
 
   // A message held while every model was busy, or left without a reply by a crash or a deploy,
@@ -315,7 +326,9 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
   const last = messages.at(-1)
   // A finished reply is read out once. The list itself is not a live region: a reply that
   // is still being written would be read again with every piece (report 29, C8).
-  const news = last && last.role !== 'user' && last.id !== heard.current ? last.text : ''
+  // As text, not markdown: the screen reader read the marks aloud ("asterisk asterisk").
+  const news =
+    last && last.role !== 'user' && last.id !== heard.current ? plainText(readReply(last.text)) : ''
   return (
     <>
       <h1 className="app-title">Chat</h1>
@@ -403,7 +416,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
                       type="button"
                       className="chat-report-action"
                       onClick={() => openReport(m.id)}
-                      aria-label={`Report Sakha reply: ${m.text.slice(0, 60)}`}
+                      aria-label={`Report Sakha reply: ${plainText(readReply(m.text)).slice(0, 60)}`}
                     >
                       Report
                     </button>
@@ -529,7 +542,9 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
           <textarea
             aria-label="Message"
             className="ps-capture-input"
-            placeholder="Message Sakha"
+            name="message"
+            autoComplete="off"
+            placeholder="Message Sakha…"
             rows={2}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -543,7 +558,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
             </button>
           ) : (
             <Button onClick={() => void send()} disabled={busy || !text.trim()}>
-              {busy ? 'Thinking' : 'Send'}
+              {busy ? 'Thinking…' : 'Send'}
             </Button>
           )}
         </div>

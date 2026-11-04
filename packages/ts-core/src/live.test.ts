@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from './api'
 import { LiveError, type LiveOptions, LiveVoice, STRETCH_FRAMES } from './live'
 
@@ -51,9 +51,17 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const pcm = () => new ArrayBuffer(3200)
 const TURN = { reply: 'Start with the report.', held: false } as Schemas['TurnOut']
 
+// Every voice a test made is closed after it: one left open keeps trying on real timers and
+// adds its sockets to the next test's (a flake under load).
+const made: LiveVoice[] = []
+afterEach(() => {
+  for (const voice of made.splice(0)) voice.close()
+  vi.useRealTimers()
+})
+
 function live(refresh?: () => Promise<void>, more: Partial<LiveOptions> = {}) {
   FakeSocket.all = []
-  return new LiveVoice({
+  const voice = new LiveVoice({
     url: 'ws://test/v1/voice/live',
     timezone: 'Asia/Kathmandu',
     open: (url) => new FakeSocket(url) as unknown as WebSocket,
@@ -61,6 +69,8 @@ function live(refresh?: () => Promise<void>, more: Partial<LiveOptions> = {}) {
     ...(refresh ? { refresh } : {}),
     ...more,
   })
+  made.push(voice)
+  return voice
 }
 
 const waited = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -294,12 +304,13 @@ describe('LiveVoice on a connection that goes quiet', () => {
   })
 
   it('tries again when a socket opens but never says ready', async () => {
+    vi.useFakeTimers() // four tries of 10 ms each: real timers under load ran past all four
     const voice = live(undefined, { openMs: 10 })
     voice.begin('m10').speaking()
-    await tick()
+    await vi.advanceTimersByTimeAsync(0)
     const silent = last()
-    await waited(30)
-    expect(FakeSocket.all.length).toBeGreaterThan(1)
+    await vi.advanceTimersByTimeAsync(11)
+    expect(FakeSocket.all).toHaveLength(2)
     expect(silent.readyState).toBe(3)
     last().accept()
     expect(last().sent).toContainEqual({ type: 'start', id: 'm10' })

@@ -41,6 +41,7 @@ test('the text core loop, from sign-in to forgetting', async ({ page }) => {
     'Name: Asha',
   )
   await page.getByRole('button', { name: 'Delete Name' }).click()
+  await page.getByRole('button', { name: 'Yes, delete Name' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted. Sakha no longer knows that.')
   await expect(page.getByText('Asha', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Why Sakha knows this' })).toHaveCount(0)
@@ -58,6 +59,7 @@ test('a memory can be corrected, and a capture deleted with what came from it', 
   const capture = page.getByRole('region', { name: 'Last capture' })
   await expect(capture.getByRole('listitem')).toHaveCount(2)
   await capture.getByRole('button', { name: 'Delete what I said' }).click()
+  await capture.getByRole('button', { name: 'Yes, delete what I said' }).click()
   await expect(page.getByRole('status')).toHaveText(
     'Deleted what you said, with 2 items and 0 memories from it.',
   )
@@ -80,6 +82,7 @@ test('compiled pages show what Sakha knows, and a delete leaves them at once', a
   await pages.getByText('core.md', { exact: true }).click()
   await expect(pages.getByText(/- name: Asha/)).toBeVisible()
   await page.getByRole('button', { name: 'Delete Name' }).click()
+  await page.getByRole('button', { name: 'Yes, delete Name' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted. Sakha no longer knows that.')
   // The page stays open while it is rebuilt without the deleted fact.
   await expect(pages.getByText(/goal this month: Finish the grant report/)).toBeVisible()
@@ -215,6 +218,7 @@ test('a file is kept, listed, and deleted', async ({ page }) => {
     page.getByRole('region', { name: 'Open items' }).getByText('a podcast about local food'),
   ).toBeVisible()
   await files.getByRole('button', { name: 'Delete plan.txt' }).click()
+  await files.getByRole('button', { name: 'Yes, delete plan.txt' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted plan.txt.')
   await expect(page.getByRole('region', { name: 'Files' })).toHaveCount(0)
 })

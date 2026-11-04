@@ -1,5 +1,6 @@
 import { type Block, type Inline, readReply } from '@pa-sakha/ts-core'
 import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { useReturnFocus } from './focus'
 
 /** A reply drawn from Sakha's own tree (report 44): headings, lists, quotes, tables, code and
  * links, and never a picture or HTML. A tapped link goes to `onLink`, which shows the page's one
@@ -41,7 +42,8 @@ function BlockView({ block, onLink }: { block: Block; onLink: OnLink }): ReactNo
     case 'paragraph':
       return <p lang={lang}>{inlines(block.children, onLink)}</p>
     case 'heading': {
-      const Tag = block.level === 1 ? 'h3' : block.level === 2 ? 'h4' : 'h5'
+      // Under the page's h1: a reply's own headings start at h2.
+      const Tag = block.level === 1 ? 'h2' : block.level === 2 ? 'h3' : 'h4'
       return (
         <Tag className="reply-heading" lang={lang}>
           {inlines(block.children, onLink)}
@@ -153,8 +155,27 @@ function inline(child: Inline, onLink: OnLink): ReactNode {
   }
 }
 
-function CodeBlock({ language, text }: { language: string; text: string }) {
+// "Copied" for a moment, said by a screen reader (the live span), then "Copy" again.
+const COPIED_MS = 2000
+
+function useCopy(): [boolean, (text: string) => void] {
   const [copied, setCopied] = useState(false)
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const copy = (text: string) =>
+    void navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true)
+        window.clearTimeout(timer.current)
+        timer.current = window.setTimeout(() => setCopied(false), COPIED_MS)
+      },
+      () => setCopied(false),
+    )
+  return [copied, copy]
+}
+
+function CodeBlock({ language, text }: { language: string; text: string }) {
+  const [copied, copy] = useCopy()
   return (
     <figure className="reply-code">
       <figcaption>
@@ -162,14 +183,9 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
         <button
           type="button"
           className="ps-button ps-button-secondary reply-copy"
-          onClick={() =>
-            void navigator.clipboard?.writeText(text).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
+          onClick={() => copy(text)}
         >
-          {copied ? 'Copied' : 'Copy'}
+          <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </figcaption>
       <pre>
@@ -182,7 +198,8 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
 /** Where a link goes, in full, before anything opens: Open or Copy, or Escape to stay. */
 export function LinkSheet({ href, onClose }: { href: string; onClose: () => void }) {
   const open = useRef<HTMLButtonElement>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, copy] = useCopy()
+  useReturnFocus()
   useEffect(() => open.current?.focus(), [])
   return (
     <div className="report-backdrop">
@@ -215,14 +232,9 @@ export function LinkSheet({ href, onClose }: { href: string; onClose: () => void
           <button
             type="button"
             className="ps-button ps-button-secondary"
-            onClick={() =>
-              void navigator.clipboard?.writeText(href).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              )
-            }
+            onClick={() => copy(href)}
           >
-            {copied ? 'Copied' : 'Copy'}
+            <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
           </button>
           <button
             ref={open}

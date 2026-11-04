@@ -12,6 +12,9 @@ type Prefs = Schemas['SettingsIn']
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const hhmm = (value: string | undefined) => (value ?? '').slice(0, 5)
 
+// The browser's own list of time zone names, offered as the field is typed in.
+const ZONES: string[] = Intl.supportedValuesOf?.('timeZone') ?? []
+
 function TimeField({
   label,
   value,
@@ -55,15 +58,20 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
 
   const set = (change: Partial<Prefs>) => prefs && setPrefs({ ...prefs, ...change })
 
+  const [saving, setSaving] = useState(false)
   const save = async (event: FormEvent) => {
     event.preventDefault()
-    if (!prefs) return
+    if (!prefs || saving) return
     setError('')
+    setNotice('')
+    setSaving(true)
     try {
       setPrefs(await must(api.PUT('/v1/me/settings', { body: prefs })))
       setNotice('Saved.')
     } catch (e) {
       setError(errorText(e))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -106,7 +114,15 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
       {notice ? <p role="status">{notice}</p> : null}
       {prefs ? (
         <form onSubmit={(e) => void save(e)} aria-label="Rituals">
-          <Card title="Rituals" label="Rituals" actions={<Button type="submit">Save</Button>}>
+          <Card
+            title="Rituals"
+            label="Rituals"
+            actions={
+              <Button type="submit" disabled={saving} aria-busy={saving}>
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+            }
+          >
             <label className="app-check">
               <input
                 type="checkbox"
@@ -165,9 +181,19 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
                 <span className="app-label">Time zone</span>
                 <input
                   className="ps-input"
+                  name="timezone"
+                  list="time-zones"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Asia/Kathmandu…"
                   value={prefs.timezone}
                   onChange={(e) => set({ timezone: e.target.value })}
                 />
+                <datalist id="time-zones">
+                  {ZONES.map((zone) => (
+                    <option key={zone} value={zone} />
+                  ))}
+                </datalist>
               </label>
             </div>
           </Card>

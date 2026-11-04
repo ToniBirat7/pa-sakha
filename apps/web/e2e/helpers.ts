@@ -58,7 +58,12 @@ export async function go(
   const narrow = await menu.isVisible()
   if (narrow && (await menu.getAttribute('aria-expanded')) !== 'true') await menu.click()
   await link.click()
-  await expect(link).toHaveAttribute('aria-current', 'page')
+  // Looked for hidden too: on a phone the drawer slides shut and hides its links, and a check
+  // late under load found no link at all.
+  const picked = page
+    .getByRole('navigation', { name: 'Main', includeHidden: true })
+    .getByRole('link', { name, exact: true, includeHidden: true })
+  await expect(picked).toHaveAttribute('aria-current', 'page')
   // The drawer closes once a place is picked; wait until it has, so the next step starts
   // from a closed one.
   if (narrow) await expect(menu).toHaveAttribute('aria-expanded', 'false')

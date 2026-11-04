@@ -151,6 +151,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   const [otherFor, setOtherFor] = useState<Asked | null>(null)
 
   const wave = useRef<WaveHandle>(null)
+  const typedField = useRef<HTMLInputElement>(null)
   const recording = useRef<Recording | null>(null)
   const listens = useRef(0)
   // The words of the clip so far, asked for at the first pause; used if nothing follows it.
@@ -569,6 +570,23 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     }
   }, [])
 
+  // The digits pick the open question's numbered choices, as saying the number does.
+  const question = asked[0]
+  useEffect(() => {
+    if (!question) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      const option = /^[1-9]$/.test(e.key) ? question.options[Number(e.key) - 1] : undefined
+      if (option === undefined) return
+      e.preventDefault()
+      choose(question, option, CHOICE_TAPPED_MS)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [question, choose])
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -581,7 +599,6 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [quietNow])
 
-  const question = asked[0]
   const approval = pending[0]
   const deva = question ? DEVANAGARI.test(question.question) : false
   const shown = words(reply)
@@ -591,7 +608,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
     <div className="vh" data-light={light}>
       <div className="vh-stage">
         <h1 className="app-visually-hidden">Talk to Sakha</h1>
-        <section className="vh-words" aria-live="polite">
+        {/* Not a live region: the reply grows as it is written and Sakha says it aloud, so a
+            screen reader read each piece over the voice. The state above is still announced. */}
+        <section className="vh-words">
           {heard ? (
             <p className="vh-heard" data-testid="voice-transcript">
               {heard}
@@ -666,6 +685,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
                 onClick={() => {
                   setOtherFor(question)
                   setTyping(true)
+                  typedField.current?.focus() // already open: autoFocus will not run again
                 }}
               >
                 Something else
@@ -714,6 +734,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
                 type="button"
                 className="vh-text-btn"
                 disabled={deciding}
+                aria-label={`No, do not ${approval.tool.replaceAll('_', ' ')}`}
                 onClick={() => void decide(approval, false)}
               >
                 No
@@ -757,10 +778,13 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       {typing ? (
         <form className="vh-type" onSubmit={send}>
           <input
+            ref={typedField}
             // biome-ignore lint/a11y/noAutofocus: the person asked for the keyboard
             autoFocus
             aria-label="Type to Sakha"
-            placeholder={question ? 'Type your answer or anything else' : 'Type to Sakha'}
+            name="message"
+            autoComplete="off"
+            placeholder={question ? 'Type your answer or anything else…' : 'Type to Sakha…'}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />

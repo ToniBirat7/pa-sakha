@@ -33,7 +33,7 @@ describe('ReplyText', () => {
     const host = draw(
       '## Today\n\n1. **Bank** at 10\n2. Call Sita\n\n| Item | Rs |\n|--|--:|\n| Rice | 120 |\n\n```\nls\n```',
     )
-    expect(host.querySelector('h4')?.textContent).toBe('Today')
+    expect(host.querySelector('h3')?.textContent).toBe('Today')
     expect(host.querySelectorAll('ol li')).toHaveLength(2)
     expect(host.querySelector('strong')?.textContent).toBe('Bank')
     const region = host.querySelector('section[aria-label="Table"]')

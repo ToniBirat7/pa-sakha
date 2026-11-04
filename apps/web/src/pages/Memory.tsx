@@ -12,7 +12,7 @@ import {
   seenLabel,
   sourceLine,
 } from '@pa-sakha/ts-core'
-import { Badge, Button, Card, FactRow } from '@pa-sakha/ui'
+import { Badge, Button, Card, DeleteButton, FactRow } from '@pa-sakha/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
 
@@ -173,9 +173,11 @@ function EpisodeRow({
             <Button variant="ghost" aria-label={`Correct ${label}`} onClick={startEditing}>
               Correct
             </Button>
-            <Button variant="danger" aria-label={`Delete ${label}`} onClick={onDelete}>
-              Delete
-            </Button>
+            <DeleteButton
+              label={label}
+              warning="Sakha will no longer keep this day."
+              onDelete={onDelete}
+            />
           </>
         )}
       </div>
@@ -365,7 +367,7 @@ export function Memory() {
         </p>
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
-      {known === null && !error ? <p className="ps-muted">Loading</p> : null}
+      {known === null && !error ? <p className="ps-muted">Loading…</p> : null}
       <Card title="About you" label="About you">
         {!hasSummaryFacts ? (
           <p className="ps-muted">{SUMMARY_EMPTY}</p>
@@ -474,7 +476,7 @@ export function Memory() {
               disabled={loadingDomain !== null}
               onClick={() => void showAll(group.domain, group.facts.length, group.total)}
             >
-              {loadingDomain === group.domain ? 'Loading' : `Show all ${group.total}`}
+              {loadingDomain === group.domain ? 'Loading…' : `Show all ${group.total}`}
             </Button>
           ) : null}
         </Card>
@@ -485,7 +487,7 @@ export function Memory() {
       {seen.length ? (
         <Card title="What Sakha can see" label="What Sakha can see">
           <p className="ps-muted">
-            Sakha works only from what is listed here. Where it says "not seen", Sakha asks you
+            Sakha works only from what is listed here. Where it says “not seen”, Sakha asks you
             instead of guessing.
           </p>
           <ul className="ps-list app-seen">
@@ -547,7 +549,7 @@ export function Memory() {
                 disabled={loadingDays}
                 onClick={() => void showEarlierDays()}
               >
-                {loadingDays ? 'Loading' : 'Show earlier days'}
+                {loadingDays ? 'Loading…' : 'Show earlier days'}
               </Button>
             ) : null}
           </Card>
