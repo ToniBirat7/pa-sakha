@@ -157,6 +157,12 @@ describe('Memory episodes', () => {
     ) as HTMLButtonElement
 
     await act(async () => button.click())
+    expect(apiMocks.DELETE).not.toHaveBeenCalled() // a delete asks first
+    const sure = section.querySelector(
+      'button[aria-label^="Yes, delete the day of"]',
+    ) as HTMLButtonElement
+    expect(document.activeElement).toBe(sure)
+    await act(async () => sure.click())
 
     expect(apiMocks.DELETE).toHaveBeenCalledWith('/v1/memory/episodes/{episode_id}', {
       params: { path: { episode_id: 'remove' } },
@@ -486,6 +492,10 @@ describe('About you (the summary of core.md)', () => {
     expect(deleteButton).not.toBeNull()
 
     await act(async () => deleteButton.click())
+    const sure = section.querySelector(
+      'button[aria-label="Yes, delete Lives in"]',
+    ) as HTMLButtonElement
+    await act(async () => sure.click())
 
     expect(apiMocks.DELETE).toHaveBeenCalledWith('/v1/memory/facts/{fact_id}', {
       params: { path: { fact_id: 'f1' } },

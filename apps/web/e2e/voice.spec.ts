@@ -162,6 +162,9 @@ const spoken = (page: Page) =>
 test('the voice home listens, speaks, takes a spoken choice and only a held approval', async ({
   page,
 }) => {
+  // Three journeys in one, 12 s on a quiet machine: past 30 s when other projects' containers
+  // load it (three gates in a row on 2026-11-04), so it gets three times the usual limit.
+  test.slow()
   await installFakeVoice(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   await newUser(page)
@@ -182,6 +185,17 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await expect(page).toHaveURL(/\/live$/)
   const state = page.getByRole('status')
   await expect(state).toHaveText('Listening')
+  // The browser's bar is the voice home's night, not the page's day.
+  const bar = () =>
+    page.evaluate(() => {
+      const night = document.querySelector('[data-night]')
+      const want = night ? getComputedStyle(night).getPropertyValue('--ps-bg').trim() : ''
+      const meta = document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+      return { want, meta }
+    })
+  await expect.poll(async () => (await bar()).want).not.toBe('')
+  const { want, meta } = await bar()
+  expect(meta).toBe(want)
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(await overflow()).toBeLessThanOrEqual(0)

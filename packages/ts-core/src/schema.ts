@@ -33,7 +33,9 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Readiness: the database answers and, where workflows run, DBOS is launched.
+         * @description Readiness: the database answers and, where workflows run, they run and this process
+         *     still holds its lock. Every connection taken is busy, not broken: it answers ready then
+         *     without waiting for one, or a burst would take a healthy task out of the balancer.
          */
         get: operations["ready_ready_get"];
         put?: never;
@@ -2810,6 +2812,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many turns running at once */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     chat_stream_v1_chat_stream_post: {
@@ -2844,6 +2853,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many turns running at once */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -4,7 +4,9 @@ heard by the same listeners as a clip, and they take the same turn; only the tra
 The audio is held for one utterance and never stored."""
 
 import asyncio
+import logging
 import struct
+from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
@@ -16,11 +18,12 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from pa_sakha_api.deps import Principal, Said, socket_principal
 from pa_sakha_api.routes.chat import run_turn
-from pa_sakha_api.turns import Ended, Turns
+from pa_sakha_api.turns import Ended, TooManyTurnsError, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.speech import Heard, NoListenerError, NotHeardError, listen
 
 router = APIRouter(tags=["voice"])
+log = logging.getLogger(__name__)
 
 RATE = 16_000  # Hz, mono, 16-bit little-endian
 HEAD = 4  # bytes of big-endian frame number before each frame's audio
@@ -30,6 +33,11 @@ MOST_FRAMES = 10_000  # 100 ms frames are 3,000 for the longest utterance; small
 STRETCH_FRAMES = 200
 MOST_BYTES = 10 * 1024 * 1024  # five minutes of this PCM, held for one utterance
 POLICY = 1008  # the close code for a first message that is not `hello`
+# Live sockets one person may hold open in this process: a phone, a browser, and one being
+# opened again. More are a client gone wrong (hardening backlog B7); the device falls back to
+# the clip routes on a refusal.
+MOST_SOCKETS = 3
+TOO_MANY = 4429
 
 
 class Hello(BaseModel):
@@ -46,6 +54,10 @@ class End(BaseModel):
     type: Literal["end"]
     frames: int = Field(ge=1, le=MOST_FRAMES)
     turn: bool = True
+    # The frame count of the last peek when nothing was said after it: the device streams the
+    # silence that ends an utterance, so its frames grow past the peek's while its words do not,
+    # and the peek's hearing stands for the whole (without this every turn was heard twice).
+    peeked: int | None = Field(default=None, ge=1, le=MOST_FRAMES)
 
 
 class Peek(BaseModel):
@@ -61,8 +73,15 @@ class SayIn(BaseModel):
     text: Said = Field(min_length=1, max_length=8_000)
 
 
-Incoming = TypeAdapter[Start | Peek | End | SayIn](
-    Annotated[Start | Peek | End | SayIn, Field(discriminator="type")]
+class Ping(BaseModel):
+    """Is the socket still there? Answered with `pong`: a socket gone half open on a change of
+    network closes nothing, and the device would wait on it for words that cannot come."""
+
+    type: Literal["ping"]
+
+
+Incoming = TypeAdapter[Start | Peek | End | SayIn | Ping](
+    Annotated[Start | Peek | End | SayIn | Ping, Field(discriminator="type")]
 )
 
 
@@ -125,6 +144,9 @@ class Talk:
         self._socket, self._principal, self._timezone = socket, principal, timezone
         self._utterance: Utterance | None = None
         self._reply: asyncio.Task[None] | None = None
+        # The ended utterance being heard: its own task, so the socket is read meanwhile (a ping
+        # is answered, a new utterance can start) and not after a hearing of seconds.
+        self._ending: asyncio.Task[None] | None = None
         self._sending = asyncio.Lock()
 
     async def run(self) -> None:
@@ -140,9 +162,11 @@ class Talk:
         except WebSocketDisconnect:
             return
         finally:
-            # The turn runs to its end and stores its reply; only the sending stops.
+            # The turn runs to its end and stores its reply; only the sending stops. An utterance
+            # still being heard is heard again on the socket the device opens next.
             if self._reply is not None:
                 self._reply.cancel()
+            self._stop_ending()
             self._start(None)
 
     async def _send(self, message: dict[str, Any]) -> None:
@@ -160,13 +184,29 @@ class Talk:
             return
         match incoming:
             case Start(id=id):
+                self._stop_ending()  # the device has given up on that one's words
                 self._start(Utterance(id))
             case Peek(frames=frames):
                 self._peek(frames)
             case End():
-                await self._end(incoming)
+                self._ending = asyncio.create_task(self._ended(incoming))
             case SayIn(id=id, text=words):
                 self._answer(id, words)
+            case Ping():
+                await self._send({"type": "pong"})
+
+    def _stop_ending(self) -> None:
+        if self._ending is not None:
+            self._ending.cancel()
+            self._ending = None
+
+    async def _ended(self, end: End) -> None:
+        try:
+            await self._end(end)
+        except WebSocketDisconnect, RuntimeError:
+            pass  # the device left; it sends the utterance again on the socket it opens next
+        except Exception:
+            log.exception("a live utterance could not be ended")
 
     def _start(self, utterance: Utterance | None) -> None:
         if self._utterance is not None:
@@ -244,11 +284,14 @@ class Talk:
             await self._refuse(422, "the utterance ends before a stretch already heard")
             return
         self._utterance = None
-        peeked, utterance.peeked = utterance.peeked, None
-        tail = await peeked[1] if peeked is not None and peeked[0] == end.frames else None
-        if peeked is not None:
-            peeked[1].cancel()  # done already, or about less than was said
-        try:
+        peeked = utterance.peeked
+        quiet_after = peeked is not None and end.peeked == peeked[0] <= end.frames
+        try:  # whatever ends this (a new utterance, the socket gone), the audio is dropped
+            tail = (
+                await peeked[1]
+                if peeked is not None and (peeked[0] == end.frames or quiet_after)
+                else None
+            )
             parts: list[Heard] = []
             for start, stop, hearing in utterance.stretches:
                 part = await hearing
@@ -280,6 +323,13 @@ class Talk:
         if end.turn:
             self._answer(utterance.id, heard.text)
 
+    async def _refused_reply(self, id: UUID) -> None:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await self._send(
+                {"type": "error", "status": 429, "id": str(id),
+                 "detail": "Sakha is still answering your last messages. Try again in a moment."}
+            )  # fmt: skip
+
     def _answer(self, id: UUID, text: str) -> None:
         """A chat turn on `text`, its reply sent as it is written. A new one stops sending the
         last, which keeps running and storing its reply (the person spoke over it)."""
@@ -287,23 +337,32 @@ class Talk:
             self._reply.cancel()
         state = self._socket.app.state
         turns: Turns = state.turns
-        said, turn = turns.start(
-            lambda say: run_turn(
-                self._principal, state.sessions, state.keyring, state.runtime, text,
-                self._timezone, client_id=id, say=say, spoken=True,
-            )
-        )  # fmt: skip
+        try:
+            said, turn = turns.start(
+                self._principal.user_id,
+                lambda say: run_turn(
+                    self._principal, state.sessions, state.keyring, state.runtime, text,
+                    self._timezone, client_id=id, say=say, spoken=True,
+                ),
+            )  # fmt: skip
+        except TooManyTurnsError:  # nothing started or stored: the device says so
+            self._reply = asyncio.create_task(self._refused_reply(id))
+            return
+
+        # Each piece names the turn's message id: after a reconnect an older reply can still be
+        # sending when a newer one starts, and the device keeps each to its own turn.
+        mine = {"id": str(id)}
 
         async def relay() -> None:
             try:
                 while (piece := await said.get()) is not Ended:
-                    await self._send({"type": "restart"} if piece is None else
-                                     {"type": "text", "add": piece})  # fmt: skip
+                    await self._send({"type": "restart", **mine} if piece is None else
+                                     {"type": "text", "add": piece, **mine})  # fmt: skip
                 if turn.cancelled() or turn.exception() is not None:
-                    await self._send({"type": "failed"})
+                    await self._send({"type": "failed", **mine})
                 else:
                     out = turn.result().model_dump(mode="json")
-                    await self._send({"type": "done", "turn": out})
+                    await self._send({"type": "done", "turn": out, **mine})
             except WebSocketDisconnect, RuntimeError:
                 pass  # the device left; it reads the stored reply under the same id
 
@@ -325,5 +384,13 @@ async def live(socket: WebSocket) -> None:
         return
     except WebSocketDisconnect:
         return
-    await socket.send_json({"type": "ready"})
-    await Talk(socket, found, hello.timezone).run()
+    sockets: Counter[UUID] = socket.app.state.live_sockets
+    if sockets[found.user_id] >= MOST_SOCKETS:
+        await socket.close(code=TOO_MANY)
+        return
+    sockets[found.user_id] += 1
+    try:
+        await socket.send_json({"type": "ready"})
+        await Talk(socket, found, hello.timezone).run()
+    finally:
+        sockets.subtract((found.user_id,))

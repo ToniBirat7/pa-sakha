@@ -108,6 +108,18 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
+  test('a reply stopped before its turn closes it does not end again', () => {
+    const ended = jest.fn()
+    const voice = openVoice(
+      () => {},
+      ended,
+      () => {},
+    )
+    voice.stop()
+    voice.close()
+    expect(ended).not.toHaveBeenCalled()
+  })
+
   test('a stream the player cannot open is asked for once more, whole, and not streamed again', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const make = jest.mocked(ExpoAudio.createAudioPlayer)

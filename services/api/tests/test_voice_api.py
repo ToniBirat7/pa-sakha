@@ -1,16 +1,22 @@
 import time
 from collections.abc import AsyncIterator
 from decimal import Decimal
+from pathlib import Path
 
+import httpx2
 from api_harness import Api
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.db.accounts import find_identity
-from pa_sakha_core.db.models import ModelCall, ProviderAttempt, VoiceTiming
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import ModelCall, ProviderAttempt, SpeechTicket, VoiceTiming
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
+from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard, NotHeardError, attempted
 
@@ -241,7 +247,7 @@ def streams(api: Api, *, starts: bool = True) -> list[str]:
 async def test_a_sentence_is_streamed_once_by_its_ticket_and_metered(
     api: Api, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
-    headers = await api.adult("user_streamed")
+    headers = await api.adult("user_ticketed")
     given = streams(api)
     handed = await api.client.post(
         "/v1/voice/speech/stream", headers=headers, json={"text": " Call Sita first.​ "}
@@ -262,11 +268,41 @@ async def test_a_sentence_is_streamed_once_by_its_ticket_and_metered(
     assert pcm == b"\x01\x00" * 960 + b"\x02\x00" * 960
     assert given == ["Call Sita first."]
     assert (await api.client.get(url, headers=headers)).status_code == 404  # once
-    identity = await find_identity(sessions, PROVIDER, "user_streamed")
+    identity = await find_identity(sessions, PROVIDER, "user_ticketed")
     assert identity is not None
     async with user_session(sessions, identity) as db:
         calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "tts"))).all()
     assert [c.endpoint for c in calls] == ["gemini"]
+
+
+async def test_a_sentence_taken_by_one_task_is_streamed_by_another(
+    api: Api, sessions: async_sessionmaker[AsyncSession], keyring: Keyring, tmp_path: Path
+) -> None:
+    # Hardening backlog B3: tickets were one process's memory, so a second task answered 404.
+    headers = await api.adult("user_streamed_elsewhere")
+    url = (await api.client.post(
+        "/v1/voice/speech/stream", headers=headers, json={"text": "Call Sita first."}
+    )).json()["url"]  # fmt: skip
+    identity = await find_identity(sessions, PROVIDER, "user_streamed_elsewhere")
+    assert identity is not None
+    async with user_session(sessions, identity) as db:
+        (kept,) = (await db.scalars(select(SpeechTicket))).all()
+    assert b"Sita" not in kept.content and url.rsplit("/", 1)[1] not in kept.code_hash
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    other = create_app(
+        settings, sessions=sessions, keyring=keyring, provider=api.workos, run_workflows=False,
+        blobs=LocalBlobStore(tmp_path),
+    )  # fmt: skip
+    async with (
+        other.router.lifespan_context(other),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=other), base_url="http://t") as c,
+    ):
+        given = streams(Api(c, api.workos, other))
+        response = await c.get(url, headers=headers)
+    assert response.status_code == 200, response.text
+    assert given == ["Call Sita first."]
+    async with user_session(sessions, identity) as db:
+        assert (await db.scalars(select(SpeechTicket))).all() == []  # taken once, gone
 
 
 async def test_a_stream_no_voice_starts_answers_503_and_a_capped_day_none(

@@ -20,6 +20,7 @@ its lock together, so a process that has just got its own back takes nothing at 
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from uuid import uuid4
@@ -35,6 +36,9 @@ from pa_sakha_core.turn import lock_key
 log = logging.getLogger(__name__)
 
 EVERY = 30.0  # seconds between looks for work a dead process left
+# A look this long ago means the watcher, or every way it has of taking its lock again, has
+# failed: the process no longer knows that it holds its lock, and stops taking traffic.
+LATE = 3 * EVERY
 
 _OTHERS = text(
     "SELECT DISTINCT executor_id FROM dbos.workflow_status "
@@ -54,6 +58,7 @@ class Alive:
         self._held: AsyncConnection | None = None
         self._was_held = False
         self._watch: asyncio.Task[None] | None = None
+        self._looked = 0.0  # when a look last ended well
 
     async def hold(self) -> AsyncConnection:
         """The connection that holds this process's lock, opened and locked again when it
@@ -116,12 +121,23 @@ class Alive:
         return gone
 
     def watch(self) -> None:
+        self._looked = time.monotonic()
         self._watch = asyncio.create_task(self._look())
+
+    def well(self) -> bool:
+        """Whether the watcher runs and its last look, which takes the lock again when it was
+        lost, ended well within `LATE`."""
+        return (
+            self._watch is not None
+            and not self._watch.done()
+            and time.monotonic() - self._looked < LATE
+        )
 
     async def _look(self) -> None:
         while True:
             try:
                 await self.take_over()
+                self._looked = time.monotonic()
             except Exception as exc:
                 log.warning("could not look for a dead process's work: %s", type(exc).__name__)
             await asyncio.sleep(EVERY)

@@ -10,6 +10,7 @@ import { Settings } from './pages/Settings'
 import { SignIn } from './pages/SignIn'
 import { Today } from './pages/Today'
 import { Link, navigate, usePath } from './router'
+import { syncThemeColor } from './theme'
 import { VoiceHome } from './voice/VoiceHome'
 
 type Stage = 'loading' | 'signed-out' | 'adult' | 'onboarding' | 'ready' | 'unreachable'
@@ -96,9 +97,10 @@ export function App() {
     navigate(MOVED[path] ?? '/')
   }, [stage, path])
 
-  // Keys 1 to 4 move between the destinations, unless a field has them.
+  // Keys 1 to 3 move between the destinations, unless a field has them. Not on the voice
+  // home, whose numbered choices take the digits (pressing 1 for the first ended the talk).
   useEffect(() => {
-    if (stage !== 'ready') return
+    if (stage !== 'ready' || path === LIVE) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return
       const to = DESTINATIONS.find((d) => d.key === e.key)
@@ -106,7 +108,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stage])
+  }, [stage, path])
 
   // A page changed without a load: say which page it is, and move focus to it, or a screen
   // reader stays on the link that was pressed and the tab keeps the old name (report 29, C8).
@@ -138,6 +140,30 @@ export function App() {
   // the back button.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new page is the reason to close
   useEffect(() => setDrawer(false), [path])
+  const menu = useRef<HTMLButtonElement>(null)
+  const nav = useRef<HTMLElement>(null)
+  // An open drawer is a modal: focus goes into it, Escape closes it and gives focus back to the
+  // menu button, the page behind is inert, and a window widened to the sidebar closes it.
+  useEffect(() => {
+    if (!drawer) return
+    nav.current?.querySelector<HTMLElement>('a')?.focus()
+    const wide = window.matchMedia('(min-width: 960px)')
+    const close = () => setDrawer(false)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setDrawer(false)
+      menu.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    wide.addEventListener('change', close)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      wide.removeEventListener('change', close)
+    }
+  }, [drawer])
+  // The browser's bar goes night with the voice home and back with the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `talking` sets data-night
+  useEffect(() => syncThemeColor(), [talking])
   const openLive = () => {
     setByTap(true)
     navigate(LIVE)
@@ -152,6 +178,7 @@ export function App() {
         {ready ? (
           <button
             type="button"
+            ref={menu}
             className="shell-menu"
             aria-label="Menu"
             aria-expanded={drawer}
@@ -176,7 +203,7 @@ export function App() {
               onClick={() => setDrawer(false)}
             />
           ) : null}
-          <nav className="shell-nav" id="shell-nav" aria-label="Main">
+          <nav className="shell-nav" id="shell-nav" aria-label="Main" ref={nav}>
             {DESTINATIONS.map((d) => (
               <Link
                 key={d.path}
@@ -222,9 +249,10 @@ export function App() {
         }
         ref={main}
         tabIndex={-1}
+        inert={drawer}
       >
         {talking ? <VoiceHome key={String(byTap)} listenAtOnce={byTap} /> : null}
-        {stage === 'loading' ? <p className="ps-muted">Loading</p> : null}
+        {stage === 'loading' ? <p className="ps-muted">Loading…</p> : null}
         {stage === 'unreachable' ? (
           <div role="alert">
             <p>{why}</p>

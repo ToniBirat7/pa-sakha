@@ -4,6 +4,7 @@ export {
   Button,
   CapturePill,
   Card,
+  DeleteButton,
   FactRow,
   type FactRowProps,
   ItemRow,

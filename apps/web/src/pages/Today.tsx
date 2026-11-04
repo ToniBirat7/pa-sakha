@@ -17,7 +17,7 @@ import {
   uploadDocument,
   waitingLines,
 } from '@pa-sakha/ts-core'
-import { Badge, Button, CapturePill, Card, ItemRow, RitualCard } from '@pa-sakha/ui'
+import { Badge, Button, CapturePill, Card, DeleteButton, ItemRow, RitualCard } from '@pa-sakha/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, clientId, errorText, must, type Schemas, sendOnce, zone } from '../api'
 import { Link } from '../router'
@@ -343,7 +343,10 @@ export function Today() {
               className="ps-input"
               type="url"
               inputMode="url"
-              placeholder="Or paste a link to a page"
+              name="link"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Or paste a link to a page…"
               value={link}
               onChange={(e) => setLink(e.target.value)}
             />
@@ -369,12 +372,17 @@ export function Today() {
         <Card
           label="Last capture"
           tone={dump.status === 'paused' ? 'danger' : 'neutral'}
-          title={dump.status !== 'queued' ? undefined : slow ? UNSORTED : 'Sorting'}
+          title={dump.status !== 'queued' ? undefined : slow ? UNSORTED : 'Sorting…'}
           actions={
             dump.status === 'queued' ? null : (
-              <Button variant="secondary" onClick={() => void forgetDump(dump.id)}>
+              <DeleteButton
+                variant="secondary"
+                label="what I said"
+                warning="What Sakha took from it goes too."
+                onDelete={() => void forgetDump(dump.id)}
+              >
                 Delete what I said
-              </Button>
+              </DeleteButton>
             )
           }
         >
@@ -419,13 +427,12 @@ export function Today() {
                   </div>
                   <div className="ps-muted ps-small">{documentMeta(d)}</div>
                 </div>
-                <Button
+                <DeleteButton
                   variant="ghost"
-                  aria-label={`Delete ${d.name}`}
-                  onClick={() => void removeDoc(d)}
-                >
-                  Delete
-                </Button>
+                  label={d.name}
+                  warning="The file and what Sakha read in it go."
+                  onDelete={() => void removeDoc(d)}
+                />
               </li>
             ))}
           </ul>
@@ -451,7 +458,7 @@ export function Today() {
               ? "Nothing open. Say what's on your mind above."
               : unloaded
                 ? 'Not loaded.'
-                : 'Loading'}
+                : 'Loading…'}
           </p>
         )}
       </Card>

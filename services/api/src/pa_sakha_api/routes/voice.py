@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_api import tickets
 from pa_sakha_api.deps import (
     AdultPrincipalDep,
     KeyringDep,
@@ -158,10 +159,10 @@ class StreamOut(BaseModel):
     },
 )
 async def voice_speech_stream(
-    request: Request,
     body: SpeechIn,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
+    keyring: KeyringDep,
     runtime: RuntimeDep,
 ) -> StreamOut:
     """One sentence handed over to be streamed in the server's voice as it is made (report 43
@@ -172,9 +173,9 @@ async def voice_speech_stream(
         raise HTTPException(status_code=422, detail="nothing to say")
     async with user_session(sessions, principal.user_id) as session:
         spent = await spent_today(session, principal.user_id)
-    if budget_state(spent, runtime.registry.budgets["free"]) == "hard":
-        raise HTTPException(status_code=429, detail="today's limit is reached")
-    ticket = request.app.state.tickets.put(principal.user_id, text)
+        if budget_state(spent, runtime.registry.budgets["free"]) == "hard":
+            raise HTTPException(status_code=429, detail="today's limit is reached")
+        ticket = await tickets.put(session, keyring, principal.user_id, text)
     return StreamOut(url=f"/v1/voice/speech/stream/{ticket}")
 
 
@@ -192,11 +193,13 @@ async def voice_speech_streamed(
     ticket: str,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
+    keyring: KeyringDep,
     runtime: RuntimeDep,
 ) -> StreamingResponse:
     """The sentence as a WAV whose length is not known yet, sent as the voice makes it; a
     voice that starts and then stops leaves what was said. Metered when it ends."""
-    text = request.app.state.tickets.take(ticket, principal.user_id)
+    async with user_session(sessions, principal.user_id) as session:
+        text = await tickets.take(session, keyring, principal.user_id, ticket)
     if text is None:
         raise HTTPException(status_code=404, detail="no such sentence")
     stream: Stream = request.app.state.stream_speech

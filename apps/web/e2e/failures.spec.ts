@@ -224,7 +224,7 @@ test('a capture still unsorted after a minute stops saying "Sorting", and is not
   await page.getByLabel('Capture').fill(DUMP)
   await page.getByLabel('Capture').press('Enter')
   const last = page.getByRole('region', { name: 'Last capture' })
-  await expect(last.getByText('Sorting', { exact: true })).toBeVisible()
+  await expect(last.getByText('Sorting…', { exact: true })).toBeVisible()
   // A minute at once: the watch ends by its deadline, or by a request that ran out of time.
   // Either way the capture is stored, so the box is empty and the card stops promising.
   await page.clock.runFor(62_000)

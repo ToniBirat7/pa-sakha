@@ -3,13 +3,16 @@ resource "aws_lb" "main" {
   load_balancer_type = "application"
   subnets            = aws_subnet.public[*].id
   security_groups    = [aws_security_group.alb.id]
-  # A streamed chat reply is one long request; the idle timeout stays above a turn's deadline.
-  idle_timeout               = 120
+  # A streamed chat reply is one long request; the idle timeout stays above a turn's deadline
+  # (`chat.TURN_DEADLINE`, 180 s), since a turn can send nothing while a tool runs, and below
+  # the API's keep-alive (`pa_sakha_api.__main__.KEEP_ALIVE_S`, 250 s).
+  idle_timeout               = 240
   drop_invalid_header_fields = true
 }
 
-# The API counts as ready on /ready (the database answers within its deadline), and a task
-# that is not ready takes no traffic. /health is the container's own check.
+# The API counts as ready on /ready (the database answers within 2 s, or every connection is
+# busy, which is not broken; its workflows run and it still holds its lock), and a task that
+# is not ready takes no traffic. /health is the container's own check.
 resource "aws_lb_target_group" "api" {
   name                 = "${local.name}-api"
   port                 = 8000

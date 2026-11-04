@@ -55,15 +55,26 @@ async def note(user_id: UUID, kind: Kind, row_id: UUID, now: datetime | None = N
 
 
 def write(blobs: BlobStore, new: Note) -> None:
-    for key in blobs.keys(PREFIX):
-        try:
-            old = _read(key).at < new.at - KEPT
-        except ValueError:
-            continue  # not a note: it does not stop this deletion, and `notes` will say so
-        if old:
-            blobs.delete(key)
+    """One write and nothing else: the deleting transaction waits on it, so old notes are
+    pruned by the daily sweep (`prune`), not here, where listing every person's notes each
+    time grew with everyone's deletions (hardening backlog B6)."""
     stamp = new.at.astimezone(UTC).strftime(STAMP)
     blobs.put(f"{PREFIX}{stamp}.{new.kind}.{new.user_id}.{new.row_id}", b"")
+
+
+def prune(blobs: BlobStore, now: datetime) -> int:
+    """Drops notes older than `KEPT`, longer than any backup is kept; how many. Daily, from
+    the blob sweep; in S3 the bucket's lifecycle rule drops them as well."""
+    gone = 0
+    for key in blobs.keys(PREFIX):
+        try:
+            old = _read(key).at < now - KEPT
+        except ValueError:
+            continue  # not a note: `notes` will say so
+        if old:
+            blobs.delete(key)
+            gone += 1
+    return gone
 
 
 def drop(blobs: BlobStore, user_id: UUID) -> None:

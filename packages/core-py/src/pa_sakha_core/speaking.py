@@ -3,6 +3,7 @@ speaker in the registry (`may_say`: one that keeps nothing, or Gemini's free voi
 in the voice for the sentence's script. The text and the audio live in memory for the request
 and are never stored or logged by us; a person with no speaker hears the device voice."""
 
+import asyncio
 import base64
 import io
 import json
@@ -122,7 +123,7 @@ def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncCli
     refusal of the text itself is not tried again. A voice that said nothing rests (`Rests`), so
     the next sentences do not wait out its budget again."""
     chain = speakers(registry, settings)
-    rests = Rests(1)
+    rests = VOICE_RESTS
 
     async def speak(text: str) -> Said:
         if not chain:
@@ -219,6 +220,12 @@ PCM_RATE = 24_000
 # Each Gemini voice's share of one sentence (`speech.GEMINI_TRIES`): a sentence took 3 to 5 s on
 # 2026-11-03, and past this the lighter voice, then the device, says it.
 SAY_BUDGET_S = 8.0
+# A stream's first sound, over every voice it tries: one starts in about 1.1 s (report 43 section
+# 11), and past this the device asks for the sentence whole, so a voice that does not start is
+# not waited on twice (V3, docs/plan/hardening-backlog.md).
+STREAM_FIRST_S = 3.0
+# The voices that said nothing lately, the same for a sentence said whole and one streamed.
+VOICE_RESTS = Rests(1)
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -318,19 +325,24 @@ def create_streamer(registry: Registry, settings: Settings, http: httpx2.AsyncCl
     40 ms piece after about 1.1 s, against 3.3 s for the whole sentence). Only Gemini streams;
     a sentence no Gemini voice starts is said the usual way (`create_speaker`)."""
     chain = [c for c in speakers(registry, settings) if c[1].provider == "google"]
-    rests = Rests(1)
+    rests = VOICE_RESTS
 
     async def stream(text: str, calls: list[MeteredCall]) -> AsyncIterator[bytes]:
         if not chain:
             raise NoSpeakerError("no speaker streams")
+        ends = time.monotonic() + STREAM_FIRST_S
         for name, speaker, keys in rests.awake(chain):
+            if time.monotonic() >= ends:
+                break  # the time ran out on the voices before it: this one was not asked
             started = False
-            async for piece in _gemini_stream(http, name, speaker, rotated(name, keys), text):
-                started = True
+            async for piece in _gemini_stream(http, name, speaker, rotated(name, keys), text, ends):
+                if not started:
+                    # Metered as it starts: a stream cut off later (talked over) was still spent.
+                    started = True
+                    rests.answered(name)
+                    calls.append(_call(name, speaker, text, fallback=name != chain[0][0]))
                 yield piece
             if started:
-                rests.answered(name)
-                calls.append(_call(name, speaker, text, fallback=name != chain[0][0]))
                 return
             rests.missed(name)
         raise NotSaidError("no speaker answered")
@@ -354,10 +366,16 @@ def _call(name: str, speaker: Speaker, text: str, *, fallback: bool) -> MeteredC
 
 
 async def _gemini_stream(
-    http: httpx2.AsyncClient, name: str, speaker: Speaker, keys: list[str], text: str
+    http: httpx2.AsyncClient,
+    name: str,
+    speaker: Speaker,
+    keys: list[str],
+    text: str,
+    ends: float,
 ) -> AsyncIterator[bytes]:
-    """One sentence's PCM from a Gemini voice as it comes; nothing when no key starts it. A
-    stream cut off after it started ends there: what was said stays said."""
+    """One sentence's PCM from a Gemini voice as it comes; nothing when no key starts it before
+    `ends` (a `time.monotonic()`). A stream cut off after it started ends there: what was said
+    stays said."""
     part: dict[str, object] = {"text": text}
     if speaker.style:
         part["speechMetadata"] = {"style": speaker.style}
@@ -370,7 +388,6 @@ async def _gemini_stream(
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
-    ends = time.monotonic() + SAY_BUDGET_S
     for key in keys[:GEMINI_TRIES]:
         left = ends - time.monotonic()
         if left <= 0:
@@ -379,26 +396,36 @@ async def _gemini_stream(
         asked = time.perf_counter()
         answered = False
         try:
-            async with http.stream(
-                "POST",
-                f"{GEMINI}/models/{speaker.model}:streamGenerateContent?alt=sse",
-                headers={"x-goog-api-key": key},
-                json=body,
-                timeout=min(speaker.timeout_s, left),
-            ) as response:
-                attempted(f"google:{speaker.model}", key, response.status_code, asked)
-                answered = True
-                if response.status_code != 200:
-                    await response.aread()
-                    log.warning("speaker %s answered %d", name, response.status_code)
-                    refused(key, response.status_code)
-                    if response.status_code == 400:
-                        return  # a bad key or the text: the next speaker, as `_gemini`
-                    continue
-                async for line in response.aiter_lines():
-                    for piece in _pieces(line):
-                        started = True
-                        yield piece
+            # Until the first sound, whatever comes before it (headers, empty events): from there
+            # the stream runs as long as it keeps sending.
+            async with asyncio.timeout(left) as first_sound:
+                async with http.stream(
+                    "POST",
+                    f"{GEMINI}/models/{speaker.model}:streamGenerateContent?alt=sse",
+                    headers={"x-goog-api-key": key},
+                    json=body,
+                    timeout=speaker.timeout_s,
+                ) as response:
+                    attempted(f"google:{speaker.model}", key, response.status_code, asked)
+                    answered = True
+                    if response.status_code != 200:
+                        await response.aread()
+                        log.warning("speaker %s answered %d", name, response.status_code)
+                        refused(key, response.status_code)
+                        if response.status_code == 400:
+                            return  # a bad key or the text: the next speaker, as `_gemini`
+                        continue
+                    async for line in response.aiter_lines():
+                        for piece in _pieces(line):
+                            if not started:
+                                started = True
+                                first_sound.reschedule(None)
+                            yield piece
+        except TimeoutError:
+            if not answered:
+                attempted(f"google:{speaker.model}", key, 0, asked)
+            log.warning("speaker %s did not start in time", name)
+            return
         except httpx2.HTTPError as exc:
             if not answered:
                 attempted(f"google:{speaker.model}", key, 0, asked)

@@ -41,7 +41,7 @@ services:
 
   api:
     <<: *app
-    stop_grace_period: 120s  # the API drains for up to 110
+    stop_grace_period: 120s  # the API drains for up to 80 s, then waits 25 s on turns
     depends_on:
       migrate:
         condition: service_completed_successfully

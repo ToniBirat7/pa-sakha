@@ -1084,14 +1084,16 @@ describe('VoiceHome barge-in (A-96)', () => {
     act(() => micStreams()[1]?.push({ data: over.data, sampleRate: 16_000, channels: 1 }))
     await wait(400)
     await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
-    await waitFor(() => expect(micStreams()).toHaveLength(3))
-    act(() => micStreams()[2]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    // The watcher's microphone is the listen's: not closed and opened again, so what is said
+    // while listening starts is kept.
+    act(() => micStreams()[1]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
     await wait(100)
+    expect(micStreams()).toHaveLength(2)
 
     const starts = socket.sent.flatMap((m, i) => ('type' in m && m.type === 'start' ? [i] : []))
     expect(starts).toHaveLength(2)
     const next = socket.sent.slice((starts[1] as number) + 1).filter((m) => 'frame' in m)
-    expect(next.length).toBeGreaterThanOrEqual(3)
+    expect(next.length).toBeGreaterThanOrEqual(3) // what was said over Sakha, then after
     const lead = next[0] as { frame: number; pcm: Uint8Array }
     expect(lead.frame).toBe(0)
     expect(Array.from(lead.pcm)).toEqual(Array.from(new Uint8Array(over.data, 0, 3200)))

@@ -385,7 +385,9 @@ export function openVoice(
     },
     close: () => {
       closed = true
-      if (!busy && queue.length === 0) onEnd()
+      // A reply stopped (the person talked over it) has ended already: its turn's end must not
+      // reach whatever listens now.
+      if (!stopped && !busy && queue.length === 0) onEnd()
     },
     stop: () => {
       stopped = true

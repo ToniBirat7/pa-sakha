@@ -23,6 +23,7 @@ Later steps change one side each: interim words from a live transcriber (step 3)
 - The browser sends its session cookie, and the upgrade is refused unless `Origin` is the web app's own (`web_origin`): a page on another site can open a WebSocket with the person's cookie, and a socket has no CSRF header to check.
 - An expired cookie session closes the socket with code 4401; the web app reads `GET /v1/me`, which refreshes the cookie, and opens the socket again.
 - A missing 18+ confirmation closes it with 4403, as the HTTP routes answer 403.
+- A fourth socket of one person in one process is closed with 4429 (`MOST_SOCKETS`), and the device sends its turns as clips.
 
 ## Messages
 
@@ -38,6 +39,7 @@ From the device:
 | `peek` | `frames` | At a pause: hear the frames since the last stretch up to `frames` now, while the rest of the silence is waited out; the utterance stays open. A peek 200 frames (20 s) or more past the last stretch ends a stretch |
 | `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
 | `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
+| `ping` | | Is the socket there? Sent every 4 s while words or a reply are owed |
 
 From the server:
 
@@ -48,29 +50,31 @@ From the server:
 | `early` | `id`, `text` | What a `peek` heard, so the device can end the wait sooner when it sounds finished |
 | `words` | `id`, `text`, `language` | What was heard |
 | `unheard` | `id` | Nothing was heard |
-| `text` | `add` | More of the reply, as `/v1/chat/stream`'s `text` |
-| `restart` | | What was shown is withdrawn, as the stream's `restart` |
-| `done` | `turn` | The turn's `TurnOut`; its reply replaces what was shown |
-| `failed` | | The turn broke; the message is stored and answered later |
-| `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
+| `text` | `add`, `id` | More of the reply, as `/v1/chat/stream`'s `text`; `id` (on this and the three below) is the turn's message id, so after a reconnect an older turn still sending answers only its own reply |
+| `restart` | `id` | What was shown is withdrawn, as the stream's `restart` |
+| `done` | `turn`, `id` | The turn's `TurnOut`; its reply replaces what was shown |
+| `failed` | `id` | The turn broke; the message is stored and answered later |
+| `error` | `status`, `detail`, `id` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503); with `id`, the turn of that message was refused (429: the person has three turns running, `turns.MOST_TURNS`), and nothing of it was stored |
+| `pong` | | The answer to `ping` |
 
 ## Speech streamed down (report 43 step 4)
 
 The sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, with the socket's switch on or off (since 2026-11-04, after the founder found speech slow to start), and the later ones are asked for whole while it plays, as before.
 - After a stream that did not play (the server's voice could not start it, or the player gave no sound in time), the device asks for each sentence whole for two minutes, as the server rests a voice that said nothing, so it waits on a stream once and not once a sentence.
-- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits in the process's memory (`pa_sakha_api.tickets`) until that address is opened once or five minutes pass, so the address carries no words.
+- `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits sealed with the person's key in `speech_tickets` (`pa_sakha_api.tickets`, under its ticket's hash) until that address is opened once or five minutes pass, so the address carries no words and any API task can stream it.
 - `GET` on it, with the person's sign-in (the phone's player sends the bearer token as a header; the browser its cookie), answers `audio/wav` whose sizes are the largest a WAV holds, read by Media3 and Chrome as "until the stream ends", then 24 kHz PCM as Gemini's `streamGenerateContent` sends it (`speaking.create_streamer`); a voice that never starts answers 503, and the call is metered when the stream ends.
 - Measured on the free keys (report 43 section 11): the first 40 ms of sound after 1.11 s, against 3.33 s for the whole sentence as MP3.
 - A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 5 s counts as one that could not be opened.
-- One process holds its own tickets: a deploy with several processes needs a ticket's stream asked of the process that took it.
+- Tickets were one process's memory until 2026-11-04 (hardening backlog B3); a daily step deletes the ones no stream was opened for.
 
 ## Talking over Sakha (A-96, phone)
 
 While Sakha speaks on the phone, on the voice home or in the chat's Live pill, starting to talk stops it and listens, as a tap on the light or the wave does.
 - It has its own switch in Settings, "Interrupt by talking", off until it is proven on the founder's phone: A-96 keeps it off on the loudspeaker until the echo canceller is shown to hold Sakha's own voice back.
 - The microphone is watched through Android's `voice_communication` source, the one the founder's phone runs its echo canceller and noise suppressor on (AOSP and MediaTek effects, read from its `/vendor/etc/audio_effects.xml`, 2026-11-04); `expo-audio` 57.0.5 always opened `MIC`, so `patches/expo-audio@57.0.5.patch` adds an `audioSource` option to its stream (an upgrade of `expo-audio` needs the patch made again or dropped).
-- Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) and lets the microphone go before listening opens it.
-- With the socket on, those 600 ms are the utterance's first frames, so the first word said over Sakha is heard; on the clip routes a recording cannot start before itself, and the first word is cut.
+- Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) until it hears that, and every frame from then on.
+- With the socket on, the watcher's microphone, still open, becomes the listen's (`Watcher.handOver`): those 600 ms are the utterance's first frames and nothing said while listening starts is lost, since Android gives an app one capture at a time and a microphone closed and opened again missed what was said meanwhile (until 2026-11-04).
+  On the clip routes the watcher lets the microphone go first, a recording cannot start before itself, and the first word is cut.
 
 ## Waiting on a voice or a listener that is down
 
@@ -94,4 +98,6 @@ While Sakha speaks on the phone, on the voice home or in the chat's Live pill, s
   The phone's way back when the socket cannot be had again is the kept frames as WAV clips of at most 50 s (under the clip routes' 2 MB), each but the last cut at its quietest 100 ms in its last 10 s, heard one after another by `POST /v1/voice/words` and joined (`pieces`, `wordsOf` in `apps/mobile/src/voice/live.ts`); a drop the socket can come back from loses nothing.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
-- Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.
+- A socket gone half open (a change of network) closes nothing, so the device asks with `ping` every 4 s while words or a reply are owed, and a socket that has said nothing for 10 s is let go and another opened, which is sent what is owed; before 2026-11-04 such a socket held Live on "thinking" for the words' 30 s.
+  The server reads the socket while it hears an utterance (the end is its own task), so a slow hearing still answers a ping, and a `start` meanwhile gives up the one being heard.
+- Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again (after the `say` of a reply still owed, so the newer utterance's turn is the one started last); hearing twice costs one more `stt` call, and the turn under a known id is answered once.

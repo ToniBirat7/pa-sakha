@@ -2728,7 +2728,7 @@
     },
     "/ready": {
       "get": {
-        "description": "Readiness: the database answers and, where workflows run, DBOS is launched.",
+        "description": "Readiness: the database answers and, where workflows run, they run and this process\nstill holds its lock. Every connection taken is busy, not broken: it answers ready then\nwithout waiting for one, or a burst would take a healthy task out of the balancer.",
         "operationId": "ready_ready_get",
         "responses": {
           "200": {
@@ -3381,6 +3381,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat",
@@ -3436,6 +3439,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat Stream",

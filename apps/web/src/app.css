@@ -2,6 +2,13 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* A control moved to by Tab is never left under the sticky bar at the top, or under the
+     composer at the foot of the chat. */
+  scroll-padding-top: 72px;
+}
+
+html:has(.chat-dock) {
+  scroll-padding-bottom: 10rem;
 }
 
 /* The shell (report 39, the web after the phone): the chat is home; the places (Chat, Today,
@@ -100,6 +107,7 @@ html {
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   border-right: 1px solid var(--ps-border);
+  overscroll-behavior: contain;
   transform: translateX(-100%);
   visibility: hidden;
   transition:
@@ -522,6 +530,16 @@ button.chat-report-action {
 
 button.chat-report-action:hover {
   opacity: 1;
+}
+
+/* A finger needs 44px: the small text keeps its look, the button grows around it. */
+@media (pointer: coarse) {
+  button.chat-report-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 .report-backdrop {

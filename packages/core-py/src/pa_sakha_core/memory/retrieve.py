@@ -15,8 +15,8 @@ Decrypting and tokenizing every fact per question took over a second at 20,000 f
 each process keeps a user's decrypted, tokenized facts in memory (ADR 0026, step one) and
 reuses them while `users.memory_version` is unchanged: one row read per question. Nothing
 decrypted leaves the process; an idle user's memory is dropped after `IDLE_S`, and at most
-`MAX_USERS` are kept. Deleting an account drops it at once in the deleting process and within
-`IDLE_S` in every other one.
+`MAX_USERS` are kept, holding about `MAX_BYTES` together. Deleting an account drops it at
+once in the deleting process and within `IDLE_S` in every other one.
 
 A process that does not hold the user's memory loads their sealed index segment (step two):
 the same facts as columns with their inverted index, sealed with the user's key. It then
@@ -26,9 +26,8 @@ segment whenever a fact or an entity is deleted, so nothing a person deleted sta
 """
 
 import hashlib
-import inspect
+import json
 import math
-import sys
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -42,7 +41,6 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pa_sakha_core import safety
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
@@ -64,6 +62,13 @@ ENTITY_BONUS = 2.0
 RECENCY_DAYS = 180.0
 IDLE_S = 900.0
 MAX_USERS = 256
+# What the cached memories may hold together in one process, by `Snapshot.size`: 256 users
+# of 20,000 facts are about 3.9 GiB, in a task of 1 GiB (hardening backlog B10).
+MAX_BYTES = 256 * 1024 * 1024
+# Measured with tracemalloc on synthetic facts (2026-11-04): about 800 bytes a fact at 2,000
+# and 20,000 facts, most of it per fact and the rest by its words and its postings.
+BYTES_A_FACT = 600
+BYTES_A_POSTING = 8
 SEARCHED = ("active", "pending")  # the statuses retrieval looks at
 REBASE_AT = 500  # changed facts since the stored segment before a new one is written
 SEGMENTS = "memory_index_segments"
@@ -197,11 +202,16 @@ class Snapshot:
     idf: dict[str, float] = field(default_factory=dict[str, float])
     own: dict[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
     sounds: Sounds = field(default_factory=Sounds)
+    size: int = 0  # bytes held, estimated (`BYTES_A_FACT`)
 
     def __post_init__(self) -> None:
         live = self.live
         self.idf = {t: math.log(1 + live / len(p)) for t, p in self.columns.postings.items()}
         self.sounds = by_sound(self.names)
+        columns = self.columns
+        words = sum(len(field or "") for row in columns.contents for field in row)
+        postings = sum(len(p) for p in columns.postings.values())
+        self.size = BYTES_A_FACT * len(columns.ids) + 2 * words + BYTES_A_POSTING * postings
 
     @property
     def live(self) -> int:
@@ -214,16 +224,20 @@ class Snapshot:
 
 
 class MemoryCache:
-    """Snapshots by user, least recently used first out, dropped after `idle_s` unused."""
+    """Snapshots by user, least recently used first out, dropped after `idle_s` unused, and
+    no more than `max_users` or `max_bytes` (the one just put is kept, however big)."""
 
     def __init__(
         self,
         max_users: int = MAX_USERS,
         idle_s: float = IDLE_S,
         clock: Callable[[], float] = time.monotonic,
+        max_bytes: int = MAX_BYTES,
     ) -> None:
         self._max, self._idle, self._clock = max_users, idle_s, clock
+        self._max_bytes = max_bytes
         self._snapshots: OrderedDict[UUID, tuple[Snapshot, float]] = OrderedDict()
+        self._bytes = 0
 
     def get(self, user_id: UUID, version: int) -> Snapshot | None:
         entry = self._snapshots.get(user_id)
@@ -231,23 +245,33 @@ class MemoryCache:
             return None
         snapshot, used = entry
         if snapshot.version != version or self._clock() - used > self._idle:
-            del self._snapshots[user_id]
+            self.drop(user_id)
             return None
         self._snapshots[user_id] = (snapshot, self._clock())
         self._snapshots.move_to_end(user_id)
         return snapshot
 
     def put(self, user_id: UUID, snapshot: Snapshot) -> None:
+        self.drop(user_id)
         self._snapshots[user_id] = (snapshot, self._clock())
-        self._snapshots.move_to_end(user_id)
+        self._bytes += snapshot.size
         now = self._clock()
         for stale in [u for u, (_, used) in self._snapshots.items() if now - used > self._idle]:
-            del self._snapshots[stale]
-        while len(self._snapshots) > self._max:
-            self._snapshots.popitem(last=False)
+            self.drop(stale)
+        while len(self._snapshots) > 1 and (
+            len(self._snapshots) > self._max or self._bytes > self._max_bytes
+        ):
+            self.drop(next(iter(self._snapshots)))
 
     def drop(self, user_id: UUID) -> None:
-        self._snapshots.pop(user_id, None)
+        entry = self._snapshots.pop(user_id, None)
+        if entry is not None:
+            self._bytes -= entry[0].size
+
+    @property
+    def bytes(self) -> int:
+        """What the cached snapshots hold, estimated."""
+        return self._bytes
 
     def __len__(self) -> int:
         return len(self._snapshots)
@@ -263,16 +287,45 @@ def _content(fields: list[str | None]) -> FactContent:
     return FactContent.model_construct(**values)
 
 
+# Bumped by hand when a segment's meaning changes in a way the probe below cannot see.
+LAYOUT = 1
+
+# Facts in the scripts and spellings people use, built into a segment by this code to
+# fingerprint it: the subject, predicate, value and domain of each, and the names of the one
+# person each links.
+_PROBE = (
+    ("me", "lives in", "Kathmandu, near Ratna Park", "home", ["Sita Didi", "sita"]),
+    ("Hari", "birthday", "जेठ १५", "people", ["Hari Bahadur", "हरि"]),
+    ("Bina", "owes me", "2,000 rupees for the trek", "money", ["Bina", "Binu"]),
+    ("me", "likes", "chiya and old films...", "leisure", ["Ama"]),
+    ("Anil", "works at", "Himal Bank's Pokhara branch", "work", ["Anil K.C."]),
+    ("me", "studies", "Loksewa prep; mornings ko class", "learning", ["Guru-ji"]),
+    ("मायाँ", "जन्मदिन", "असोज ३", "people", ["माया", "Maya"]),
+)
+
+
 def _format() -> str:
-    """A fingerprint of everything a stored segment depends on: how text is tokenized, how
-    sensitivity is rated, and how this module lays a segment out. A segment sealed by other
-    code is rebuilt instead of read; where the source cannot be read, none is ever trusted."""
-    try:
-        modules = (text, safety, gate, sys.modules[__name__])
-        code = "".join(inspect.getsource(m) for m in modules)
-    except OSError:
-        return f"unreadable {uuid7()}"
-    return hashlib.sha256(code.encode()).hexdigest()[:16]
+    """A fingerprint of what a stored segment holds: its columns, the content fields, and
+    what this code's tokenizing and indexing make of the probe facts (hardening backlog B9).
+    A segment sealed by code that would build it otherwise is rebuilt instead of read; an
+    edit that changes nothing a segment holds no longer makes every user start cold."""
+    columns = Columns()
+    for i, (subject, predicate, value, domain, aliases) in enumerate(_PROBE):
+        person = f"e{i}"
+        content = FactContent.model_construct(
+            subject=subject, predicate=predicate, value=value, domain=domain
+        )
+        names: Names = {person: [text.fold(a) for a in aliases]}
+        fields = [getattr(content, f, None) for f in CONTENT_FIELDS]
+        columns._append(  # pyright: ignore[reportPrivateUsage]
+            f"f{i}", "biographical", 0.9, 0.0, None, False, [person], fields, names
+        )
+    built = json.dumps(
+        [LAYOUT, CONTENT_FIELDS, Columns.model_json_schema(), columns.model_dump(mode="json")],
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(built.encode()).hexdigest()[:16]
 
 
 FORMAT = _format()

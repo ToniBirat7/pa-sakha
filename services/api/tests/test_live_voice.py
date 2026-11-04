@@ -27,6 +27,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.live import STRETCH_FRAMES, wav
+from pa_sakha_api.turns import Turns
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -118,6 +119,7 @@ async def test_speech_sent_while_it_is_said_is_heard_and_takes_the_turn(
         }  # fmt: skip
         done = await until(socket, "done")
         assert done["turn"]["held"]  # no model key in tests: held, as a typed turn is
+        assert done["id"] == said  # the reply names its turn
         await socket.close()
     # The listener got the frames in order as one WAV, and nothing else.
     assert given == [(wav(b"".join(SPOKEN)), "audio/wav")]
@@ -282,8 +284,22 @@ async def test_words_heard_at_a_pause_are_used_when_nothing_follows(api: Api) ->
         await socket.send(frame(2, SPOKEN[2]))
         await socket.send(json.dumps({"type": "end", "frames": 3, "turn": False}))
         assert (await got(socket))["type"] == "words"
+        # The silence after the pause streamed as well, and the device says nothing was said
+        # after its peek: the peek's words stand for the whole, with no second hearing.
+        await socket.send(json.dumps({"type": "start", "id": str(uuid4())}))
+        for n in range(2):
+            await socket.send(frame(n, SPOKEN[n]))
+        await socket.send(json.dumps({"type": "peek", "frames": 2}))
+        assert (await got(socket))["type"] == "early"
+        await socket.send(frame(2, bytes(len(SPOKEN[2]))))
+        await socket.send(json.dumps({"type": "end", "frames": 3, "turn": False, "peeked": 2}))
+        assert (await got(socket))["text"] == "Call Sita"
         await socket.close()
-    assert [audio for audio, _ in given[1:]] == [wav(b"".join(SPOKEN[:2])), wav(b"".join(SPOKEN))]
+    assert [audio for audio, _ in given[1:]] == [
+        wav(b"".join(SPOKEN[:2])),
+        wav(b"".join(SPOKEN)),
+        wav(b"".join(SPOKEN[:2])),
+    ]
 
 
 def heard_by_length(app: FastAPI, fail_first: bool = False) -> list[int]:
@@ -352,3 +368,67 @@ async def test_a_stretch_that_failed_is_heard_again_at_the_end(api: Api) -> None
         await socket.close()
     assert words["text"] == f"{STRETCH_FRAMES} frames 5 frames"
     assert sorted(given) == sorted([STRETCH_FRAMES, STRETCH_FRAMES, 5])
+
+
+async def test_the_socket_is_read_while_an_utterance_is_heard(api: Api) -> None:
+    """A hearing takes seconds: meanwhile a ping is answered, so the device can tell a slow
+    listener from a socket gone half open, and a new utterance replaces the one being heard."""
+    assert api.app is not None
+    headers = await api.adult("user_live_ping")
+    release = asyncio.Event()
+    given = hears(api.app, "Call Sita")
+    quick = api.app.state.transcribe
+
+    async def slow(audio: bytes, kind: str) -> Heard:
+        await release.wait()
+        return await quick(audio, kind)
+
+    api.app.state.transcribe = slow
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        first, second = str(uuid4()), str(uuid4())
+        await socket.send(json.dumps({"type": "start", "id": first}))
+        await socket.send(frame(0, SPOKEN[0]))
+        await socket.send(json.dumps({"type": "end", "frames": 1, "turn": False}))
+        await socket.send(json.dumps({"type": "ping"}))
+        assert await got(socket) == {"type": "pong"}  # before the words, which are held
+        await socket.send(json.dumps({"type": "start", "id": second}))
+        await socket.send(frame(0, SPOKEN[1]))
+        await socket.send(json.dumps({"type": "end", "frames": 1, "turn": False}))
+        await asyncio.sleep(0.05)
+        release.set()
+        assert await got(socket) == {
+            "type": "words",
+            "id": second,
+            "text": "Call Sita",
+            "language": "nepali",
+        }
+        await socket.close()
+    assert [audio for audio, _ in given] == [wav(SPOKEN[1])]  # the first was given up
+
+
+async def test_a_person_holds_three_sockets_at_most_and_a_turn_past_the_limit_says_so(
+    api: Api,
+) -> None:
+    """A client gone wrong cannot open sockets without end, nor run turns without end; the
+    device falls back to the clip routes on 4429 (hardening backlog B7)."""
+    assert api.app is not None
+    headers = await api.adult("user_live_many")
+    async with serving(api.app) as url:
+        held = [await opened(url, headers) for _ in range(3)]
+        extra = await connect(url, additional_headers=headers)
+        await extra.send(json.dumps({"type": "hello", "timezone": KTM}))
+        with pytest.raises(ConnectionClosed) as closed:
+            await got(extra)
+        assert closed.value.rcvd is not None and closed.value.rcvd.code == 4429
+        await held.pop().close()
+        await asyncio.sleep(0.1)
+        again = await opened(url, headers)  # a place freed by one closed
+        api.app.state.turns = Turns(most=0)
+        said = str(uuid4())
+        await again.send(json.dumps({"type": "say", "id": said, "text": "Plan my day"}))
+        refused = await got(again)
+        assert refused["type"] == "error" and refused["status"] == 429 and refused["id"] == said
+        for socket in [*held, again]:
+            await socket.close()
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []

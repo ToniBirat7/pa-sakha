@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
-import { type Clip, type Recording, record, watchForSpeech } from './listen'
+import { type Clip, type Recording, record, type Watcher, watchForSpeech } from './listen'
 import { type Streamed, streamed } from './live'
 import { type LightState, Wave, type WaveHandle } from './Wave'
 
@@ -67,10 +67,17 @@ export function LivePill({
   const earlyWords = useRef<Promise<string | null> | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
-  // The reply was cut short by a tap: listening has started already, not when the turn ends.
-  const interrupted = useRef(false)
-  // What was said over Sakha before the reply stopped: the next utterance starts with it.
-  const lead = useRef<ArrayBuffer[]>([])
+  // The microphone that heard someone talk over Sakha, still open: the next listen takes it
+  // with what was said, so nothing said while listening starts is lost.
+  const handed = useRef<Watcher | null>(null)
+  // The latest of what the chat passes in, read when used: the chat makes new functions each
+  // time it draws, and a listen restarted on each of them cut the person off mid-sentence.
+  const given = useRef({ onVoiceTurn, onEarlyWords, onInterrupt, bargeIn })
+  given.current = { onVoiceTurn, onEarlyWords, onInterrupt, bargeIn }
+  const mutedNow = useRef(muted)
+  mutedNow.current = muted
+  // Which listen is the current one: an older one's clip or end starts nothing.
+  const listens = useRef(0)
 
   const light = externalState ?? internalLight
 
@@ -91,7 +98,8 @@ export function LivePill({
   }, [])
 
   const startListening = useCallback(async () => {
-    if (!mounted.current || muted || busy.current || answering.current) return
+    if (!mounted.current || mutedNow.current || busy.current || answering.current) return
+    const mine = ++listens.current
     stopRecording()
     setInternalLight('listening')
     setLong(false)
@@ -103,46 +111,42 @@ export function LivePill({
         })
       : null
     utterance.current = said
-    const heardFirst = lead.current
-    lead.current = []
+    const from = handed.current
+    handed.current = null
     try {
       const rec = await record(
         (val) => {
           if (mounted.current) wave.current?.level(val)
         },
         (clip: Clip) => {
-          if (!mounted.current) return
+          if (!mounted.current || mine !== listens.current) return
           if (utterance.current === said) utterance.current = null
           if (clip.heardSpeech && (clip.file || said)) {
             busy.current = true
             setInternalLight('thinking')
             const early = clip.sameAsEarly ? earlyWords.current : null
             earlyWords.current = null
-            void onVoiceTurn(clip.file, early ?? undefined, said ?? undefined)
+            void given.current
+              .onVoiceTurn(clip.file, early ?? undefined, said ?? undefined)
               .catch(() => {
-                if (mounted.current) setInternalLight('resting')
+                if (mounted.current && mine === listens.current) setInternalLight('resting')
               })
               .finally(() => {
+                // A tap or talking over Sakha has started a newer listen already.
+                if (mine !== listens.current) return
                 busy.current = false
-                if (interrupted.current) {
-                  interrupted.current = false
-                  return
-                }
-                if (mounted.current && !muted) {
-                  void startListening()
-                }
+                if (mounted.current && !mutedNow.current) void startListening()
               })
           } else {
             earlyWords.current = null
             said?.cancel()
             // No speech heard or quiet timeout: listen again
-            if (mounted.current && !muted && !busy.current) {
-              void startListening()
-            }
+            if (mounted.current && !mutedNow.current && !busy.current) void startListening()
           }
         },
         (file) => {
-          if (mounted.current && onEarlyWords) {
+          const onEarlyWords = given.current.onEarlyWords
+          if (mounted.current && mine === listens.current && onEarlyWords) {
             const heard = onEarlyWords(file).catch(() => null)
             earlyWords.current = heard
             void heard.then((transcript) => {
@@ -158,9 +162,9 @@ export function LivePill({
         said
           ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
           : undefined,
-        heardFirst,
+        from ?? undefined,
       )
-      if (mounted.current) {
+      if (mounted.current && mine === listens.current) {
         recording.current = rec
       } else {
         rec.cancel()
@@ -168,9 +172,9 @@ export function LivePill({
     } catch {
       said?.cancel()
       if (utterance.current === said) utterance.current = null
-      if (mounted.current) setInternalLight('resting')
+      if (mounted.current && mine === listens.current) setInternalLight('resting')
     }
-  }, [muted, onEarlyWords, onVoiceTurn, stopRecording])
+  }, [stopRecording])
 
   useEffect(() => {
     mounted.current = true
@@ -182,51 +186,66 @@ export function LivePill({
       stopRecording()
     }
   }, [armed, muted, externalState, startListening, stopRecording])
+  // A microphone handed on and never taken (muted meanwhile, or the pill gone) is let go.
+  useEffect(
+    () => () => {
+      void handed.current?.stop()
+      handed.current = null
+    },
+    [],
+  )
 
   const interrupt = useCallback(() => {
-    if (busy.current) interrupted.current = true
     busy.current = false
-    onInterrupt?.()
-  }, [onInterrupt])
+    listens.current += 1 // the turn's end is not this listen's to restart
+    given.current.onInterrupt?.()
+  }, [])
 
   // While Sakha speaks, talking over it stops it and listens, when this phone has that on.
+  const canInterrupt = Boolean(onInterrupt)
+  const canBargeIn = Boolean(bargeIn)
   useEffect(() => {
-    if (light !== 'speaking' || muted || !onInterrupt || !bargeIn) return
+    const ask = given.current.bargeIn
+    if (light !== 'speaking' || muted || !canInterrupt || !canBargeIn || !ask) return
     let gone = false
-    let stop: (() => Promise<void>) | null = null
+    let watching: Watcher | null = null
     void (async () => {
-      if (!(await bargeIn().catch(() => false)) || gone) return
-      const watching = await watchForSpeech((said) => {
+      if (!(await ask().catch(() => false)) || gone) return
+      const watcher = await watchForSpeech((heard) => {
         if (gone) return
         gone = true
-        void (async () => {
-          // One microphone at a time: the watcher lets go before listening opens it.
-          await stop?.()
-          stop = null
-          lead.current = said
-          interrupt()
-        })()
+        watching = null // handed on, not stopped: the next listen takes the microphone
+        void handed.current?.stop()
+        handed.current = heard
+        interrupt()
       })
-      if (gone) void watching?.()
-      else stop = watching
+      if (!gone) watching = watcher
+      else if (watcher !== handed.current) void watcher?.stop() // not the one handed on
     })()
     return () => {
       gone = true
-      void stop?.()
+      void watching?.stop()
     }
-  }, [light, muted, onInterrupt, bargeIn, interrupt])
+  }, [light, muted, canInterrupt, canBargeIn, interrupt])
+
+  const letGo = () => {
+    void handed.current?.stop()
+    handed.current = null
+  }
 
   const toggleMute = () => {
     if (muted) {
       setMuted(false)
     } else {
       setMuted(true)
+      letGo()
       stopRecording()
       setInternalLight('resting')
     }
   }
 
   const end = () => {
+    letGo()
     stopRecording()
     onEnd()
   }
@@ -348,8 +367,8 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   actionButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

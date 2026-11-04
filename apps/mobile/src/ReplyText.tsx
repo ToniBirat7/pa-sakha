@@ -1,6 +1,16 @@
 import { type Block, type Inline, readReply } from '@pa-sakha/ts-core'
 import { memo, type ReactNode, useMemo, useState } from 'react'
-import { Clipboard, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import {
+  Clipboard,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from './components'
 import { useTheme } from './theme'
 
@@ -134,8 +144,13 @@ function BlockView({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Copy code"
-              hitSlop={8}
               onPress={() => Clipboard.setString(block.text)}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
               <Text style={{ color: color.accent, fontSize: font.size.sm }}>Copy</Text>
             </Pressable>
@@ -256,21 +271,26 @@ function inline(child: Inline, key: number, theme: Theme, onLink: OnLink): React
 /** Where a link goes, in full, before anything opens. */
 export function LinkSheet({ href, onClose }: { href: string | null; onClose: () => void }) {
   const { color, space, radius, font } = useTheme()
+  const insets = useSafeAreaInsets()
   const [copied, setCopied] = useState(false)
   return (
     <Modal visible={href !== null} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        accessibilityLabel="Stay here"
-        onPress={onClose}
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}
-      >
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}>
+        {/* The dimmed page behind, beside the sheet and not around it: wrapped round the sheet,
+            a screen reader took the sheet's buttons as one with it. */}
         <Pressable
-          onPress={() => {}}
+          accessibilityRole="button"
+          accessibilityLabel="Stay here"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
           style={{
             backgroundColor: color.surface,
             borderTopLeftRadius: radius.lg,
             borderTopRightRadius: radius.lg,
             padding: space.lg,
+            paddingBottom: insets.bottom + space.lg,
             gap: space.md,
           }}
         >
@@ -306,8 +326,8 @@ export function LinkSheet({ href, onClose }: { href: string | null; onClose: () 
               }}
             />
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   )
 }

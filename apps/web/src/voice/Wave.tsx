@@ -23,6 +23,9 @@ const HARMONICS = [
 const SKY = rgb(wave.sky)
 const ATTACK_S = 0.02
 const RELEASE_S = 0.12
+// At rest the wave only breathes: painted about 15 times a second, not 60 (a canvas drawn every
+// frame for as long as the page was open cost the battery and the main thread).
+const CALM_FRAME_MS = 66
 
 /** Sakha's listening wave, drawn on a canvas each frame. The button around it is the one
  * control: talk, stop, or interrupt. */
@@ -60,6 +63,8 @@ export function Wave({
     let level = 0
     let last = performance.now()
     const start = last
+    let painted = 0
+    let paintedState = ''
 
     const size = () => {
       const ratio = window.devicePixelRatio || 1
@@ -67,7 +72,10 @@ export function Wave({
       el.height = Math.round(el.clientHeight * ratio)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
-    const observer = new ResizeObserver(size)
+    const observer = new ResizeObserver(() => {
+      size()
+      paintedState = '' // a new size clears the canvas: paint again
+    })
     observer.observe(el)
     size()
 
@@ -78,18 +86,27 @@ export function Wave({
       const t = (now - start) / 1000
       const s = stateRef.current
       const think = s === 'thinking'
+      const reduce = still.matches
+      const calm = s === 'resting' || s === 'choosing' || s === 'trouble'
       let goal = input.current
-      if (s === 'resting' || s === 'choosing') goal = 0.06 + 0.04 * Math.sin(t * Math.PI * 0.5)
+      if (s === 'resting' || s === 'choosing')
+        goal = reduce ? 0.06 : 0.06 + 0.04 * Math.sin(t * Math.PI * 0.5) // no breathing when still
       else if (think) goal = 0.12
       else if (s === 'trouble') goal = 0.03
       else if (s === 'speaking') input.current *= Math.exp(-dt / 0.18) // a beat fades
+      const moved = Math.abs(goal - level) > 0.002
       level += (goal - level) * (1 - Math.exp(-dt / (goal > level ? ATTACK_S : RELEASE_S)))
+      if (calm && s === paintedState) {
+        if (reduce && !moved) return // a still wave at rest is painted once
+        if (now - painted < CALM_FRAME_MS) return
+      }
+      painted = now
+      paintedState = s
 
       const w = el.clientWidth
       const h = el.clientHeight
       const mid = h * 0.58
       const sigma = w * (think ? 0.16 : 0.3)
-      const reduce = still.matches
       const amp = (think ? 10 : 6) + (reduce ? 10 : level * h * 0.42)
       const tt = reduce ? 0 : t * (think ? 2.2 : 1)
       const bright = (s === 'trouble' ? 0.35 : 1) * (reduce ? 0.5 + level : 1)

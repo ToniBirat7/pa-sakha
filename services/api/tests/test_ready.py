@@ -2,11 +2,14 @@ import asyncio
 import os
 
 import httpx2
+import pytest
 from api_harness import Api
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
+from pa_sakha_api import alive
+from pa_sakha_api.alive import Alive
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_core.crypto import LocalKeyWrapper
@@ -80,6 +83,10 @@ async def test_a_request_is_turned_away_while_every_connection_is_taken(database
             assert turned_away.headers["retry-after"] == "5"
             assert asyncio.get_running_loop().time() - started < 2  # not the pool's 30 s
             assert (await client.get("/health")).status_code == 200
+            # Busy is not broken: the balancer must not take a task out for a burst.
+            started = asyncio.get_running_loop().time()
+            assert (await client.get("/ready")).status_code == 200
+            assert asyncio.get_running_loop().time() - started < 0.3  # not the busy wait
             # One that comes free within the wait lets the request in.
             waiting = asyncio.create_task(client.get("/v1/me"))
             await asyncio.sleep(0.1)
@@ -193,3 +200,21 @@ async def test_a_request_whose_connection_was_lost_is_told_to_come_back(
             assert (await client.get("/v1/me", headers=headers)).status_code == 200
     finally:
         await engine.dispose()
+
+
+async def test_a_process_whose_lock_watcher_cannot_look_stops_being_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lock is what keeps another process from taking up this one's work: a process that
+    has not managed to look (and take its lock again) for `LATE` is not ready, so the balancer
+    takes it out, and one that has stopped watching is not ready either."""
+    monkeypatch.setattr(alive, "EVERY", 0.01)
+    monkeypatch.setattr(alive, "LATE", 0.2)
+    gone = Alive("postgresql+psycopg://nobody:nothing@127.0.0.1:1/none")
+    assert not gone.well()  # not watching yet
+    gone.watch()
+    assert gone.well()  # given its first look
+    await asyncio.sleep(0.3)  # every look failed
+    assert not gone.well()
+    await gone.close()
+    assert not gone.well()
