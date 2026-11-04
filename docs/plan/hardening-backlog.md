@@ -38,7 +38,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B7 | No per-user cap on requests in flight or on live sockets | done for turns and sockets, per process: three turns at once (429 and Retry-After, nothing stored; `POST /v1/chat` now runs as its own task too) and three live sockets (4429); other routes are bounded by the pool's busy check |
 | B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | done: 5 s `lock_timeout` for every migration (a test holds a lock and sees it give up); `CONCURRENTLY` is a rule for new indexes on tables with rows (CLAUDE.md), since the existing ones were built on empty tables |
 | B9 | The retrieval segment's format is a hash of source, so an edit to four modules cold-starts every user | open |
-| B10 | The retrieval cache is capped by users, not bytes | open |
+| B10 | The retrieval cache is capped by users, not bytes | done: also 256 MiB a process by each snapshot's estimated size (about 800 bytes a fact, measured with tracemalloc at 2,000 and 20,000 facts); 256 users of 20,000 facts were about 3.9 GiB in a 1 GiB task |
 | B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | done: an 80 s drain and 25 s on turns (it was 110 and 100, so up to 210 s against ECS's 120); the API's keep-alive is 250 s, above the balancer's 240 s idle timeout that B5 raised (it was 75, which would have answered 502s); a test reads both from the tofu files |
 | B12 | The database connection budget per task is not written down or limited | done: 37 a task (`connections_per_task`, DBOS's pool now a setting), written against RDS's `max_connections` in infra/tofu/README.md, and a test holds the two to each other |
 

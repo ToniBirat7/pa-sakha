@@ -305,3 +305,29 @@ def test_the_cache_forgets_idle_users_and_keeps_the_most_recent() -> None:
     assert cache.get(a, 2) is None  # a changed since
     clock[0] = 61
     assert cache.get(c, 1) is None  # idle too long
+
+
+def test_the_cache_holds_no_more_than_its_bytes_and_keeps_the_newest() -> None:
+    # Hardening backlog B10: 256 users of 20,000 facts were about 3.9 GiB in a 1 GiB task.
+    def sized(facts: int) -> Snapshot:
+        columns = Columns()
+        for i in range(facts):
+            columns.ids.append(str(i))
+            columns.contents.append(["me", "likes", "momo"])
+        return Snapshot(1, columns, {})
+
+    one = sized(100)
+    assert one.size >= 100 * retrieval.BYTES_A_FACT
+    cache = MemoryCache(max_users=10, max_bytes=int(one.size * 2.5))
+    a, b, c, d = uuid7(), uuid7(), uuid7(), uuid7()
+    cache.put(a, sized(100))
+    cache.put(b, sized(100))
+    assert len(cache) == 2 and cache.bytes == 2 * one.size
+    cache.put(c, sized(100))  # over the bytes: the least recently used goes
+    assert cache.get(a, 1) is None and len(cache) == 2
+    cache.put(c, sized(100))  # put again: counted once
+    assert cache.bytes == 2 * one.size
+    cache.put(d, sized(1000))  # bigger than everything allowed: kept alone
+    assert len(cache) == 1 and cache.get(d, 1) is not None
+    cache.drop(d)
+    assert cache.bytes == 0
