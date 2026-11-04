@@ -24,6 +24,9 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 7. Report 43 section 11 item 4 measured on the free keys: Gemini 3.8 TTS streams on `streamGenerateContent` as 24 kHz PCM in 40 ms pieces, the first after 1.11 s and the whole two-sentence reply by 2.64 s, where the app's whole MP3 took 3.33 s; asked for MP3 while streaming it arrives slower than it is spoken (22.7 s).
    Step 4 built on that, behind the same switch as the socket ("Send voice as you speak"): the sentence the person waits on is handed to `POST /v1/voice/speech/stream` and its one-use address played as it is made (`audio/wav` with the largest sizes, 24 kHz PCM), the later sentences asked for whole while it plays; a stream that cannot be opened is asked for once more, whole, then said by the device ([live voice](../architecture/live-voice.md)).
    Media3 1.9's WAV reader (read in its class files) clamps a data size only to a known input length, so a chunked stream should play to its end; that is still to be heard on the founder's phone.
+8. Barge-in by voice on the phone (A-96, c4ab6e7), behind its own switch, "Interrupt by talking", off until the echo canceller is proven on the loudspeaker: while Sakha speaks, the voice home watches the microphone, and 250 ms of speech 14 dB over the room stops the reply and listens.
+   The founder's phone runs its echo canceller and noise suppressor only on the `voice_communication` capture source (its `/vendor/etc/audio_effects.xml`), which `expo-audio` 57.0.5's stream could not open, so a pnpm patch adds the option ([live voice](../architecture/live-voice.md)).
+   How much of Sakha's own voice the canceller holds back, and whether the first word lost matters, is for the founder's phone to show.
 
 ### Where to resume
 
@@ -31,8 +34,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, the memory reading of `try/vectors` (A-95; main merged in at e0f71d4), and one trajectories run of `try/lean-context` (Day 25's list). Since A-97 the founder's chat shares the free Gemini keys with these runs.
 - When `try/vectors` merges, the API finds the fetched model in `embed.DEFAULT_DIR` with no setting (deea244), as the evals do; restart it after the merge.
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK built at 7f894f7 is installed (10:37, with items 2, 4 and 6's notice) and the daily API runs the same commit; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on, try a dump of two minutes, and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
-- For the founder: Q-73, Q-74, Q-75, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
+- On the phone: the APK built at c4ab6e7 is installed (11:38, with items 2, 4, 6's notice, 7 and 8) and the daily API runs 64a0d3f; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on, try a dump of two minutes and a reply heard as it is made, turn "Interrupt by talking" on and talk over Sakha on the loudspeaker, and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
+- For the founder: Q-73, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged
 
