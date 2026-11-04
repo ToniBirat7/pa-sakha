@@ -209,17 +209,16 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
-  test('the sentences after the first are asked for together, in pieces of one script', async () => {
+  test('each sentence is asked for as it comes, so the next is ready while one is said', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const calls: string[] = []
     const cloud: Cloud = jest.fn(async (text: string) => {
       calls.push(text)
       return { audio: blob as unknown as Blob, off: false }
     })
-    const words: number[] = []
     let ended = false
     const voice = openVoice(
-      (at) => words.push(at),
+      () => {},
       () => {
         ended = true
       },
@@ -228,16 +227,12 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     )
     voice.add({ text: 'First sentence.', at: 0 })
     voice.add({ text: 'Second one.', at: 16 })
-    voice.add({ text: 'Third one here.', at: 28 })
-    voice.add({ text: 'भोलि बिहान।', at: 44 })
-    expect(calls).toEqual(['First sentence.']) // the rest waits for the reply to be complete
+    voice.add({ text: 'भोलि बिहान।', at: 28 })
+    // Asked before the reply is complete: nothing waits on its end.
+    expect(calls).toEqual(['First sentence.', 'Second one.', 'भोलि बिहान।'])
     voice.close()
-    expect(calls).toEqual(['First sentence.', 'Second one. Third one here.', 'भोलि बिहान।'])
     await new Promise((resolve) => setTimeout(resolve, 80))
     expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(3)
-    // Words of a piece are placed in the whole reply, not in the piece's own text.
-    expect(words).toEqual(expect.arrayContaining([16, 28]))
-    expect(words.every((at) => at < 44 + 'भोलि बिहान।'.length)).toBe(true)
     expect(ended).toBe(true)
   })
 

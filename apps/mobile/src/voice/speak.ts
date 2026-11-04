@@ -30,10 +30,6 @@ let cachedVoices: SpeechVoice[] | null = null
 // 48 D8).
 export const STREAMS_REST_MS = 20_000
 let streamsRestUntil = 0
-// The most one request to the server's voice carries (`speaking.MAX_CHARS`): a reply's later
-// sentences are asked for together in pieces this long, so a reply costs two requests, not one
-// a sentence, against a voice that takes a few a minute (report 48 D9).
-export const CHUNK_CHARS = 600
 
 /** For tests: this phone has not lately failed to play a stream. */
 export function streamsPlayAgain(): void {
@@ -113,9 +109,10 @@ function wordStarts(text: string): number[] {
  * is given and has one, else by a voice on this device for its own script; a sentence with
  * neither is skipped and `onSkip` called. `onWord` gets the character offset in the whole
  * reply of the word being said (from boundary events, or audio progress share where none exist).
- * The first sentence is asked for at once (streamed when the person waits on it); the ones
- * after it are held and asked for together, in pieces of at most `CHUNK_CHARS` in one script,
- * when the reply is complete or the first sentence has been said. */
+ * Each sentence is asked for as it comes, so the next is ready while one is said: kept back
+ * and asked for together, the rest of a reply waited on its end and then on one long request
+ * that ran past the voice's budget, and speech stopped at the first full stop (the founder,
+ * 2026-11-04). The server spreads the requests over its keys (`speech.rotated`). */
 export function openVoice(
   onWord: (at: number) => void,
   onEnd: () => void,
@@ -126,9 +123,6 @@ export function openVoice(
   // sentences, whose own text runs them together with one space.
   type Part = Sentence & { audio: Promise<CloudSaid> | null; again?: boolean; starts?: number[] }
   const queue: Part[] = []
-  // Sentences after the first, not yet asked for.
-  const held: Sentence[] = []
-  let askedAny = false
   let asking = cloud ? new AbortController() : null
   let activePlayer: { pause?: () => void; release?: () => void; remove?: () => void } | null = null
   let activeTempFile: { delete?: () => void } | null = null
@@ -352,36 +346,8 @@ export function openVoice(
     }
   }
 
-  // The held sentences, asked for together in pieces of one script and at most `CHUNK_CHARS`.
-  const ask = () => {
-    if (!held.length) return
-    const pieces: Sentence[][] = []
-    for (const sentence of held.splice(0)) {
-      const last = pieces[pieces.length - 1]
-      const first = last?.[0]
-      if (
-        last &&
-        first &&
-        voiceLangForText(first.text) === voiceLangForText(sentence.text) &&
-        last.reduce((n, s) => n + s.text.length + 1, 0) + sentence.text.length <= CHUNK_CHARS
-      ) {
-        last.push(sentence)
-      } else {
-        pieces.push([sentence])
-      }
-    }
-    for (const piece of pieces) {
-      const text = piece.map((s) => s.text).join(' ')
-      const starts = piece.flatMap((s) => wordStarts(s.text).map((o) => s.at + o))
-      const at = piece[0]?.at ?? 0
-      const audio = cloud && asking ? cloud(text, asking.signal, false) : null
-      queue.push({ text, at, starts, audio })
-    }
-  }
-
   function next() {
     if (stopped) return
-    if (!queue.length && held.length) ask()
     const part = queue.shift()
     if (!part) {
       busy = false
@@ -416,13 +382,6 @@ export function openVoice(
   return {
     add: (sentence: Sentence) => {
       if (stopped || !sentence.text.trim()) return
-      if (askedAny && cloud) {
-        held.push(sentence)
-        if (held.reduce((n, s) => n + s.text.length + 1, 0) >= CHUNK_CHARS) ask()
-        if (!busy) next()
-        return
-      }
-      askedAny = true
       const waiting = !busy && queue.length === 0 && Date.now() >= streamsRestUntil
       const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
@@ -430,24 +389,19 @@ export function openVoice(
     },
     hush: () => {
       queue.length = 0
-      held.length = 0
       round += 1
       busy = false
       quiet()
     },
     close: () => {
       closed = true
-      // The reply is complete: what is held is asked for now, while the first sentence is said.
-      ask()
       // A reply stopped (the person talked over it) has ended already: its turn's end must not
       // reach whatever listens now.
       if (!stopped && !busy && queue.length === 0) onEnd()
-      else if (!busy) next()
     },
     stop: () => {
       stopped = true
       queue.length = 0
-      held.length = 0
       busy = false
       quiet()
     },
