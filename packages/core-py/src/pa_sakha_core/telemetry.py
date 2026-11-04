@@ -50,6 +50,11 @@ ALLOWED_KEYS = frozenset(
         "pa_sakha.cost_usd",  # Total billed model cost in USD.
         "pa_sakha.fallback",  # Whether any call used a fallback route.
         "pa_sakha.zdr",  # Whether every call used a ZDR route.
+        # Signals for the improvement loops (replan step 3.1), each a category, flag or number:
+        "pa_sakha.report_reason",  # A reported reply's reason, one of `REPORT_REASONS`.
+        "pa_sakha.approval_refused",  # Whether the person refused the action on a card.
+        "pa_sakha.heard_share",  # Share of a spoken reply heard before it was cut, 0 to 1.
+        "pa_sakha.barge_in",  # Times in a Talk session the person spoke over Sakha.
     }
 )
 # Numeric token counts.

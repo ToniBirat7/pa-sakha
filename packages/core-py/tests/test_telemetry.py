@@ -36,7 +36,7 @@ from pa_sakha_core.telemetry import (
 CANARY = "CANARY-7f3a-private-journal"
 Sessions = async_sessionmaker[AsyncSession]
 _REVIEWED_ATTRIBUTE_CALLS = {
-    ("packages/core-py/src/pa_sakha_core/telemetry.py", 75): (
+    ("packages/core-py/src/pa_sakha_core/telemetry.py", 80): (
         "ReadableSpan receives the mapping filtered by is_allowed in redact."
     ),
 }

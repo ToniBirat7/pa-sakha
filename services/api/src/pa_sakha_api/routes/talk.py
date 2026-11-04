@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
+from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
 from pa_sakha_api import workflows
@@ -179,6 +180,7 @@ class Talk:
         self._others = False
         self._gone = asyncio.Event()
         self.capped = False
+        self.barge_ins = 0  # times the person spoke over Sakha (a signal, replan step 3.1)
         self.code = 1000  # what the socket is closed with when Talk ends
         # Google's handle to take the session up again after it ends it, and its key.
         self._handle: str | None = None
@@ -446,6 +448,7 @@ class Talk:
             # The person spoke over Sakha: what is left is not played, and the turn ends here
             # (what was said of it is kept), so their new words start the next.
             turn.stopped = True
+            self.barge_ins += 1
             if turn.pipe is not None:
                 turn.pipe.close()
             await self._send({"type": "interrupted"})
@@ -639,6 +642,7 @@ async def talk(socket: WebSocket) -> None:
         await session.run()
     finally:
         talks.subtract((found.user_id,))
+        trace.get_current_span().set_attribute("pa_sakha.barge_in", session.barge_ins)
         with suppress(Exception):
             await socket.close(code=CAPPED if session.capped else session.code)
 

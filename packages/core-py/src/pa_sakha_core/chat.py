@@ -669,11 +669,12 @@ def said_share(reply: str, said: str) -> float:
 
 async def keep_heard(
     db: AsyncSession, keyring: Keyring, user_id: UUID, said_id: UUID, said: str
-) -> bool | None:
+) -> float | Literal[False] | None:
     """Keep, sealed, how much of the reply to the person's message `said_id` (the id their
-    device made) was read aloud before they talked over it or stopped it. None when that
-    message has no reply after it; False when `said` is not words of that reply. A reply that
-    carried someone else's words is never read back to a later turn, so nothing is kept of it."""
+    device made) was read aloud before they talked over it or stopped it, and return the share
+    of the reply's words that was (`said_share`). None when that message has no reply after
+    it; False when `said` is not words of that reply. A reply that carried someone else's
+    words is never read back to a later turn, so nothing is kept of it."""
     asked = await db.scalar(
         select(Message).where(
             Message.user_id == user_id, Message.client_id == said_id, Message.role == "user"
@@ -684,7 +685,8 @@ async def keep_heard(
         return None
     sealer = Sealer(db, keyring, user_id)
     content = await sealer.open(MessageContent, "messages", reply.id, reply.content)
-    if not heard_of(said, content.text):
+    spoken = content.text
+    if not heard_of(said, spoken):
         return False
     if not content.tainted:
         sealed = await sealer.seal("messages", reply.id, HeardContent(text=said), column="heard")
@@ -693,7 +695,7 @@ async def keep_heard(
             .where(Message.user_id == user_id, Message.id == reply.id)
             .values(heard=sealed)
         )
-    return True
+    return said_share(spoken, said)
 
 
 def later_text(content: MessageContent) -> str:

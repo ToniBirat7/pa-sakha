@@ -39,14 +39,17 @@ The founder slept and the phone was away; the work went down [report 49](../rese
     Two faults found on the way: Talk told the search today's date in UTC, the day before in Kathmandu until 05:45, so an early "today's news" asked for yesterday's; and an answer with no grounding carried "[cite: ...]" markers the front would read aloud. Both fixed, with tests.
 14. Section 5.6's last gap: what the front answered in Talk was read by the session, and words a stopped API left waited until the person opened Talk again, maybe never.
     Each such exchange now queues a durable wait, as chat messages do (`workflows.read_talk_when_quiet`, on `WAIT_QUEUE`): ten minutes after the last of a stretch it reads what is still unread as Talk's, and finds nothing when the session has read it.
+15. The replan's step 3.1, model-free: four signals on request spans for the improvement loops, allowlisted with canary tests (a reported reply's reason, a refused card, the share of a spoken reply heard before it was cut, and the times a Talk session was spoken over); the other four wait on features that do not exist yet ([replan](replan-2026-11-04.md) Phase 3).
 
 ### Where to resume
 
-- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at the search fixes of item 13, migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
+- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at fd41e35 (items 12 to 14), migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
 - `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
+- Search has a free route on only 12 of the 42 Gemini keys (2.5 Flash is "no longer available to new users" on the rest, item 13); a new key adds nothing to search, and if those 12 go, Talk cannot search: a founder question then, not a fix.
 - Still open in report 49, both for the founder: 5.2 (the morning's headlines on the card, which would put someone else's words in every session that morning) and 5.8's second half (what a search found, repeated in the front's later replies).
 - What a typed message tells memory now arrives about ten minutes after the person stops, in one capture for the sitting; check on the phone that a fact told in chat shows in Knowledge after the pause.
-- Step 2.1's other half: the assistant's confirmed statements read with the stretch (`later_text`), with C2 cases for it.
+- Step 2.1's other half (`try/agreed`, item 10): two of its three cases answer an offer to act ("Shall I keep your Saturday mornings free?"), which is the brain's turn to do with its tools, and what a turn did is not read again from the stretch (`said_in_chat`).
+  Before more trials, the cases should be answers that confirm or correct something about the person ("Do you still work at the bank?" "no, I left in June"), and the trajectories suite should hold a "yes please" that the turn acts on.
 - Day 26's list below stands for the rest.
 
 ## 2026-11-04 - Day 26: the APK on the phone, a dump over the live socket runs to five minutes, and the fifth brief's replan

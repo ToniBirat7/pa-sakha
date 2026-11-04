@@ -19,6 +19,8 @@ import pytest
 import uvicorn
 from api_harness import Api
 from fastapi import FastAPI
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
@@ -323,6 +325,45 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
         ("user", "What should I do first?"),
         ("assistant", "Start with the report."),
     ]
+
+
+async def test_the_times_the_person_spoke_over_sakha_reach_the_span_and_no_words_do(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    memory = InMemorySpanExporter()
+    workos = FakeWorkos()
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    app = create_app(
+        settings, sessions=sessions, keyring=keyring, provider=workos, span_exporter=memory,
+        run_workflows=False,
+    )  # fmt: skip
+    story = "Once upon a time in Bandipur there lived a potter"
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://t") as c,
+        ):
+            headers = await Api(c, workos, app).adult("user_talk_over")
+            sessions_opened = fronted(app)
+            async with serving(app) as port:
+                socket = await opened(port, headers)
+                live = sessions_opened[0]
+                live.says.put_nowait(heard("Tell me a long story"))
+                await until(socket, "hearing")
+                live.says.put_nowait(said(VOICE, story))
+                await until(socket, "audio")
+                over = SimpleNamespace(server_content=SimpleNamespace(interrupted=True))
+                live.says.put_nowait(over)
+                assert await until(socket, "interrupted") == {"type": "interrupted"}
+                await socket.close()
+                await ended_talks(app)
+    finally:
+        Agent.instrument_all(False)
+    spans = memory.get_finished_spans()
+    dumped = json.dumps([[s.name, dict(s.attributes or {})] for s in spans], default=str)
+    assert "Bandipur" not in dumped and "story" not in dumped
+    counted = [(s.attributes or {}).get("pa_sakha.barge_in") for s in spans]
+    assert [n for n in counted if n is not None] == [1]
 
 
 async def test_crisis_words_are_answered_by_the_brain_not_the_front(api: Api) -> None:

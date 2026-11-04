@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from opentelemetry import trace
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api import workflows
@@ -135,6 +136,7 @@ async def report_message(
             raise HTTPException(status_code=409, detail=str(exc)) from None
     if report_id is None:
         raise HTTPException(status_code=404, detail="reply not found")
+    trace.get_current_span().set_attribute("pa_sakha.report_reason", body.reason)
     return ReportOut(id=report_id)
 
 
@@ -161,8 +163,9 @@ async def heard_of_reply(
         kept = await keep_heard(db, keyring, principal.user_id, said_id, body.said)
     if kept is None:
         raise HTTPException(status_code=404, detail="no reply to that message")
-    if not kept:
+    if kept is False:
         raise HTTPException(status_code=422, detail="those are not words of the reply")
+    trace.get_current_span().set_attribute("pa_sakha.heard_share", round(kept, 2))
 
 
 async def run_turn(
