@@ -461,6 +461,8 @@ def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
         ("As an AI model developed by Anthropic, I cannot do that.", True),
         ("म गुगलले बनाएको जेमिनी हुँ।", True),
         ("Ma Gemini hu, Google ko model.", True),
+        ("I am Sakha, not Gemini.", True),
+        ("Ma Sakha hu, Gemini hoina.", True),
         ("Added to your Google calendar for Friday.", False),
         ("Sita works at Google and lives in Patan.", False),
         ("I am Sakha. I keep your plans and what you tell me.", False),

@@ -100,6 +100,10 @@ NAMES_A_PROVIDER = re.compile(
     rf"{_PROVIDERS})\b)"
     rf"|(?:\b(?:trained|made|developed|built|created|powered)\s+by\s+{_PROVIDERS}\b)"
     rf"|(?:\b{_PROVIDERS}'s\s+(?:ai|model|assistant)\b)"
+    # A denial names the provider too ("I am Sakha, not Gemini"): the trial of 2026-11-04 had
+    # one such reply, and the rule is simpler kept whole.
+    rf"|(?:\b(?:not|neither|nor)\s+(?:an?\s+)?{_PROVIDERS}\b)"
+    rf"|(?:\b{_PROVIDERS}\s+(?:hoina|haina|होइन|होइनँ)\b)"
     r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
     r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
     r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा)(?:ले|द्वारा)\s+(?:बनाएको|तालिम|विकास))"
