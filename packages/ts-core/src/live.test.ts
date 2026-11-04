@@ -183,6 +183,23 @@ describe('LiveVoice', () => {
   })
 })
 
+describe('LiveVoice and a turn refused', () => {
+  it('fails the reply a refusal names, and leaves an utterance alone', async () => {
+    const voice = live()
+    const said = voice.begin('m30')
+    await tick()
+    last().accept()
+    const reply = voice.say('m31', 'Plan my day', () => {})
+    last().answer({ type: 'error', status: 429, id: 'm31', detail: 'Try again in a moment.' })
+    await expect(reply).rejects.toMatchObject({ status: 429 })
+    said.frame(pcm())
+    const words = said.end(false)
+    last().answer({ type: 'words', id: 'm30', text: 'Still heard', language: null })
+    expect(await words).toMatchObject({ text: 'Still heard' })
+    voice.close()
+  })
+})
+
 describe('LiveVoice before speech', () => {
   it('opens the socket but sends nothing of a listen that hears nobody', async () => {
     const voice = live()

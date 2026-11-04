@@ -23,6 +23,7 @@ Later steps change one side each: interim words from a live transcriber (step 3)
 - The browser sends its session cookie, and the upgrade is refused unless `Origin` is the web app's own (`web_origin`): a page on another site can open a WebSocket with the person's cookie, and a socket has no CSRF header to check.
 - An expired cookie session closes the socket with code 4401; the web app reads `GET /v1/me`, which refreshes the cookie, and opens the socket again.
 - A missing 18+ confirmation closes it with 4403, as the HTTP routes answer 403.
+- A fourth socket of one person in one process is closed with 4429 (`MOST_SOCKETS`), and the device sends its turns as clips.
 
 ## Messages
 
@@ -53,7 +54,7 @@ From the server:
 | `restart` | `id` | What was shown is withdrawn, as the stream's `restart` |
 | `done` | `turn`, `id` | The turn's `TurnOut`; its reply replaces what was shown |
 | `failed` | `id` | The turn broke; the message is stored and answered later |
-| `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
+| `error` | `status`, `detail`, `id` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503); with `id`, the turn of that message was refused (429: the person has three turns running, `turns.MOST_TURNS`), and nothing of it was stored |
 | `pong` | | The answer to `ping` |
 
 ## Speech streamed down (report 43 step 4)

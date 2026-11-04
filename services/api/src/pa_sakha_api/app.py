@@ -1,8 +1,10 @@
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
+from uuid import UUID
 
 import httpx2
 import opentelemetry.instrumentation.fastapi as otel_fastapi  # pyright: ignore[reportMissingTypeStubs]
@@ -137,6 +139,7 @@ def create_app(
         app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
         app.state.tickets = Tickets()
         app.state.turns = Turns()
+        app.state.live_sockets = Counter[UUID]()  # open per person (routes/live.py)
         if run_workflows:
             deps = workflows.Deps(
                 llm,

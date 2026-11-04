@@ -162,6 +162,9 @@ const spoken = (page: Page) =>
 test('the voice home listens, speaks, takes a spoken choice and only a held approval', async ({
   page,
 }) => {
+  // Three journeys in one, 12 s on a quiet machine: past 30 s when other projects' containers
+  // load it (three gates in a row on 2026-11-04), so it gets three times the usual limit.
+  test.slow()
   await installFakeVoice(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   await newUser(page)

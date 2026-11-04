@@ -3381,6 +3381,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat",
@@ -3436,6 +3439,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat Stream",

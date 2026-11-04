@@ -469,6 +469,12 @@ export class LiveVoice {
         )
         return
       case 'error':
+        // A turn refused (too many at once) names its message id; nothing of it was stored.
+        if (reply && message.id !== undefined && message.id === reply.id) {
+          this.reply = null
+          reply.fail(new LiveError(Number(message.status), String(message.detail)))
+          return
+        }
         if (spoken?.ended) {
           this.spoken = null
           if (spoken.waiting) clearTimeout(spoken.waiting)

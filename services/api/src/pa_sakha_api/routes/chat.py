@@ -1,5 +1,6 @@
 """Talking to Sakha (#86). The turn logic, with its safety order, is `pa_sakha_core.chat`."""
 
+import asyncio
 import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
 from pa_sakha_api.routes.approvals import ActionCard
-from pa_sakha_api.turns import Turns, watch
+from pa_sakha_api.turns import TooManyTurnsError, Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
 from pa_sakha_core.db.models import ReportReason
@@ -178,18 +179,36 @@ async def run_turn(
     )
 
 
-@router.post("/v1/chat")
+def _too_many() -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "Sakha is still answering your last messages. Try again in a moment.",
+        headers={"retry-after": "5"},
+    )
+
+
+@router.post("/v1/chat", responses={429: {"description": "Too many turns running at once"}})
 async def chat(
     body: TurnIn,
+    request: Request,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
     keyring: KeyringDep,
     runtime: RuntimeDep,
 ) -> TurnOut:
-    return await run_turn(
-        principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-        client_id=body.id, spoken=body.spoken,
-    )  # fmt: skip
+    turns: Turns = request.app.state.turns
+    try:
+        _, turn = turns.start(
+            principal.user_id,
+            lambda _say: run_turn(
+                principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+                client_id=body.id, spoken=body.spoken,
+            ),
+        )  # fmt: skip
+    except TooManyTurnsError:
+        raise _too_many() from None
+    # Shielded: a client that leaves stops waiting, and the turn runs on to store its reply.
+    return await asyncio.shield(turn)
 
 
 @router.post(
@@ -202,7 +221,8 @@ async def chat(
             "`restart` withdraws what was shown; `done` carries a TurnOut whose reply replaces "
             "what was shown; `failed` ends a turn that broke. The turn runs to its end when "
             "the client leaves.",
-        }
+        },
+        429: {"description": "Too many turns running at once"},
     },
 )
 async def chat_stream(
@@ -214,12 +234,16 @@ async def chat_stream(
     runtime: RuntimeDep,
 ) -> StreamingResponse:
     turns: Turns = request.app.state.turns
-    said, turn = turns.start(
-        lambda say: run_turn(
-            principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-            client_id=body.id, say=say, spoken=body.spoken,
-        )
-    )  # fmt: skip
+    try:
+        said, turn = turns.start(
+            principal.user_id,
+            lambda say: run_turn(
+                principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+                client_id=body.id, say=say, spoken=body.spoken,
+            ),
+        )  # fmt: skip
+    except TooManyTurnsError:
+        raise _too_many() from None
     return StreamingResponse(
         watch(said, turn),
         media_type="text/event-stream",

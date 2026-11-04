@@ -27,6 +27,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes.live import STRETCH_FRAMES, wav
+from pa_sakha_api.turns import Turns
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -404,3 +405,30 @@ async def test_the_socket_is_read_while_an_utterance_is_heard(api: Api) -> None:
         }
         await socket.close()
     assert [audio for audio, _ in given] == [wav(SPOKEN[1])]  # the first was given up
+
+
+async def test_a_person_holds_three_sockets_at_most_and_a_turn_past_the_limit_says_so(
+    api: Api,
+) -> None:
+    """A client gone wrong cannot open sockets without end, nor run turns without end; the
+    device falls back to the clip routes on 4429 (hardening backlog B7)."""
+    assert api.app is not None
+    headers = await api.adult("user_live_many")
+    async with serving(api.app) as url:
+        held = [await opened(url, headers) for _ in range(3)]
+        extra = await connect(url, additional_headers=headers)
+        await extra.send(json.dumps({"type": "hello", "timezone": KTM}))
+        with pytest.raises(ConnectionClosed) as closed:
+            await got(extra)
+        assert closed.value.rcvd is not None and closed.value.rcvd.code == 4429
+        await held.pop().close()
+        await asyncio.sleep(0.1)
+        again = await opened(url, headers)  # a place freed by one closed
+        api.app.state.turns = Turns(most=0)
+        said = str(uuid4())
+        await again.send(json.dumps({"type": "say", "id": said, "text": "Plan my day"}))
+        refused = await got(again)
+        assert refused["type"] == "error" and refused["status"] == 429 and refused["id"] == said
+        for socket in [*held, again]:
+            await socket.close()
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []

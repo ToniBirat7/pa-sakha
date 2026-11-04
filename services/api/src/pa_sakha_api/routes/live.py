@@ -6,6 +6,7 @@ The audio is held for one utterance and never stored."""
 import asyncio
 import logging
 import struct
+from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from pa_sakha_api.deps import Principal, Said, socket_principal
 from pa_sakha_api.routes.chat import run_turn
-from pa_sakha_api.turns import Ended, Turns
+from pa_sakha_api.turns import Ended, TooManyTurnsError, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.speech import Heard, NoListenerError, NotHeardError, listen
 
@@ -32,6 +33,11 @@ MOST_FRAMES = 10_000  # 100 ms frames are 3,000 for the longest utterance; small
 STRETCH_FRAMES = 200
 MOST_BYTES = 10 * 1024 * 1024  # five minutes of this PCM, held for one utterance
 POLICY = 1008  # the close code for a first message that is not `hello`
+# Live sockets one person may hold open in this process: a phone, a browser, and one being
+# opened again. More are a client gone wrong (hardening backlog B7); the device falls back to
+# the clip routes on a refusal.
+MOST_SOCKETS = 3
+TOO_MANY = 4429
 
 
 class Hello(BaseModel):
@@ -317,6 +323,13 @@ class Talk:
         if end.turn:
             self._answer(utterance.id, heard.text)
 
+    async def _refused_reply(self, id: UUID) -> None:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await self._send(
+                {"type": "error", "status": 429, "id": str(id),
+                 "detail": "Sakha is still answering your last messages. Try again in a moment."}
+            )  # fmt: skip
+
     def _answer(self, id: UUID, text: str) -> None:
         """A chat turn on `text`, its reply sent as it is written. A new one stops sending the
         last, which keeps running and storing its reply (the person spoke over it)."""
@@ -324,12 +337,17 @@ class Talk:
             self._reply.cancel()
         state = self._socket.app.state
         turns: Turns = state.turns
-        said, turn = turns.start(
-            lambda say: run_turn(
-                self._principal, state.sessions, state.keyring, state.runtime, text,
-                self._timezone, client_id=id, say=say, spoken=True,
-            )
-        )  # fmt: skip
+        try:
+            said, turn = turns.start(
+                self._principal.user_id,
+                lambda say: run_turn(
+                    self._principal, state.sessions, state.keyring, state.runtime, text,
+                    self._timezone, client_id=id, say=say, spoken=True,
+                ),
+            )  # fmt: skip
+        except TooManyTurnsError:  # nothing started or stored: the device says so
+            self._reply = asyncio.create_task(self._refused_reply(id))
+            return
 
         # Each piece names the turn's message id: after a reconnect an older reply can still be
         # sending when a newer one starts, and the device keeps each to its own turn.
@@ -366,5 +384,13 @@ async def live(socket: WebSocket) -> None:
         return
     except WebSocketDisconnect:
         return
-    await socket.send_json({"type": "ready"})
-    await Talk(socket, found, hello.timezone).run()
+    sockets: Counter[UUID] = socket.app.state.live_sockets
+    if sockets[found.user_id] >= MOST_SOCKETS:
+        await socket.close(code=TOO_MANY)
+        return
+    sockets[found.user_id] += 1
+    try:
+        await socket.send_json({"type": "ready"})
+        await Talk(socket, found, hello.timezone).run()
+    finally:
+        sockets.subtract((found.user_id,))
