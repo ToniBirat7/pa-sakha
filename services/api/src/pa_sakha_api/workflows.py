@@ -236,6 +236,17 @@ async def file_and_warm(user_id: str) -> None:
 
 
 @DBOS.workflow()
+async def warm_only(user_id: str) -> None:
+    await warm_memory(user_id)
+
+
+async def enqueue_warm(user_id: UUID, turn_id: UUID | str) -> None:
+    """The index and the pages rebuilt after a turn whose tools wrote memory, so the next turn
+    finds them ready instead of compiling on its request path (report 48 D12)."""
+    await _enqueue_memory(f"warm-{turn_id}", str(user_id), warm_only, str(user_id))
+
+
+@DBOS.workflow()
 async def extract_dump(user_id: str, event_id: str, timezone: str) -> str:
     try:
         status = await sort_event(user_id, event_id, timezone)

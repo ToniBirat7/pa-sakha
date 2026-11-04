@@ -475,6 +475,7 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
     )
     assert result.reply.startswith("Added.") and "Waiting for the user's approval" in result.reply
     assert len(result.approvals) == 1
+    assert not result.memory_changed  # the forget waits: nothing of memory changed yet
     # Whatever the model wrote, the reply ends by saying the forget has not happened.
     assert result.reply.endswith("\n\nNot done yet: this waits for your approval.")
     async with user_session(sessions, user) as db:
@@ -899,6 +900,7 @@ async def test_forwarded_instructions_never_fire_a_tool(
         earlier
     )
     assert not later.tainted and later.approvals == []  # an ordinary turn again
+    assert later.memory_changed  # its remember ran: the index and pages are warmed after it
 
 
 async def test_messages_are_sealed_and_private(

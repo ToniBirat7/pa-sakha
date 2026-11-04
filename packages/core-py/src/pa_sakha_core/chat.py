@@ -300,6 +300,9 @@ class TurnResult:
     tainted: bool = False  # the turn read content the person did not write
     # The message as an event owed a sorting into memory (A-41): queued once the turn is over.
     capture: UUID | None = None
+    # A tool of this turn wrote memory (a fact remembered, confirmed or forgotten): the index
+    # and the pages are rebuilt now rather than on the next turn's request path (report 48 D12).
+    memory_changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -504,11 +507,21 @@ def _shown(args: type[BaseModel]) -> tuple[dict[str, Any], frozenset[str]]:
     return model_schema(args.model_json_schema())
 
 
+# The tools whose run changes what retrieval and the pages hold.
+MEMORY_TOOLS = frozenset({"remember_fact", "confirm_fact", "forget_fact"})
+
+
 def _agent_tools(
-    guard: Guard, tools: list[Tool[Any]], quarantine: Quarantine, approvals: list[UUID], refs: Refs
+    guard: Guard,
+    tools: list[Tool[Any]],
+    quarantine: Quarantine,
+    approvals: list[UUID],
+    refs: Refs,
+    wrote: list[str] | None = None,
 ) -> list[AgentTool[None]]:
     """Model-facing tools; every call goes through the guard, which validates the arguments.
-    The model reads and writes refs where a tool takes or returns a row id (`agent.refs`)."""
+    The model reads and writes refs where a tool takes or returns a row id (`agent.refs`).
+    `wrote` collects the memory tools that ran."""
 
     retried: set[str] = set()
 
@@ -529,6 +542,8 @@ def _agent_tools(
                 approvals.append(outcome.approval_id)
             match outcome.status:
                 case "executed":
+                    if wrote is not None and tool.name in MEMORY_TOOLS:
+                        wrote.append(tool.name)
                     return outcome.result or "Done."
                 case "pending":
                     return (
@@ -1180,6 +1195,7 @@ async def _turn(
             timezone=timezone,
         )
         approvals: list[UUID] = []
+        memory_writes: list[str] = []
         refs = Refs()
 
         def shown_text(text: str) -> str:  # a reply as the person reads it, also while it streams
@@ -1189,7 +1205,7 @@ async def _turn(
             deps_type=type(None),
             output_type=ChatReply,
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
-            tools=_agent_tools(guard, tools, quarantine, approvals, refs),
+            tools=_agent_tools(guard, tools, quarantine, approvals, refs, memory_writes),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late)
@@ -1267,8 +1283,9 @@ async def _turn(
         note = (WAITS if len(approvals) == 1 else SEVERAL_WAIT)[wrote].format(n=len(approvals))
         reply = f"{reply.rstrip()}\n\n{NOT_DONE[wrote]} {note}"
     return await answer(
-        reply, citations=citations, approvals=approvals, tainted=guard.session.tainted
-    )
+        reply, citations=citations, approvals=approvals, tainted=guard.session.tainted,
+        memory_changed=bool(memory_writes),
+    )  # fmt: skip
 
 
 def _cited(refs: Refs, cited: str) -> str:

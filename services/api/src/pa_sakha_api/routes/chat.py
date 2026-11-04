@@ -5,7 +5,7 @@ import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -188,6 +188,11 @@ async def run_turn(
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
         await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
+    if result.memory_changed and workflows.running():  # best effort: the next turn can wait
+        try:
+            await workflows.enqueue_warm(principal.user_id, client_id or uuid7())
+        except Exception as exc:
+            log.warning("warming after a turn was not queued: %s", type(exc).__name__)
     async with user_session(sessions, principal.user_id) as db:
         await mark_engaged(db, principal.user_id, datetime.now(UTC))
         cards = [
