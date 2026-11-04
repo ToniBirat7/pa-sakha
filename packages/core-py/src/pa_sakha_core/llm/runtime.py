@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid7
 
 from opentelemetry import trace
@@ -28,6 +28,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
+
+if TYPE_CHECKING:  # search.py meters with this module's MeteredCall
+    from pa_sakha_core.search import WebSearch
 from pa_sakha_core.db.models import ModelCall, ProviderAttempt, User, UserDailySpend
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import active_consent
@@ -181,6 +184,9 @@ class LlmRuntime:
         self._sessions = sessions
         self._keyring = keyring  # seals consented debug captures (#70); None: never capture
         self._tracer = trace.get_tracer(__name__, tracer_provider=tracer_provider)
+        # The registry's searchers bound to their keys, set by the app where one is allowed
+        # (A-100): a chat turn's `search_web` tool. None, as in most tests: no such tool.
+        self.web: WebSearch | None = None
 
     async def run[OutputT](
         self,

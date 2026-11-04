@@ -45,6 +45,8 @@ class Found:
 
 type Chain = list[tuple[str, Searcher, list[str]]]
 type LookUp = Callable[[Chain, str, str, datetime], Awaitable[Found]]
+# A look-up bound to its chain: what a chat turn searches with (`LlmRuntime.web`).
+type WebSearch = Callable[[str, str, datetime], Awaitable[Found]]
 
 
 def withheld(query: str) -> str | None:

@@ -149,6 +149,9 @@ def create_app(
         app.state.fronts = front.fronts(llm.registry, settings)
         app.state.searchers = search.searchers(llm.registry, settings)
         app.state.look_up = look_up or search.search
+        if app.state.searchers:  # a chat turn searches too (A-100's typed turns)
+            chain, looks = app.state.searchers, app.state.look_up
+            llm.web = lambda query, language, now: looks(chain, query, language, now)
         app.state.open_front = open_front or front.open_session
         app.state.talk_audio = {}
         app.state.talks = Counter[UUID]()

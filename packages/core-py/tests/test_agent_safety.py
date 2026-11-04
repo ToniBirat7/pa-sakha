@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import Guard, audit_trail, pending_actions, settle
 from pa_sakha_core.agent.policy import Call, Session, Tool, decide
 from pa_sakha_core.agent.quarantine import FieldTooLongError, Quarantine, read_untrusted
-from pa_sakha_core.agent.tools import AddUp, user_tools
+from pa_sakha_core.agent.tools import AddUp, search_tool, user_tools
 from pa_sakha_core.db.accounts import create_account, delete_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item
@@ -27,6 +27,7 @@ from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import remember
+from pa_sakha_core.search import Found, SearchError
 from pa_sakha_core.settings import Settings
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -99,6 +100,7 @@ STUBS = {
     "send": Tool("send", "", "sensitive", frozenset({"message"}), SendMessage, _stub),
     "leaky": Tool("leaky", "", "write_own", frozenset({"email"}), SendMessage, _stub),
     "ask": Tool("ask", "", "ask", frozenset({"none"}), SendMessage, _stub),
+    "search": Tool("search", "", "read", frozenset({"public"}), SendMessage, _stub),
 }
 USER = {"to": "user", "body": "user"}
 
@@ -124,6 +126,12 @@ def test_policy_table() -> None:
     assert _decide("ask", tainted=True, side_effects=5) == "allow"
     assert _decide("ask", crisis=True) == "deny"
     assert _decide("nope") == "deny"
+    # A read whose words leave the account (a web search) is never made after someone else's
+    # words, which its query could carry out, nor in crisis mode.
+    assert _decide("search") == "allow"
+    assert _decide("search", tainted=True) == "deny"
+    assert _decide("search", provenance={"to": "user", "body": "untrusted"}) == "deny"
+    assert _decide("search", crisis=True) == "deny"
     limited = Session(tools=frozenset({"read"}))
     assert decide(Call("own", {}, {}), STUBS, limited).verdict == "deny"
 
@@ -133,6 +141,12 @@ def test_tool_schemas_are_pinned(sessions: Sessions, keyring: Keyring) -> None:
     hashes = {t.name: t.schema_hash for t in tools}
     # A changed schema or tier must be a reviewed change: update PINNED in the same PR.
     assert hashes == PINNED
+    web = search_tool(_no_search, sessions, UUID(int=1), 1, "news?", datetime.now(UTC))
+    assert web.schema_hash == "0a6d106211bfc920"
+
+
+async def _no_search(query: str, language: str, now: datetime) -> Found:
+    raise SearchError
 
 
 # Quarantine.

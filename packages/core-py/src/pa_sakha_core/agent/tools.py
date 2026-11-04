@@ -6,6 +6,7 @@ read-only. A step Sakha thinks of toward a goal is a `suggest` write: it is adde
 the person approves it (ADR 0024). Schemas are pinned by hash in tests.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid7
@@ -43,6 +44,7 @@ from pa_sakha_core.life import (
     parent_kind,
 )
 from pa_sakha_core.llm import provenance
+from pa_sakha_core.llm.runtime import record_calls
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
@@ -56,6 +58,7 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
+from pa_sakha_core.search import SearchError, WebSearch
 from pa_sakha_core.sums import mismatch
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
@@ -681,3 +684,61 @@ def user_tools(
              "have written it).", "read", frozenset({"none"}), ReadDocuments, documents,
              untrusted_output=True),
     ]  # fmt: skip
+
+
+class SearchWeb(BaseModel):
+    query: str = Field(
+        min_length=1,
+        max_length=200,
+        description="What to look up about the world now (the news, today's events), in the "
+        "user's words; never anything about the user's own life",
+    )
+
+
+SEARCH_TOOL = "search_web"
+NOT_FOUND = "The search found nothing current. Say you could not look it up just now."
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+
+
+def search_tool(
+    web: WebSearch,
+    sessions: async_sessionmaker[AsyncSession],
+    user_id: UUID,
+    registry_version: int,
+    said: str,
+    now: datetime,
+) -> Tool[SearchWeb]:
+    """A Google search for a chat turn (A-100), answered in the language of what the person
+    `said`. What it finds is someone else's words, so the rest of the turn is tainted; its
+    query leaves the account, so the policy refuses it once the turn is tainted, and it is
+    never made after a provider's data (Google's calendar) was read, since the searcher
+    trains on what it gets (report 47)."""
+    language = "Nepali, in Devanagari" if _DEVANAGARI.search(said) else "English"
+
+    async def search_web(args: SearchWeb) -> str:
+        try:
+            found = await web(args.query, language, now)
+        except SearchError:
+            return NOT_FOUND
+        async with user_session(sessions, user_id) as db:
+            await record_calls(db, user_id, [found.call], registry_version)
+        sources = f"\nFrom: {', '.join(found.sources)}" if found.sources else ""
+        return others_words(found.text + sources, "a web search, which other people wrote")
+
+    async def not_after_provider_data(args: SearchWeb) -> str | None:
+        del args
+        if provenance.held():
+            return "this turn read the calendar, and nothing of it may go to a search"
+        return None
+
+    return Tool(
+        SEARCH_TOOL,
+        "Search the web for the news or anything about the world now (others wrote what it "
+        "finds; say where each thing is from). Never for the user's own life.",
+        "read",
+        frozenset({"public"}),
+        SearchWeb,
+        search_web,
+        untrusted_output=True,
+        check=not_after_provider_data,
+    )

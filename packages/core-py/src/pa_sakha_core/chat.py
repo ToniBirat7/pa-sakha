@@ -43,7 +43,7 @@ from pa_sakha_core.agent.refs import (
     model_schema,
     unshown,
 )
-from pa_sakha_core.agent.tools import TAKEN_BACK, user_tools
+from pa_sakha_core.agent.tools import SEARCH_TOOL, TAKEN_BACK, search_tool, user_tools
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item, Message, Question
@@ -997,6 +997,7 @@ class Kept:
 
 
 LOOKED_UP = "(Sakha read out what a web search found.)"
+LOOKED_UP_TYPED = "(Sakha answered from what a web search found.)"
 
 
 async def keep_exchange(
@@ -1232,6 +1233,7 @@ async def _turn(
 
     async def answer(reply: str, **flags: Any) -> TurnResult:
         reply = in_their_way(reply, text)  # a sentence code wrote; a model's reply passes
+        clean: str | None = flags.pop("clean", None)  # stored only, never a result's
         if late and flags.get("held"):
             return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
         kind = "chat:late" if late else "held" if flags.get("retry") else "chat"
@@ -1246,6 +1248,7 @@ async def _turn(
                 cited=[c.fact_id for c in flags.get("citations", [])],
                 approvals=flags.get("approvals", []),
                 tainted=flags.get("tainted", False),
+                clean=clean,
             )
             await _store(
                 db,
@@ -1315,6 +1318,11 @@ async def _turn(
             for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
+        # The world now, from a web search (A-100), in a turn of the person's own words only:
+        # its query goes to a searcher that trains, so never for a personal or tainted turn.
+        if runtime.web is not None and not intimate and not tainted and forwarded is None:
+            version = runtime.registry.version
+            tools.append(search_tool(runtime.web, sessions, user_id, version, text, now))
         # Someone else's words are never a rant of the person's own; an answer to a question
         # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day
         # after a crisis the crisis care says what the reply carries.
@@ -1436,8 +1444,12 @@ async def _turn(
         wrote = language_of(own_words(text))
         note = (WAITS if len(approvals) == 1 else SEVERAL_WAIT)[wrote].format(n=len(approvals))
         reply = f"{reply.rstrip()}\n\n{NOT_DONE[wrote]} {note}"
+    # A turn tainted by a search alone is read later as that a search was made (ADR 0030).
+    others = {t.name for t in tools if t.untrusted_output}.intersection(ran)
+    looked = guard.session.tainted and not tainted and others == {SEARCH_TOOL}
     return await answer(
         reply, citations=citations, approvals=approvals, tainted=guard.session.tainted,
+        clean=LOOKED_UP_TYPED if looked else None,
         memory_changed=bool(MEMORY_TOOLS.intersection(ran)),
         provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
     )  # fmt: skip

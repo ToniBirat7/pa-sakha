@@ -99,6 +99,14 @@ def decide(call: Call, tools: Mapping[str, Tool[Any]], session: Session) -> Deci
     if tool is None or call.tool not in session.tools:
         return Decision("deny", "tool not available in this session")
     tainted = is_tainted(call, session)
+    if tool.tier == "read" and tool.sinks & EXTERNAL_SINKS:
+        # A read whose words leave the account (a web search): after someone else's words its
+        # query could carry them, or the person's, out, so it is never made then.
+        if tainted:
+            return Decision("deny", "no search after content you did not write", tainted)
+        if session.crisis:
+            return Decision("deny", "crisis mode: actions are paused", tainted)
+        return Decision("allow", "a search: only its words leave your account", tainted)
     if tool.tier == "read":
         return Decision("allow", "read-only", tainted)
     if session.crisis:
