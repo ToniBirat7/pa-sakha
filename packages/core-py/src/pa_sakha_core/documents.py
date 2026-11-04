@@ -20,6 +20,9 @@ and images wait for the vision tier the documents suite (S16) will choose.
 import asyncio
 import hashlib
 import shutil
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +57,29 @@ NOT_TAKEN = "PDF, Word, plain text, Markdown or a picture (JPEG, PNG, WebP) for 
 
 class DocumentError(ValueError):
     """The file cannot be taken: too big, too long, or a type v1 does not read."""
+
+
+class ReadersBusyError(DocumentError):
+    """Every reader is in use and none came free in time: nothing is wrong with the file."""
+
+
+# Child processes reading files at once in this process (a Word file, a web page, a picture):
+# each may take 1 to 2 GiB of address space, in a task of 1 GiB, so a burst of uploads could
+# have the platform kill the task with everyone's requests in it (hardening backlog B4). More
+# wait for a place, and one that waits too long is told to try again.
+READERS = 2
+READER_WAIT_S = 30.0
+_readers = threading.BoundedSemaphore(READERS)
+
+
+@contextmanager
+def _reader() -> Generator[None]:
+    if not _readers.acquire(timeout=READER_WAIT_S):
+        raise ReadersBusyError("Too many files are being read just now. Try again in a moment.")
+    try:
+        yield
+    finally:
+        _readers.release()
 
 
 class DocumentName(BaseModel):
@@ -196,9 +222,11 @@ def extract(mime: str, data: bytes) -> list[Page]:
             raise DocumentError(f"PDFs up to {MAX_PAGES} pages for now") from None
         return [Page(n, text, hidden) for n, (text, hidden) in enumerate(pages, 1)]
     if mime == DOCX:  # in a child process: a small file can expand to minutes of work
-        return [Page(1, *wordtext.read_safely(data))]
+        with _reader():
+            return [Page(1, *wordtext.read_safely(data))]
     if mime == HTML:  # in a child process with a CPU limit: a hostile page can cost minutes
-        title, text, hidden = webpage.read_safely(data.decode("utf-8", errors="replace"))
+        with _reader():
+            title, text, hidden = webpage.read_safely(data.decode("utf-8", errors="replace"))
         return [Page(1, text, hidden, title)]
     if mime in TEXT:
         return [Page(1, data.decode("utf-8", errors="replace"))]
@@ -215,7 +243,8 @@ def read_file(mime: str, data: bytes) -> Reading:
         # The bytes say what it is, not the upload. No reader for pictures yet (B6): the
         # cleaned copy is kept and waits, as a scanned PDF does.
         try:
-            return Reading([], "no_text", 0, picture.clean_safely(data))
+            with _reader():
+                return Reading([], "no_text", 0, picture.clean_safely(data))
         except picture.PictureError as exc:
             raise DocumentError(str(exc)) from None
     if mime not in ACCEPTED:

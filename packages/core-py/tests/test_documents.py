@@ -1,6 +1,7 @@
 import io
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -405,3 +406,19 @@ def test_a_word_file_that_expands_is_stopped_and_never_read_in_this_process() ->
     code = "import sys, pa_sakha_core.documents; print('docx' in sys.modules)"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "False"
+
+
+def test_a_file_waits_for_a_free_reader_and_is_told_to_try_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each child reader may take 1 to 2 GiB in a 1 GiB task: a burst waits for a place
+    rather than having the task killed (hardening backlog B4)."""
+    held = threading.BoundedSemaphore(1)
+    held.acquire()
+    monkeypatch.setattr(documents, "_readers", held)
+    monkeypatch.setattr(documents, "READER_WAIT_S", 0.05)
+    page = b"<html><body><p>Visit us on Friday.</p></body></html>"
+    with pytest.raises(documents.ReadersBusyError):
+        documents.read_file(documents.HTML, page)
+    held.release()  # a place frees: the same page is read
+    assert documents.read_file(documents.HTML, page).status == "extracted"

@@ -1,4 +1,5 @@
 import io
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes import documents as documents_route
+from pa_sakha_core import documents
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
@@ -306,3 +308,22 @@ async def test_a_file_over_the_limit_is_refused_and_nothing_is_kept(api: Api) ->
     long = {"text": "a" * 50_001, "timezone": KTM}
     assert (await api.client.post("/v1/dumps", headers=headers, json=long)).status_code == 422
     assert (await api.client.post("/v1/chat", headers=headers, json=long)).status_code == 422
+
+
+async def test_an_upload_while_every_reader_is_busy_is_told_to_come_back(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await api.adult("user_readers_busy")
+    held = threading.BoundedSemaphore(1)
+    held.acquire()
+    monkeypatch.setattr(documents, "_readers", held)
+    monkeypatch.setattr(documents, "READER_WAIT_S", 0.05)
+    page = b"<html><body><p>Visit us on Friday.</p></body></html>"
+    sent = await api.client.post(
+        "/v1/documents",
+        headers=headers,
+        data={"timezone": KTM, "mine": "false"},
+        files={"file": ("page.html", page, "text/html")},
+    )
+    assert sent.status_code == 503 and sent.headers["retry-after"] == "10"
+    assert (await api.client.get("/v1/documents", headers=headers)).json() == []
