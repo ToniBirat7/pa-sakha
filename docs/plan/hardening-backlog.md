@@ -36,7 +36,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B5 | The load balancer's idle timeout (120 s) is shorter than a turn's deadline (180 s) for routes that send nothing while a turn runs | done: 240 s (`infra/tofu/alb.tf`) |
 | B6 | Every deletion lists the whole `undone/` prefix inside its transaction, which grows with users | done: a deletion writes its record or note and nothing else, and the daily blob sweep prunes both prefixes (S3's lifecycle rule as well); `undone.drop` at an account deletion still lists every note, after its commit |
 | B7 | No per-user cap on requests in flight or on live sockets | open |
-| B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | open |
+| B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | done: 5 s `lock_timeout` for every migration (a test holds a lock and sees it give up); `CONCURRENTLY` is a rule for new indexes on tables with rows (CLAUDE.md), since the existing ones were built on empty tables |
 | B9 | The retrieval segment's format is a hash of source, so an edit to four modules cold-starts every user | open |
 | B10 | The retrieval cache is capped by users, not bytes | open |
 | B11 | Shutdown can run past the container's stop timeout when sockets or streams are open | open |
