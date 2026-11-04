@@ -45,7 +45,6 @@ from pa_sakha_core.life import (
 )
 from pa_sakha_core.llm import provenance
 from pa_sakha_core.llm.runtime import record_calls
-from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
@@ -59,8 +58,7 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
-from pa_sakha_core.safety import is_personal
-from pa_sakha_core.search import WebSearch
+from pa_sakha_core.search import WebSearch, withheld
 from pa_sakha_core.sums import mismatch
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
@@ -730,10 +728,8 @@ def search_tool(
         the person's intimate life."""
         if provenance.held():
             return "this turn read the calendar, and nothing of it may go to a search"
-        if Vault().mask(args.query) != args.query:
-            return "a search never carries the user's figures: ask without them"
-        if is_personal(args.query):
-            return "a search never carries the user's personal life"
+        if withheld(args.query) is not None:
+            return "a search never carries the user's figures or private life: ask without them"
         return None
 
     return Tool(
