@@ -71,8 +71,53 @@ describe('LivePill', () => {
     expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
     rerender(pill({ waitForTap: true, externalState: 'thinking' }))
     expect(screen.getByTestId('live-state')).toHaveTextContent('Thinking...')
-    fireEvent.press(screen.getByRole('button', { name: 'Mute' }))
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Muted. Tap the microphone to talk.')
+    rerender(pill({ waitForTap: true }))
+    fireEvent(screen.getByRole('button', { name: 'Done talking' }), 'longPress')
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Muted. Hold the wave to unmute.')
+    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Muted')
+    fireEvent(screen.getByRole('button', { name: 'Unmute' }), 'longPress')
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
+    recordSpy.mockReset()
+  })
+
+  it('the capsule says what a tap does, and stands in for the wave without the native view', async () => {
+    recordSpy.mockImplementation(async () => ({
+      finish: () => {},
+      cancel: () => {},
+      settle: () => {},
+    }))
+    const { rerender } = render(pill({ waitForTap: true }))
+    await act(async () => {})
+    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Talk')
+    // One target: no mute button beside the wave.
+    expect(screen.queryByRole('button', { name: 'Mute' })).toBeNull()
+    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    await act(async () => {})
+    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Send')
+    rerender(pill({ waitForTap: true, externalState: 'thinking' }))
+    expect(screen.queryByTestId('wave-caption')).toBeNull()
+    rerender(pill({ waitForTap: true, externalState: 'speaking', onInterrupt: () => {} }))
+    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Stop')
+    recordSpy.mockReset()
+  })
+
+  it('says so when the microphone could not be opened, and a tap tries again', async () => {
+    recordSpy.mockRejectedValueOnce(new Error('no microphone'))
+    render(pill())
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      'Something went wrong. Tap the wave to try again.',
+    )
+    recordSpy.mockImplementation(async () => ({
+      finish: () => {},
+      cancel: () => {},
+      settle: () => {},
+    }))
+    fireEvent.press(screen.getByRole('button', { name: 'Try again' }))
+    await act(async () => {})
+    expect(recordSpy).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
     recordSpy.mockReset()
   })
 

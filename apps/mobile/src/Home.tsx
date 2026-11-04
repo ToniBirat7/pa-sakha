@@ -15,7 +15,7 @@ import { Settings, type SettingsSession } from './Settings'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
 import { useTheme } from './theme'
-import type { VoiceSession } from './voice/VoiceHome'
+import type { VoiceSession } from './voice/types'
 
 export type SessionLike = TodaySession &
   ChatSession &

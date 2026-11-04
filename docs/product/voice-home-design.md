@@ -47,7 +47,7 @@ The keyboard toggle slides a single-line field up from the bottom; sending from 
 The top bar holds the name and the four pages as quiet links; Today, Chat, Memory and Settings are the existing pages, each with a small lamp in its corner that opens the voice home again, listening.
 The lamp sits in a clay diyo bowl.
 
-Built on web on 2026-10-31 (`apps/web/src/voice/`: `VoiceHome.tsx`, `Flame.tsx`, `Hold.tsx`, `listen.ts`, `speak.ts`, `voice.css`; the journey in `apps/web/e2e/voice.spec.ts`); Android mirrors these files' behaviour and look.
+Built on web on 2026-10-31 (`apps/web/src/voice/`: `VoiceHome.tsx`, `Flame.tsx`, `Hold.tsx`, `listen.ts`, `speak.ts`, `voice.css`; the journey in `apps/web/e2e/voice.spec.ts`); on Android the Live pill in the chat (`apps/mobile/src/voice/LivePill.tsx`) carries the behaviour since 2026-11-04, when the phone's own copy of this screen was removed as unreachable (report 48 D6).
 
 ## The states of the light
 

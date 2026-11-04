@@ -9,7 +9,8 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
 
 /**
  * Floating Live voice pill over the conversation (Report 39 Section 3.4, A29, A30).
- * Displays mute toggle, animated four-harmonic wave, and end button using thin line icons.
+ * One dark capsule holds the four-harmonic wave and is the one thing to tap (talk, send, stop),
+ * with the word for what a tap does drawn inside it; a hold on it mutes; an end button closes.
  * With `waitForTap` (the app opened in voice mode, A-93) nothing is heard until the wave is
  * tapped; after that it listens hands-free between replies, a tap on the wave while listening
  * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
@@ -129,7 +130,7 @@ export function LivePill({
             void given.current
               .onVoiceTurn(clip.file, early ?? undefined, said ?? undefined)
               .catch(() => {
-                if (mounted.current && mine === listens.current) setInternalLight('resting')
+                if (mounted.current && mine === listens.current) setInternalLight('trouble')
               })
               .finally(() => {
                 // A tap or talking over Sakha has started a newer listen already.
@@ -172,7 +173,7 @@ export function LivePill({
     } catch {
       said?.cancel()
       if (utterance.current === said) utterance.current = null
-      if (mounted.current && mine === listens.current) setInternalLight('resting')
+      if (mounted.current && mine === listens.current) setInternalLight('trouble')
     }
   }, [stopRecording])
 
@@ -251,7 +252,7 @@ export function LivePill({
   }
 
   const shown = muted
-    ? 'Muted. Tap the microphone to talk.'
+    ? 'Muted. Hold the wave to unmute.'
     : !armed
       ? 'Tap the wave to talk.'
       : light === 'listening'
@@ -284,40 +285,35 @@ export function LivePill({
           },
         ]}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={muted ? 'Unmute' : 'Mute'}
-          onPress={toggleMute}
-          style={[
-            styles.actionButton,
-            {
-              backgroundColor: muted ? color.accentFill : color.surfaceMuted,
-              borderRadius: radius.pill,
-            },
-          ]}
-        >
-          <Icon
-            name={muted ? 'microphone-off' : 'microphone'}
-            size={20}
-            color={muted ? color.accentText : color.text}
-          />
-        </Pressable>
-
         <View style={styles.waveContainer}>
           <Wave
             ref={wave}
             state={light}
             label={
-              !armed || muted
-                ? 'Tap to talk'
-                : light === 'listening'
-                  ? 'Done talking'
-                  : light === 'speaking' && onInterrupt
-                    ? 'Stop and talk'
-                    : 'Live wave'
+              muted
+                ? 'Unmute'
+                : !armed
+                  ? 'Tap to talk'
+                  : light === 'listening'
+                    ? 'Done talking'
+                    : light === 'speaking' && onInterrupt
+                      ? 'Stop and talk'
+                      : light === 'trouble'
+                        ? 'Try again'
+                        : 'Live wave'
             }
-            style={styles.waveButton}
-            canvasStyle={styles.waveCanvas}
+            caption={
+              muted
+                ? 'Muted'
+                : !armed || light === 'resting' || light === 'trouble'
+                  ? 'Talk'
+                  : light === 'listening'
+                    ? 'Send'
+                    : light === 'speaking' && onInterrupt
+                      ? 'Stop'
+                      : undefined
+            }
+            style={[styles.waveButton, { borderRadius: radius.pill }]}
             onPress={() => {
               if (muted) toggleMute()
               else if (!armed) setArmed(true)
@@ -325,6 +321,7 @@ export function LivePill({
               else if (light === 'speaking' && onInterrupt) interrupt()
               else if (light === 'resting' || light === 'trouble') void startListening()
             }}
+            onLongPress={toggleMute}
           />
         </View>
 
@@ -376,14 +373,8 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 44,
     justifyContent: 'center',
-    overflow: 'hidden',
   },
   waveButton: {
-    width: '100%',
-    height: 44,
-    borderRadius: 22,
-  },
-  waveCanvas: {
     width: '100%',
     height: 44,
   },

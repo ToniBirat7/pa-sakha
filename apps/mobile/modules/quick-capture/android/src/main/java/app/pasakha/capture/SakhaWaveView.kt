@@ -5,8 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.view.Choreographer
 import android.view.View
 import expo.modules.kotlin.AppContext
@@ -24,8 +22,9 @@ import kotlin.math.sin
  *
  * Driven by [Choreographer] on the Android UI/RenderThread pipeline with zero per-frame heap
  * allocations, direct pre-allocated triangle strip rendering via [Canvas.drawVertices] with
- * vertical alpha gradient and additive blend mode (matching apps/web/src/voice/Wave.tsx while
- * preventing Skia GPU resource cache inflation), and zero React re-renders. Audio input level
+ * vertical alpha gradient drawn over the view's ground (the pill's dark capsule in both
+ * themes: additive blending onto a light surface saturated to white and the wave was invisible,
+ * report 48 D1), and zero React re-renders. Audio input level
  * is written via [setGlobalLevel] at most 30 times per second from the JS audio recorder. When
  * reduced motion is enabled, all vertical oscillation stops and state/level is communicated
  * through line brightness alone.
@@ -38,10 +37,7 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
   private val stripVerts = FloatArray(POINTS * 4)
   private val stripColors = IntArray(POINTS * 2)
 
-  private val fillPaint =
-    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-    }
+  private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
   private val linePaint =
     Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -212,7 +208,7 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
         else -> {
           // Resting or choosing: slow 0.3 Hz breathing oscillation.
           val breath = 0.5f + 0.5f * sin(phaseTimeS * (2f * PI.toFloat() * 0.3f))
-          4f + 4f * breath
+          6f + 6f * breath
         }
       }
     val maxAmpPx = min(h * 0.44f, ampDp * density)
