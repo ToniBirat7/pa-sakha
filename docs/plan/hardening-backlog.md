@@ -7,6 +7,8 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 
 ## Voice: latency and lost turns
 
+The open items here and the faults of the founder's first end-to-end test (report 48 section 1, D1 to D18) are sequenced as Phase 0 of [the replan of 2026-11-04](replan-2026-11-04.md); this table keeps their state.
+
 | # | What | State |
 |---|---|---|
 | V1 | Chat replies on Gemini arrive whole: the reply is an output tool's arguments, which `gemini-3.5-flash-lite` sends in one piece (first text after 8.17 s, against 0.77 s for the same reply as JSON text with a schema, measured 2026-11-04), so nothing is shown or spoken until the reply is written | checked; native JSON output for Google endpoints on a `try/` branch, trial before merge |
