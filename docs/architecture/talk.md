@@ -23,6 +23,18 @@ Measured on the free keys on 2026-11-04 (google-genai 2.25.0, a blocking tool):
 | Spoken: the first audio after the tool's answer | 0.37 s |
 
 `say` was spoken as written each time, in English, romanised Nepali and Devanagari, and a turn that called the tool ended once, after its answer was said.
+The other Live models the free keys open were put to the same three spoken clips (English talk, an English reminder, the reminder in Devanagari) on 2026-11-04, and 3.8 stays:
+
+| Model | First audio of talk | Tool call | Devanagari heard | `say` as written |
+|---|---|---|---|---|
+| `gemini-3.8-live` | 1.02 s | 0.89 to 1.25 s | right | every time |
+| `gemini-3.8-live-extended-thinking` | refused: no blocking tools | | | |
+| `gemini-3.1-flash-live-preview` | 0.87 s | 0.98 s | wrong ("बोलिभियामा" for "भोलि बिहान") | one turn left silent; its own answer passed as the person's words |
+| `gemini-2.5-flash-native-audio-latest` | 5.97 s | 2.7 to 3.0 s | right | translated, not said as written |
+
+The console lists 65,000 tokens a minute for 3.8 and a million for 2.5 on each free key; with 39 keys that open a session, 3.8's limit is not what binds the founder's use.
+`gemini-3.5-transcribe-live` hears without answering; Talk does not need it, since 3.8's own transcript is right in Devanagari, and it may give the Live pill words as they are said later.
+
 The SDK's `receive` ends at each turn's end, so the route asks again for the next turn on the same session.
 Of the 42 free Google keys, 39 opened a session; one project has no free tier for Live and two have no prepaid credit left.
 A key refused at opening rests for an hour and the next is tried at once.
