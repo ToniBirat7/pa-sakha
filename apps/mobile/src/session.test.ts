@@ -1117,11 +1117,8 @@ describe('the live voice socket', () => {
     live?.close()
   })
 
-  it('streams the sentence a person waits on once the socket is on, and asks for others whole', async () => {
-    const { api, vault, session } = await signedIn()
-    expect((await session.cloudSpeech('Hi.', undefined, true)).url).toBeUndefined()
-    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech')
-    vault.set(LIVE_KEY, 'on')
+  it('streams the sentence a person waits on, with or without the socket, and asks for others whole', async () => {
+    const { api, session } = await signedIn()
     const streamed = await session.cloudSpeech('Hi.', undefined, true)
     expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech/stream')
     expect(streamed).toMatchObject({

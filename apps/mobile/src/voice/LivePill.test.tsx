@@ -55,6 +55,59 @@ describe('LivePill', () => {
     recordSpy.mockReset()
   })
 
+  it('always says what it is doing and what a tap does', async () => {
+    recordSpy.mockImplementation(async () => ({
+      finish: () => {},
+      cancel: () => {},
+      settle: () => {},
+    }))
+    const { rerender } = render(pill({ waitForTap: true }))
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Tap the wave to talk.')
+    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
+    rerender(pill({ waitForTap: true, externalState: 'thinking' }))
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Thinking...')
+    fireEvent.press(screen.getByRole('button', { name: 'Mute' }))
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Muted. Tap the microphone to talk.')
+    recordSpy.mockReset()
+  })
+
+  it('a tap while Sakha speaks stops it and listens at once, not again when the turn ends', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    recordSpy.mockImplementation(async (_level, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    let answered: () => void = () => {}
+    const onVoiceTurn = () =>
+      new Promise<void>((resolve) => {
+        answered = resolve
+      })
+    const onInterrupt = jest.fn()
+    const { rerender } = render(pill({ onVoiceTurn, onInterrupt }))
+    await act(async () => {})
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///c.ogg', name: 'c.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    rerender(pill({ onVoiceTurn, onInterrupt, externalState: 'speaking' }))
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Speaking. Tap the wave to talk.')
+    fireEvent.press(screen.getByRole('button', { name: 'Stop and talk' }))
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    // The chat stops the voice and clears its state: the pill listens while the turn goes on.
+    rerender(pill({ onVoiceTurn, onInterrupt, externalState: undefined }))
+    await act(async () => {})
+    expect(recordSpy).toHaveBeenCalledTimes(2)
+    await act(async () => answered())
+    expect(recordSpy).toHaveBeenCalledTimes(2)
+    recordSpy.mockReset()
+  })
+
   it('says how a long dump ends, and a tap on the wave ends it', async () => {
     let onLong: () => void = () => {}
     const finish = jest.fn()

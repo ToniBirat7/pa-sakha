@@ -125,6 +125,32 @@ MISSES_TO_REST = 2
 REST_S = 120.0
 
 
+class Rests:
+    """The links of a chain of voices or listeners that missed lately: one that missed
+    `misses` times in a row rests `REST_S` and the next leads meanwhile; its next answer clears
+    the count. Kept per process, like the key pool's rests."""
+
+    def __init__(self, misses: int) -> None:
+        self._needed = misses
+        self._missed: dict[str, int] = {}
+        self._until: dict[str, float] = {}
+
+    def awake[T: tuple[str, object, object]](self, chain: list[T]) -> list[T]:
+        """The chain without its resting links, or the whole chain when all of them rest."""
+        now = time.monotonic()
+        return [link for link in chain if self._until.get(link[0], 0.0) <= now] or chain
+
+    def answered(self, name: str) -> None:
+        self._missed[name] = 0
+
+    def missed(self, name: str) -> None:
+        self._missed[name] = self._missed.get(name, 0) + 1
+        if self._missed[name] >= self._needed:
+            log.warning("%s rests: it missed %d times in a row", name, self._missed[name])
+            self._until[name] = time.monotonic() + REST_S
+            self._missed[name] = 0
+
+
 def create_transcriber(
     registry: Registry, settings: Settings, http: httpx2.AsyncClient
 ) -> Transcribe:
@@ -133,8 +159,7 @@ def create_transcriber(
     size or format is the clip's fault and is not tried again. A first listener that keeps
     missing rests (`MISSES_TO_REST`, `REST_S`), and the next one leads meanwhile."""
     chain = listeners(registry, settings)
-    misses: dict[str, int] = {}
-    rests_until: dict[str, float] = {}
+    rests = Rests(MISSES_TO_REST)
 
     async def one(
         name: str, listener: Listener, keys: list[str], audio: bytes, kind: str
@@ -155,18 +180,13 @@ def create_transcriber(
     async def transcribe(audio: bytes, kind: str) -> Heard:
         if not chain:
             raise NoListenerError("no listener has a key")
-        now = time.monotonic()
-        awake = [link for link in chain if rests_until.get(link[0], 0.0) <= now] or chain
+        awake = rests.awake(chain)
         lead = awake[0][0]
         heard = await _hedged(walk(awake[:1], audio, kind), walk(awake[1:], audio, kind))
         if heard is not None and heard.call.endpoint == lead:
-            misses[lead] = 0
+            rests.answered(lead)
         else:
-            misses[lead] = misses.get(lead, 0) + 1
-            if misses[lead] >= MISSES_TO_REST:
-                log.warning("listener %s rests: it missed %d clips in a row", lead, misses[lead])
-                rests_until[lead] = time.monotonic() + REST_S
-                misses[lead] = 0
+            rests.missed(lead)
         if heard is None:
             raise NotHeardError("no listener answered")
         return replace(heard, call=replace(heard.call, fallback=heard.call.endpoint != chain[0][0]))

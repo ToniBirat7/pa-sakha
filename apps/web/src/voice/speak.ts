@@ -35,6 +35,12 @@ export type Voice = Speaking & {
  * first sound and it may be streamed; later ones are asked for whole, ahead of their turn. */
 export type Cloud = (text: string, signal: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
 
+// After a stream that did not play, sentences are asked for whole for this long, as the server
+// rests a voice that said nothing, so a voice that cannot stream costs one wait and not one a
+// sentence.
+const STREAMS_REST_MS = 120_000
+let streamsRestUntil = 0
+
 /** The words of `text`, each with where it starts. */
 function wordStarts(text: string): number[] {
   return [...text.matchAll(/\S+/g)].map((m) => m.index ?? 0)
@@ -141,6 +147,7 @@ export function openVoice(
       player = null
       // A stream that could not be opened is asked for once more, whole, as a sentence the
       // server did not say is, so a reply begun in Sakha's voice stays in it.
+      if (got.url) streamsRestUntil = Date.now() + STREAMS_REST_MS
       if (got.url && !part.again && cloud && asking) {
         queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal, false) })
         next()
@@ -190,7 +197,7 @@ export function openVoice(
   return {
     add: (sentence) => {
       if (!sentence.text.trim()) return
-      const waiting = !busy && queue.length === 0
+      const waiting = !busy && queue.length === 0 && Date.now() >= streamsRestUntil
       const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
       if (!busy) next()

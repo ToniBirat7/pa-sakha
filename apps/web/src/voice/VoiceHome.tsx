@@ -81,10 +81,9 @@ function written(
 }
 
 /** The server's voice (Gemini under A-92, or one that keeps nothing); without one the device
- * voice speaks. With the live socket on, a sentence the person waits on is streamed as it is
- * made (report 43, step 4), so one switch tries both directions. */
+ * voice speaks. A sentence the person waits on is streamed as it is made (report 43, step 4). */
 const cloud: Cloud = (text, signal, waiting) =>
-  (waiting && liveWanted() ? cloudStream : cloudSpeech)(api, text, signal)
+  (waiting ? cloudStream : cloudSpeech)(api, text, signal)
 
 /** Today and Chat load again when a voice turn has changed something. */
 export const VOICE_UPDATED = 'pa-sakha:voice-updated'

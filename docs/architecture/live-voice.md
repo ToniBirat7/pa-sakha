@@ -56,11 +56,12 @@ From the server:
 
 ## Speech streamed down (report 43 step 4)
 
-With the same switch on, the sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, and the later ones are asked for whole while it plays, as before.
+The sentence a person waits on (nothing said or queued before it) is streamed as the voice makes it, with the socket's switch on or off (since 2026-11-04, after the founder found speech slow to start), and the later ones are asked for whole while it plays, as before.
+- After a stream that did not play (the server's voice could not start it, or the player gave no sound in time), the device asks for each sentence whole for two minutes, as the server rests a voice that said nothing, so it waits on a stream once and not once a sentence.
 - `POST /v1/voice/speech/stream` takes one sentence, within the day's budget, and gives `{url}`; the sentence waits in the process's memory (`pa_sakha_api.tickets`) until that address is opened once or five minutes pass, so the address carries no words.
 - `GET` on it, with the person's sign-in (the phone's player sends the bearer token as a header; the browser its cookie), answers `audio/wav` whose sizes are the largest a WAV holds, read by Media3 and Chrome as "until the stream ends", then 24 kHz PCM as Gemini's `streamGenerateContent` sends it (`speaking.create_streamer`); a voice that never starts answers 503, and the call is metered when the stream ends.
 - Measured on the free keys (report 43 section 11): the first 40 ms of sound after 1.11 s, against 3.33 s for the whole sentence as MP3.
-- A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 10 s counts as one that could not be opened.
+- A stream the player cannot open is asked for once more, whole, then the device says it, as for a sentence the server did not say; on the phone a stream with no sound after 5 s counts as one that could not be opened.
 - One process holds its own tickets: a deploy with several processes needs a ticket's stream asked of the process that took it.
 
 ## Talking over Sakha (A-96, phone)
@@ -70,6 +71,12 @@ While Sakha speaks on the phone's voice home, starting to talk stops it and list
 - The microphone is watched through Android's `voice_communication` source, the one the founder's phone runs its echo canceller and noise suppressor on (AOSP and MediaTek effects, read from its `/vendor/etc/audio_effects.xml`, 2026-11-04); `expo-audio` 57.0.5 always opened `MIC`, so `patches/expo-audio@57.0.5.patch` adds an `audioSource` option to its stream (an upgrade of `expo-audio` needs the patch made again or dropped).
 - Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) and lets the microphone go before listening opens it.
 - With the socket on, those 600 ms are the utterance's first frames, so the first word said over Sakha is heard; on the clip routes a recording cannot start before itself, and the first word is cut.
+
+## Waiting on a voice or a listener that is down
+
+- A clip the first listener has not heard in 2.5 s goes to the rest of the chain as well, and the first words back are taken (`speech.HEDGE_S`); a first listener overtaken or wordless twice in a row rests two minutes (`speech.Rests`), and Whisper leads meanwhile.
+- A voice that said nothing for a sentence rests two minutes as well, so the sentences after it do not each wait out its 8 s share (`speaking.create_speaker`, `create_streamer`).
+- Measured 2026-11-04, when every free Gemini key answered 429, 503 or nothing: 22 one-sentence clips waited 8.6 s at p50 and 12.8 s at most for Whisper's words before, 2.8 s and 3.1 s with the hedge, with the same words.
 
 ## Rules it keeps
 

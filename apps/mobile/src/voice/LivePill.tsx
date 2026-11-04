@@ -15,6 +15,8 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
  * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
  * voice is never heard as the person's. With `live` giving a socket, each utterance is streamed
  * over it as it is said and handed to `onVoiceTurn` with no file (docs/architecture/live-voice.md).
+ * A line under the pill always says what it is doing and what a tap on the wave does; a tap
+ * while Sakha speaks stops it (`onInterrupt`) and listens.
  */
 export function LivePill({
   onVoiceTurn,
@@ -24,6 +26,7 @@ export function LivePill({
   onEarlyWords,
   waitForTap = false,
   live,
+  onInterrupt,
 }: {
   onVoiceTurn: (
     file: DeviceFile | null,
@@ -37,6 +40,8 @@ export function LivePill({
   waitForTap?: boolean
   /** The live voice socket, when this phone has it on. */
   live?: (() => LiveVoice | null) | undefined
+  /** Stops Sakha speaking, so the pill listens at once. */
+  onInterrupt?: (() => void) | undefined
 }) {
   const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
@@ -58,6 +63,8 @@ export function LivePill({
   const earlyWords = useRef<Promise<string | null> | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
+  // The reply was cut short by a tap: listening has started already, not when the turn ends.
+  const interrupted = useRef(false)
 
   const light = externalState ?? internalLight
 
@@ -109,6 +116,10 @@ export function LivePill({
               })
               .finally(() => {
                 busy.current = false
+                if (interrupted.current) {
+                  interrupted.current = false
+                  return
+                }
                 if (mounted.current && !muted) {
                   void startListening()
                 }
@@ -178,16 +189,26 @@ export function LivePill({
     onEnd()
   }
 
+  const shown = muted
+    ? 'Muted. Tap the microphone to talk.'
+    : !armed
+      ? 'Tap the wave to talk.'
+      : light === 'listening'
+        ? long
+          ? "Take your time. Tap the wave when you're done."
+          : 'Listening. Tap the wave to send.'
+        : light === 'thinking'
+          ? 'Thinking...'
+          : light === 'speaking'
+            ? onInterrupt
+              ? 'Speaking. Tap the wave to talk.'
+              : 'Speaking.'
+            : light === 'trouble'
+              ? 'Something went wrong. Tap the wave to try again.'
+              : 'Tap the wave to talk.'
+
   return (
     <View style={{ gap: space.xs }}>
-      {long && light === 'listening' ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ color: color.textMuted, fontSize: font.size.sm, textAlign: 'center' }}
-        >
-          Take your time. Tap the wave when you're done.
-        </Text>
-      ) : null}
       <View
         accessibilityLabel="Live voice mode"
         style={[
@@ -226,7 +247,13 @@ export function LivePill({
             ref={wave}
             state={light}
             label={
-              !armed || muted ? 'Tap to talk' : light === 'listening' ? 'Done talking' : 'Live wave'
+              !armed || muted
+                ? 'Tap to talk'
+                : light === 'listening'
+                  ? 'Done talking'
+                  : light === 'speaking' && onInterrupt
+                    ? 'Stop and talk'
+                    : 'Live wave'
             }
             style={styles.waveButton}
             canvasStyle={styles.waveCanvas}
@@ -234,6 +261,11 @@ export function LivePill({
               if (muted) toggleMute()
               else if (!armed) setArmed(true)
               else if (light === 'listening') recording.current?.finish()
+              else if (light === 'speaking' && onInterrupt) {
+                if (busy.current) interrupted.current = true
+                busy.current = false
+                onInterrupt()
+              } else if (light === 'resting' || light === 'trouble') void startListening()
             }}
           />
         </View>
@@ -253,6 +285,13 @@ export function LivePill({
           <Icon name="x" size={20} color={color.text} />
         </Pressable>
       </View>
+      <Text
+        testID="live-state"
+        accessibilityLiveRegion="polite"
+        style={{ color: color.textMuted, fontSize: font.size.sm, textAlign: 'center' }}
+      >
+        {shown}
+      </Text>
     </View>
   )
 }

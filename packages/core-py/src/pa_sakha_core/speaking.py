@@ -33,7 +33,7 @@ from pa_sakha_core.llm.runtime import (
 )
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, rotated
+from pa_sakha_core.speech import GEMINI, GEMINI_TRIES, GeminiAnswer, Rests, rotated
 
 log = logging.getLogger(__name__)
 
@@ -107,17 +107,21 @@ def speakers(registry: Registry, settings: Settings) -> list[tuple[str, Speaker,
 
 def create_speaker(registry: Registry, settings: Settings, http: httpx2.AsyncClient) -> Speak:
     """The app's voice: each speaker in order, each of its keys in turn, until one answers. A
-    refusal of the text itself is not tried again."""
+    refusal of the text itself is not tried again. A voice that said nothing rests (`Rests`), so
+    the next sentences do not wait out its budget again."""
     chain = speakers(registry, settings)
+    rests = Rests(1)
 
     async def speak(text: str) -> Said:
         if not chain:
             raise NoSpeakerError("no speaker has a key")
-        for name, speaker, keys in chain:
+        for name, speaker, keys in rests.awake(chain):
             if speaker.provider == "google":
                 said = await _gemini(http, name, speaker, rotated(name, keys), text)
                 if said is not None:
+                    rests.answered(name)
                     return replace(said, call=replace(said.call, fallback=name != chain[0][0]))
+                rests.missed(name)
                 continue
             body = ssml(speaker, text).encode()
             for key in keys:
@@ -286,18 +290,21 @@ def create_streamer(registry: Registry, settings: Settings, http: httpx2.AsyncCl
     40 ms piece after about 1.1 s, against 3.3 s for the whole sentence). Only Gemini streams;
     a sentence no Gemini voice starts is said the usual way (`create_speaker`)."""
     chain = [c for c in speakers(registry, settings) if c[1].provider == "google"]
+    rests = Rests(1)
 
     async def stream(text: str, calls: list[MeteredCall]) -> AsyncIterator[bytes]:
         if not chain:
             raise NoSpeakerError("no speaker streams")
-        for name, speaker, keys in chain:
+        for name, speaker, keys in rests.awake(chain):
             started = False
             async for piece in _gemini_stream(http, name, speaker, rotated(name, keys), text):
                 started = True
                 yield piece
             if started:
+                rests.answered(name)
                 calls.append(_call(name, speaker, text, fallback=name != chain[0][0]))
                 return
+            rests.missed(name)
         raise NotSaidError("no speaker answered")
 
     return stream

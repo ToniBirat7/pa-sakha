@@ -357,6 +357,8 @@ export function Chat({
       readHandler = voiceQueue
         ? readAlong(
             (sentence) => {
+              // A reply the person talked over says nothing more.
+              if (speakingRef.current !== voiceQueue) return
               setLiveState('speaking')
               voiceQueue?.add(sentence)
             },
@@ -1236,6 +1238,10 @@ export function Chat({
             onVoiceTurn={handleLiveTurn}
             live={() => liveVoice.current}
             onEnd={() => setLive(false)}
+            onInterrupt={() => {
+              quiet()
+              setLiveState(undefined)
+            }}
             externalState={liveState}
             onWordBeatRef={(beatFn) => {
               wordBeatRef.current = beatFn

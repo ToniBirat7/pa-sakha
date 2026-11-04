@@ -1,7 +1,7 @@
 import type { CloudSaid } from '@pa-sakha/ts-core'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
-import { bytesOf, type Cloud, openVoice, speak } from './speak'
+import { bytesOf, type Cloud, openVoice, speak, streamsPlayAgain } from './speak'
 
 describe('mobile openVoice with cloudSpeech (A34)', () => {
   beforeEach(() => {
@@ -108,7 +108,7 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
-  test('a stream the player cannot open is asked for once more, whole, before the device', async () => {
+  test('a stream the player cannot open is asked for once more, whole, and not streamed again', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const make = jest.mocked(ExpoAudio.createAudioPlayer)
     const usual = make.getMockImplementation()
@@ -148,6 +148,23 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
     expect(Speech.speak).not.toHaveBeenCalled()
     expect(ended).toBe(true)
+
+    // A stream did not play: for a while the next reply is asked for whole from its first sentence.
+    const later: (boolean | undefined)[] = []
+    const again = openVoice(
+      () => {},
+      () => {},
+      () => {},
+      jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+        later.push(waiting)
+        return { audio: blob as unknown as Blob, off: false }
+      }),
+    )
+    again.add({ text: 'Next reply.', at: 0 })
+    again.close()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(later).toEqual([false])
+    streamsPlayAgain()
   })
 
   test('a reply begun in the cloud voice asks once more instead of switching voice', async () => {

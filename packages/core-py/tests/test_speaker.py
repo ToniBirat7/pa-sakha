@@ -137,6 +137,18 @@ async def test_when_the_voice_model_is_busy_the_lighter_one_says_it() -> None:
     assert (said.call.endpoint, said.call.fallback) == ("gemini_lite", True)
 
 
+async def test_a_voice_that_said_nothing_rests_so_the_next_sentence_waits_on_it_no_more() -> None:
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(429)] * 4 + [gemini_ok(), gemini_ok()], seen)
+    speak = create_speaker(REGISTRY, gemini_settings([f"g{i}" for i in range(6)]), http)
+    assert (await speak("Pahilo.")).call.endpoint == "gemini_lite"
+    seen.clear()
+    assert (await speak("Dosro.")).call.endpoint == "gemini_lite"
+    assert [r.url.path for r in seen] == [
+        "/v1beta/models/gemini-3.8-flash-lite-tts:generateContent"
+    ]
+
+
 async def test_no_gemini_answer_and_no_azure_key_leaves_it_to_the_device() -> None:
     seen: list[httpx2.Request] = []
     http = client([httpx2.Response(429)] * 8, seen)
@@ -149,8 +161,9 @@ async def test_a_slow_voice_uses_up_its_share_and_the_next_one_says_it(
 ) -> None:
     import pa_sakha_core.speaking as speaking
 
-    clock = iter([0.0, 0.0, 9.0, 9.0, 9.0, 9.0])  # the first try takes 9 s of the 8 s share
-    monkeypatch.setattr(speaking.time, "monotonic", lambda: next(clock))
+    # The first try takes 9 s of the 8 s share (the voices' rests read the clock as well).
+    clock = iter([0.0, 0.0, 0.0])
+    monkeypatch.setattr(speaking.time, "monotonic", lambda: next(clock, 9.0))
     seen: list[httpx2.Request] = []
     http = client([httpx2.Response(503), gemini_ok()], seen)
     said = await create_speaker(REGISTRY, gemini_settings(["g1", "g2", "g3"]), http)("Hello.")

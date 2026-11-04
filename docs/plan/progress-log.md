@@ -28,6 +28,12 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    The founder's phone runs its echo canceller and noise suppressor only on the `voice_communication` capture source (its `/vendor/etc/audio_effects.xml`), which `expo-audio` 57.0.5's stream could not open, so a pnpm patch adds the option ([live voice](../architecture/live-voice.md)).
    Over the socket the watcher's last 600 ms start the utterance, so the first word said over Sakha is heard (on the clip routes it is cut).
    How much of Sakha's own voice the canceller holds back is for the founder's phone to show.
+9. The founder tried voice on the phone (the chat's Live pill, the clip routes) and found it slow, and the pill gave no clear way to start or stop.
+   Its own timings (`ops voice`, four turns 11:49 to 11:52): words back after 1.7, 7.3, 11.5 and 14.1 s, the reply first heard after 7.9 to 23.9 s; the chat model answered in 1.2 to 3.6 s, so hearing and the voice were the wait.
+   A trial of `try/hedged-hearing` the same hour (22 one-sentence clips cached from item 3's voice, through the app's whole chain): every free Gemini key answered 429, 503, 402, 403 or nothing, and main waited 8.6 s at p50 and 12.8 s at most for Whisper's words, the hedge 2.8 s and 3.1 s, the same words (word error 0.547 both, most of it Whisper on Devanagari).
+   Merged, with a rest: a first listener overtaken or wordless twice in a row rests two minutes, and so does a voice that said nothing for a sentence, so the next sentences do not each wait out its 8 s share ([live voice](../architecture/live-voice.md)).
+   The sentence a person waits on is now streamed with the socket's switch off as well; after a stream that did not play, the phone and the browser ask for sentences whole for two minutes.
+   The pill says under it what it is doing and what a tap on the wave does ("Listening. Tap the wave to send.", "Speaking. Tap the wave to talk."), and a tap while Sakha speaks stops it and listens.
 
 ### Where to resume
 

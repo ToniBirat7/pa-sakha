@@ -445,13 +445,11 @@ export class Session {
     clock.send(this.api)
   }
 
-  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3); with
-   * the live socket on (`LIVE_KEY`), a sentence the person waits on is streamed as it is made
-   * (report 43, step 4), so one switch tries both directions: the player opens the address with
-   * the access token. */
+  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3); a
+   * sentence the person waits on is streamed as it is made (report 43, step 4): the player opens
+   * the address with the access token. */
   async cloudSpeech(text: string, signal?: AbortSignal, waiting = false): Promise<CloudSaid> {
-    if (!waiting || (await this.platform.vault.get(LIVE_KEY)) !== 'on')
-      return cloudSpeech(this.api, text, signal)
+    if (!waiting) return cloudSpeech(this.api, text, signal)
     const got = await cloudStream(this.api, text, signal)
     if (!got.url) return got.off ? got : cloudSpeech(this.api, text, signal)
     return {

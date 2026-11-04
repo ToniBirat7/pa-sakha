@@ -410,7 +410,12 @@ test("the server's voice says what it can and the device the rest", async ({ pag
         this.src = src
       }
       async play() {
-        win.__played.push(await (await fetch(this.src)).text())
+        const got = await fetch(this.src)
+        if (!got.ok) {
+          setTimeout(() => this.onerror?.(), 0) // a stream the server could not say, as a browser
+          return
+        }
+        win.__played.push(await got.text())
         this.currentTime = 1
         setTimeout(() => this.onended?.(), 30)
       }
@@ -426,7 +431,9 @@ test("the server's voice says what it can and the device the rest", async ({ pag
   await expect(page.getByTestId('voice-reply')).toHaveText('Ask Maya first. Then rest.')
   await expect(page.getByRole('status')).toHaveText('Tap to talk')
   const played = await page.evaluate(() => (window as unknown as { __played: string[] }).__played)
-  expect(played).toEqual(['ID3 Ask Maya first.'])
+  // The sentence waited on is streamed (a WAV head, then the voice as it is made).
+  expect(played).toHaveLength(1)
+  expect(played[0]).toMatch(/^RIFF[\s\S]*PCM Ask Maya first\.$/)
   // The second sentence the server could not say is said by the device, after the first.
   expect((await spoken(page)).trim()).toBe('Then rest.')
 })

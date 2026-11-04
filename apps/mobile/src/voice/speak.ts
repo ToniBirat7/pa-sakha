@@ -23,6 +23,16 @@ try {
 }
 
 let cachedVoices: SpeechVoice[] | null = null
+// After a stream that did not play (refused, or no sound in time), sentences are asked for whole
+// for this long, as the server rests a voice that said nothing (`speaking.create_streamer`), so a
+// voice or a player that cannot stream costs one wait and not one a sentence.
+export const STREAMS_REST_MS = 120_000
+let streamsRestUntil = 0
+
+/** For tests: this phone has not lately failed to play a stream. */
+export function streamsPlayAgain(): void {
+  streamsRestUntil = 0
+}
 
 /** Asks the system for its voice list early. */
 export async function warmVoices(): Promise<void> {
@@ -195,8 +205,9 @@ export function openVoice(
   // Characters a voice says a second, for a streamed sentence whose length is not known yet.
   const CHARS_A_SECOND = 14
   const LONGEST_SENTENCE_S = 600
-  // A stream with no sound by now is taken as one that could not be opened.
-  const STREAM_OPENS_MS = 10_000
+  // A stream with no sound by now is taken as one that could not be opened: its first sound
+  // comes after about 1.1 s (report 43 section 11), and the whole sentence after about 3.3 s.
+  const STREAM_OPENS_MS = 5000
 
   const play = async (part: Part, got: CloudSaid) => {
     const mine = round
@@ -269,6 +280,7 @@ export function openVoice(
       const failed = () => {
         if (stopped || mine !== round || activePlayer !== player) return
         cleanup()
+        if (got.url) streamsRestUntil = Date.now() + STREAMS_REST_MS
         if (got.url && !part.again && cloud && asking) {
           queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal, false) })
           next()
@@ -360,7 +372,7 @@ export function openVoice(
   return {
     add: (sentence: Sentence) => {
       if (stopped || !sentence.text.trim()) return
-      const waiting = !busy && queue.length === 0
+      const waiting = !busy && queue.length === 0 && Date.now() >= streamsRestUntil
       const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
       if (!busy) next()
