@@ -68,7 +68,9 @@ describe('LivePill', () => {
     expect(screen.getByTestId('live-state')).toHaveTextContent('Tap the wave to talk.')
     fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
     await act(async () => {})
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      "Listening. Speak when you're ready.",
+    )
     rerender(pill({ waitForTap: true, externalState: 'thinking' }))
     expect(screen.getByTestId('live-state')).toHaveTextContent('Thinking...')
     rerender(pill({ waitForTap: true }))
@@ -77,7 +79,50 @@ describe('LivePill', () => {
     expect(screen.getByTestId('wave-caption')).toHaveTextContent('Muted')
     fireEvent(screen.getByRole('button', { name: 'Unmute' }), 'longPress')
     await act(async () => {})
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      "Listening. Speak when you're ready.",
+    )
+    recordSpy.mockReset()
+  })
+
+  it('says it is listening only once the microphone is open, changes when it hears speech, and shows the quiet that sends', async () => {
+    type Cues = Parameters<typeof listenModule.record>[6]
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let cues: Cues | undefined
+    let onClip: OnClip | null = null
+    let opened: () => void = () => {}
+    recordSpy.mockImplementation(
+      (_level, clip, _early, _long, _stream, _from, given) =>
+        new Promise((resolve) => {
+          cues = given
+          onClip = clip
+          opened = () => resolve({ finish: () => {}, cancel: () => {}, settle: () => {} })
+        }),
+    )
+    render(pill({ onVoiceTurn: () => new Promise(() => {}) }))
+    await act(async () => {})
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Opening the microphone...')
+    expect(screen.queryByTestId('wave-caption')).toBeNull()
+    await act(async () => opened())
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      "Listening. Speak when you're ready.",
+    )
+    expect(screen.queryByTestId('quiet-drain')).toBeNull()
+    act(() => cues?.speech?.())
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      'Go on. A pause sends it, or tap Send.',
+    )
+    expect(screen.getByTestId('quiet-drain')).toBeOnTheScreen()
+    act(() => cues?.quiet?.(0.5))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///c.ogg', name: 'c.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Sent.')
+    await act(() => new Promise((done) => setTimeout(done, 800)))
+    expect(screen.getByTestId('live-state')).not.toHaveTextContent('Sent.')
     recordSpy.mockReset()
   })
 
@@ -117,7 +162,9 @@ describe('LivePill', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Try again' }))
     await act(async () => {})
     expect(recordSpy).toHaveBeenCalledTimes(2)
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Listening. Tap the wave to send.')
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      "Listening. Speak when you're ready.",
+    )
     recordSpy.mockReset()
   })
 
@@ -222,7 +269,7 @@ describe('LivePill', () => {
     await act(async () => {})
     expect(screen.queryByText(/Tap the wave when you're done/)).toBeNull()
     await act(async () => onLong())
-    expect(screen.getByText("Take your time. Tap the wave when you're done.")).toBeOnTheScreen()
+    expect(screen.getByText("Take your time. Tap Send when you're done.")).toBeOnTheScreen()
     fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
     expect(finish).toHaveBeenCalledTimes(1)
     recordSpy.mockReset()

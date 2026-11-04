@@ -23,10 +23,17 @@ export const LONGEST_MS = 55_000
 /** Input metering poll interval: 40 ms (25 Hz, within the 30 Hz cap from Report 37 / A24). */
 export const METER_INTERVAL_MS = 40
 
-/** Peak level above which user speech is detected on Android (dBFS from MediaRecorder.getMaxAmplitude). */
+/** The loudest a room may be and still count as a room (dBFS peak, from the recorder's
+ * metering or the stream's loudest sample): the first level under it is the floor. */
 export const MOBILE_SPEECH_THRESHOLD_DB = -15
-/** Peak level below which audio is considered silence after speech was heard (dBFS). */
-export const MOBILE_SILENCE_THRESHOLD_DB = -22
+/** Speech is this far over the room's floor, and never asked to reach more than
+ * `SPEECH_LOWEST_DB`: a soft speaker in a quiet room was never heard when the bar stayed at
+ * -15 dBFS whatever the room (report 48 D4). */
+export const SPEECH_OVER_FLOOR_DB = 12
+export const SPEECH_LOWEST_DB = -35
+/** After speech, quiet is this far over the floor at most. */
+export const SILENCE_OVER_FLOOR_DB = 6
+export const SILENCE_LOWEST_DB = -42
 
 /** Recording preset for Sakha voice: 16 kHz mono AAC at 32 kbps (ADR 0035, A17, A21).
  * On Android, AAC ADTS allows reading mid-stream at pauses without closing the container (A28). */
@@ -58,6 +65,14 @@ export const VOICE_RECORDING_OPTIONS: RecordingOptions = {
 
 /** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
 export type Clip = { file: DeviceFile | null; heardSpeech: boolean; sameAsEarly: boolean }
+
+/** What the person is shown while they talk: `speech` once, when speech is first heard, and
+ * `quiet` with how much of the silence that ends the clip has passed (0 to 1, 0 again when they
+ * go on), so the wait is visible instead of a surprise (report 48 D2). */
+export type Cues = {
+  speech?: () => void
+  quiet?: (fraction: number) => void
+}
 
 export type Recording = {
   /** Ends the clip and sends it to `onClip`. */
@@ -264,6 +279,7 @@ export async function record(
   onLong: () => void = () => {},
   stream?: Stream,
   from?: Watcher,
+  cues?: Cues,
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -327,8 +343,15 @@ export async function record(
     const uri = recorder.uri ?? recorder.getStatus().url
     const file = fileForUri(uri)
     const sameAsEarly = early === 'delivered'
+    cues?.quiet?.(0)
     onClip({ file, heardSpeech: heardSpeech || !sawMetering, sameAsEarly })
   }
+
+  // How much of the quiet that would end the clip has passed.
+  const waited = (now: number) =>
+    quietSince === 0
+      ? 0
+      : Math.min(1, (now - quietSince) / quietToEnd(now - spokeSince, settled, SILENCE_MS))
 
   // At a pause: what was said so far, to be heard while the rest of the silence is waited out.
   const giveEarly = () => {
@@ -370,6 +393,7 @@ export async function record(
               void end(false)
               return
             }
+            cues?.quiet?.(waited(now))
             if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
           } else if (now - started >= NO_SPEECH_MS) {
             void end(false)
@@ -381,11 +405,13 @@ export async function record(
           floorDb = m
         }
         const currentFloor = floorDb ?? -30
-        const speechThreshold = Math.max(MOBILE_SPEECH_THRESHOLD_DB, currentFloor + 8)
-        const silenceThreshold = Math.max(MOBILE_SILENCE_THRESHOLD_DB, currentFloor + 4)
+        const speechThreshold = Math.max(SPEECH_LOWEST_DB, currentFloor + SPEECH_OVER_FLOOR_DB)
+        const silenceThreshold = Math.max(SILENCE_LOWEST_DB, currentFloor + SILENCE_OVER_FLOOR_DB)
         if (m >= speechThreshold) {
           // At its start and again after a pause, so the socket knows a peek is not all of it.
           if (!heardSpeech || early !== 'none') stream?.speech()
+          if (!heardSpeech) cues?.speech?.()
+          else if (quietSince !== 0) cues?.quiet?.(0)
           heardSpeech = true
           spokeSince ||= now
           if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
@@ -406,8 +432,10 @@ export async function record(
             void end(false)
             return
           }
+          cues?.quiet?.(waited(now))
           if (early === 'none' && now - quietSince >= EARLY_MS) atPause()
         } else if (heardSpeech) {
+          if (quietSince !== 0) cues?.quiet?.(0)
           quietSince = 0
         } else {
           floorDb = currentFloor * 0.85 + m * 0.15

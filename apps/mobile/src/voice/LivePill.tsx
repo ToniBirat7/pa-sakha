@@ -1,6 +1,6 @@
 import { clientId, type DeviceFile, type LiveVoice, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, Pressable, StyleSheet, Text, Vibration, View } from 'react-native'
 import { Icon } from '../Icon'
 import { useTheme } from '../theme'
 import { type Clip, type Recording, record, type Watcher, watchForSpeech } from './listen'
@@ -14,7 +14,10 @@ import { type LightState, Wave, type WaveHandle } from './Wave'
  * With `waitForTap` (the app opened in voice mode, A-93) nothing is heard until the wave is
  * tapped; after that it listens hands-free between replies, a tap on the wave while listening
  * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
- * voice is never heard as the person's. With `live` giving a socket, each utterance is streamed
+ * voice is never heard as the person's. The line under the pill says "Listening" only once the
+ * microphone is open (a short buzz marks it), changes when speech is first heard, a thin bar
+ * drains through the quiet that will send what was said, and "Sent" shows for a beat before
+ * "Thinking" (report 48 D2). With `live` giving a socket, each utterance is streamed
  * over it as it is said and handed to `onVoiceTurn` with no file (docs/architecture/live-voice.md).
  * A line under the pill always says what it is doing and what a tap on the wave does; a tap
  * while Sakha speaks stops it (`onInterrupt`) and listens, and so does talking over it when
@@ -63,6 +66,15 @@ export function LivePill({
   const [muted, setMuted] = useState(false)
   // The person has talked long enough that this is a dump: only a long quiet or a tap ends it.
   const [long, setLong] = useState(false)
+  // The microphone is being opened: not yet listening, whatever the light says.
+  const [opening, setOpening] = useState(false)
+  // Speech has been heard in this listen.
+  const [heard, setHeard] = useState(false)
+  // What was said is on its way, for a beat.
+  const [sent, setSent] = useState(false)
+  const sentTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // How much of the quiet that sends has passed, 0 to 1, drawn without a render.
+  const drain = useRef(new Animated.Value(0)).current
   const wave = useRef<WaveHandle>(null)
   const recording = useRef<Recording | null>(null)
   const earlyWords = useRef<Promise<string | null> | null>(null)
@@ -102,8 +114,10 @@ export function LivePill({
     if (!mounted.current || mutedNow.current || busy.current || answering.current) return
     const mine = ++listens.current
     stopRecording()
-    setInternalLight('listening')
+    setOpening(true)
     setLong(false)
+    setHeard(false)
+    drain.setValue(0)
     earlyWords.current = null
     const socket = liveRef.current?.() ?? null
     const said = socket
@@ -125,6 +139,11 @@ export function LivePill({
           if (clip.heardSpeech && (clip.file || said)) {
             busy.current = true
             setInternalLight('thinking')
+            setSent(true)
+            if (sentTimer.current) clearTimeout(sentTimer.current)
+            sentTimer.current = setTimeout(() => {
+              if (mounted.current) setSent(false)
+            }, SENT_SHOWN_MS)
             const early = clip.sameAsEarly ? earlyWords.current : null
             earlyWords.current = null
             void given.current
@@ -164,18 +183,34 @@ export function LivePill({
           ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
           : undefined,
         from ?? undefined,
+        {
+          speech: () => {
+            if (mounted.current && mine === listens.current) setHeard(true)
+          },
+          quiet: (fraction) => {
+            if (mine === listens.current) drain.setValue(fraction)
+          },
+        },
       )
       if (mounted.current && mine === listens.current) {
         recording.current = rec
+        setOpening(false)
+        setInternalLight('listening')
+        try {
+          Vibration.vibrate(OPEN_BUZZ_MS)
+        } catch {}
       } else {
         rec.cancel()
       }
     } catch {
       said?.cancel()
       if (utterance.current === said) utterance.current = null
-      if (mounted.current && mine === listens.current) setInternalLight('trouble')
+      if (mounted.current && mine === listens.current) {
+        setOpening(false)
+        setInternalLight('trouble')
+      }
     }
-  }, [stopRecording])
+  }, [stopRecording, drain])
 
   useEffect(() => {
     mounted.current = true
@@ -185,6 +220,7 @@ export function LivePill({
     return () => {
       mounted.current = false
       stopRecording()
+      if (sentTimer.current) clearTimeout(sentTimer.current)
     }
   }, [armed, muted, externalState, startListening, stopRecording])
   // A microphone handed on and never taken (muted meanwhile, or the pill gone) is let go.
@@ -251,23 +287,30 @@ export function LivePill({
     onEnd()
   }
 
+  const listening = armed && !muted && !opening && light === 'listening'
   const shown = muted
     ? 'Muted. Hold the wave to unmute.'
     : !armed
       ? 'Tap the wave to talk.'
-      : light === 'listening'
-        ? long
-          ? "Take your time. Tap the wave when you're done."
-          : 'Listening. Tap the wave to send.'
-        : light === 'thinking'
-          ? 'Thinking...'
-          : light === 'speaking'
-            ? onInterrupt
-              ? 'Speaking. Tap the wave to talk.'
-              : 'Speaking.'
-            : light === 'trouble'
-              ? 'Something went wrong. Tap the wave to try again.'
-              : 'Tap the wave to talk.'
+      : opening
+        ? 'Opening the microphone...'
+        : light === 'listening'
+          ? long
+            ? "Take your time. Tap Send when you're done."
+            : heard
+              ? 'Go on. A pause sends it, or tap Send.'
+              : "Listening. Speak when you're ready."
+          : light === 'thinking'
+            ? sent
+              ? 'Sent.'
+              : 'Thinking...'
+            : light === 'speaking'
+              ? onInterrupt
+                ? 'Speaking. Tap the wave to talk.'
+                : 'Speaking.'
+              : light === 'trouble'
+                ? 'Something went wrong. Tap the wave to try again.'
+                : 'Tap the wave to talk.'
 
   return (
     <View style={{ gap: space.xs }}>
@@ -305,13 +348,15 @@ export function LivePill({
             caption={
               muted
                 ? 'Muted'
-                : !armed || light === 'resting' || light === 'trouble'
-                  ? 'Talk'
-                  : light === 'listening'
-                    ? 'Send'
-                    : light === 'speaking' && onInterrupt
-                      ? 'Stop'
-                      : undefined
+                : opening
+                  ? undefined
+                  : !armed || light === 'resting' || light === 'trouble'
+                    ? 'Talk'
+                    : light === 'listening'
+                      ? 'Send'
+                      : light === 'speaking' && onInterrupt
+                        ? 'Stop'
+                        : undefined
             }
             style={[styles.waveButton, { borderRadius: radius.pill }]}
             onPress={() => {
@@ -323,6 +368,21 @@ export function LivePill({
             }}
             onLongPress={toggleMute}
           />
+          {listening && heard ? (
+            <Animated.View
+              pointerEvents="none"
+              testID="quiet-drain"
+              style={[
+                styles.drain,
+                {
+                  backgroundColor: color.accentFill,
+                  transform: [
+                    { scaleX: drain.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
+                  ],
+                },
+              ]}
+            />
+          ) : null}
         </View>
 
         <Pressable
@@ -351,6 +411,11 @@ export function LivePill({
   )
 }
 
+/** "Sent." shows this long before "Thinking...". */
+export const SENT_SHOWN_MS = 700
+/** The buzz that marks the microphone open. */
+const OPEN_BUZZ_MS = 15
+
 const styles = StyleSheet.create({
   pill: {
     height: 56,
@@ -377,5 +442,14 @@ const styles = StyleSheet.create({
   waveButton: {
     width: '100%',
     height: 44,
+  },
+  drain: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 4,
+    height: 2,
+    borderRadius: 1,
+    transformOrigin: 'left',
   },
 })
