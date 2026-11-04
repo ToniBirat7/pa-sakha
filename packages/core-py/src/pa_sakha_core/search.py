@@ -8,6 +8,7 @@ about the world, never a provider's data (the front never holds any, report 47).
 
 import logging
 import random
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,6 +39,12 @@ Today is {today}. Search Google and answer this for someone who will hear it spo
 Answer in {language}, in at most four short plain sentences with no lists or markdown, and \
 name where each thing is from (the paper or site). Only what the search found and what it is \
 dated: if it found nothing current, say so in one sentence."""
+
+
+# Markers 2.5 Flash sometimes writes into the answer itself, as "[cite: २, ४]" or
+# "[cite: 1]", when the response carries no grounding chunks (2026-11-05): the front would read
+# them aloud.
+_CITES = re.compile(r"\s*\[cite:[^\]]*\]")
 
 
 class SearchError(Exception):
@@ -141,7 +148,7 @@ async def search(chain: Chain, query: str, language: str, now: datetime) -> Foun
             finally:
                 await client.aio.aclose()
             tried += 1
-            text = (got.text or "").strip()
+            text = _CITES.sub("", got.text or "").strip()
             if not text:
                 continue
             return Found(text, _sources(got), _metered(name, searcher, got))

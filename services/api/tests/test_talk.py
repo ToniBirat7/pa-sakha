@@ -410,10 +410,12 @@ async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
     headers = await api.adult("user_talk_news")
     sessions_opened = fronted(api.app)
     asked: list[tuple[str, str]] = []
+    days: list[str] = []
 
     async def look_up(chain: Any, query: str, language: str, now: Any) -> Found:
-        del chain, now
+        del chain
         asked.append((query, language))
+        days.append(str(now.tzinfo))
         call = MeteredCall(
             tier="search", endpoint="gemini_grounded", model="gemini-2.5-flash", input_tokens=40,
             cache_read_tokens=0, cache_write_tokens=0, output_tokens=60, cost_usd=Decimal(0),
@@ -440,6 +442,8 @@ async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
         assert kept["reply"] == NEWS
         await socket.close()
     assert asked == [("Nepal news today", "Nepali, in Devanagari")]
+    # The search is told the person's day: before 05:45 in Kathmandu, UTC's is the one before.
+    assert days == [KTM]
     identity = await find_identity(sessions, PROVIDER, "user_talk_news")
     assert identity is not None
     async with user_session(sessions, identity) as db:

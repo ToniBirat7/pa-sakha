@@ -36,10 +36,11 @@ The founder slept and the phone was away; the work went down [report 49](../rese
     An English `say` to someone who spoke Nepali was said in Nepali once of three, faithfully, which the share of words scores 0, so the API now logs a reply said in the other script as that, not as a share (`talk.py`, a test for each).
 13. Section 5.2: most of a search's wait was 2.5 Flash thinking first, and most keys could not search at all: 30 of the 42 free keys answered 2.5 Flash with 404 "no longer available to new users", 402 or 403, so three keys drawn at random failed about a third of the time.
     The searcher now runs with no thinking (`thinking_budget = 0` in the registry; 9.0 s at the median before, 3.5 s after, on ten searches each) and its keys share a pool per process, where a refused key rests for the day and does not count among the three tries; twenty real searches afterwards took 2.7 to 5.7 s ([report 49](../research/49-the-first-talk-session.md) section 5.2).
+    Two faults found on the way: Talk told the search today's date in UTC, the day before in Kathmandu until 05:45, so an early "today's news" asked for yesterday's; and an answer with no grounding carried "[cite: ...]" markers the front would read aloud. Both fixed, with tests.
 
 ### Where to resume
 
-- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at b458e02, migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
+- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at the search fixes of item 13, migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
 - `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
 - Still open in report 49, both for the founder: 5.2 (the morning's headlines on the card, which would put someone else's words in every session that morning) and 5.8's second half (what a search found, repeated in the front's later replies).
 - What a typed message tells memory now arrives about ten minutes after the person stops, in one capture for the sitting; check on the phone that a fact told in chat shows in Knowledge after the pause.

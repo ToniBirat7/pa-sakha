@@ -114,6 +114,8 @@ Of the 42 free keys, 12 answered 2.5 Flash; 27 answered 404 "This model models/g
 On the 12 keys, ten grounded searches each way (five questions, twice): thinking as the model chose, 9.0 s at the median and 27.0 s at the worst; with `thinking_budget = 0`, 3.5 s and 4.2 s, with as many sources (one 504 among them); 2.5 Flash-Lite, which does not think by default ([thinking](https://aistudio.google.com/docs/thinking), read 2026-11-05), 3.3 s, but grounded nothing in 6 of 10 answers, so it would answer the news from what it was trained on.
 So the searcher runs with no thinking (a registry field), and its keys share a pool in the process: a key Google refuses rests for the day and is not counted among the three tries, in an order drawn once per process, since the refused keys ran together and every process's first search had started on them.
 Through `search.search` on the real keys afterwards, ten searches in two new processes took 2.7 to 5.4 s, and one failed on five refused keys in a row; with the cap on refusals raised to ten, ten more took 2.7 to 5.7 s and none failed.
+Of 16 more searches one came back with no grounding chunks and its markers in the text ("[cite: २, ४]"), which the front would have read aloud; they are taken out.
+It also gave the day as Wednesday 4 November at 04:30 on Thursday in Kathmandu: Talk told the search the date in UTC, which is the day before until 05:45 there, so before then "today's news" asked for yesterday's; it now gives the person's own day.
 The morning headlines stay for the founder.
 
 ### 5.3 The extractor misreads

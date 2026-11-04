@@ -94,3 +94,13 @@ async def test_refusals_are_capped(monkeypatch: pytest.MonkeyPatch, chain: searc
     with pytest.raises(SearchError):
         await search.search([(name, searcher, keys)], "Nepal news today", "English", NOW)
     assert len(google.asked) == search.REFUSED_TRIES
+
+
+async def test_cite_markers_written_into_the_answer_are_not_read_aloud(
+    monkeypatch: pytest.MonkeyPatch, chain: search.Chain
+) -> None:
+    answer = "आईजीपी नियुक्त गरेको छ [cite: २, ४]. सुनका सिक्का बिक्री हुने [cite: 3]."
+    google = Google(dict.fromkeys([f"k{i}" for i in range(6)], answer))
+    monkeypatch.setattr(genai, "Client", google)
+    found = await search.search(chain, "Nepal news today", "Nepali, in Devanagari", NOW)
+    assert found.text == "आईजीपी नियुक्त गरेको छ. सुनका सिक्का बिक्री हुने."

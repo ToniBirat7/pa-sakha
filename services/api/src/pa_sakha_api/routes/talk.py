@@ -385,7 +385,10 @@ class Talk:
         language = "Nepali, in Devanagari" if _DEVANAGARI.search(heard) else "English"
         try:
             look_up: LookUp = self._state.look_up
-            found = await look_up(self._state.searchers, query, language, datetime.now(UTC))
+            # The person's day, which the search is told is today: UTC's is the day before
+            # until 05:45 in Kathmandu.
+            now = datetime.now(ZoneInfo(self._timezone))
+            found = await look_up(self._state.searchers, query, language, now)
         except SearchError:
             turn.reply = NOT_FOUND
             response: dict[str, Any] = {"status": "error", "found": NOT_FOUND}
