@@ -425,7 +425,9 @@ async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
         first, last = await db.scalars(
             select(Message.id).where(Message.role == "user").order_by(Message.created_at)
         )
-    waits = [await DBOS.retrieve_workflow_async(f"stretch-{m}") for m in (first, last)]
+    waits: list[WorkflowHandleAsync[str]] = [
+        await DBOS.retrieve_workflow_async(f"stretch-{m}") for m in (first, last)
+    ]
     assert [await w.get_result() for w in waits] == ["later", "queued"]
     async with user_session(dumps.sessions, user) as db:
         [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
