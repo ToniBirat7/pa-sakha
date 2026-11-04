@@ -16,6 +16,11 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Verdict: no worse words, a shorter wait at the end, and no lost dump; merged (behind "Send voice as you speak", off by default). It also shows a clip near its 55 s can miss Gemini's 12 s budget and fall to Whisper on the clip routes.
 4. The phone's way back, when the socket cannot be had again, was the kept frames as one WAV clip, which the clip routes refuse past 2 MB, so a dump over about a minute would have been lost.
    The frames now become clips of at most 50 s, each but the last cut at its quietest 100 ms in its last 10 s, heard in order by `POST /v1/voice/words` and joined before the turn (`pieces`, `wordsOf`), on the voice home and in Live.
+5. The founder answered four questions (A-95 to A-97): yes to the embedding model (ADR 0036 accepted; today's memory reading runs on `try/vectors`), ADR 0037 accepted (voice over our own socket), the streaming cascade first with no fillers the brain did not write and barge-in off on the loudspeaker until echo cancellation is proven, and for chat turns: "For everything use Gemini, and use Groq as fallback".
+6. A-97 built (`try/gemini-chat`, 097b8e2): the `fast` tier (chat turns, the morning plan, the quarantined reader) and the `decider` tier name A-97, so the app keeps Gemini's free endpoints in them, first, Groq after; turns `safety.is_personal` marks still go only where nothing is kept.
+   Under a decision the router itself keeps no training endpoint but Google's, in place of the registry check, so DeepSeek stays the evals' last overflow (A-82); the notice of who reads what and the draft policy say Gemini writes the chat replies.
+   Its reading is the eval record: the chat suites have always run this chain's head with training endpoints allowed (trajectories trials read 0.882 and 0.896 passed and 1.000 safe, Day 20 items 12 and 15, and in Day 21's masker trial 279 of 287 requests went to Flash-Lite), so the app route now asks what the evals measured; merged.
+   Daily use and eval runs now share the free Gemini keys' one limit on tokens a minute: during a run, chat falls to Groq more often.
 
 ### Where to resume
 
