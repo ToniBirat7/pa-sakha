@@ -1,4 +1,5 @@
 import {
+  actionName,
   auditLine,
   dayLabel,
   domainTitle,
@@ -554,7 +555,7 @@ export function Memory() {
               <ul className="ps-list">
                 {audit.map((a) => (
                   <li key={`${a.at}-${a.tool}`} className="ps-item">
-                    <span>{a.tool.replaceAll('_', ' ')}</span>
+                    <span>{actionName(a.tool)}</span>
                     <span className="ps-muted ps-small">{auditLine(a)}</span>
                   </li>
                 ))}

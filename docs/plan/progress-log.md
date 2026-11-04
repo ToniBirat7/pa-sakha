@@ -197,6 +197,7 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 58. A look at the web journey's screenshots at both widths found the approval card showing its arguments by their code names ("fact_id") and its reason as a phrase in lower case; both cards, the chat's and the voice home's, on web and phone, now say "Fact" and a sentence (`argLabel`, `asSentence` in `ts-core`), and the card's accessible name says "Approve forget fact" instead of "forget_fact".
    On the voice homes, web and phone, the card looked up what an id stands for by the id instead of by the argument, as the server sends it (`guard._names`), so it showed the row id where the chat's card says "goal: Finish the grant report"; the phone's test had the same wrong shape in its fixture, which is how it passed, and now fails on the old lookup.
    The journey spec wrote its 18 screenshots into an Antigravity session folder under `~/.gemini` on every run; they now go to the test's own results.
+   The same reading of Knowledge found "What Sakha did" listing actions by their tool names in lower case ("forget fact", "ask user") over "executed, Nov 4"; it now says "Forget fact" over "Executed, Nov 4" on web and phone (`actionName`).
    Two things the screenshots seemed to show are artifacts of a full-page capture, not of the page: the backdrop's glows stopping at one screen's height (they are fixed behind the content) and the sticky header in mid-page.
 
 ### Where to resume

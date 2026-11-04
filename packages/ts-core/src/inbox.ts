@@ -44,6 +44,12 @@ const UNSURE =
   'Confirmed, Sakha holds it as true. Forgotten, it is gone. Left alone, Sakha treats it as something it is not sure of.'
 const instead = (old: string) => `Kept, it replaces ${old}. Forgotten, ${old} stays.`
 
+/** An action as a person reads it in a list of what Sakha did: "forget_fact" is "Forget fact". */
+export function actionName(tool: string): string {
+  const words = tool.replaceAll('_', ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** An action's argument as a person reads it on its card: "fact_id" is "Fact", "due_at"
  * "Due at"; the names are the tools' own, written for the model. */
 export function argLabel(key: string): string {

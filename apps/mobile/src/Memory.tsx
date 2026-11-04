@@ -1,4 +1,5 @@
 import {
+  actionName,
   auditLine,
   dayLabel,
   domainTitle,
@@ -608,7 +609,7 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
               {audit.length ? (
                 audit.map((a) => (
                   <View key={`${a.at}-${a.tool}`}>
-                    <Text style={body}>{a.tool.replaceAll('_', ' ')}</Text>
+                    <Text style={body}>{actionName(a.tool)}</Text>
                     <Text style={muted}>{auditLine(a)}</Text>
                   </View>
                 ))

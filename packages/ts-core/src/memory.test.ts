@@ -33,9 +33,9 @@ describe('memory text', () => {
   it('says how an action ended and why', () => {
     const at = '2026-09-12T10:00:00Z'
     expect(auditLine({ outcome: 'denied', at, reason: 'rejected by you' })).toMatch(
-      /^denied, .+: rejected by you$/,
+      /^Denied, .+: rejected by you$/,
     )
-    expect(auditLine({ outcome: 'executed', at, reason: '' })).toMatch(/^executed, [^:]+$/)
+    expect(auditLine({ outcome: 'executed', at, reason: '' })).toMatch(/^Executed, [^:]+$/)
   })
   it('credits the words to when and where they were said', () => {
     const line = sourceLine({

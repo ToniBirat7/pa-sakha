@@ -24,7 +24,8 @@ export function historyLine(entry: Schemas['Why']['history'][number]): string {
 
 /** Under an action Sakha took or was refused: how it ended, when, and why (report 29, C9). */
 export function auditLine(row: Pick<Schemas['AuditOut'], 'outcome' | 'at' | 'reason'>): string {
-  const ended = `${row.outcome}, ${dayLabel(row.at)}`
+  const outcome = row.outcome.charAt(0).toUpperCase() + row.outcome.slice(1)
+  const ended = `${outcome}, ${dayLabel(row.at)}`
   return row.reason ? `${ended}: ${row.reason}` : ended
 }
 
