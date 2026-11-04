@@ -43,3 +43,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0034](0034-the-whole-life-kept-and-sensitive-figures-masked.md) | The whole of a life kept: episodes, a listening reply, sensitive figures masked before a provider sees them | Accepted |
 | [0035](0035-voice-first-assistant.md) | Voice first: Sakha is an assistant you call and talk to | Proposed |
 | [0036](0036-local-embeddings-for-other-words.md) | Local embeddings for other words: one small model in the process, filling what the words leave empty (refines 0026) | Proposed |
+| [0037](0037-voice-over-our-own-websocket.md) | Voice over our own WebSocket through the API, not LiveKit (amends 0007's transport) | Proposed |
