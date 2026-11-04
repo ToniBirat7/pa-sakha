@@ -112,6 +112,7 @@ Plan: a morning search of the day's headlines, kept for three hours as tainted c
 
 A wish ("I want to become a software engineer") became a profession, and the assistant's own name a person.
 Plan: a trial (ADR 0027) of two prompt lines: what someone wanted or used to want is not what they are, and "Sakha" (and how it is misheard) is the assistant; the dumps suite gets cases from this session's shapes in three scripts.
+Done 2026-11-05: the spoken track (`membench dumps --spoken`) and the lines merged at a91a29a, which took it from 13 to 19 of 19 facts and 9 to 12 of 12 stretches, and dumps v2 recall from 86.1% to 91.8% (one run each; [evals/README.md](../../evals/README.md)).
 
 ### 5.4 The card goes to the front unmasked
 
@@ -122,6 +123,7 @@ Plan: mask figures in the card as the brain's prompts do, and let the front ask 
 
 Only the front searches; a typed "what is the news" goes to the brain, which has no tool for it.
 Plan: a read tool `search_web` for the brain, tier and sinks declared, `untrusted_output=True` so the turn is tainted, through Guard with its schema hash pinned.
+Built 2026-11-05 on `try/typed-search`, waiting on its trajectories trial; the policy now refuses a read whose words leave the account in a tainted turn, and both searches refuse a query with a figure or the person's intimate life (`search.withheld`).
 
 ### 5.6 The process holds what it should not lose
 

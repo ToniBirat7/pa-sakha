@@ -4,6 +4,35 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-11-05 - Day 27: overnight down report 49's list, the extractor trialled, Talk's words safe from a restart
+
+The founder slept and the phone was away; the work went down [report 49](../research/49-the-first-talk-session.md) section 5 in order, on `main` where it is model-free and as a trial where it is not.
+
+1. The front's drift from `say` is a number in the API's log after each turn the brain answered (`chat.said_share`, the share of the reply's words said in order, no word of either; 2e08957), and each Devanagari reply the front gave itself is logged as Hindi or Nepali by the words only one of them writes (`front.devanagari_as`; 6ae5499), so a week of the founder's use gives both rates from `journalctl` (sections 5.1 and 5.7).
+2. Talk's words wait for memory in the database, not the process (migration 0063, 476b59f): the person's messages carry `to_read` until their stretch is read, `keep_spoken` takes and clears them with the capture under `FOR UPDATE SKIP LOCKED`, and the next Talk reads what a stopped API left (section 5.6).
+3. A spoken track for the extractor (`membench dumps --spoken`, 1c78227 and 6ae5499): 12 stretches of Talk in English, romanised Nepali and Devanagari on the shapes of the founder's session, 19 facts; a stretch slips when memory keeps a wish once held as the person's job, or Sakha as one of their people.
+4. The extractor's trial (section 5.3, ADR 0027), one run each on the app's `extract` tier (Gemini 3.5 Flash-Lite first):
+
+   | Prompt | Spoken facts | Stretches clean | Dumps v2 recall | Precision | Facts right of 46 | Injection |
+   |---|---|---|---|---|---|---|
+   | before | 13 of 19 | 9 of 12 | 86.1% | 95.5% | 39 | 8 of 8 |
+   | first lines | 17 of 19 | 11 of 12 | 91.8% | 94.9% | 46 | 8 of 8 |
+   | merged (a91a29a) | 19 of 19 | 12 of 12 | 91.8% | 94.9% | 44 | 8 of 8 |
+
+   The first lines' example ("my uncle Hari lives in...") pulled owed money into facts in romanised Nepali (ne_mix precision 90.3%), so the merged lines name a person no fixture uses and say money owed is not a fact; ne_mix came back to 93.9%.
+   Before, facts about a sister and a brother went to the user and Sakha was a person in three stretches; the founder's own session, read again, would now keep neither.
+5. The front's search never sends a figure the masker knows or the person's intimate life (`search.withheld`, fa6f5a5), since it hears figures as said and the searcher trains; only a search that found something taints the exchange.
+6. `try/typed-search` (cbd21cc, pushed, not merged): typed turns search through a chat tool `search_web` (section 5.5). Its query leaves the account, so the policy refuses a read with an external sink in a tainted turn or in crisis mode; it is not offered in a personal turn or while the person vents, and its check refuses a query after the calendar was read or one `withheld` refuses; a search that found nothing fails rather than taint the turn.
+   A review of the branch found the figure leak (tool arguments get figures back from their handles), the venting turn and the untainted miss, all fixed with tests; the full Python suite passes on it (3,137), and it waits on a trajectories trial because it adds a tool to the chat prompt.
+7. Disk: the system drive reached 95% and 94% as another project's Docker builds refilled the build cache; it was pruned three times (5.9, 3.0 and 1.3 GB, as allowed) and stands near 92%, with 3.2 GB of cache in use by those builds.
+
+### Where to resume
+
+- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at fa6f5a5, migration 0063. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
+- `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
+- Still open in report 49: 5.2 (the morning's headlines on the card, which would put someone else's words in every session that morning; for the founder), and 5.4 is done.
+- Day 26's list below stands for the rest.
+
 ## 2026-11-04 - Day 26: the APK on the phone, a dump over the live socket runs to five minutes, and the fifth brief's replan
 
 1. The release APK built at 287a1f7 was installed on the founder's phone at 09:20 (`adb install -r`, not launched); the phone had the build of 2026-11-03 21:18.
