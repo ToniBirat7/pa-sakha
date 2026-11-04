@@ -1,6 +1,6 @@
 # 0037. Voice over our own WebSocket through the API, not LiveKit
 
-- Status: Proposed
+- Status: Accepted (A-96, 2026-11-04)
 - Date: 2026-11-04
 - Deciders: founder
 - Amends: [0007](0007-voice-architecture.md) (its transport line only)
@@ -21,7 +21,7 @@ Q-74 item 7 asks the founder to amend ADR 0007's transport line ([open questions
 
 ## Decision
 
-Proposed: option 2, and option 3's door left open.
+Option 2, and option 3's door left open.
 - Voice goes over `/v1/voice/live` through the API, with the clip routes as the fallback; ADR 0007's "Transport is LiveKit (WebRTC, Opus)" no longer holds.
 - The rest of ADR 0007 stands: one cascade with a thin front and a deep back, Dump by default, the latency targets, and a speech-to-speech front only behind a flag (report 43's shape B).
 - LiveKit comes back only if `ops voice` on the founder's phone shows the socket missing ADR 0007's targets on Ncell or NTC for reasons a jitter buffer or Opus would fix, and then by a new ADR.

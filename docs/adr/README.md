@@ -42,5 +42,5 @@ No stack choice is final until it has an Accepted ADR.
 | [0033](0033-reading-the-persons-own-past-captures.md) | What happened on a past day: a read tool over the person's own captures (refines 0021, 0030) | Accepted |
 | [0034](0034-the-whole-life-kept-and-sensitive-figures-masked.md) | The whole of a life kept: episodes, a listening reply, sensitive figures masked before a provider sees them | Accepted |
 | [0035](0035-voice-first-assistant.md) | Voice first: Sakha is an assistant you call and talk to | Proposed |
-| [0036](0036-local-embeddings-for-other-words.md) | Local embeddings for other words: one small model in the process, filling what the words leave empty (refines 0026) | Proposed |
-| [0037](0037-voice-over-our-own-websocket.md) | Voice over our own WebSocket through the API, not LiveKit (amends 0007's transport) | Proposed |
+| [0036](0036-local-embeddings-for-other-words.md) | Local embeddings for other words: one small model in the process, filling what the words leave empty (refines 0026) | Accepted |
+| [0037](0037-voice-over-our-own-websocket.md) | Voice over our own WebSocket through the API, not LiveKit (amends 0007's transport) | Accepted |
