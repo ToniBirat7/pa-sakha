@@ -3,10 +3,11 @@ registry (`may_hear`: one that keeps nothing, or Gemini under A-92). The audio l
 for the request and is never stored or logged by us; the words go on as the person's own,
 through the same turn as typed words."""
 
+import asyncio
 import base64
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
@@ -94,6 +95,9 @@ class Heard:
     language: str | None
     seconds: float
     call: MeteredCall
+    # Another listener's answer that came back as well and was not taken (`HEDGE_S`): metered,
+    # since it was spent.
+    unused: tuple[MeteredCall, ...] = ()
 
 
 type Transcribe = Callable[[bytes, str], Awaitable[Heard]]
@@ -110,69 +114,147 @@ def listeners(registry: Registry, settings: Settings) -> list[tuple[str, Listene
     ]
 
 
+# A clip the first listener has not heard in this long goes to the rest of the chain as well, and
+# the first words back are taken (report 45, I19): Gemini took 2 to 8 s on a clip while the
+# person waited (report 42), and Whisper hears one in about one.
+HEDGE_S = 2.5
+# A first listener that was overtaken or gave no words this many times in a row rests this long,
+# so each clip is not made to wait out `HEDGE_S` on it: on 2026-11-04 every free Gemini key
+# answered 429, 503 or nothing for a whole trial, and each clip waited 2.5 s for Whisper.
+MISSES_TO_REST = 2
+REST_S = 120.0
+
+
 def create_transcriber(
     registry: Registry, settings: Settings, http: httpx2.AsyncClient
 ) -> Transcribe:
     """The app's transcriber: each listener in order, each of its keys in turn, until one
-    answers. A refusal for size or format is the clip's fault and is not tried again."""
+    answers, and the rest of the chain as well once the first is slow (`HEDGE_S`). A refusal for
+    size or format is the clip's fault and is not tried again. A first listener that keeps
+    missing rests (`MISSES_TO_REST`, `REST_S`), and the next one leads meanwhile."""
     chain = listeners(registry, settings)
+    misses: dict[str, int] = {}
+    rests_until: dict[str, float] = {}
+
+    async def one(
+        name: str, listener: Listener, keys: list[str], audio: bytes, kind: str
+    ) -> Heard | None:
+        if listener.provider == "google":
+            return await _gemini(http, name, listener, rotated(name, keys), audio, kind)
+        return await _openai(http, name, listener, keys, audio, kind)
+
+    async def walk(
+        links: list[tuple[str, Listener, list[str]]], audio: bytes, kind: str
+    ) -> Heard | None:
+        for name, listener, keys in links:
+            heard = await one(name, listener, keys, audio, kind)
+            if heard is not None:
+                return heard
+        return None
 
     async def transcribe(audio: bytes, kind: str) -> Heard:
         if not chain:
             raise NoListenerError("no listener has a key")
-        suffix = KINDS[kind]
-        for name, listener, keys in chain:
-            if listener.provider == "google":
-                heard = await _gemini(http, name, listener, rotated(name, keys), audio, kind)
-                if heard is not None:
-                    return replace(heard, call=replace(heard.call, fallback=name != chain[0][0]))
-                continue
-            base = BASE_URLS.get(listener.provider)
-            if base is None:
-                continue
-            for key in keys:
-                try:
-                    response = await http.post(
-                        f"{base}/audio/transcriptions",
-                        headers={"authorization": f"Bearer {key}"},
-                        files={"file": (f"said.{suffix}", audio, kind)},
-                        data={
-                            "model": listener.model,
-                            "response_format": "verbose_json",
-                            "prompt": PRIMER,
-                        },
-                        timeout=listener.timeout_s,
-                    )
-                except httpx2.HTTPError as exc:
-                    log.warning("listener %s unreachable: %s", name, type(exc).__name__)
-                    continue
-                if response.status_code in (400, 413, 415, 422):
-                    raise ValueError("the clip was refused")
-                if response.status_code != 200:
-                    log.warning("listener %s answered %d", name, response.status_code)
-                    continue
-                body = response.json()
-                seconds = float(body.get("duration") or 0)
-                return Heard(
-                    text=visible(str(body.get("text") or ""))[0].strip(),
-                    language=body.get("language"),
-                    seconds=seconds,
-                    call=MeteredCall(
-                        tier="stt",
-                        endpoint=name,
-                        model=listener.model,
-                        input_tokens=0,
-                        cache_read_tokens=0,
-                        cache_write_tokens=0,
-                        output_tokens=0,
-                        cost_usd=listener.cost(seconds).quantize(Decimal("0.00000001")),
-                        fallback=name != chain[0][0],
-                        zdr=listener.zdr,
-                    ),
-                )
-        raise NotHeardError("no listener answered")
+        now = time.monotonic()
+        awake = [link for link in chain if rests_until.get(link[0], 0.0) <= now] or chain
+        lead = awake[0][0]
+        heard = await _hedged(walk(awake[:1], audio, kind), walk(awake[1:], audio, kind))
+        if heard is not None and heard.call.endpoint == lead:
+            misses[lead] = 0
+        else:
+            misses[lead] = misses.get(lead, 0) + 1
+            if misses[lead] >= MISSES_TO_REST:
+                log.warning("listener %s rests: it missed %d clips in a row", lead, misses[lead])
+                rests_until[lead] = time.monotonic() + REST_S
+                misses[lead] = 0
+        if heard is None:
+            raise NotHeardError("no listener answered")
+        return replace(heard, call=replace(heard.call, fallback=heard.call.endpoint != chain[0][0]))
 
     return transcribe
+
+
+async def _hedged(
+    first: Coroutine[None, None, Heard | None], rest: Coroutine[None, None, Heard | None]
+) -> Heard | None:
+    """The first listener's words, or the rest's when the first is slow or fails: the rest start
+    after `HEDGE_S` or at once on a failure, the first words back win, and when both are back
+    the first listener's do. A refused clip raises from either."""
+    lead = asyncio.ensure_future(first)
+    hedge: asyncio.Future[Heard | None] | None = None
+    try:
+        done, _ = await asyncio.wait({lead}, timeout=HEDGE_S)
+        if done and (heard := lead.result()) is not None:
+            return heard
+        hedge = asyncio.ensure_future(rest)
+        if done:
+            return await hedge
+        waiting: set[asyncio.Future[Heard | None]] = {lead, hedge}
+        while waiting:
+            done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            answers = [f.result() for f in (lead, hedge) if f in done]
+            heard, *others = [a for a in answers if a is not None] or [None]
+            if heard is not None:
+                return replace(heard, unused=tuple(o.call for o in others if o is not None))
+        return None
+    finally:
+        if hedge is None:
+            rest.close()  # never started
+        for future in (lead, hedge):
+            if future is not None and not future.done():
+                future.cancel()
+
+
+async def _openai(
+    http: httpx2.AsyncClient, name: str, listener: Listener, keys: list[str], audio: bytes,
+    kind: str,
+) -> Heard | None:  # fmt: skip
+    """The clip heard through an OpenAI-shaped `/audio/transcriptions` (Groq's Whisper); None
+    when no key answered."""
+    base = BASE_URLS.get(listener.provider)
+    if base is None:
+        return None
+    for key in keys:
+        try:
+            response = await http.post(
+                f"{base}/audio/transcriptions",
+                headers={"authorization": f"Bearer {key}"},
+                files={"file": (f"said.{KINDS[kind]}", audio, kind)},
+                data={
+                    "model": listener.model,
+                    "response_format": "verbose_json",
+                    "prompt": PRIMER,
+                },
+                timeout=listener.timeout_s,
+            )
+        except httpx2.HTTPError as exc:
+            log.warning("listener %s unreachable: %s", name, type(exc).__name__)
+            continue
+        if response.status_code in (400, 413, 415, 422):
+            raise ValueError("the clip was refused")
+        if response.status_code != 200:
+            log.warning("listener %s answered %d", name, response.status_code)
+            continue
+        body = response.json()
+        seconds = float(body.get("duration") or 0)
+        return Heard(
+            text=visible(str(body.get("text") or ""))[0].strip(),
+            language=body.get("language"),
+            seconds=seconds,
+            call=MeteredCall(
+                tier="stt",
+                endpoint=name,
+                model=listener.model,
+                input_tokens=0,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                output_tokens=0,
+                cost_usd=listener.cost(seconds).quantize(Decimal("0.00000001")),
+                fallback=False,
+                zdr=listener.zdr,
+            ),
+        )
+    return None
 
 
 async def listen(
@@ -192,7 +274,7 @@ async def listen(
         raise BudgetExceededError("daily spend cap reached")
     heard = await transcribe(audio, kind)
     async with user_session(sessions, user_id) as session:
-        await record_calls(session, user_id, [heard.call], registry.version)
+        await record_calls(session, user_id, [heard.call, *heard.unused], registry.version)
     return heard
 
 
