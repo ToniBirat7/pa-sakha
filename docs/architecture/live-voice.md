@@ -7,7 +7,7 @@ Later steps change one side each: interim words from a live transcriber (step 3)
 ## Where it is used
 
 - The web voice home sends a spoken turn over the socket when the browser has `pa-sakha-live` set to `on` in its local storage, and otherwise as a clip; it records the clip beside the frames, so a socket that cannot be had again falls back to it.
-- It stays off by default until `python -m pa_sakha_core.ops voice` shows its stages beside the clip's: each timed turn says which way it went (`transport`, migration 0059).
+- On the phone it is on by default since 2026-11-04 (report 48 D15: the founder's first end-to-end test ran the clip path because the switch was off), with "Send voice as you speak" in Settings to turn it off; on the web it stays behind `pa-sakha-live` in local storage until its stages are read beside the clip's in `python -m pa_sakha_core.ops voice`: each timed turn says which way it went (`transport`, migration 0059).
 - The phone sends Live's spoken turns (and the voice home's) over the socket when Settings, Voice, "Send voice as you speak" is on (`pa-sakha-live` set to `on` in its secure store), and otherwise as a clip.
   It streams the microphone through `expo-audio`'s `AudioStream` (report 43 section 8.1), asks for 16 kHz mono 16-bit and resamples whatever rate each buffer says it has (`apps/mobile/src/voice/pcm.ts`).
   Android gives an app one microphone capture at a time, so no clip is recorded beside the stream: the utterance's frames are kept in memory until its words come back, and a socket that cannot be had again sends them as a WAV clip to the clip routes.

@@ -425,12 +425,13 @@ export class Session {
     return need(result)
   }
 
-  /** The live voice socket (docs/architecture/live-voice.md) when this phone has it on
-   * (`LIVE_KEY`), else null; nothing is opened until an utterance begins. The upgrade carries
+  /** The live voice socket (docs/architecture/live-voice.md) unless this phone turned it off
+   * (`LIVE_KEY`; on by default since 2026-11-04, report 48 D15: the founder's first test ran
+   * the clip path), else null; nothing is opened until an utterance begins. The upgrade carries
    * the access token as the API calls do, and one closed for an expired token (4401) is opened
    * again after a refresh. */
   async live(): Promise<LiveVoice | null> {
-    if ((await this.platform.vault.get(LIVE_KEY)) !== 'on') return null
+    if ((await this.platform.vault.get(LIVE_KEY)) === 'off') return null
     return new LiveVoice({
       url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/live`,
       timezone: this.platform.timezone(),

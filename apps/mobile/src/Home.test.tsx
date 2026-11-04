@@ -1687,9 +1687,10 @@ describe('Settings', () => {
       .mockRejectedValueOnce(new Error('keystore locked'))
     await openSettings()
     const toggle = await screen.findByLabelText('Send voice as you speak')
-    fireEvent(toggle, 'valueChange', true)
+    expect(toggle).toHaveProp('value', true) // on unless this phone turns it off
+    fireEvent(toggle, 'valueChange', false)
     expect(await screen.findByText(/could not be saved on this phone/)).toBeOnTheScreen()
-    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', false)
+    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', true)
     write.mockRestore()
   })
 

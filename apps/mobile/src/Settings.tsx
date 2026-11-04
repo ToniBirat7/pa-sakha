@@ -483,7 +483,7 @@ export function Settings({
   const [notice, setNotice] = useState('')
   const [confirmDelete, setConfirmDelete] = useState('')
   const [openInLive, setOpenInLive] = useState(false)
-  const [streamVoice, setStreamVoice] = useState(false)
+  const [streamVoice, setStreamVoice] = useState(true)
   const [bargeIn, setBargeIn] = useState(false)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
@@ -492,7 +492,7 @@ export function Settings({
     void devicePlatform.vault.get('open_in_live').then((val) => {
       setOpenInLive(val !== 'false')
     })
-    void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val === 'on'))
+    void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val !== 'off'))
     void devicePlatform.vault.get(BARGE_KEY).then((val) => setBargeIn(val === 'on'))
   }, [])
 
@@ -512,8 +512,8 @@ export function Settings({
   const toggleStreamVoice = async (val: boolean) => {
     setStreamVoice(val)
     try {
-      if (val) await devicePlatform.vault.set(LIVE_KEY, 'on')
-      else await devicePlatform.vault.remove(LIVE_KEY)
+      if (val) await devicePlatform.vault.remove(LIVE_KEY)
+      else await devicePlatform.vault.set(LIVE_KEY, 'off')
     } catch {
       setStreamVoice(!val)
       setError('That setting could not be saved on this phone. Try again.')
@@ -659,7 +659,8 @@ export function Settings({
                 Send voice as you speak
               </Text>
               <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-                A trial: Sakha hears you while you talk instead of after, so it can answer sooner
+                Sakha hears you while you talk instead of after, so it answers sooner; off, it hears
+                each thing you say once you stop
               </Text>
             </View>
           </View>

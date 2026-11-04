@@ -1084,14 +1084,14 @@ describe('the live voice socket', () => {
     return { api, vault, sockets, session }
   }
 
-  it('is off until this phone turns it on, and opens nothing before an utterance', async () => {
+  it('is on unless this phone turns it off, and opens nothing before an utterance', async () => {
     const { vault, sockets, session } = await signedIn()
-    expect(await session.live()).toBeNull()
-    vault.set(LIVE_KEY, 'on')
     const live = await session.live()
     expect(live).not.toBeNull()
     expect(sockets).toHaveLength(0)
     live?.close()
+    vault.set(LIVE_KEY, 'off')
+    expect(await session.live()).toBeNull()
   })
 
   it('talking over Sakha is off until this phone turns it on (A-96)', async () => {
