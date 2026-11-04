@@ -7,6 +7,7 @@ from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER, AuthProvider, Claims, GrantError, TokenError
+from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.web_session import (
     CSRF_HEADER,
     SAFE_METHODS,
@@ -18,7 +19,7 @@ from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.db.accounts import signed_in_user
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import BlobStore
-from pa_sakha_core.links import LinkFetcher, Throttle
+from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.safety import visible
 from pa_sakha_core.settings import Settings
@@ -88,7 +89,7 @@ def get_link_fetcher(request: Request) -> LinkFetcher:
     return request.app.state.fetch_link
 
 
-def get_link_tries(request: Request) -> Throttle:
+def get_link_tries(request: Request) -> LinkTries:
     return request.app.state.link_tries
 
 
@@ -113,7 +114,7 @@ SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 KeyringDep = Annotated[Keyring, Depends(get_keyring)]
 BlobsDep = Annotated[BlobStore, Depends(get_blobs)]
 LinkFetcherDep = Annotated[LinkFetcher, Depends(get_link_fetcher)]
-LinkTriesDep = Annotated[Throttle, Depends(get_link_tries)]
+LinkTriesDep = Annotated[LinkTries, Depends(get_link_tries)]
 RuntimeDep = Annotated[LlmRuntime, Depends(get_runtime)]
 CookiesDep = Annotated[CookieSealer, Depends(get_cookies)]
 GoogleDep = Annotated[GoogleCalendar, Depends(get_google)]

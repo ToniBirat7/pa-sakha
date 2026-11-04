@@ -37,6 +37,7 @@ from pa_sakha_api.routes import (
     voice,
     webhooks,
 )
+from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import links
@@ -48,7 +49,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import connections_taken, create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.keys import create_key_wrapper
-from pa_sakha_core.links import LinkFetcher, Throttle
+from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -114,7 +115,7 @@ def create_app(
         app.state.fetch_link = fetch_link or links.fetch
         # Tries, kept or not, per user in this process; the daily cap on what is kept is in
         # the route.
-        app.state.link_tries = Throttle(LINK_TRIES, LINK_WINDOW_S)
+        app.state.link_tries = LinkTries(LINK_TRIES, LINK_WINDOW_S)
         http = httpx2.AsyncClient(timeout=10)
         app.state.google = google or _google(settings, http)
         app.state.alerts = alerts or create_alerts(settings, http)

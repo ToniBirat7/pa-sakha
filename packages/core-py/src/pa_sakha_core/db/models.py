@@ -902,6 +902,18 @@ class PendingCalendarConnection(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+class LinkTry(Base):
+    """One link a person asked Sakha to fetch, kept only while it counts against their
+    limit (`pa_sakha_api.tries`): no address, no content."""
+
+    __tablename__ = "link_tries"
+    __table_args__ = (Index("ix_link_tries_user_id_tried_at", "user_id", "tried_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SpeechTicket(Base):
     """One sentence handed over to be streamed (`pa_sakha_api.tickets`): kept sealed until its
     stream is opened once or it expires."""

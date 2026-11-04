@@ -11,13 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes import documents as documents_route
+from pa_sakha_api.tries import LinkTries
 from pa_sakha_core import documents
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import MAX_BYTES, document_text
 from pa_sakha_core.dump.extract import RETRY_QUEUED_AFTER, due_for_replay, replayable
-from pa_sakha_core.links import Fetched, Throttle
+from pa_sakha_core.links import Fetched
 
 KTM = "Asia/Kathmandu"
 
@@ -281,7 +282,7 @@ async def test_one_account_cannot_make_the_server_fetch_without_end(
     # A link that fails costs a fetch too: tries are counted, not only what was kept.
     other = await api.adult("user_with_many_bad_links")
     assert api.app is not None
-    api.app.state.link_tries = Throttle(3, 600)
+    api.app.state.link_tries = LinkTries(3, 600)
     answers = [
         (
             await api.client.post(
@@ -291,6 +292,10 @@ async def test_one_account_cannot_make_the_server_fetch_without_end(
         for n in range(5)
     ]
     assert answers == [422, 422, 422, 429, 429]
+    # Counted in Postgres (hardening backlog B3): another task's throttle sees the same tries.
+    api.app.state.link_tries = LinkTries(3, 600)
+    again = await api.client.post("/v1/links", headers=other, json={"url": "https://no.example/x"})
+    assert again.status_code == 429
 
 
 async def test_a_file_over_the_limit_is_refused_and_nothing_is_kept(api: Api) -> None:

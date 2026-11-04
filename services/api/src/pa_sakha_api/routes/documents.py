@@ -157,7 +157,8 @@ async def keep_link(
                 Attachment.created_at > datetime.now(UTC) - timedelta(days=1),
             )
         )
-    if (today or 0) >= KEPT_A_DAY or not tries.allow(principal.user_id):
+        allowed = (today or 0) < KEPT_A_DAY and await tries.allow(db, principal.user_id)
+    if not allowed:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for now.")
     try:
         page = await fetch(body.url)
