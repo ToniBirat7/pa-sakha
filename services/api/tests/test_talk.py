@@ -29,7 +29,7 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_core.chat import LOOKED_UP
+from pa_sakha_core.chat import LOOKED_UP, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -220,6 +220,27 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
         held = (await db.scalars(select(Extraction.reason))).all()
     assert sources == [TALK]
     assert held == ["queued"]
+
+
+async def test_words_a_dead_process_left_are_read_when_talk_opens_again(
+    api: Api, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_talk_left")
+    identity = await find_identity(sessions, PROVIDER, "user_talk_left")
+    assert identity is not None
+    # A Talk whose process died before it read its stretch left these waiting.
+    for said in ("I am building Job Pilot with a friend.", "The scraper is the slow part."):
+        await keep_exchange(sessions, api.app.state.keyring, identity, said, "Hmm.", KTM,
+                            capture=False)  # fmt: skip
+    fronted(api.app)
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        await socket.close()
+        await ended_talks(api.app)
+    async with user_session(sessions, identity) as db:
+        sources = (await db.scalars(select(Event.source))).all()
+    assert sources == [TALK]
 
 
 async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_device(

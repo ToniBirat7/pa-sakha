@@ -68,7 +68,7 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 ## Rules it keeps
 
 - Audio and transcripts stay in memory for the turn; nothing of either is written, logged or traced (ADR 0035).
-- The front's own exchanges are stored by `chat.keep_exchange` (kind `chat:live`) as they are said, and the person's words in them are read into memory a stretch at a time, as a dump is (`chat.keep_spoken`, source `talk`): every twelve utterances, ten minutes after the first of a stretch, and when Talk ends. Turns the brain answered are read as their own chat messages.
+- The front's own exchanges are stored by `chat.keep_exchange` (kind `chat:live`) as they are said, and the person's words in them are read into memory a stretch at a time, as a dump is (`chat.keep_spoken`, source `talk`): every twelve utterances, ten minutes after the first of a stretch, and when Talk ends. Until then the person's messages carry `to_read` (migration 0063): the words wait in the database, not the process, so a stretch an API left when it stopped is read when the person's next Talk opens, and a reading locks and clears its rows with the capture, so two never read a message twice. Turns the brain answered are read as their own chat messages.
   On the founder's first session the stretch read gave six facts, a note on the scraper bottleneck and three episodes where a message at a time had given four facts, one wrong, and both sides of a contradiction (dry run, 2026-11-04).
 - A session Google ends is taken up again with its resumption handle on the same key, so the conversation carries over a reconnect; a handle that fails opens a fresh session with the card.
 - The card holds no figure the masker knows (phone and account numbers, readings, amounts): each is "(a figure: ask sakha)", and the front calls the brain when asked for one (`front.kept_back`).
@@ -83,6 +83,5 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 What the founder's first session showed, and the plan for each, is [report 49](../research/49-the-first-talk-session.md) section 5.
 
 - The front does not always say `say` as written: on a spoken "born 2070, now 20" it called `sakha` with its own answer as the argument and then said that answer (2026-11-04). The brain runs on the transcript, so it is not misled, but what was said can differ from the stored reply; the API logs the share of the reply's words the front said in order (`chat.said_share`, a number with no content) after each turn the brain answered, so a week of `journalctl` gives the drift.
-- A stretch read into memory is held in the process until it is read: an API that stops mid-session loses up to twelve utterances for memory (the messages themselves are stored as they are said).
 
 - The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.

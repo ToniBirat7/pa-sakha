@@ -1,7 +1,8 @@
 """A person's chat message read into memory after its turn, as a dump is (A-41, C2)."""
 
+import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
@@ -10,11 +11,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import keep_spoken, read_for_memory, take_turn
+from pa_sakha_core.chat import keep_exchange, keep_spoken, read_for_memory, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Event, Extraction, Fact, Item
+from pa_sakha_core.db.models import Event, Extraction, Fact, Item, Message
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import CHAT, CHAT_QUEUED, TALK, extract_event
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -102,23 +103,40 @@ async def test_a_talk_session_is_read_as_one_capture_without_crisis_words(
     sessions: async_sessionmaker[AsyncSession], keyring: Keyring
 ) -> None:
     user = await create_account(sessions, keyring)
-    words = [
+
+    async def talk(*words: str) -> None:
+        for n, said in enumerate(words):
+            at = NOW + timedelta(seconds=n)
+            await keep_exchange(sessions, keyring, user, said, "Hmm.", KTM, capture=False, now=at)
+
+    await talk(
         "I have been building Job Pilot for two months.",
         "The scraper engine is the bottleneck.",
         "mai jina nai chahta, sab khatam",  # crisis care is the turn's, never memory's
         "  ",
-    ]
-    capture = await keep_spoken(sessions, keyring, user, words, KTM, at=NOW)
+    )
+    # A message read on its own is not one of Talk's.
+    await keep_exchange(sessions, keyring, user, SAID, "Noted.", KTM, now=NOW)
+    capture = await keep_spoken(sessions, keyring, user, KTM)
     assert capture is not None
     async with user_session(sessions, user) as db:
         event = await db.get_one(Event, capture)
         text = await read_event_text(db, keyring, capture)
         reason = (await db.get_one(Extraction, capture)).reason
+        waiting = await db.scalar(select(func.count()).where(Message.to_read))
     assert (event.source, event.trust, event.occurred_at) == (TALK, "user_direct", NOW)
     assert (
         text
         == "I have been building Job Pilot for two months.\nThe scraper engine is the bottleneck."
     )
     assert reason == "queued"
-    # Too little to tell memory anything: not read.
-    assert await keep_spoken(sessions, keyring, user, ["ok", "yes"], KTM, at=NOW) is None
+    assert waiting == 0
+    # Read once: nothing is left for the next reading.
+    assert await keep_spoken(sessions, keyring, user, KTM) is None
+    # Too little to tell memory anything: let go, not read.
+    await talk("ok", "yes")
+    assert await keep_spoken(sessions, keyring, user, KTM) is None
+    # Two readings at once (two Talks, or a new one beside a dying one) read it once.
+    await talk("Sita moved to Pokhara last month.", "Her birthday is on 12 October.")
+    both = await asyncio.gather(*(keep_spoken(sessions, keyring, user, KTM) for _ in range(2)))
+    assert sum(c is not None for c in both) == 1

@@ -441,6 +441,7 @@ async def _store(
     crisis: bool = False,
     kind: str = "chat",
     client_id: UUID | None = None,
+    to_read: bool = False,
 ) -> UUID:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
@@ -455,6 +456,7 @@ async def _store(
             kind=kind,
             content=sealed,
             client_id=client_id,
+            to_read=to_read,
         )
     )
     await db.flush()
@@ -1015,11 +1017,13 @@ async def keep_exchange(
     does (ADR 0011). The front acted on nothing, so there is nothing else to store. A reply
     `tainted` carries what a search found, someone else's words: later turns read only that
     something was looked up (ADR 0030). With `capture` false the person's words are not read
-    here: Talk reads a stretch of them at once (`keep_spoken`)."""
+    here but marked to be read with the rest of their stretch (`keep_spoken`)."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         disclose = await _disclosure_due(db, user_id, now)
-        said_id = await _store(db, keyring, user_id, "user", MessageContent(text=said), at=now)
+        said_id = await _store(
+            db, keyring, user_id, "user", MessageContent(text=said), at=now, to_read=not capture
+        )
         kept = None
         if capture and read_for_memory(said, None, False):
             kept = await append_event(
@@ -1040,27 +1044,43 @@ async def keep_exchange(
 
 
 async def keep_spoken(
-    sessions: async_sessionmaker[AsyncSession],
-    keyring: Keyring,
-    user_id: UUID,
-    words: Sequence[str],
-    timezone: str,
-    *,
-    at: datetime,
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, timezone: str
 ) -> UUID | None:
-    """What the person said to the spoken front over a stretch of a Talk session, as one
-    capture to be read into memory as a dump is (`dump.extract.TALK`), in the order said; the
-    messages themselves were kept as they were said (`keep_exchange`). Crisis language and a
-    minor's signal are left out, as `read_for_memory` leaves them out of a message; a stretch
-    with too little in it is not read. Returns the capture, or None."""
-    said = [w.strip() for w in words if w.strip() and not is_crisis(w) and not is_minor_signal(w)]
-    text = "\n".join(said)
-    if len(text.split()) <= SHORT:
-        return None
+    """What the person said in Talk and is still to be read (`to_read`, set by
+    `keep_exchange`), as one capture to be read into memory as a dump is (`dump.extract.TALK`),
+    in the order said and dated by the first of it. The words are taken from the database, not
+    from the process that heard them: a stretch a dead process left is read by the next one,
+    and two reading at once never read a message twice (the rows are locked and cleared in one
+    transaction with the capture). Crisis language and a minor's signal are left out, as
+    `read_for_memory` leaves them out of a message; a stretch with too little in it is let go.
+    Returns the capture, or None."""
     async with user_session(sessions, user_id) as db:
-        event = await append_event(
-            db, keyring, user_id, source=TALK, trust="user_direct", text=text, occurred_at=at
+        waiting = (
+            await db.scalars(
+                select(Message)
+                .where(Message.user_id == user_id, Message.to_read)
+                .order_by(Message.created_at, Message.id)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        if not waiting:
+            return None
+        await db.execute(
+            update(Message).where(Message.id.in_([m.id for m in waiting])).values(to_read=False)
         )
+        sealer = Sealer(db, keyring, user_id)
+        words = [
+            (await sealer.open(MessageContent, "messages", m.id, m.content)).text.strip()
+            for m in waiting
+        ]
+        said = [w for w in words if w and not is_crisis(w) and not is_minor_signal(w)]
+        text = "\n".join(said)
+        if len(text.split()) <= SHORT:
+            return None
+        event = await append_event(
+            db, keyring, user_id, source=TALK, trust="user_direct", text=text,
+            occurred_at=waiting[0].created_at,
+        )  # fmt: skip
         await record_queued(db, user_id, event, timezone)
     return event
 

@@ -650,6 +650,8 @@ class Message(Base):
         Index("ix_messages_user_id_created_at", "user_id", "created_at"),
         # For the sweep that finishes unanswered turns (migration 0028).
         Index("ix_messages_said_at", "created_at", postgresql_where=text("role = 'user'")),
+        # Talk's words still to be read into memory (migration 0063).
+        Index("ix_messages_to_read", "user_id", postgresql_where=text("to_read")),
         _once_per_client("messages"),
     )
 
@@ -670,6 +672,9 @@ class Message(Base):
     # answered at once; None when the process had no id to give (migration 0048); `chat.LEFT`
     # once its turn failed and the process lived on (migration 0050).
     taken_by: Mapped[str | None] = mapped_column(Text, default=turn.process)
+    # Words said in Talk not yet read into memory with the rest of their stretch
+    # (`chat.keep_spoken`, migration 0063).
+    to_read: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 # Rituals and nudges (#29). Times are local to the user's time zone.

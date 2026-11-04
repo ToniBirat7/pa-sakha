@@ -165,10 +165,10 @@ class Talk:
         self._live: Any = None
         self._tokens_in = self._tokens_out = 0
         self._calls: list[MeteredCall] = []  # searches since the last meter
-        # The person's words to the front since they were last read into memory.
-        self._words: list[str] = []
-        self._words_since = 0.0
-        self._words_at = datetime.now(UTC)
+        # How many of the person's words to the front wait to be read into memory, and since
+        # when; the words themselves wait in the database (`keep_spoken`).
+        self._unread = 0
+        self._unread_since = 0.0
         self._gone = asyncio.Event()
         self.capped = False
         self.code = 1000  # what the socket is closed with when Talk ends
@@ -187,6 +187,7 @@ class Talk:
                 await self._socket.send_json(message)
 
     async def run(self) -> None:
+        await self._read()  # what a Talk that ended without reading it left, a restart's
         reading = asyncio.create_task(self._device())
         try:
             while not self._gone.is_set() and not self.capped:
@@ -514,24 +515,19 @@ class Talk:
             {"type": "kept", "said": said, "reply": spoken, "disclosure": kept.disclosure}
         )
         # The person's words are read into memory a stretch at a time (`keep_spoken`).
-        if not self._words:
-            self._words_since = time.monotonic()
-            self._words_at = datetime.now(UTC)
-        self._words.append(said)
-        if len(self._words) >= READ_EVERY or time.monotonic() - self._words_since > READ_AFTER_S:
+        if not self._unread:
+            self._unread_since = time.monotonic()
+        self._unread += 1
+        if self._unread >= READ_EVERY or time.monotonic() - self._unread_since > READ_AFTER_S:
             await self._read()
 
     async def _read(self) -> None:
-        """The words gathered so far, as one capture to be read into memory."""
-        words, self._words = self._words, []
-        if not words:
-            return
+        """The person's words waiting to be read, as one capture to be read into memory."""
+        self._unread = 0
         state = self._state
         user_id = self._principal.user_id
         try:
-            capture = await keep_spoken(
-                state.sessions, state.keyring, user_id, words, self._timezone, at=self._words_at
-            )
+            capture = await keep_spoken(state.sessions, state.keyring, user_id, self._timezone)
         except Exception:
             log.exception("a talk session's words were not kept for memory")
             return
