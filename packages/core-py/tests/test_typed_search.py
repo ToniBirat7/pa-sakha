@@ -38,9 +38,11 @@ NEWS = "The budget passed the House today (Kantipur)."
 class Searches:
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
+        self.zones: list[str] = []
 
     async def __call__(self, query: str, language: str, now: datetime) -> Found:
         self.asked.append((query, language))
+        self.zones.append(str(now.tzinfo))
         call = MeteredCall(
             tier="search", endpoint="gemini_grounded", model="gemini-2.5-flash",
             input_tokens=40, cache_read_tokens=0, cache_write_tokens=0, output_tokens=30,
@@ -100,6 +102,7 @@ async def test_a_typed_question_about_the_news_is_searched_kept_tainted_and_mete
     )
     assert turn.reply == "Kantipur says the budget passed today."
     assert web.asked == [("Nepal news today", "Nepali, in Devanagari")]
+    assert web.zones == [KTM]  # the person's day, not UTC's (08:45 there, 03:00 UTC)
     assert NEWS in planner.returned[0] and "Kantipur" in planner.returned[0]
     assert "other people wrote" in planner.returned[0]  # marked as someone else's words
     async with user_session(sessions, user) as db:

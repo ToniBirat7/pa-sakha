@@ -1345,7 +1345,10 @@ async def _turn(
         # nor while they vent.
         web = runtime.web
         if web is not None and not (intimate or tainted or listening) and forwarded is None:
-            tools.append(search_tool(web, sessions, user_id, runtime.registry.version, text, now))
+            # Told the person's day, as Talk's search is: UTC's is the day before until 05:45
+            # in Kathmandu.
+            version = runtime.registry.version
+            tools.append(search_tool(web, sessions, user_id, version, text, local_now))
         # The first attempt already acted, or they are venting: this turn may look, and
         # change nothing.
         if done or listening:
