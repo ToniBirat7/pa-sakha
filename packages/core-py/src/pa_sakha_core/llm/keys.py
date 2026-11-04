@@ -63,7 +63,7 @@ def until_gemini_day_turns(now: datetime | None = None) -> float:
 
 def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
     """How long a key rests after this error; None when the key is not at fault."""
-    if exc.status_code in (401, 402, 403):
+    if exc.status_code in (401, 402, 403) or _invalid(exc):
         return DAY
     if exc.status_code != 429:
         return None
@@ -78,6 +78,11 @@ def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
         return until_gemini_day_turns(now)
     delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
     return float(delay.group(1)) if delay else MINUTE
+
+
+def _invalid(exc: ModelHTTPError) -> bool:
+    """Gemini's answer to a key deleted or expired: 400, not 401 or 403."""
+    return exc.status_code == 400 and "API_KEY_INVALID" in str(exc.body)
 
 
 def names_no_quota(exc: ModelHTTPError) -> bool:
@@ -110,11 +115,13 @@ def _fumbled(exc: BaseException) -> bool:
 
 
 def _shut(exc: BaseException) -> bool:
-    """The provider refuses the key itself (401, 402, 403): it rests a day and answers nothing
-    until then, whatever was asked. Or the request is larger than the endpoint takes in a minute
-    (Groq's 413 "Request too large ... on tokens per minute"): that endpoint cannot answer it,
-    but another one may later."""
-    return isinstance(exc, ModelHTTPError) and exc.status_code in (401, 402, 403, 413)
+    """The provider refuses the key itself (401, 402, 403, or Gemini's 400 for a key it no
+    longer knows): it rests a day and answers nothing until then, whatever was asked. Or the
+    request is larger than the endpoint takes in a minute (Groq's 413 "Request too large ... on
+    tokens per minute"): that endpoint cannot answer it, but another one may later."""
+    return isinstance(exc, ModelHTTPError) and (
+        exc.status_code in (401, 402, 403, 413) or _invalid(exc)
+    )
 
 
 def out_of_capacity(exc: BaseException) -> bool:

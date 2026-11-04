@@ -965,17 +965,43 @@ async def read_talk_stretch(user_id: str, timezone: str) -> str | None:
     return str(capture) if capture else None
 
 
+@DBOS.step()
+async def quiet_for(user_id: str) -> int | None:
+    """Whole seconds since the person's newest message still to be read, by the database's
+    clock (which dated it); None when nothing waits."""
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        newest = await db.scalar(
+            select(func.max(Message.created_at)).where(
+                Message.user_id == UUID(user_id), Message.to_read
+            )
+        )
+        if newest is None:
+            return None
+        return int(await db.scalar(select(func.extract("epoch", func.now() - newest))) or 0)
+
+
+# Rounds of waiting before a stretch still being added to is read anyway: two hours of talk
+# with no pause of ten minutes, which the session itself reads every twelve utterances.
+TALK_ROUNDS = 12
+
+
 @DBOS.workflow()
 async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
-    """`read_when_quiet` for something said in Talk that its front answered: the session
-    reads its words itself, but one whose process stopped (a restart, a deploy) left them
-    waiting until the person opened Talk again, maybe never (report 49 section 5.6)."""
-    await DBOS.sleep_async(STRETCH_QUIET_S)
-    newest = await newest_unread(user_id)
-    if newest is None:
-        return "read"  # by the session, as it usually is
-    if newest != message_id:
-        return "later"
+    """For words said in Talk that its front answered: the session reads them itself, but one
+    whose process stopped (a restart, a deploy) left them waiting until the person opened Talk
+    again, maybe never (report 49 section 5.6). One wait a stretch, queued with its first
+    exchange (`message_id`): it sleeps until the person has said nothing for
+    `STRETCH_QUIET_S`, then reads what is still unread as Talk's. One wait an exchange, as
+    chat has, would hold a place on `WAIT_QUEUE` for every few seconds of talk."""
+    wait = STRETCH_QUIET_S
+    for _ in range(TALK_ROUNDS):
+        await DBOS.sleep_async(wait)
+        quiet = await quiet_for(user_id)
+        if quiet is None:
+            return "read"  # by the session, as it usually is
+        if quiet >= STRETCH_QUIET_S:
+            break
+        wait = STRETCH_QUIET_S - quiet
     if not await still_here(user_id):
         return "gone"
     capture = await read_talk_stretch(user_id, timezone)
@@ -986,7 +1012,7 @@ async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> 
 
 
 async def enqueue_talk_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
-    """The wait for one thing said in Talk, queued once, as `enqueue_stretch`."""
+    """The wait for a stretch of Talk, named by its first exchange, so it is queued once."""
     with SetWorkflowID(f"talk-stretch-{message_id}"), _theirs(user_id):
         await DBOS.enqueue_workflow_async(
             WAIT_QUEUE, read_talk_when_quiet, str(user_id), str(message_id), timezone

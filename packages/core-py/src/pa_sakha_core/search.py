@@ -97,8 +97,9 @@ _pools: dict[tuple[str, int], tuple[KeyPool, list[int]]] = {}
 def _rest(exc: Exception) -> float | None:
     """How long a key rests after a search failed on it; None when the key is not at fault."""
     code = getattr(exc, "code", None)
-    if code in (401, 402, 403, 404):
-        return DAY  # the key's project may not use the model, or pays and has no credit
+    if code in (401, 402, 403, 404) or (code == 400 and "API_KEY_INVALID" in str(exc)):
+        return DAY  # the key's project may not use the model, pays and has no credit, or the
+        # key was deleted or has expired (Gemini answers that with 400)
     if code == 429:
         return until_gemini_day_turns() if "PerDay" in str(exc) else MINUTE
     return None

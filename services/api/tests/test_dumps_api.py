@@ -471,6 +471,34 @@ async def test_talk_words_a_stopped_process_left_are_read_by_their_wait(
     assert await wait.get_result() == "read"
 
 
+async def test_one_wait_reads_a_stretch_of_talk_once_the_person_is_quiet(
+    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait is queued with a stretch's first exchange; said to more while it sleeps, it
+    sleeps on until the person has been quiet, and reads the whole stretch once."""
+    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 2)
+    await dumps.api.adult("user_who_talked_on")
+    user = await find_identity(dumps.sessions, PROVIDER, "user_who_talked_on")
+    assert user is not None and dumps.api.app is not None
+    keyring = dumps.api.app.state.keyring
+    lines = ("Ma Pokhara ma baschu, Lakeside najik.", "Mero bhai Suman Japan ma padhdai cha.")
+    first = await keep_exchange(
+        dumps.sessions, keyring, user, lines[0], "Ramro!", KTM, capture=False
+    )  # fmt: skip
+    started = time.monotonic()
+    await workflows.enqueue_talk_stretch(user, first.said_id, KTM)
+    await asyncio.sleep(1)
+    await keep_exchange(dumps.sessions, keyring, user, lines[1], "Wah!", KTM, capture=False)
+    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(
+        f"talk-stretch-{first.said_id}"
+    )
+    assert await wait.get_result() == "queued"
+    assert time.monotonic() - started >= 3  # two seconds after the second exchange
+    async with user_session(dumps.sessions, user) as db:
+        [event] = await db.scalars(select(Event.id).where(Event.source == extract.TALK))
+        assert await read_event_text(db, keyring, event) == "\n".join(lines)
+
+
 async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(
     dumps: DumpApi, owner_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:

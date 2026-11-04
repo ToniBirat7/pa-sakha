@@ -126,6 +126,9 @@ def test_rest_follows_the_error() -> None:
     assert rest_for(ModelHTTPError(429, "m", told_in_body)) == 37.0  # Gemini's own advice
     assert rest_for(ModelHTTPError(401, "m")) == DAY  # a dead key
     assert rest_for(ModelHTTPError(402, "m")) == DAY  # its project's prepaid credit ran out
+    invalid = {"error": {"status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}}
+    assert rest_for(ModelHTTPError(400, "m", invalid)) == DAY  # deleted or expired, says Gemini
+    assert rest_for(ModelHTTPError(400, "m", {"error": "bad request"})) is None  # not the key
     assert rest_for(ModelHTTPError(503, "m")) is None  # the model is busy, not the key
 
 

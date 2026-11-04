@@ -497,7 +497,8 @@ class Talk:
                 # How much of the brain's reply the front said as written (report 49 section
                 # 5.1): a share of its words in order, logged with no word of either. Said in
                 # the other script, it was put into the other language, which a share of
-                # words would count as drift.
+                # words would count as drift. (Romanised Nepali and English are not told
+                # apart here: `language_of` reads too little of a short reply to be sure.)
                 scripts = {language_of(text) == "Devanagari" for text in (turn.reply, spoken)}
                 if len(scripts) > 1:
                     log.info("talk: the front said the reply in another script")
@@ -549,14 +550,14 @@ class Talk:
         await self._send(
             {"type": "kept", "said": said, "reply": spoken, "disclosure": kept.disclosure}
         )
-        if workflows.running():
-            try:  # read after a quiet while if this process stops before the session reads it
-                await workflows.enqueue_talk_stretch(user_id, kept.said_id, self._timezone)
-            except Exception as exc:  # the next Talk, or a later message's wait, reads it
-                log.error("a talk stretch's wait was not queued: %s", type(exc).__name__)
         # The person's words are read into memory a stretch at a time (`keep_spoken`).
         if not self._unread:
             self._unread_since = time.monotonic()
+            if workflows.running():
+                try:  # the stretch is read after a quiet while if this process stops first
+                    await workflows.enqueue_talk_stretch(user_id, kept.said_id, self._timezone)
+                except Exception as exc:  # the next Talk, or a later message's wait, reads it
+                    log.error("a talk stretch's wait was not queued: %s", type(exc).__name__)
         self._unread += 1
         if self._unread >= READ_EVERY or time.monotonic() - self._unread_since > READ_AFTER_S:
             await self._read()

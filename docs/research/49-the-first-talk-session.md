@@ -139,7 +139,7 @@ Built 2026-11-05 on `try/typed-search`, waiting on its trajectories trial; the p
 
 A turn's audio and a stretch of words waiting to be read live in the API process; a restart mid-session loses up to twelve utterances for memory (the messages are stored), and a second API task behind the balancer would need the socket and the audio on one task.
 Plan: a row per stretch, appended as the words come, read when the stretch closes or by the sweep after a restart.
-Done the same night in a simpler form: the messages carry `to_read` until their stretch is read, and the next Talk reads what a dead process left (migration 0063); a person who never opens Talk again kept their messages but not that memory, until each exchange the front answered queued a durable wait (`workflows.read_talk_when_quiet`, 2026-11-05) that reads the stretch as Talk's ten minutes after it, unless the session already has.
+Done the same night in a simpler form: the messages carry `to_read` until their stretch is read, and the next Talk reads what a dead process left (migration 0063); a person who never opens Talk again kept their messages but not that memory, until each stretch queued a durable wait with its first exchange (`workflows.read_talk_when_quiet`, 2026-11-05) that reads it as Talk's once the person has been quiet ten minutes, unless the session already has.
 
 ### 5.7 The language
 
