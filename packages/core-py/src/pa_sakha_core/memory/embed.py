@@ -9,10 +9,10 @@ library is loaded.
 
 Facts are embedded off the request path, on the memory queue (`retrieve.embed_facts`), and
 their vectors are sealed in the person's index segment beside their tokens; a question is
-embedded in its turn. The model is found in the directory the `embedding_dir` setting names;
-with no setting, or without both files there at their pinned checksums, no embedder is
-installed and retrieval is lexical alone, exactly as before. The model loads on first use
-(about a second), so a process that never asks pays nothing for it.
+embedded in its turn. The model is found in the directory the `embedding_dir` setting names,
+or else in `DEFAULT_DIR`, where `fetch` puts it (A-95); without both files there at their
+pinned checksums no embedder is installed, and retrieval is lexical alone, exactly as before.
+The model loads on first use (about a second), so a process that never asks pays nothing.
 
 `python -m pa_sakha_core.memory.embed fetch [--dir DIR]` downloads the two files at the
 pinned revision over HTTPS and keeps them only when each one's sha256 is the pinned one.
@@ -333,7 +333,7 @@ def main() -> None:
     args = parser.parse_args()
     directory = args.dir or Settings().embedding_dir or DEFAULT_DIR
     fetch(directory)
-    print(f"the model is in {directory}; the API uses it when embedding_dir names it")
+    print(f"the model is in {directory}; the API uses it from there")
 
 
 if __name__ == "__main__":

@@ -138,7 +138,7 @@ def create_app(
         # lexical alone. Tests use only one they pass, whatever the machine's settings say.
         installed = embedder
         if installed is None and settings.environment != "test":
-            installed = embed.found(settings.embedding_dir)
+            installed = embed.found(settings.embedding_dir or embed.DEFAULT_DIR)
         embedder_before = embed.use(installed)
         # Loaded now, beside the start, so the first question does not load it inside a
         # turn's open transaction.
