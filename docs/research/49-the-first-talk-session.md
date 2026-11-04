@@ -132,3 +132,4 @@ Done the same night in a simpler form: the messages carry `to_read` until their 
 ### 5.7 The language
 
 Hindi came back where Nepali was said; the transcript's language codes and the instruction should end it, and the trial counts the turns written in Hindi.
+The API logs each Devanagari reply of the front as Hindi or Nepali by the words only one of them writes (`front.devanagari_as`, no word of the reply), so the count needs no transcript.

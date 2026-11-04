@@ -1,7 +1,7 @@
 """The spoken front's card (pa_sakha_core.front)."""
 
 from pa_sakha_core.chat import said_share
-from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, kept_back, no_ids
+from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, devanagari_as, kept_back, no_ids
 
 
 def test_the_card_holds_no_figure_and_no_row_id() -> None:
@@ -25,3 +25,11 @@ def test_the_share_of_a_reply_said_as_written() -> None:
     assert said_share(reply, reply) == 1.0
     assert said_share(reply, "Done, I will remind you to call Sita tomorrow at nine.") == 10 / 11
     assert said_share(reply, "Okay! Anything else?") == 0.0
+
+
+def test_devanagari_is_told_as_hindi_or_nepali_by_its_own_words() -> None:
+    assert devanagari_as("आप 2070 साल में जन्मे थे, तो आप अभी 13 साल के हैं।") == "hindi"
+    assert devanagari_as("तपाईं २०७० सालमा जन्मनुभएको हो भने अहिले १३ वर्ष हुन्छ।") == "nepali"
+    assert devanagari_as("म ठिक छु, तपाईंलाई कस्तो छ?") == "nepali"
+    assert devanagari_as("Okay, Sakha here.") is None
+    assert devanagari_as("नमस्ते") is None

@@ -16,7 +16,7 @@ endpoint that trains (report 47), and the front is one.
 import re
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -148,6 +148,24 @@ def instruction(card_text: str) -> str:
 
 
 type Opener = Callable[..., Any]  # (key, model, voice, system, handle=None)
+
+# Words written one way in Hindi and another in Nepali; the front wrote Hindi where the person
+# spoke Nepali in the founder's first session (report 49 section 5.7).
+_HINDI = frozenset("है हैं में नहीं क्या मैं था थी थे रहा रही रहे आप हम यह वह".split())
+_NEPALI = frozenset("छ छु छन् छौं छैन हो होइन थियो भयो तपाईं तपाईंलाई पनि म हामी यो त्यो".split())
+
+
+def devanagari_as(text: str) -> Literal["hindi", "nepali"] | None:
+    """Whether Devanagari text reads as Hindi or as Nepali, by the words only one of them
+    writes; None when it tells neither (or is not Devanagari). A count for the log, with no
+    word of the text."""
+    words = re.findall(r"[\u0900-\u097f]+", text)
+    hindi = sum(w in _HINDI for w in words)
+    nepali = sum(w in _NEPALI for w in words)
+    if hindi >= 2 and hindi > nepali:
+        return "hindi"
+    return "nepali" if nepali > hindi else None
+
 
 # Heard as "सरिता" in the founder's first session, and read into memory as a person.
 VOCABULARY = ["Sakha", "सखा"]

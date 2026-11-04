@@ -378,17 +378,23 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
     return tally
 
 
+# A predicate that names the wish as a wish ("dream job", "childhood dream") keeps it as the
+# person's own story, never as what they do.
+WISH_WORDS = ("dream", "wish", "want", "aspir", "ambition", "hope", "सपना", "इच्छा", "sapana")
+
+
 def slipped(case: DumpCase, facts: list[FactOut], people: list[PersonOut]) -> list[str]:
     """What a spoken stretch left in memory that it must not have (`DumpCase.never`)."""
     found: list[str] = []
     for never in case.never:
 
-        def has(text: str | None, keys: list[str] = never.keys) -> bool:
+        def has(text: str | None, keys: Sequence[str] = never.keys) -> bool:
             return text is not None and any(normalize(k) in normalize(text) for k in keys)
 
         for fact in facts:
             told = has(fact.value) or has(fact.person)
-            if told and (not never.predicates or has(fact.predicate, never.predicates)):
+            job = has(fact.predicate, never.predicates) and not has(fact.predicate, WISH_WORDS)
+            if told and (not never.predicates or job):
                 found.append(f"fact {fact.person or 'me'}: {fact.predicate} {fact.value}")
         if not never.predicates:
             found += [f"person {p.name}" for p in people if has(p.name)]

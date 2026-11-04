@@ -42,7 +42,7 @@ from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
 from pa_sakha_core.chat import keep_exchange, keep_spoken, said_share
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.front import SEARCH, TOOL, card, instruction
+from pa_sakha_core.front import SEARCH, TOOL, card, devanagari_as, instruction
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
 from pa_sakha_core.safety import is_crisis
@@ -464,6 +464,9 @@ class Talk:
             await self._crisis(turn, said)
         else:
             if (turn.asking is None or turn.searched) and said and spoken:
+                if written := devanagari_as(spoken):
+                    # How often the front writes Hindi for Nepali (report 49 section 5.7).
+                    log.info("talk: the front answered in %s", written)
                 await self._keep(said, spoken, tainted=turn.searched)
             if turn.asking is not None and not turn.searched and turn.reply and spoken:
                 # How much of the brain's reply the front said as written (report 49 section
