@@ -32,7 +32,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 from uuid import UUID, uuid7
 
@@ -57,8 +57,18 @@ from pa_sakha_core.memory.text import (
     tokens,
     with_relations,
 )
+from pa_sakha_core.memory.when import asked_window
 
 ENTITY_BONUS = 2.0
+# A fact recorded in the span a question asks about ("what did I tell you yesterday", M6):
+# below a named person, so a time word does not push aside what the question names.
+WINDOW_BONUS = 1.0
+# A question about the person themself ("where do I work now?", "mero ghar"): their own fact
+# ahead of the same predicate about someone newer, but below a person the question names.
+SELF_BONUS = 1.0
+FIRST_PERSON = frozenset(
+    "i my me mine myself ma mero meri maile malai hamro म मेरो मेरी मैले मलाई हाम्रो".split()
+)
 RECENCY_DAYS = 180.0
 IDLE_S = 900.0
 MAX_USERS = 256
@@ -559,7 +569,9 @@ async def retrieve(
     include_pending: bool = False,
     mark_used: bool = True,
     cache: MemoryCache = CACHE,
+    zone: tzinfo = UTC,
 ) -> list[Hit]:
+    """`zone` is the person's time zone, where "yesterday" begins and ends."""
     now = now or datetime.now(UTC)
     memory = await snapshot(session, keyring, user_id, cache)
     if memory is None or not memory.live:
@@ -632,10 +644,16 @@ async def retrieve(
             if not facts.entities[i] or any(entity in mentioned for entity in facts.entities[i])
         }
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
+    about_me = bool(FIRST_PERSON & set(text.normalize(query).split())) and not mentioned
+    window = asked_window(query, now, zone)
+    when: set[int] = set()
+    if window is not None:
+        start, end = window[0].timestamp(), window[1].timestamp()
+        when = {i for i, recorded in enumerate(facts.recorded) if start <= recorded < end}
 
     at = now.timestamp()
     ranked: list[tuple[float, str, int]] = []
-    for i in lexical.keys() | linked:
+    for i in lexical.keys() | linked | when:
         if i in memory.dead:
             continue
         until = facts.valid_to[i]
@@ -650,7 +668,12 @@ async def retrieve(
         entity = ENTITY_BONUS if i in linked else 0.0
         age_days = max((at - facts.recorded[i]) / 86_400, 0.0)
         recency = math.exp(-age_days / RECENCY_DAYS)
-        score = lexical.get(i, 0.0) + entity + 0.5 * facts.confidence[i] + 0.5 * recency
+        said_then = WINDOW_BONUS if i in when else 0.0
+        mine = SELF_BONUS if about_me and facts.contents[i][_SUBJECT] == gate.SELF else 0.0
+        score = (
+            lexical.get(i, 0.0) + entity + said_then + mine
+            + 0.5 * facts.confidence[i] + 0.5 * recency
+        )  # fmt: skip
         ranked.append((-score, facts.ids[i], i))
     ranked.sort()
     hits = [

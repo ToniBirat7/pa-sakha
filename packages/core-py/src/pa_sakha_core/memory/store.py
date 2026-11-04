@@ -332,7 +332,9 @@ async def remember(
     actor: Actor,
     now: datetime | None = None,
 ) -> Outcome:
-    """Gate the candidate, then add, reinforce, supersede, or flag a conflict."""
+    """Gate the candidate, then add, reinforce, supersede, or flag a conflict. A `now` given
+    is when it was said, and a new fact is recorded at it; else the database's clock."""
+    said_at = now
     now = now or datetime.now(UTC)
     verdict = gate(candidate)
     if verdict.status is None:
@@ -355,7 +357,7 @@ async def remember(
         old = max(current, key=lambda f: f.row.recorded_at)
         if TRUST_RANK[candidate.trust] >= TRUST_RANK[old.row.trust] and verdict.status == "active":
             fact_id = await _insert(
-                sealer, session, candidate, "active", subject_id, object_id, actor
+                sealer, session, candidate, "active", subject_id, object_id, actor, said_at
             )
             old.row.status, old.row.superseded_by = "superseded", fact_id
             old.row.valid_to = candidate.valid_from or now
@@ -366,11 +368,11 @@ async def remember(
             )
             return Outcome("superseded", fact_id, "active")
         fact_id = await _insert(
-            sealer, session, candidate, "conflict", subject_id, object_id, actor
+            sealer, session, candidate, "conflict", subject_id, object_id, actor, said_at
         )
         return Outcome("conflict", fact_id, "conflict", "contradicts a stronger or confirmed value")
     fact_id = await _insert(
-        sealer, session, candidate, verdict.status, subject_id, object_id, actor
+        sealer, session, candidate, verdict.status, subject_id, object_id, actor, said_at
     )
     return Outcome("added", fact_id, verdict.status)
 
@@ -378,6 +380,7 @@ async def remember(
 async def _insert(
     sealer: Sealer, session: AsyncSession, candidate: Candidate, status: FactStatus,
     subject_id: UUID | None, object_id: UUID | None, actor: Actor,
+    said_at: datetime | None = None,
 ) -> UUID:  # fmt: skip
     fact_id = uuid7()
     fact = Fact(
@@ -396,6 +399,8 @@ async def _insert(
         version=1,
         content=await sealer.seal("facts", fact_id, candidate.content),
     )
+    if said_at is not None:
+        fact.recorded_at = said_at
     session.add(fact)
     await session.flush()
     await history(sealer, session, fact, candidate.content, actor, "add", status)

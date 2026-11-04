@@ -202,10 +202,10 @@ async def test_search_memory_shows_what_a_fact_replaced_and_until_when(
     tools = user_tools(sessions, keyring, user, "Asia/Kathmandu")
     search = next(t for t in tools if t.name == "search_memory")
     found = await search.run(SearchMemory(query="where do I live"))
-    assert found.endswith(
+    assert (
         "me: lives in Hetauda (earlier: lives in Dharan until 2025-04-10; "
         "then lives in Biratnagar until 2026-02-01)"
-    )
+    ) in found
     # A highly sensitive old value does not show beside a current one that is not.
     alone = await search.run(SearchMemory(query="who do I live with"))
     assert "lives with nobody" in alone and "Ramesh" not in alone

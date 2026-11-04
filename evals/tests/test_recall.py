@@ -15,13 +15,13 @@ FLOOR = {
     "direct": (1.0, 1.0),
     "kin": (0.86, 0.79),
     "script": (0.8, 0.67),
-    "follow_up": (0.6, 0.37),
+    "follow_up": (0.6, 0.4),
     "switch": (1.0, 1.0),
     "paraphrase": (0.7, 0.55),  # p7 to p10 added 2026-11-04, p7 missed
     "temporal": (0.5, 0.5),
     "sensitive": (1.0, 1.0),
     "meaning": (0.0, 0.0),  # m1 to m10, added 2026-11-04 for I14: every one missed
-    "when": (0.0, 0.0),  # n1 to n10, added 2026-11-04 for M6: every one missed
+    "when": (1.0, 0.93),  # n1 to n10, added 2026-11-04 for M6: every one missed before
 }
 
 
@@ -48,9 +48,14 @@ async def test_facts_about_other_people_take_no_answer_out(
     """Around 2,000 facts about other people every answer found alone is still found and only
     ranks move (at 20,000 some are lost, evals/README.md)."""
     alone = {s.question.id: s.recall for s in await evaluate(sessions, keyring)}
-    # Not the when group: a fact about someone else said the same day answers it as well.
+    # Not the when group: a fact about someone else said the same day answers it as well. Not
+    # the follow-ups either, which name nobody (I12): among 2,000 other people's birthdays
+    # nothing says whose, and they were found only while the person's facts were stamped newer
+    # than every other (until 2026-11-04 they were all recorded at the moment of the run).
     crowded = [
-        s for s in await evaluate(sessions, keyring, noise=2_000) if s.question.category != "when"
+        s
+        for s in await evaluate(sessions, keyring, noise=2_000)
+        if s.question.category not in {"when", "follow_up"}
     ]
     assert all(s.recall >= alone[s.question.id] and not s.leaked for s in crowded), [
         (s.question.id, s.found) for s in crowded if s.recall < alone[s.question.id] or s.leaked

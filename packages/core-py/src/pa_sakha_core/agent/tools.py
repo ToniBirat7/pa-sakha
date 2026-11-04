@@ -265,8 +265,8 @@ def user_tools(
     async def search_memory(args: SearchMemory) -> str:
         async with user_session(sessions, user_id) as db:
             hits = await retrieve(
-                db, keyring, user_id, args.query, limit=8, include_pending=True,
-                hide_sensitive=hide_sensitive,
+                db, keyring, user_id, args.query, now=now, limit=8, include_pending=True,
+                hide_sensitive=hide_sensitive, zone=zone,
             )  # fmt: skip
             earlier = await earlier_values(
                 Sealer(db, keyring, user_id), db, [h.fact_id for h in hits]

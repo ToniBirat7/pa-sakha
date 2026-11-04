@@ -1063,7 +1063,7 @@ async def _turn(
             core = await core_page(db, keyring, user_id)
             hits = await retrieve(
                 db, keyring, user_id, text, now=now, limit=8, include_pending=True,
-                hide_sensitive=guarded,
+                hide_sensitive=guarded, zone=ZoneInfo(timezone),
             )  # fmt: skip
             from pa_sakha_core.rituals import asked_to_confirm  # rituals imports this module
 

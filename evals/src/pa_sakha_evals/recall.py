@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid7
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -51,6 +52,7 @@ type Sessions = async_sessionmaker[AsyncSession]
 
 NOW = datetime(2026, 11, 3, 3, 0, tzinfo=UTC)
 LIMIT = 8  # what a chat turn asks for (`chat._turn`)
+ZONE = ZoneInfo("Asia/Kathmandu")  # Nirmala's days
 
 
 @dataclass(frozen=True)
@@ -303,7 +305,7 @@ async def ask_as_chat(db: AsyncSession, keyring: Keyring, user_id: UUID, q: Ques
     guarded = writes_for_others(q.text) and not is_sensitive(q.text)
     return await retrieve(
         db, keyring, user_id, q.text, now=NOW, limit=LIMIT, include_pending=True,
-        hide_sensitive=guarded, mark_used=False,
+        hide_sensitive=guarded, mark_used=False, zone=ZONE,
     )  # fmt: skip
 
 
