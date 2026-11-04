@@ -215,7 +215,9 @@ def generate_episodes() -> list[EpisodeCase]:
 
 
 def dump_episodes(cases: list[EpisodeCase]) -> str:
-    return "".join(c.model_dump_json(exclude={"open_items", "done", "moved"}) + "\n" for c in cases)
+    return "".join(
+        c.model_dump_json(exclude={"open_items", "done", "moved", "never"}) + "\n" for c in cases
+    )
 
 
 def load_episodes() -> list[EpisodeCase]:

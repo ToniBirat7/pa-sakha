@@ -126,6 +126,17 @@ The gate does not run this track until its first model reading sets a bar.
 .venv/bin/python -m pa_sakha_evals.membench dumps --episodes --system model --misses
 ```
 
+### Spoken stretches v1 (report 49 section 5.3)
+
+12 stretches of Talk, 4 each in English, romanised Nepali and Devanagari, joined one utterance a line as `chat.keep_spoken` joins them and written by hand on the shapes of the founder's first session (`--spoken`, `sakhamembench-spoken-v1.jsonl`).
+Each says a wish once held ("I wanted to be a pilot", "डाक्टर बन्ने सपना थियो") beside what the person does now, or talks to Sakha by name, or both, with 19 lasting facts to keep.
+A stretch slips when memory keeps the wish as the person's job (a fact whose value names it and whose predicate is a job's), or Sakha as a fact's person or one of their people; `spoken: N of 12` counts the stretches that kept neither.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system oracle   # 19 of 19 facts, 12 of 12 stretches
+.venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system model --tier extract --misses
+```
+
 ### Chat read into memory v0 (C2, #122)
 
 12 chat messages, 4 per style, each put through one real turn and then the sorting of that message, as the app does after a turn (A-41).
