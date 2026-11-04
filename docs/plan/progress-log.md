@@ -32,6 +32,8 @@ The founder slept and the phone was away; the work went down [report 49](../rese
 10. `try/agreed` (02460b3, pushed, not merged), the step's other half: a short answer in a stretch is read beside the question in Sakha's message just before it ("(Sakha asked: ...)", through `later_text`), and the dump prompt reads Sakha's words there as context only.
     Its trial, one run each: dumps v2 unchanged (recall 91.8%, precision 94.9%, 46 of 46 facts, 0 wrong, injection 8 of 8); spoken 12 of 12 stretches clean once the scorer counted "desired profession as child" as a wish (fixed on `main`), 16 of 19 facts against 19; C2's three answers to a question kept the "no" as nothing, one "yes" as "Bihana 7 baje" without the gym and the other not at all. Not merged: the answers it exists for are not read well yet.
 11. Disk: the system drive reached 95% and 94% as another project's Docker builds refilled the build cache; it was pruned three times (5.9, 3.0 and 1.3 GB, as allowed) and stands near 92%, with 3.2 GB of cache in use by those builds.
+12. Section 5.1 probed on `gemini-3.8-live` (16 sessions, four clips, the tool answered with a fixed `say`): every `say` in the clip's language was said word for word, 11 of 11, one of them four sentences long; the drift the founder's session showed is not a steady fault on clean clips.
+    An English `say` to someone who spoke Nepali was said in Nepali once of three, faithfully, which the share of words scores 0, so the API now logs a reply said in the other script as that, not as a share (`talk.py`, a test for each).
 
 ### Where to resume
 

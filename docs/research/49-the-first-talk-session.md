@@ -102,6 +102,8 @@ The transcript is now biased to "Sakha" and "सखा".
 On a spoken "born 2070, now 20" the front called `sakha` with its own answer as the argument and then said that answer, not the tool's `say` (probe, 2026-11-04).
 The brain runs on the transcript, so it is not misled, but the reply stored is not what was said.
 Plan: keep what the front said beside the brain's reply (the output transcript), measure the drift over a week of the founder's use (the replan's step 1.6; the API logs the share of each brain reply the front said, `chat.said_share`, since the same night), and when it is above the bar, have the device read the brain's replies itself while the front keeps the talk; a `NON_BLOCKING` tool with `say` sent as the front's next turn is the other route, and its faults on 3.8 are open on Google's forum (report 48 section 2.4).
+Probed again 2026-11-05 on `gemini-3.8-live` (16 sessions, four clips, the tool answered with a fixed `say` after 1.5 s): every `say` in the clip's language was said word for word (11 of 11, one of them four sentences long), and the "born 2070, now 20" clip was answered by the front itself once of two, rightly, since the instruction has it point out a sum that does not add up.
+An English `say` to a person who spoke Nepali was said in Nepali once of three, faithfully, which a share of words in order scores 0; the API now logs such a turn as said in another script instead of a share, so the week's number counts drift, not translation.
 
 ### 5.2 News takes about twelve seconds
 

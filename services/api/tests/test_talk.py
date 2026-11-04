@@ -244,9 +244,19 @@ async def test_words_a_dead_process_left_are_read_when_talk_opens_again(
     assert sources == [TALK]
 
 
+@pytest.mark.parametrize(
+    ("spoken", "logged"),
+    [
+        ("Start", "talk: the front said 0.25 of the reply"),
+        # Said in the other script (the front put an English reply into Nepali), where a share
+        # of words in order would read a faithful translation as drift (report 49 section 5.1).
+        ("रिपोर्टबाट", "talk: the front said the reply in another script"),
+    ],
+)
 async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_device(
-    sessions: async_sessionmaker[AsyncSession], caplog: pytest.LogCaptureFixture
-) -> None:
+    sessions: async_sessionmaker[AsyncSession], caplog: pytest.LogCaptureFixture,
+    spoken: str, logged: str,
+) -> None:  # fmt: skip
     caplog.set_level(logging.INFO, logger="pa_sakha_api.routes.talk")
 
     def model(endpoint: Endpoint) -> Model:
@@ -271,7 +281,7 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
         app.router.lifespan_context(app),
         httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as c,
     ):
-        headers = await Api(c, workos, app).adult("user_talk_brain")
+        headers = await Api(c, workos, app).adult(f"user_talk_brain_{len(spoken)}")
         sessions_opened = fronted(app)
         async with serving(app) as port:
             socket = await opened(port, headers)
@@ -287,7 +297,7 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
             await asyncio.wait_for(live.answered.wait(), 10)
             assert live.answers == [{"status": "ok", "say": "Start with the report."}]
             # The front says almost nothing of it: the device reads the brain's reply.
-            live.says.put_nowait(said(b"\x00" * 100, "Start"))
+            live.says.put_nowait(said(b"\x00" * 100, spoken))
             live.says.put_nowait(ended())
             read = await until(socket, "read")
             assert read == {"type": "read", "text": "Start with the report.", "cloud": True}
@@ -295,8 +305,8 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
             await socket.close()
         messages = (await c.get("/v1/chat", headers=headers)).json()
     # How much of the reply the front said is logged as a share, with no word of it.
-    drift = [r.getMessage() for r in caplog.records if "of the reply" in r.getMessage()]
-    assert drift == ["talk: the front said 0.25 of the reply"]
+    drift = [r.getMessage() for r in caplog.records if "the reply" in r.getMessage()]
+    assert drift == [logged]
     # The brain's turn stored the exchange once; the front's words are not kept again.
     assert [(m["role"], m["text"]) for m in messages] == [
         ("user", "What should I do first?"),
