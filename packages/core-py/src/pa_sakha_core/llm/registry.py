@@ -65,8 +65,19 @@ class Endpoint(BaseModel, frozen=True):
     trains: bool = False
     retention_days: NonNegativeInt
     limits: Limits | None = None  # per key; the ops health report measures headroom against it
+    # How a typed answer is asked for: as an output tool's arguments, or as JSON text under a
+    # response schema ("native"). Gemini sends a tool call whole and JSON text as it is written
+    # (first text after 8.17 s against 0.77 s, 2026-11-04), so a reply can be shown and spoken
+    # early only as text. Google endpoints only: their models take a schema and tools together.
+    output: Literal["tool", "native"] = "tool"
     checked: date
     source: HttpUrl
+
+    @model_validator(mode="after")
+    def _native_output_is_google(self) -> Self:
+        if self.output == "native" and self.provider not in ("google", "google_paid"):
+            raise ValueError("only a Google endpoint answers in JSON text with tools beside it")
+        return self
 
     @model_validator(mode="after")
     def _training_is_never_zdr(self) -> Self:

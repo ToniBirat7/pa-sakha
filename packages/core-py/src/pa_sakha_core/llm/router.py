@@ -137,6 +137,13 @@ def provider_builder(settings: Settings) -> ModelBuilder:
 
                 # Google's SDK retries only when given retry options.
                 made = kept(endpoint, key, lambda: GoogleProvider(api_key=key, http_client=http()))
+                if endpoint.output == "native":
+                    from pydantic_ai.profiles.google import google_model_profile
+
+                    # A typed answer as JSON text, which streams, beside the turn's tools.
+                    profile = google_model_profile(name) or {}
+                    native = {**profile, "default_structured_output_mode": "native"}
+                    return GoogleModel(name, provider=made, profile=native, settings=settings)
                 return GoogleModel(name, provider=made, settings=settings)
             case "typesafe":
                 from pydantic_ai.models.typesafe import TypeSafeModel

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, ClassVar, cast
 
 import pytest
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -203,6 +203,26 @@ def test_real_builder_needs_provider_keys() -> None:
     build = provider_builder(_settings())
     with pytest.raises(MissingApiKeyError, match="ANTHROPIC"):
         build(REGISTRY.endpoints["sonnet5"])
+
+
+FREE = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+
+
+def test_a_gemini_endpoint_set_to_native_answers_in_json_text_and_others_by_tool() -> None:
+    build = provider_builder(
+        Settings(_env_file=None, environment="test", gemini_api_keys=["g1"])  # pyright: ignore[reportCallIssue]
+    )
+    native = build(FREE.endpoints["flash_lite"])
+    assert FREE.endpoints["flash_lite"].output == "native"
+    assert native.models[0].profile.get("default_structured_output_mode") == "native"  # pyright: ignore[reportAttributeAccessIssue]
+    tool = build(FREE.endpoints["gemma"])
+    assert tool.models[0].profile.get("default_structured_output_mode") in (None, "tool")  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_only_a_google_endpoint_may_answer_in_json_text() -> None:
+    groq = FREE.endpoints["qwen"].model_dump()
+    with pytest.raises(ValidationError, match="only a Google endpoint"):
+        Endpoint.model_validate({**groq, "output": "native"})
 
 
 async def test_runs_are_metered_at_registry_prices(sessions: Sessions, keyring: Keyring) -> None:

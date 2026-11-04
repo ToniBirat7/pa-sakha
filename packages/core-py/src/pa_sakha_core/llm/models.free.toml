@@ -41,6 +41,7 @@ zdr = false
 trains = true
 retention_days = 55
 limits = { rpm = 15, rpd = 500 }
+output = "native"  # the reply streams as JSON text (V1, docs/plan/hardening-backlog.md)
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
@@ -56,6 +57,7 @@ timeout_s = 90
 zdr = false
 trains = true
 retention_days = 55
+output = "native"  # the reply streams as JSON text (V1, docs/plan/hardening-backlog.md)
 checked = 2026-10-14
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
@@ -330,6 +332,7 @@ timeout_s = 90
 zdr = false
 trains = false
 retention_days = 55
+output = "native"  # the reply streams as JSON text (V1, docs/plan/hardening-backlog.md)
 checked = 2026-09-30
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
