@@ -1061,6 +1061,43 @@ describe('VoiceHome barge-in (A-96)', () => {
     expect((mic as unknown as { stop: jest.Mock }).stop).toHaveBeenCalled()
   })
 
+  it('over the live socket, what was said over Sakha starts the next utterance', async () => {
+    const live = liveVoice()
+    const session = makeVoiceSession({ live: async () => live, bargeIn: async () => true })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    await wait(100)
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    const first = String(socket.messages().find((m) => m.type === 'start')?.id)
+    act(() => {
+      socket.answer({ type: 'words', id: first, text: 'What should I do first?', language: null })
+      socket.answer({ type: 'done', turn: makeTurn('Start with the report.') })
+    })
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Speaking'))
+
+    await waitFor(() => expect(micStreams()).toHaveLength(2))
+    const over = speech(1601)
+    act(() => micStreams()[1]?.push({ data: over.data, sampleRate: 16_000, channels: 1 }))
+    await wait(400)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    await waitFor(() => expect(micStreams()).toHaveLength(3))
+    act(() => micStreams()[2]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    await wait(100)
+
+    const starts = socket.sent.flatMap((m, i) => ('type' in m && m.type === 'start' ? [i] : []))
+    expect(starts).toHaveLength(2)
+    const next = socket.sent.slice((starts[1] as number) + 1).filter((m) => 'frame' in m)
+    expect(next.length).toBeGreaterThanOrEqual(3)
+    const lead = next[0] as { frame: number; pcm: Uint8Array }
+    expect(lead.frame).toBe(0)
+    expect(Array.from(lead.pcm)).toEqual(Array.from(new Uint8Array(over.data, 0, 3200)))
+    live.close()
+  })
+
   it('a moment of sound shorter than BARGE_MS leaves Sakha speaking', async () => {
     const session = makeVoiceSession({ live: async () => null, bargeIn: async () => true })
     await speaking(session)

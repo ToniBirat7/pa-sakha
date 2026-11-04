@@ -141,7 +141,7 @@ export function VoiceHome({
   const pendingRef = useRef<Card[]>([])
   askedRef.current = asked
   pendingRef.current = pending
-  const listenRef = useRef<() => void>(() => {})
+  const listenRef = useRef<(lead?: ArrayBuffer[]) => void>(() => {})
   // Stops the microphone watching for someone talking over Sakha (A-96), while it watches.
   const watching = useRef<(() => Promise<void>) | null>(null)
 
@@ -481,69 +481,73 @@ export function VoiceHome({
     [session, take, trouble],
   )
 
-  const listen = useCallback(async () => {
-    quietNow()
-    const watcher = watching.current
-    watching.current = null
-    // One microphone at a time: the watcher lets go before listening opens it.
-    if (watcher) await watcher()
-    recording.current?.cancel()
-    recording.current = null
-    clearChoiceTimer()
-    setNote('')
-    setQuiet(false)
-    setNeedsMicPrompt(false)
-    earlyWords.current = null
-    utterance.current?.cancel()
-    const socket = live.current
-    const said = socket
-      ? streamed(socket, clientId(), (text) => {
-          // Words that sound finished end the wait sooner, unless more was said meanwhile.
-          if (soundsFinished(text)) recording.current?.settle()
-        })
-      : null
-    utterance.current = said
-    const mine = ++listens.current
-    try {
-      setLight('listening')
-      const rec = await record(
-        (value) => {
-          if (mine === listens.current) wave.current?.level(value)
-        },
-        (clip) => {
-          if (mine === listens.current) void onClip(clip)
-        },
-        (file) => {
-          if (mine === listens.current && session.words) {
-            const heard = session.words(file).catch(() => null)
-            earlyWords.current = heard
-            void heard.then((out) => {
-              const text = typeof out === 'string' ? out : out?.transcript
-              if (text && earlyWords.current === heard && soundsFinished(text)) {
-                recording.current?.settle()
-              }
-            })
-          }
-        },
-        undefined,
-        said
-          ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
-          : undefined,
-      )
-      if (mine !== listens.current || !mounted.current) {
-        rec.cancel()
-        return
-      }
-      recording.current = rec
-    } catch {
-      if (mine !== listens.current) return
+  const listen = useCallback(
+    async (lead: ArrayBuffer[] = []) => {
+      quietNow()
+      const watcher = watching.current
+      watching.current = null
+      // One microphone at a time: the watcher lets go before listening opens it.
+      if (watcher) await watcher()
+      recording.current?.cancel()
       recording.current = null
-      said?.cancel()
-      utterance.current = null
-      trouble('The microphone is not available. Allow it in Settings, or type instead.')
-    }
-  }, [clearChoiceTimer, onClip, quietNow, session, trouble])
-  listenRef.current = () => void listen()
+      clearChoiceTimer()
+      setNote('')
+      setQuiet(false)
+      setNeedsMicPrompt(false)
+      earlyWords.current = null
+      utterance.current?.cancel()
+      const socket = live.current
+      const said = socket
+        ? streamed(socket, clientId(), (text) => {
+            // Words that sound finished end the wait sooner, unless more was said meanwhile.
+            if (soundsFinished(text)) recording.current?.settle()
+          })
+        : null
+      utterance.current = said
+      const mine = ++listens.current
+      try {
+        setLight('listening')
+        const rec = await record(
+          (value) => {
+            if (mine === listens.current) wave.current?.level(value)
+          },
+          (clip) => {
+            if (mine === listens.current) void onClip(clip)
+          },
+          (file) => {
+            if (mine === listens.current && session.words) {
+              const heard = session.words(file).catch(() => null)
+              earlyWords.current = heard
+              void heard.then((out) => {
+                const text = typeof out === 'string' ? out : out?.transcript
+                if (text && earlyWords.current === heard && soundsFinished(text)) {
+                  recording.current?.settle()
+                }
+              })
+            }
+          },
+          undefined,
+          said
+            ? { frame: said.frame, pause: said.peek, speech: said.speaking, stretch: said.pause }
+            : undefined,
+          lead,
+        )
+        if (mine !== listens.current || !mounted.current) {
+          rec.cancel()
+          return
+        }
+        recording.current = rec
+      } catch {
+        if (mine !== listens.current) return
+        recording.current = null
+        said?.cancel()
+        utterance.current = null
+        trouble('The microphone is not available. Allow it in Settings, or type instead.')
+      }
+    },
+    [clearChoiceTimer, onClip, quietNow, session, trouble],
+  )
+  listenRef.current = (lead) => void listen(lead)
 
   const allowAndListen = useCallback(async () => {
     const granted = await askMicrophone()
@@ -614,8 +618,8 @@ export function VoiceHome({
     let gone = false
     void (async () => {
       if (!(await session.bargeIn?.().catch(() => false)) || gone) return
-      const stop = await watchForSpeech(() => {
-        if (!gone) listenRef.current()
+      const stop = await watchForSpeech((lead) => {
+        if (!gone) listenRef.current(lead)
       })
       if (gone) void stop?.()
       else watching.current = stop

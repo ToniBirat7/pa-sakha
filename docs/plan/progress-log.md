@@ -26,7 +26,8 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
    Media3 1.9's WAV reader (read in its class files) clamps a data size only to a known input length, so a chunked stream should play to its end; that is still to be heard on the founder's phone.
 8. Barge-in by voice on the phone (A-96, c4ab6e7), behind its own switch, "Interrupt by talking", off until the echo canceller is proven on the loudspeaker: while Sakha speaks, the voice home watches the microphone, and 250 ms of speech 14 dB over the room stops the reply and listens.
    The founder's phone runs its echo canceller and noise suppressor only on the `voice_communication` capture source (its `/vendor/etc/audio_effects.xml`), which `expo-audio` 57.0.5's stream could not open, so a pnpm patch adds the option ([live voice](../architecture/live-voice.md)).
-   How much of Sakha's own voice the canceller holds back, and whether the first word lost matters, is for the founder's phone to show.
+   Over the socket the watcher's last 600 ms start the utterance, so the first word said over Sakha is heard (on the clip routes it is cut).
+   How much of Sakha's own voice the canceller holds back is for the founder's phone to show.
 
 ### Where to resume
 

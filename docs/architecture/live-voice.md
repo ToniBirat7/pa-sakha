@@ -68,8 +68,8 @@ With the same switch on, the sentence a person waits on (nothing said or queued 
 While Sakha speaks on the phone's voice home, starting to talk stops it and listens, as a tap on the light does.
 - It has its own switch in Settings, "Interrupt by talking", off until it is proven on the founder's phone: A-96 keeps it off on the loudspeaker until the echo canceller is shown to hold Sakha's own voice back.
 - The microphone is watched through Android's `voice_communication` source, the one the founder's phone runs its echo canceller and noise suppressor on (AOSP and MediaTek effects, read from its `/vendor/etc/audio_effects.xml`, 2026-11-04); `expo-audio` 57.0.5 always opened `MIC`, so `patches/expo-audio@57.0.5.patch` adds an `audioSource` option to its stream (an upgrade of `expo-audio` needs the patch made again or dropped).
-- Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; nothing the watcher hears is kept or sent, and it lets the microphone go before listening opens it.
-- Known in v1: the first word said over Sakha is cut, since listening starts after it is heard.
+- Sound at least 14 dB over the room's level and over -15 dB for 250 ms (`listen.watchForSpeech`, `BARGE_MS`) counts as talking; the watcher keeps only its last 600 ms in memory (`LEAD_FRAMES`) and lets the microphone go before listening opens it.
+- With the socket on, those 600 ms are the utterance's first frames, so the first word said over Sakha is heard; on the clip routes a recording cannot start before itself, and the first word is cut.
 
 ## Rules it keeps
 

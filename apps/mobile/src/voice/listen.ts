@@ -263,6 +263,7 @@ export async function record(
   onEarly: (file: DeviceFile) => void = () => {},
   onLong: () => void = () => {},
   stream?: Stream,
+  lead: readonly ArrayBuffer[] = [],
 ): Promise<Recording> {
   if (!(await microphoneAllowed())) {
     const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
@@ -272,6 +273,8 @@ export async function record(
     await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
   }
   const recorder = stream ? createStreamRecorder(stream.frame) : createRecorder()
+  // What was said over Sakha before this listen began goes first (A-96); a clip has no way in.
+  for (const pcm of lead) stream?.frame(pcm)
   await recorder.prepareToRecordAsync()
   recorder.record()
 
@@ -436,20 +439,28 @@ export async function record(
 
 /** Speech this long over the threshold while Sakha speaks stops it (A-96 barge-in). */
 export const BARGE_MS = 250
+/** The frames before it is heard that start the utterance, so the first word is not lost. */
+export const LEAD_FRAMES = 6
 /** How far over the room's level counts as someone talking over Sakha: stricter than when
  * listening, since what is left of Sakha's own voice after the echo canceller is heard too. */
 const BARGE_OVER_FLOOR_DB = 14
 
 /** Watches the microphone while Sakha speaks, through Android's `voice_communication` source,
  * where the phone's echo canceller and noise suppressor run (A-96; read from the founder's phone's
- * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it. Nothing
- * is kept or sent: the frames are dropped as they come. Resolves to a stop function, or null when
- * the microphone cannot be had. */
-export async function watchForSpeech(onSpeech: () => void): Promise<(() => Promise<void>) | null> {
+ * `audio_effects.xml`, 2026-11-04); `onSpeech` is told once when someone talks over it, with
+ * the last `LEAD_FRAMES` frames, which hold the start of what was said. Nothing else is kept or
+ * sent. Resolves to a stop function, or null when the microphone cannot be had. */
+export async function watchForSpeech(
+  onSpeech: (lead: ArrayBuffer[]) => void,
+): Promise<(() => Promise<void>) | null> {
   if (!(await microphoneAllowed())) return null
+  const lead: ArrayBuffer[] = []
   let recorder: RecorderHandle
   try {
-    recorder = createStreamRecorder(() => {}, 'voice_communication')
+    recorder = createStreamRecorder((pcm) => {
+      lead.push(pcm)
+      if (lead.length > LEAD_FRAMES) lead.shift()
+    }, 'voice_communication')
     await recorder.prepareToRecordAsync()
     recorder.record()
   } catch {
@@ -471,7 +482,7 @@ export async function watchForSpeech(onSpeech: () => void): Promise<(() => Promi
     loudSince ||= now
     if (now - loudSince >= BARGE_MS) {
       told = true
-      onSpeech()
+      onSpeech(lead.slice())
     }
   }, METER_INTERVAL_MS)
   let stopped = false
