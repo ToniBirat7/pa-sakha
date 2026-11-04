@@ -31,7 +31,7 @@ from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.blob_sweep import sweep as sweep_blobs
-from pa_sakha_core.chat import answer_held, cut_off, say_lost, unanswered
+from pa_sakha_core.chat import answer_held, cut_off, keep_spoken, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -47,6 +47,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.dump.extract import (
+    CHAT,
     EXTRACT_TIER,
     due_for_replay,
     extract_event,
@@ -900,6 +901,60 @@ async def answer_cut_off(alive: Alive) -> int:
                 str(one.user_id), str(one.message_id), one.timezone or "UTC",
             )  # fmt: skip
     return len(mine)
+
+
+# A person's chat is read into memory a stretch at a time, once they have been quiet this long
+# (replan 2.1), as Talk's is.
+STRETCH_QUIET_S = 600
+
+
+@DBOS.step()
+async def newest_unread(user_id: str) -> str | None:
+    """The person's newest message still to be read, if any."""
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        newest = await db.scalar(
+            select(Message.id)
+            .where(Message.user_id == UUID(user_id), Message.to_read)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+        )
+    return str(newest) if newest else None
+
+
+@DBOS.step()
+async def read_stretch(user_id: str, timezone: str) -> str | None:
+    """What the person said since their stretch was last read, as one capture."""
+    deps = _get()
+    capture = await keep_spoken(deps.sessions, deps.keyring, UUID(user_id), timezone, source=CHAT)
+    return str(capture) if capture else None
+
+
+@DBOS.workflow()
+async def read_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """Once the person has been quiet `STRETCH_QUIET_S` after `message_id`, read what they said
+    in that sitting into memory as one capture; a message they sent later has its own wait,
+    which reads it instead. Safe twice at once: the stretch's rows are taken once."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by Talk, or by a wait that ran before this one
+    if newest != message_id:
+        return "later"  # said more since: that message's wait reads the stretch
+    if not await still_here(user_id):
+        return "gone"
+    capture = await read_stretch(user_id, timezone)
+    if capture is None:
+        return "short"
+    await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
+    return "queued"
+
+
+async def enqueue_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+    """The wait for one message; its id is the message's, so it is queued once."""
+    with SetWorkflowID(f"stretch-{message_id}"), _theirs(user_id):
+        await DBOS.enqueue_workflow_async(
+            WAIT_QUEUE, read_when_quiet, str(user_id), str(message_id), timezone
+        )
 
 
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:

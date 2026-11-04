@@ -23,11 +23,11 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import take_turn
+from pa_sakha_core.chat import keep_spoken, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.dump.extract import extract_event
+from pa_sakha_core.dump.extract import CHAT, extract_event
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
@@ -215,8 +215,11 @@ async def run_case(
     runtime = LlmRuntime(Router(load_registry(settings.model_registry), settings, build), sessions)
     user = await create_account(sessions, keyring)
     turn = await take_turn(runtime, sessions, keyring, user, case.text, KTM, now=NOW)
-    if turn.capture is not None:
-        await extract_event(runtime, sessions, keyring, user, turn.capture, KTM)
+    # The message is read with its stretch once the person is quiet (replan 2.1): here the
+    # stretch is the one message.
+    capture = await keep_spoken(sessions, keyring, user, KTM, source=CHAT) if turn.to_read else None
+    if capture is not None:
+        await extract_event(runtime, sessions, keyring, user, capture, KTM)
     return grade(case, await _facts(sessions, keyring, user))
 
 

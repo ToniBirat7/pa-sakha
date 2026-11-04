@@ -184,12 +184,12 @@ async def run_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
         forwarded=forwarded, tainted=tainted, client_id=client_id, say=say, spoken=spoken,
     )  # fmt: skip
-    if result.capture is not None:
+    if result.to_read is not None and workflows.running():
         try:
-            await workflows.enqueue_extraction(principal.user_id, result.capture, timezone)
+            await workflows.enqueue_stretch(principal.user_id, result.to_read, timezone)
         except Exception as exc:
-            # Recorded as owed with the message: the replay sweep queues it (report 29, L3).
-            log.error("a chat message's sorting was not queued: %s", type(exc).__name__)
+            # The message keeps `to_read`: the next message's wait, or Talk, reads it.
+            log.error("a chat stretch's reading was not queued: %s", type(exc).__name__)
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
         await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
