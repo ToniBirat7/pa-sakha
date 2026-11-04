@@ -39,6 +39,7 @@ describe('Memory summary on mobile', () => {
       to_confirm: [],
     })),
     factsIn: jest.fn().mockResolvedValue([]),
+    searchKnowledge: jest.fn().mockResolvedValue([]),
     episodes: jest.fn().mockResolvedValue([]),
     correctEpisode: jest.fn().mockResolvedValue(true),
     deleteEpisode: jest.fn().mockResolvedValue(undefined),

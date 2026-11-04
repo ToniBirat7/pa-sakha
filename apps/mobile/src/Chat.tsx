@@ -6,6 +6,7 @@ import {
   type DeviceFile,
   dayDivider,
   decisionText,
+  heardUpTo,
   keepLooking,
   LiveError,
   type LiveVoice,
@@ -67,6 +68,8 @@ export type ChatSession = Pick<
   words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   timings?: (clock: VoiceClock) => void
+  /** How much of a spoken reply was heard before it was talked over or stopped (V15). */
+  heard?: (saidId: string, said: string) => Promise<void>
   /** The live voice socket when this phone has it on, else null (`Session.live`). */
   live?: () => Promise<LiveVoice | null>
   /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
@@ -189,7 +192,12 @@ export function Chat({
   // tap on Read aloud while Live was speaking, or a second tap, added another voice saying the
   // same text (the founder, 2026-11-03).
   const [readingId, setReadingId] = useState<string | null>(null)
+  // Tells the server how much of the reply being said was heard, when it is stopped before
+  // its end: talked over, tapped, or Live closed (V15).
+  const cutRef = useRef<(() => void) | null>(null)
   const quiet = useCallback(() => {
+    cutRef.current?.()
+    cutRef.current = null
     speakingRef.current?.stop()
     speakingRef.current = null
     if (timingRef.current) session.timings?.(timingRef.current)
@@ -363,6 +371,8 @@ export function Chat({
     // If live voice is active, speak reply sentence-by-sentence as it arrives
     let voiceQueue: ReturnType<typeof openVoice> | null = null
     let readHandler: ReturnType<typeof readAlong> | null = null
+    let reached = -1 // where in the reply, as read aloud, the voice's latest word starts
+    let cut: (() => void) | null = null
     quiet()
     if (timing) timingRef.current = timing
     const timed = () => {
@@ -375,13 +385,15 @@ export function Chat({
             session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
         : undefined
       voiceQueue = openVoice(
-        () => {
+        (at) => {
+          reached = Math.max(reached, at)
           timing?.mark('sounded_ms')
           wordBeatRef.current?.()
         },
         () => {
           timing?.mark('total_ms')
           timed()
+          if (cutRef.current === cut) cutRef.current = null
           if (speakingRef.current === voiceQueue) speakingRef.current = null
           setLiveState(undefined)
         },
@@ -411,7 +423,20 @@ export function Chat({
           readHandler.show(plainText(readReply(chunk, false)))
         }
       }
-      const turn = source ? await source.reply(show) : await session.say(said, show, id, live)
+      const replying = source ? source.reply(show) : session.say(said, show, id, live)
+      if (voiceQueue && session.heard) {
+        cut = () => {
+          const at = reached
+          void replying
+            .then((t) => {
+              const heard = t?.reply ? heardUpTo(plainText(readReply(t.reply)), at) : null
+              if (heard) return session.heard?.(id, heard)
+            })
+            .catch(() => {})
+        }
+        cutRef.current = cut
+      }
+      const turn = await replying
       if (!current()) return // its reply is stored, and shown when the chat loads
       unsent.current = null
       if (live && turn?.reply && readHandler) {

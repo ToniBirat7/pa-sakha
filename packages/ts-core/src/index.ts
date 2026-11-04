@@ -1,4 +1,4 @@
-export { type ReadAlong, readAlong, type Sentence, sentencesFrom } from './aloud'
+export { heardUpTo, type ReadAlong, readAlong, type Sentence, sentencesFrom } from './aloud'
 export {
   ANSWER_WITHIN_MS,
   type ApiClient,

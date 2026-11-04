@@ -5,6 +5,7 @@ import {
   clientId,
   type DeviceFile,
   decisionText,
+  heardUpTo,
   isSpokenApprovalYes,
   LiveError,
   type LiveVoice,
@@ -55,6 +56,8 @@ export type VoiceSession = Pick<
   live?: () => Promise<LiveVoice | null>
   /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
   bargeIn?: () => Promise<boolean>
+  /** How much of a spoken reply was heard before it was talked over or stopped (V15). */
+  heard?: (saidId: string, said: string) => Promise<void>
 }
 
 export type NavTab = 'today' | 'talk' | 'chat' | 'knowledge' | 'settings'
@@ -133,6 +136,9 @@ export function VoiceHome({
   // The words of the clip so far, asked for at the first pause; used if nothing follows it (A28).
   const earlyWords = useRef<Promise<Schemas['WordsOut'] | null> | null>(null)
   const speaking = useRef<Speaking | null>(null)
+  // Tells the server how much of the reply being said was heard, when it is stopped before
+  // its end (V15).
+  const cut = useRef<(() => void) | null>(null)
   const live = useRef<LiveVoice | null>(null)
   // The utterance the live socket is being sent.
   const utterance = useRef<Streamed | null>(null)
@@ -154,6 +160,8 @@ export function VoiceHome({
   }, [])
 
   const quietNow = useCallback(() => {
+    cut.current?.()
+    cut.current = null
     speaking.current?.stop()
     speaking.current = null
     setWordSpan({ from: Number.POSITIVE_INFINITY, to: Number.POSITIVE_INFINITY })
@@ -307,6 +315,8 @@ export function VoiceHome({
       setQuiet(false)
       let then: 'listen' | 'rest' = 'rest'
       let shown = ''
+      let reached = -1 // where in the reply the voice's latest word starts
+      let mine: (() => void) | null = null
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       const cloud: Cloud | undefined = session.cloudSpeech
         ? (t, sig, waiting) =>
@@ -314,10 +324,12 @@ export function VoiceHome({
         : undefined
       const voice = openVoice(
         (at) => {
+          reached = Math.max(reached, at)
           if (at < shown.length) setWordSpan({ from: at, to: at + 4 })
           wave.current?.beat()
         },
         () => {
+          if (cut.current === mine) cut.current = null
           speaking.current = null
           setWordSpan({ from: Number.POSITIVE_INFINITY, to: Number.POSITIVE_INFINITY })
           if (then === 'listen') listenRef.current()
@@ -343,7 +355,22 @@ export function VoiceHome({
           read?.show(written)
         }
         // Every reply here is read aloud, typed or said: Sakha keeps it short (`spoken`).
-        const turn = source ? await source.reply(show) : await session.say(text, show, sameId, true)
+        const id = source?.id ?? sameId ?? clientId()
+        const replying = source ? source.reply(show) : session.say(text, show, id, true)
+        if (voice && session.heard) {
+          mine = () => {
+            const at = reached
+            void replying
+              .then((t) => {
+                // The cards read out after the reply are not part of it.
+                const heard = t?.reply ? heardUpTo(t.reply, at) : null
+                if (heard) return session.heard?.(id, heard)
+              })
+              .catch(() => {})
+          }
+          cut.current = mine
+        }
+        const turn = await replying
         if (!turn) {
           voice?.stop()
           speaking.current = null
@@ -607,6 +634,8 @@ export function VoiceHome({
       recording.current = null
       live.current?.close()
       live.current = null
+      cut.current?.()
+      cut.current = null
       speaking.current?.stop()
       speaking.current = null
       clearChoiceTimer()

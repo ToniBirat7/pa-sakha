@@ -359,7 +359,9 @@ async def _from_segment(
     if row.version != version:
         mine, since = Fact.user_id == sealer.user_id, row.version
         changed = list(
-            await session.scalars(select(Fact).where(mine, Fact.changed_version > since))
+            await session.scalars(
+                select(Fact).where(mine, Fact.changed_version > since).order_by(Fact.id)
+            )
         )
         renamed = list(
             await session.scalars(

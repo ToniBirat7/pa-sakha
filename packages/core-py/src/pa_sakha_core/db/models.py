@@ -662,6 +662,9 @@ class Message(Base):
     disclosed: Mapped[bool] = mapped_column(server_default=text("false"))  # carried the AI notice
     crisis: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # Of a spoken reply, the part the person heard before they talked over it or stopped it,
+    # sealed apart from `content`, which stays as written (migration 0062).
+    heard: Mapped[bytes | None] = mapped_column(LargeBinary)
     client_id: Mapped[UUID | None] = mapped_column()  # as on events
     # The process that took the message (`turn.process`), so one left by a dead process is
     # answered at once; None when the process had no id to give (migration 0048); `chat.LEFT`

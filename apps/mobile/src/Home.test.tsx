@@ -209,6 +209,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     factsIn: jest.fn((_domain: string, _offset: number) =>
       Promise.resolve<Schemas['FactView'][]>([]),
     ),
+    searchKnowledge: jest.fn((_q: string) => Promise.resolve<Schemas['FactView'][]>([])),
     keepDays: (shown: Schemas['EpisodeView'][]) => {
       days = shown
     },
@@ -1390,6 +1391,32 @@ describe('Memory', () => {
     expect(session.confirm).toHaveBeenCalledWith('f3', true)
   })
 
+  it('shows what the drawer search finds, and nothing found, until it is cleared', async () => {
+    const knee = { ...fact('f3', 'knee problem'), subject: 'Ama', domain: 'health' }
+    const session = fakeSession(signedIn, {
+      searchKnowledge: jest.fn((q: string) => Promise.resolve(q === 'knee' ? [knee] : [])),
+    })
+    render(<Home session={session} />)
+    const searchFor = async (words: string) => {
+      fireEvent.press(await screen.findByRole('button', { name: 'Open menu' }))
+      const box = await screen.findByLabelText('Search knowledge')
+      fireEvent.changeText(box, words)
+      fireEvent(box, 'submitEditing')
+    }
+
+    await searchFor('knee')
+    expect(await screen.findByText('Search: “knee”')).toBeOnTheScreen()
+    expect(session.searchKnowledge).toHaveBeenCalledWith('knee')
+    expect(screen.getAllByText('knee problem').length).toBeGreaterThan(0)
+
+    fireEvent.press(screen.getByRole('button', { name: 'Clear search' }))
+    await waitFor(() => expect(screen.queryByText('Search: “knee”')).toBeNull())
+
+    fireEvent.press(screen.getByRole('button', { name: 'Back to chat' }))
+    await searchFor('trekking')
+    expect(await screen.findByText('Nothing Sakha knows matches “trekking”.')).toBeOnTheScreen()
+  })
+
   it('shows the rest of a domain past its first page', async () => {
     const more = [fact('f5', 'Pokhara Traders'), fact('f6', 'Lalitpur Co-op')]
     const session = fakeSession(signedIn, {
@@ -2296,6 +2323,40 @@ describe('A29 Chat layout and shell', () => {
     expect(screen.queryByText('the stream was cut off')).toBeNull()
     expect(screen.queryByDisplayValue('What first?')).toBeNull()
     words = []
+    recordSpy.mockRestore()
+  })
+
+  it('in Live, a reply talked over is told to the server as heard up to the word being said', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: 'What first?', language: 'english' })),
+      heard: jest.fn(async (_saidId: string, _said: string) => {}),
+    })
+    const quick = session.say
+    const reply = '**Pay** rent first. Then call Sita.'
+    session.say = jest.fn(async (said: string, show: (chunk: string) => void, ...rest: never[]) => {
+      const turn = await quick(said, () => {}, ...rest)
+      show(reply)
+      return turn ? { ...turn, reply } : turn
+    }) as typeof session.say
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    // The device voice was on the first word; the reply is told as read aloud, without markup.
+    const saidId = (session.say as jest.Mock).mock.calls[0]?.[2]
+    await waitFor(() => expect(session.heard).toHaveBeenCalledWith(saidId, 'Pay'))
     recordSpy.mockRestore()
   })
 

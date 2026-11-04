@@ -240,6 +240,7 @@ async def _seed_alice_data(
         "event_id": event,
         "item_id": item_id,
         "message_id": msg_id,
+        "said_id": msg_id,
         "reported_message_id": rep_msg_id,
         "document_id": doc.attachment_id,
         "episode_id": ep_id,
@@ -254,6 +255,7 @@ async def _seed_alice_data(
 VALID_BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/v1/approvals/{approval_id}"): {"approve": True, "timezone": "Asia/Kathmandu"},
     ("POST", "/v1/chat/{message_id}/report"): {"reason": "wrong", "note": "test"},
+    ("POST", "/v1/chat/{said_id}/heard"): {"said": "Alice message"},
     ("POST", "/v1/items/{item_id}/snooze"): {"until": "2030-01-01T00:00:00Z"},
     ("PATCH", "/v1/memory/episodes/{episode_id}"): {"feeling": "happy"},
     ("PATCH", "/v1/memory/facts/{fact_id}"): {"value": "Pokhara"},

@@ -288,6 +288,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat/{said_id}/heard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heard Of Reply
+         * @description How much of the spoken reply to the person's message `said_id` (the id the client made
+         *     for it) they heard before they talked over it or stopped it.
+         */
+        post: operations["heard_of_reply_v1_chat__said_id__heard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors": {
         parameters: {
             query?: never;
@@ -931,6 +952,29 @@ export interface paths {
          *     one page per person or project, index.md and log.md.
          */
         get: operations["compiled_pages_v1_memory_pages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search What Sakha Knows
+         * @description The person's facts that match `q`, best first, found as a chat turn finds them (across
+         *     the ways of writing, "my brother" for his name, a name that sounds the same). The person's
+         *     own screen shows their highly sensitive facts too, so the search does; nothing is counted
+         *     as used.
+         */
+        get: operations["search_what_sakha_knows_v1_memory_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1718,6 +1762,14 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HeardIn */
+        HeardIn: {
+            /**
+             * Said
+             * @description The reply's words as the device read them aloud, up to where it stopped
+             */
+            said: string;
         };
         /** InboxOut */
         InboxOut: {
@@ -2912,6 +2964,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heard_of_reply_v1_chat__said_id__heard_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                said_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeardIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -4333,6 +4420,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_what_sakha_knows_v1_memory_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactView"][];
                 };
             };
             /** @description Validation Error */

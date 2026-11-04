@@ -17,7 +17,7 @@ from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, S
 from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_api.turns import TooManyTurnsError, Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
-from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
+from pa_sakha_core.chat import DISCLOSURE, citations_of, history, keep_heard, take_turn
 from pa_sakha_core.db.models import ReportReason
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import AlreadyReportedError, report_reply, withdraw_report
@@ -104,6 +104,14 @@ class ReportOut(BaseModel):
     id: UUID
 
 
+class HeardIn(BaseModel):
+    said: str = Field(
+        min_length=1,
+        max_length=20_000,
+        description="The reply's words as the device read them aloud, up to where it stopped",
+    )
+
+
 @router.post("/v1/chat/{message_id}/report", status_code=status.HTTP_201_CREATED)
 async def report_message(
     message_id: UUID,
@@ -132,6 +140,24 @@ async def withdraw_message_report(
     async with user_session(sessions, principal.user_id) as db:
         if not await withdraw_report(db, principal.user_id, message_id):
             raise HTTPException(status_code=404, detail="report not found")
+
+
+@router.post("/v1/chat/{said_id}/heard", status_code=status.HTTP_204_NO_CONTENT)
+async def heard_of_reply(
+    said_id: UUID,
+    body: HeardIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> None:
+    """How much of the spoken reply to the person's message `said_id` (the id the client made
+    for it) they heard before they talked over it or stopped it."""
+    async with user_session(sessions, principal.user_id) as db:
+        kept = await keep_heard(db, keyring, principal.user_id, said_id, body.said)
+    if kept is None:
+        raise HTTPException(status_code=404, detail="no reply to that message")
+    if not kept:
+        raise HTTPException(status_code=422, detail="those are not words of the reply")
 
 
 async def run_turn(

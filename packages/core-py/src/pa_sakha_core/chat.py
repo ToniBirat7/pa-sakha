@@ -445,19 +445,8 @@ async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
     return bool(free)
 
 
-async def _answered(
-    db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
-) -> TurnResult | UUID | None:
-    """What the message a client sent under `client_id` got, if it has arrived before: the
-    latest reply before the person's next message. A client that did not hear back sends the
-    same id again, and must get the first turn's answer and not a second turn (ADR 0030).
-    The message's own id when it has no reply and the process that took it is gone: nobody
-    is answering it, so the caller does."""
-    sent = await db.scalar(
-        select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
-    )
-    if sent is None:
-        return None
+async def _reply_to(db: AsyncSession, user_id: UUID, sent: Message) -> Message | None:
+    """The latest reply to the person's message `sent` before their next one, if any."""
     after = await db.scalars(
         select(Message)
         .where(
@@ -473,6 +462,23 @@ async def _answered(
             break
         if row.kind in ("chat", "held", "chat:late"):
             reply = row
+    return reply
+
+
+async def _answered(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
+) -> TurnResult | UUID | None:
+    """What the message a client sent under `client_id` got, if it has arrived before: the
+    latest reply before the person's next message. A client that did not hear back sends the
+    same id again, and must get the first turn's answer and not a second turn (ADR 0030).
+    The message's own id when it has no reply and the process that took it is gone: nobody
+    is answering it, so the caller does."""
+    sent = await db.scalar(
+        select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
+    )
+    if sent is None:
+        return None
+    reply = await _reply_to(db, user_id, sent)
     if reply is None:  # the first arrival is still running, or died before it answered
         if await _gone(db, sent.taken_by):
             return sent.id
@@ -567,6 +573,57 @@ def _local(item: Item, now: datetime) -> str:
 
 
 WITHHELD = "(not shown here: this message carried words the user did not write)"
+
+
+class HeardContent(BaseModel):
+    """Of a spoken reply, the words read aloud before the person talked over it or stopped it
+    (`messages.heard`)."""
+
+    text: str
+
+
+_WORD = re.compile(r"\w+")
+
+
+def _words(text: str) -> list[str]:
+    return [word.casefold() for word in _WORD.findall(text)]
+
+
+def heard_of(said: str, reply: str) -> bool:
+    """Whether `said` is words of `reply`, in its order, as a device reads it aloud: markup, a
+    link's address and an image are not read, so words of the reply may be missing between
+    them, and none may be added."""
+    words = iter(_words(reply))
+    return all(word in words for word in _words(said))  # each found after the one before
+
+
+async def keep_heard(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, said_id: UUID, said: str
+) -> bool | None:
+    """Keep, sealed, how much of the reply to the person's message `said_id` (the id their
+    device made) was read aloud before they talked over it or stopped it. None when that
+    message has no reply after it; False when `said` is not words of that reply. A reply that
+    carried someone else's words is never read back to a later turn, so nothing is kept of it."""
+    asked = await db.scalar(
+        select(Message).where(
+            Message.user_id == user_id, Message.client_id == said_id, Message.role == "user"
+        )
+    )
+    reply = None if asked is None else await _reply_to(db, user_id, asked)
+    if reply is None:
+        return None
+    sealer = Sealer(db, keyring, user_id)
+    content = await sealer.open(MessageContent, "messages", reply.id, reply.content)
+    if not heard_of(said, content.text):
+        return False
+    if not content.tainted:
+        sealed = await sealer.seal("messages", reply.id, HeardContent(text=said), column="heard")
+        await db.execute(
+            update(Message)
+            .where(Message.user_id == user_id, Message.id == reply.id)
+            .values(heard=sealed)
+        )
+    return True
 
 
 def later_text(content: MessageContent) -> str:

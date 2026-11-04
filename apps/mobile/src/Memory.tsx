@@ -25,6 +25,7 @@ export type MemorySession = Pick<
   Session,
   | 'knowledge'
   | 'factsIn'
+  | 'searchKnowledge'
   | 'episodes'
   | 'correctEpisode'
   | 'deleteEpisode'
@@ -207,7 +208,18 @@ function EpisodeRow({
 
 /** What Sakha knows: every fact, where it came from, and one tap to confirm, correct or
  * delete it. */
-export function Memory({ session, onBack }: { session: MemorySession; onBack?: () => void }) {
+export function Memory({
+  session,
+  onBack,
+  query = '',
+  onClearQuery,
+}: {
+  session: MemorySession
+  onBack?: () => void
+  /** Words searched for from the drawer: the matching facts are shown first. */
+  query?: string
+  onClearQuery?: () => void
+}) {
   const { color, font, space } = useTheme()
   const [known, setKnown] = useState<Schemas['KnowledgeOut'] | null>(null)
   const [why, setWhy] = useState<Schemas['Why'] | null>(null)
@@ -225,6 +237,22 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
   const [refreshing, setRefreshing] = useState(false)
   const [loadingDomain, setLoadingDomain] = useState<string | null>(null)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
+  const [found, setFound] = useState<Schemas['FactView'][] | null>(null)
+  const asked = query.trim()
+  const search = useCallback(async () => {
+    if (!asked) {
+      setFound(null)
+      return
+    }
+    try {
+      setFound(await session.searchKnowledge(asked))
+    } catch (e) {
+      setError(message(e))
+    }
+  }, [session, asked])
+  useEffect(() => {
+    void search()
+  }, [search])
 
   const corePage = pages.find((p) => p.path === 'core.md')
   const summaryLines = useMemo(() => parseCorePage(corePage), [corePage])
@@ -284,10 +312,11 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
       setEpisodes(days.days)
       setMoreDays(days.more)
       setError('')
+      void search() // a fact changed or gone changes what the search shows
     } catch (e) {
       setError(message(e))
     }
-  }, [session, daysUpTo])
+  }, [session, daysUpTo, search])
 
   const showEarlierDays = async () => {
     setError('')
@@ -557,6 +586,23 @@ export function Memory({ session, onBack }: { session: MemorySession; onBack?: (
                 {line.as_of ? <Text style={muted}>Latest: {dayLabel(line.as_of)}.</Text> : null}
               </View>
             ))}
+          </Card>
+        ) : null}
+        {asked && found ? (
+          <Card
+            accent
+            title={`Search: “${asked}”`}
+            actions={
+              onClearQuery ? (
+                <Button variant="secondary" label="Clear search" onPress={onClearQuery} />
+              ) : null
+            }
+          >
+            {found.length ? (
+              found.map(row)
+            ) : (
+              <Text style={muted}>Nothing Sakha knows matches “{asked}”.</Text>
+            )}
           </Card>
         ) : null}
         {known?.to_confirm.length ? (
