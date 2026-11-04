@@ -34,7 +34,7 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | B3 | Per-process state breaks with more than one task: voice tickets, the link throttle, key and voice rests | open; tickets first |
 | B4 | No process-wide cap on file-reading child processes (1 to 2 GiB each) in a 1 GiB task | open |
 | B5 | The load balancer's idle timeout (120 s) is shorter than a turn's deadline (180 s) for routes that send nothing while a turn runs | done: 240 s (`infra/tofu/alb.tf`) |
-| B6 | Every deletion lists the whole `undone/` prefix inside its transaction, which grows with users | open |
+| B6 | Every deletion lists the whole `undone/` prefix inside its transaction, which grows with users | done: a deletion writes its record or note and nothing else, and the daily blob sweep prunes both prefixes (S3's lifecycle rule as well); `undone.drop` at an account deletion still lists every note, after its commit |
 | B7 | No per-user cap on requests in flight or on live sockets | open |
 | B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | open |
 | B9 | The retrieval segment's format is a hash of source, so an edit to four modules cold-starts every user | open |

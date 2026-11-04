@@ -2,6 +2,8 @@
 
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid7
 
 import pytest
 from dbos import DBOS, SetWorkflowID
@@ -9,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
+from pa_sakha_core.blobs import LocalBlobStore
 from pa_sakha_core.crypto import LocalKeyWrapper
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.settings import Settings
@@ -62,3 +66,23 @@ async def test_old_workflow_records_go_and_recent_ones_stay(
         await workflows.enqueue_late_answer(user, "Asia/Kathmandu", "a-held-message")
         [held] = await DBOS.list_workflows_async(workflow_ids=[f"late-{user}-a-held-message"])
         assert held.queue_name == workflows.WAIT_QUEUE != workflows.QUEUE
+
+
+async def test_the_daily_blob_sweep_drops_records_of_deletions_past_any_backup(
+    database_url: str, sessions: Sessions, tmp_path: Path
+) -> None:
+    """A deletion writes its record and nothing else (backlog B6); the old ones go daily."""
+    settings = Settings(_env_file=None, environment="test", database_url=database_url)  # pyright: ignore[reportCallIssue]
+    blobs = LocalBlobStore(tmp_path)
+    keyring = Keyring(LocalKeyWrapper(os.urandom(32)))
+    app = create_app(settings, sessions=sessions, keyring=keyring, blobs=blobs)
+    now = datetime.now(UTC)
+    gone, kept = uuid7(), uuid7()
+    erasures.record(blobs, gone, now - undone.KEPT - timedelta(days=1))
+    erasures.record(blobs, kept, now)
+    undone.write(blobs, undone.Note(now - undone.KEPT - timedelta(days=1), "fact", kept, uuid7()))
+    undone.write(blobs, undone.Note(now, "event", kept, uuid7()))
+    async with app.router.lifespan_context(app):
+        await workflows.blob_sweep(now, None)
+    assert erasures.recorded(blobs) == [kept]
+    assert [n.kind for n in undone.notes(blobs)] == ["event"]

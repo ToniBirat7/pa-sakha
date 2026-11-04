@@ -39,6 +39,7 @@ from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Message, RitualKind, User
@@ -654,6 +655,11 @@ async def remove_orphaned_blobs() -> tuple[int, int, int]:
         return 0, 0, 0
     try:
         counts = await sweep_blobs(deps.sessions, deps.blobs, apply=True)
+        # In the same step, so the workflow's steps are unchanged: the records of what people
+        # deleted, past any backup, which the writes no longer prune (backlog B6).
+        now = datetime.now(UTC)
+        await asyncio.to_thread(erasures.prune, deps.blobs, now)
+        await asyncio.to_thread(undone.prune, deps.blobs, now)
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return counts.scanned, counts.orphaned, counts.deleted

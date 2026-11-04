@@ -55,8 +55,8 @@ resource "aws_s3_bucket_policy" "blobs" {
 }
 
 # The records of what a person deleted (`erased/`, `undone/`) are kept 35 days, longer than any
-# backup, and pruned when the next one is written (docs/architecture/after-a-restore.md). A
-# quiet month writes none, so this rule is the backstop: one day more than the app keeps them.
+# backup, and pruned by the app's daily blob sweep (docs/architecture/after-a-restore.md); this
+# rule is the backstop, one day more than the app keeps them.
 # Uploaded files are not touched here; the app deletes those with the person's own deletion.
 resource "aws_s3_bucket_lifecycle_configuration" "blobs" {
   bucket = aws_s3_bucket.blobs.id

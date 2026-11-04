@@ -30,7 +30,7 @@ The first row is the one that would break a promise: the privacy policy says a d
 
 Before an account is deleted, its id and the time are written to the blob store under `erased/`, outside the database (`pa_sakha_core.db.erasures`).
 Nothing else is written: no name, no email, no content.
-A record is kept for 35 days, longer than any backup is kept (RDS keeps automated backups for at most 35 days; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html), checked 2026-10-10), and older ones are dropped when the next is written.
+A record is kept for 35 days, longer than any backup is kept (RDS keeps automated backups for at most 35 days; [AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.BackupRetention.html), checked 2026-10-10), and older ones are dropped by the daily blob sweep (in S3 a lifecycle rule drops them after 36 days as well); before 2026-11-04 each deletion listed every record to prune them, inside its transaction.
 The record is written first, so a deletion that committed is always on record.
 If the deletion then fails, the record is taken back: the person saw an error and may keep the account, and a record left behind would have a replay delete an account in use.
 It is taken back only once the account is seen to be still there, under its row lock, so a second request that failed while the first was deleting leaves the first one's record alone.
