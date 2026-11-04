@@ -1318,11 +1318,6 @@ async def _turn(
             for i, c in listed
         ]
         tools = user_tools(sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded)
-        # The world now, from a web search (A-100), in a turn of the person's own words only:
-        # its query goes to a searcher that trains, so never for a personal or tainted turn.
-        if runtime.web is not None and not intimate and not tainted and forwarded is None:
-            version = runtime.registry.version
-            tools.append(search_tool(runtime.web, sessions, user_id, version, text, now))
         # Someone else's words are never a rant of the person's own; an answer to a question
         # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day
         # after a crisis the crisis care says what the reply carries.
@@ -1332,6 +1327,12 @@ async def _turn(
             and not in_crisis
             and heard(text) == "listen"
         )
+        # The world now, from a web search (A-100), in a turn of the person's own words only:
+        # its query goes to a searcher that trains, so never for a personal or tainted turn,
+        # nor while they vent.
+        web = runtime.web
+        if web is not None and not (intimate or tainted or listening) and forwarded is None:
+            tools.append(search_tool(web, sessions, user_id, runtime.registry.version, text, now))
         # The first attempt already acted, or they are venting: this turn may look, and
         # change nothing.
         if done or listening:

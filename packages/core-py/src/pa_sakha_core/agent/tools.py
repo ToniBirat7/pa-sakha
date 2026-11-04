@@ -45,6 +45,7 @@ from pa_sakha_core.life import (
 )
 from pa_sakha_core.llm import provenance
 from pa_sakha_core.llm.runtime import record_calls
+from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
@@ -58,7 +59,8 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
-from pa_sakha_core.search import SearchError, WebSearch
+from pa_sakha_core.safety import is_personal
+from pa_sakha_core.search import WebSearch
 from pa_sakha_core.sums import mismatch
 
 DONE_WINDOW = timedelta(days=30)  # how far back list_items(done=True) looks
@@ -696,7 +698,6 @@ class SearchWeb(BaseModel):
 
 
 SEARCH_TOOL = "search_web"
-NOT_FOUND = "The search found nothing current. Say you could not look it up just now."
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
 
@@ -716,19 +717,23 @@ def search_tool(
     language = "Nepali, in Devanagari" if _DEVANAGARI.search(said) else "English"
 
     async def search_web(args: SearchWeb) -> str:
-        try:
-            found = await web(args.query, language, now)
-        except SearchError:
-            return NOT_FOUND
+        # Nothing found raises (`SearchError`): the call failed, so nothing taints the turn.
+        found = await web(args.query, language, now)
         async with user_session(sessions, user_id) as db:
             await record_calls(db, user_id, [found.call], registry_version)
         sources = f"\nFrom: {', '.join(found.sources)}" if found.sources else ""
         return others_words(found.text + sources, "a web search, which other people wrote")
 
-    async def not_after_provider_data(args: SearchWeb) -> str | None:
-        del args
+    async def only_the_world(args: SearchWeb) -> str | None:
+        """The query goes to a searcher that trains: never a provider's data, never a figure
+        (the chat prompt carries figures as handles, mapped back in a tool's arguments), never
+        the person's intimate life."""
         if provenance.held():
             return "this turn read the calendar, and nothing of it may go to a search"
+        if Vault().mask(args.query) != args.query:
+            return "a search never carries the user's figures: ask without them"
+        if is_personal(args.query):
+            return "a search never carries the user's personal life"
         return None
 
     return Tool(
@@ -740,5 +745,5 @@ def search_tool(
         SearchWeb,
         search_web,
         untrusted_output=True,
-        check=not_after_provider_data,
+        check=only_the_world,
     )

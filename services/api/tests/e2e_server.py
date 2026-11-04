@@ -61,6 +61,7 @@ from pa_sakha_core.links import Fetched, LinkError
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
+from pa_sakha_core.search import Chain, Found, SearchError
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard
@@ -469,6 +470,7 @@ def main() -> None:
             transcribe=fake_listener,
             speak=fake_speaker,
             stream_speech=fake_streamer,
+            look_up=fake_search,  # never Google's searcher, which trains
         )
         app.mount("/e2e/google", google_page(google))
         app.mount("/e2e/rituals", rituals_page(sessions, keyring, app.state))
@@ -533,6 +535,13 @@ async def fake_streamer(text: str, calls: list[MeteredCall]) -> AsyncIterator[by
             cache_write_tokens=0, output_tokens=0, cost_usd=Decimal(0), fallback=False, zdr=True,
         )
     )  # fmt: skip
+
+
+async def fake_search(chain: Chain, query: str, language: str, now: datetime) -> Found:
+    """The only web search the e2e server makes: it finds nothing (Google's searcher trains,
+    so the e2e server never reaches it)."""
+    del chain, query, language, now
+    raise SearchError
 
 
 async def fake_web(url: str) -> Fetched:

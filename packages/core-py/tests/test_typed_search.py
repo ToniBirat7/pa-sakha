@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from pydantic_ai.messages import (
     ModelMessage,
@@ -16,16 +17,17 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.agent.tools import SEARCH_TOOL
+from pa_sakha_core.agent.tools import SEARCH_TOOL, SearchWeb, search_tool
 from pa_sakha_core.chat import LOOKED_UP_TYPED, history, later_text, take_turn
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm import provenance
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
-from pa_sakha_core.search import Found
+from pa_sakha_core.search import Found, SearchError
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"
@@ -135,3 +137,45 @@ async def test_no_search_after_the_calendar_was_read(sessions: Sessions, keyring
     # The calendar's titles taint the turn: the search is refused, and nothing was sent.
     assert web.asked == []
     assert any("Not allowed" in r for r in planner.returned)
+
+
+async def test_the_query_carries_no_provider_data_figure_or_intimate_words(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    web = Searches()
+    tool = search_tool(web, sessions, UUID(int=1), 1, "news?", NOW)
+    assert tool.check is not None
+    assert await tool.check(SearchWeb(query="Nepal budget news today")) is None
+    # A figure the chat prompt carried as a handle is mapped back in a tool's arguments.
+    assert await tool.check(SearchWeb(query="home loan Rs 40,00,000 at 11% rate cut"))
+    assert await tool.check(SearchWeb(query="how to get over a breakup fast"))
+    # After a calendar was read, nothing of the run goes to a search, tainted or not.
+    with provenance.run_holding("google"):
+        assert await tool.check(SearchWeb(query="Nepal budget news today"))
+
+
+async def test_a_search_that_finds_nothing_fails_and_taints_nothing(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+
+    async def nothing(query: str, language: str, now: datetime) -> Found:
+        raise SearchError
+
+    planner = Planner([(SEARCH_TOOL, {"query": "Nepal news today"})])
+    runtime = _runtime(sessions, planner, Searches())
+    runtime.web = nothing
+    await take_turn(runtime, sessions, keyring, user, "What is the news today?", KTM, now=NOW)
+    assert planner.returned == ["That did not work."]
+    async with user_session(sessions, user) as db:
+        reply = (await history(db, keyring, user, 10))[-1].content
+    assert not reply.tainted
+
+
+async def test_no_search_while_they_vent(sessions: Sessions, keyring: Keyring) -> None:
+    user = await create_account(sessions, keyring)
+    web, planner = Searches(), Planner()
+    runtime = _runtime(sessions, planner, web)
+    rant = "I am so tired of everything at work, nobody listens, I just need to let it out."
+    await take_turn(runtime, sessions, keyring, user, rant, KTM, now=NOW)
+    assert SEARCH_TOOL not in planner.shown[-1]
