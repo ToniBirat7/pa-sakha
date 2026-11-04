@@ -45,3 +45,10 @@ Option 3.
 - `google-genai` moves to 2.34.0 (`send_context_update`, `api_version` as a setting), because 2.25.0 lacks the fields the proxy uses.
 - The trial measures what the cascade never had to: the share of turns the front leaves silent, the share whose spoken words drift from `say`, time to first sound, and barge-in; the numbers in report 48 section 2.4 say the first share may be large on 3.8 today, and the fallback is what makes the default survivable.
 - The plan that sequences this is [replan-2026-11-04.md](../plan/replan-2026-11-04.md).
+
+## Amended by A-99 (2026-11-04)
+
+After the Phase 0 APK the founder asked again for Gemini Live, now ("I told you to use Gemini Live").
+The front talks itself: it answers talk and what its card answers in its own words, and calls the brain through one blocking tool, `sakha`, for everything else, saying its `say` as written.
+That gives up "no words the brain did not write" for the front's own exchanges, which are stored as turns and read into memory.
+It runs behind its own route, `/v1/voice/talk`, on `main` for the founder's phone, with the device's voices as the fallback; the probe that chose a blocking tool over `NON_BLOCKING` and the shape as built are in [docs/architecture/talk.md](../architecture/talk.md).

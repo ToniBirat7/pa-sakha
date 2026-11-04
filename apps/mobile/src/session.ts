@@ -11,6 +11,8 @@ import {
   LiveVoice,
   type Schemas,
   sendVoice,
+  type TalkEvents,
+  TalkVoice,
   tomorrowMorning,
   uploadDocument,
   type VoiceClock,
@@ -69,6 +71,9 @@ const ADULT = 'adult' // that the person confirmed 18+, for a start with no conn
 export const LIVE_KEY = 'pa-sakha-live'
 /** Talking over Sakha stops it (A-96), while it is tried: off unless this phone turns it on. */
 export const BARGE_KEY = 'pa-sakha-barge'
+/** Talk through the Live front (A-99, docs/architecture/talk.md): on unless this phone sets
+ * it to `off` (Settings, Voice), when Live is the pill of turns sent one by one. */
+export const TALK_KEY = 'pa-sakha-talk'
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -442,6 +447,32 @@ export class Session {
         if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
       },
     })
+  }
+
+  /** Talk through the Live front (A-99), unless this phone turned it off (`TALK_KEY`); the
+   * socket opens when `start` is called. Its upgrade carries the access token, read at each
+   * opening, and one closed for an expired token is opened again after a refresh. */
+  async talk(events: TalkEvents): Promise<TalkVoice | null> {
+    if ((await this.platform.vault.get(TALK_KEY)) === 'off') return null
+    return new TalkVoice(
+      {
+        url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/talk`,
+        timezone: this.platform.timezone(),
+        open: (url) => this.platform.socket(url, { Authorization: `Bearer ${this.access ?? ''}` }),
+        refresh: async () => {
+          if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
+        },
+      },
+      events,
+    )
+  }
+
+  /** Where the player opens one Talk turn's voice, with the sign-in. */
+  talkAudio(path: string): { uri: string; headers: Record<string, string> } {
+    return {
+      uri: `${this.baseUrl}${path}`,
+      headers: { Authorization: `Bearer ${this.access ?? ''}` },
+    }
   }
 
   /** Whether talking over Sakha stops it on this phone (`BARGE_KEY`). */

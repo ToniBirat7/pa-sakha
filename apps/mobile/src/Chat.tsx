@@ -48,6 +48,7 @@ import { LivePill } from './voice/LivePill'
 import { type Clip, type Recording, record } from './voice/listen'
 import { replyOver, type Source, type Streamed, wordsOf } from './voice/live'
 import { openVoice, type Speaking, speak } from './voice/speak'
+import { TalkPill, type TalkSession } from './voice/TalkPill'
 import type { LightState } from './voice/Wave'
 
 export type ChatSession = Pick<
@@ -72,6 +73,9 @@ export type ChatSession = Pick<
   heard?: (saidId: string, said: string) => Promise<void>
   /** The live voice socket when this phone has it on, else null (`Session.live`). */
   live?: () => Promise<LiveVoice | null>
+  /** Talk through the Live front, unless this phone turned it off (`Session.talk`, A-99). */
+  talk?: TalkSession['talk']
+  talkAudio?: TalkSession['talkAudio']
   /** Whether talking over Sakha stops it on this phone (`Session.bargeIn`, A-96). */
   bargeIn?: () => Promise<boolean>
   today?: () => Promise<{
@@ -169,6 +173,8 @@ export function Chat({
   }, [initialLive])
   const [liveState, setLiveState] = useState<LightState | undefined>(undefined)
   const [liveNote, setLiveNote] = useState<string | undefined>(undefined)
+  // The server has no Live front, or this phone has Talk off: Live is the pill of turns.
+  const [talkOff, setTalkOff] = useState(false)
   const wordBeatRef = useRef<(() => void) | null>(null)
   const speakingRef = useRef<Speaking | null>(null)
   // The last spoken turn's stages (report 43, step 1), sent when it ends or is cut off.
@@ -638,6 +644,20 @@ export function Chat({
     Clipboard.setString(replyText)
     setReportStatus('Copied to clipboard.')
   }
+
+  /** Words Talk asks the phone to say itself (a turn the front left silent, a crisis answer,
+   * or a reply with a provider's data, which only a voice on the device may say). */
+  const speakTalk = useCallback(
+    (text: string, cloud: boolean, onEnd: () => void): Speaking | null => {
+      const asked =
+        cloud && session.cloudSpeech
+          ? (t: string, sig: AbortSignal, waiting?: boolean) =>
+              session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
+          : undefined
+      return speak(text, () => {}, onEnd, asked)
+    },
+    [session],
+  )
 
   /** Reads one reply aloud, after stopping any voice already speaking; a second tap on the
    * reply being read stops it. */
@@ -1165,7 +1185,23 @@ export function Chat({
       ) : null}
 
       {/* 3.3 The Composer or 3.4 Live Floating Pill */}
-      {live ? (
+      {live && !talkOff && session.talk && session.talkAudio ? (
+        /* Talk through the Live front (A-99): hands-free, nothing to send */
+        <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
+          <TalkPill
+            session={{
+              talk: session.talk.bind(session),
+              talkAudio: session.talkAudio.bind(session),
+              ...(session.bargeIn ? { bargeIn: session.bargeIn.bind(session) } : {}),
+            }}
+            speakText={speakTalk}
+            onChanged={() => void load()}
+            onUnavailable={() => setTalkOff(true)}
+            onEnd={() => setLive(false)}
+            waitForTap={initialLive && liveWaitsForTap}
+          />
+        </View>
+      ) : live ? (
         /* 3.4 Live mode pill overlay over chat bottom */
         <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
           <LivePill

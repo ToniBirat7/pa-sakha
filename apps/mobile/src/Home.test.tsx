@@ -376,9 +376,10 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
         disclosure: log.length === 2 ? 'Sakha is an AI, not a person.' : null,
         crisis: false,
         held,
-        citations: [],
-        approvals: [],
-      })
+        provider_data: false,
+        citations: [] as Schemas['CitationOut'][],
+        approvals: [] as Schemas['ActionCard'][],
+      } as Schemas['TurnOut'])
     }),
     questions: jest.fn(() => Promise.resolve(asked)),
     inbox: jest.fn(() =>

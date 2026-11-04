@@ -1,0 +1,65 @@
+# Talk: the conversation through the Live front
+
+Decided by A-99 ([open questions](../plan/open-questions.md)), amending [ADR 0038](../adr/0038-live-front-and-background-brain.md); measured in [report 48](../research/48-live-front-background-brain-and-self-improvement.md) section 2.4.
+The code is `pa_sakha_core.front` (the card, the instruction, the session) and `pa_sakha_api.routes.talk` (the socket and the audio route).
+
+## Shape
+
+The device opens `/v1/voice/talk` and streams its microphone the whole time Talk is open.
+The API opens one Gemini Live session for it (`gemini-3.8-live`, voice Aoede, the registry's `fronts`), with a system instruction made of the persona and the card: core.md and the outline of goals without row ids, open items, the last 12 messages read through `chat.later_text`, and the time.
+Google's voice activity detection ends the person's turn (low end sensitivity, 900 ms of quiet), so there is no button to send.
+The front answers talk and what the card answers itself, in about a second.
+For anything that adds, changes, reminds, plans, remembers, forgets, looks into the past or asks for care, it calls the blocking tool `sakha`; the API runs the chat turn on the input transcript (the tool's argument only when the transcript is empty), spoken, under `Turns`, and returns `{"status": "ok", "say": reply}` for the front to say word for word.
+The brain's turn keeps every rule it keeps on a typed message: Guard and approvals, taint, the masker, refs, the deadline.
+
+Measured on the free keys on 2026-11-04 (google-genai 2.25.0, a blocking tool):
+
+| What | Time |
+|---|---|
+| Typed turns (four runs): the tool call after the turn | 0.34 to 0.53 s |
+| Typed turns: the first audio after the tool's answer | 0.4 to 0.55 s |
+| Spoken, 16 kHz, Google's detection: the first audio of an answer from the card, after the person stopped | 1.10 s |
+| Spoken: the tool call after the person stopped | 0.93 s |
+| Spoken: the first audio after the tool's answer | 0.37 s |
+
+`say` was spoken as written each time, in English, romanised Nepali and Devanagari, and a turn that called the tool ended once, after its answer was said.
+The SDK's `receive` ends at each turn's end, so the route asks again for the next turn on the same session.
+Of the 42 free Google keys, 39 opened a session; one project has no free tier for Live and two have no prepaid credit left.
+A key refused at opening rests for an hour and the next is tried at once.
+
+## Protocol
+
+The device sends `{"type": "hello", "timezone": ...}`, then binary frames of 16 kHz 16-bit mono PCM (at most 64 KiB each), `{"type": "stop"}` when the person taps while Sakha speaks, and `{"type": "ping"}`.
+
+The server sends:
+
+| Message | Meaning |
+|---|---|
+| `ready` | a Live session is open (again after `reconnecting`) |
+| `hearing` `text` | the person's words so far, for the caption |
+| `thinking` `heard` | the brain is working on what was heard |
+| `audio` `url` | one turn's voice, a WAV streamed at `GET /v1/voice/talk/audio/{token}`, opened once by its owner within 30 s |
+| `turn` `said` `turn` | the brain's stored turn (as `POST /v1/chat` answers) |
+| `kept` `said` `reply` `disclosure` | the front's own exchange, stored as two messages |
+| `read` `text` `cloud` | words the device says itself: a turn the front left silent, a crisis answer, or a reply holding a provider's data (`cloud` false: the device's own voice only) |
+| `interrupted` | the person spoke over Sakha: the player stops |
+| `done` | the turn is over |
+| `reconnecting` | Google ended the session; another opens with a fresh card |
+
+Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when no front has a key (the device talks through the Live pill instead), 4402 when today's budget is spent, 4429 past two Talk sessions a person.
+
+## Rules it keeps
+
+- Audio and transcripts stay in memory for the turn; nothing of either is written, logged or traced (ADR 0035).
+- The front's own exchanges are stored by `chat.keep_exchange` (kind `chat:live`) and read into memory as any message.
+- Crisis words in the transcript stop the front's audio for that turn; the brain answers and the device reads it (ADR 0011).
+- A reply that called a provider's tool (`TurnResult.provider_data`) is never said by the front, which trains: it says "It is on your screen." and the device's own voice reads the reply (report 47).
+- A turn with transcribed words and under 9,600 bytes of audio, or a brain answer not begun within 4 s, is read by the device.
+- The front's tokens are metered per turn as tier `front`; a spent budget closes the socket.
+
+## Not done yet
+
+- The card is not masked: figures in core.md and the last messages reach the front as written, where the brain's prompts carry handles.
+- The audio pipes live in the process that holds the socket, so a second API task behind the balancer must route both to the same task.
+- No session resumption: a closed session reopens with a fresh card, so the front forgets what was said in the closed one beyond the last 12 messages.
+- The drift between `say` and what the front said is not measured; that is the trial's (the replan's step 1.6).

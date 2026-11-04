@@ -556,3 +556,30 @@ export async function watchForSpeech(
   }, METER_INTERVAL_MS)
   return watcher
 }
+
+/** The open microphone of Talk (A-99, docs/architecture/talk.md). */
+export type Microphone = {
+  /** How loud it is now, 0 to 1, for the wave. */
+  level: () => number
+  stop: () => Promise<void>
+}
+
+/** Opens the microphone for Talk through Android's `voice_communication` source, whose echo
+ * cancelling keeps Sakha's own voice out of what is heard; every frame goes to `onFrame` as it
+ * comes. Throws when microphone permission is denied or it cannot start. */
+export async function openMicrophone(onFrame: (pcm: ArrayBuffer) => void): Promise<Microphone> {
+  if (!(await microphoneAllowed())) {
+    const perm = await ExpoAudio?.requestRecordingPermissionsAsync?.()
+    if (!perm?.granted) throw new Error('Microphone permission was denied.')
+  }
+  if (ExpoAudio?.setAudioModeAsync) {
+    await ExpoAudio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
+  }
+  const recorder = createStreamRecorder(onFrame, 'voice_communication')
+  await recorder.prepareToRecordAsync()
+  recorder.record()
+  return {
+    level: () => dBToLevel(recorder.getStatus().metering),
+    stop: () => recorder.stop(),
+  }
+}

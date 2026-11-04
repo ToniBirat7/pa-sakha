@@ -18,7 +18,7 @@ import type { Notifier } from './notifier'
 import { devicePlatform } from './platform'
 import { Readers } from './Readers'
 import { ScreenHeader } from './ScreenHeader'
-import { BARGE_KEY, LIVE_KEY, type Session } from './session'
+import { BARGE_KEY, LIVE_KEY, type Session, TALK_KEY } from './session'
 import { useTheme } from './theme'
 
 export type SettingsSession = Pick<
@@ -484,6 +484,7 @@ export function Settings({
   const [confirmDelete, setConfirmDelete] = useState('')
   const [openInLive, setOpenInLive] = useState(false)
   const [streamVoice, setStreamVoice] = useState(true)
+  const [talk, setTalk] = useState(true)
   const [bargeIn, setBargeIn] = useState(false)
   const [exporting, setExporting] = useState<'json' | 'markdown' | null>(null)
   const prefs: Prefs = { timezone: phoneZone, ...DEFAULTS, ...loaded, ...changes }
@@ -493,6 +494,7 @@ export function Settings({
       setOpenInLive(val !== 'false')
     })
     void devicePlatform.vault.get(LIVE_KEY).then((val) => setStreamVoice(val !== 'off'))
+    void devicePlatform.vault.get(TALK_KEY).then((val) => setTalk(val !== 'off'))
     void devicePlatform.vault.get(BARGE_KEY).then((val) => setBargeIn(val === 'on'))
   }, [])
 
@@ -504,6 +506,18 @@ export function Settings({
       else await devicePlatform.vault.remove(BARGE_KEY)
     } catch {
       setBargeIn(!val)
+      setError('That setting could not be saved on this phone. Try again.')
+    }
+  }
+
+  // Talk through the Live front (A-99): on unless this phone turns it off.
+  const toggleTalk = async (val: boolean) => {
+    setTalk(val)
+    try {
+      if (val) await devicePlatform.vault.remove(TALK_KEY)
+      else await devicePlatform.vault.set(TALK_KEY, 'off')
+    } catch {
+      setTalk(!val)
       setError('That setting could not be saved on this phone. Try again.')
     }
   }
@@ -642,6 +656,25 @@ export function Settings({
               </Text>
               <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
                 Start in Live voice mode whenever the app opens
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.md }}
+          >
+            <Switch
+              accessibilityLabel="Talk hands-free"
+              style={{ minHeight: 44 }}
+              value={talk}
+              onValueChange={(val) => void toggleTalk(val)}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: color.text, fontSize: font.size.md, fontWeight: '500' }}>
+                Talk hands-free
+              </Text>
+              <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
+                Live is a conversation: Sakha answers when you stop talking, with nothing to send.
+                It uses Google's Gemini Live, which may use what you say to improve its products
               </Text>
             </View>
           </View>

@@ -6,6 +6,7 @@ Later steps change one side each: interim words from a live transcriber (step 3)
 
 ## Where it is used
 
+On the phone, Live is Talk first since A-99 (2026-11-04): the conversation through the Live front, hands-free, over its own socket ([talk.md](talk.md)); this socket carries Live's turns when the server has no front or the phone has "Talk hands-free" off.
 - The web voice home sends a spoken turn over the socket when the browser has `pa-sakha-live` set to `on` in its local storage, and otherwise as a clip; it records the clip beside the frames, so a socket that cannot be had again falls back to it.
 - On the phone it is on by default since 2026-11-04 (report 48 D15: the founder's first end-to-end test ran the clip path because the switch was off), with "Send voice as you speak" in Settings to turn it off; on the web it stays behind `pa-sakha-live` in local storage until its stages are read beside the clip's in `python -m pa_sakha_core.ops voice`: each timed turn says which way it went (`transport`, migration 0059).
 - The phone sends Live's spoken turns (and the voice home's) over the socket when Settings, Voice, "Send voice as you speak" is on (`pa-sakha-live` set to `on` in its secure store), and otherwise as a clip.
