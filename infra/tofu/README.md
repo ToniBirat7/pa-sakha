@@ -10,7 +10,7 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
 - An Application Load Balancer: TLS ends there, with an ACM certificate you give it.
   The site's `/v1/*` goes to the API, checked on `/ready`, and everything else to the web image.
   Both are on one host, so the session cookie stays first-party (ADR 0019).
-  The idle timeout is 120 seconds, above a chat turn's deadline.
+  The idle timeout is 240 seconds, above a chat turn's 180-second deadline (it was 120 until 2026-11-04, under the deadline).
 - ECS on Fargate: an `api` service, a `web` service and a `migrate` task definition.
   The API is given 120 seconds to stop, above its 110-second drain, and a deploy starts the new task before the old one goes.
 - RDS for PostgreSQL 18 in the private subnets: encrypted, seven days of backups, deletion protection and a final snapshot in production.

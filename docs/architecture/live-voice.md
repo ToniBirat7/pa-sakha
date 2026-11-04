@@ -38,6 +38,7 @@ From the device:
 | `peek` | `frames` | At a pause: hear the frames since the last stretch up to `frames` now, while the rest of the silence is waited out; the utterance stays open. A peek 200 frames (20 s) or more past the last stretch ends a stretch |
 | `end` | `frames`, `turn` | The utterance is over after `frames` frames; with `turn` true its words take a chat turn at once, else only the words come back (an open card) |
 | `say` | `id`, `text` | A chat turn on these words: typed, or heard words that chose nothing on a card |
+| `ping` | | Is the socket there? Sent every 4 s while words or a reply are owed |
 
 From the server:
 
@@ -48,11 +49,12 @@ From the server:
 | `early` | `id`, `text` | What a `peek` heard, so the device can end the wait sooner when it sounds finished |
 | `words` | `id`, `text`, `language` | What was heard |
 | `unheard` | `id` | Nothing was heard |
-| `text` | `add` | More of the reply, as `/v1/chat/stream`'s `text` |
-| `restart` | | What was shown is withdrawn, as the stream's `restart` |
-| `done` | `turn` | The turn's `TurnOut`; its reply replaces what was shown |
-| `failed` | | The turn broke; the message is stored and answered later |
+| `text` | `add`, `id` | More of the reply, as `/v1/chat/stream`'s `text`; `id` (on this and the three below) is the turn's message id, so after a reconnect an older turn still sending answers only its own reply |
+| `restart` | `id` | What was shown is withdrawn, as the stream's `restart` |
+| `done` | `turn`, `id` | The turn's `TurnOut`; its reply replaces what was shown |
+| `failed` | `id` | The turn broke; the message is stored and answered later |
 | `error` | `status`, `detail` | A refusal with the HTTP status the clip routes give (413, 415, 422, 429, 503) |
+| `pong` | | The answer to `ping` |
 
 ## Speech streamed down (report 43 step 4)
 
@@ -94,4 +96,6 @@ While Sakha speaks on the phone, on the voice home or in the chat's Live pill, s
   The phone's way back when the socket cannot be had again is the kept frames as WAV clips of at most 50 s (under the clip routes' 2 MB), each but the last cut at its quietest 100 ms in its last 10 s, heard one after another by `POST /v1/voice/words` and joined (`pieces`, `wordsOf` in `apps/mobile/src/voice/live.ts`); a drop the socket can come back from loses nothing.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
-- Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.
+- A socket gone half open (a change of network) closes nothing, so the device asks with `ping` every 4 s while words or a reply are owed, and a socket that has said nothing for 10 s is let go and another opened, which is sent what is owed; before 2026-11-04 such a socket held Live on "thinking" for the words' 30 s.
+  The server reads the socket while it hears an utterance (the end is its own task), so a slow hearing still answers a ping, and a `start` meanwhile gives up the one being heard.
+- Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again (after the `say` of a reply still owed, so the newer utterance's turn is the one started last); hearing twice costs one more `stt` call, and the turn under a known id is answered once.

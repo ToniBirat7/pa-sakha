@@ -63,7 +63,7 @@ function live(refresh?: () => Promise<void>, more: Partial<LiveOptions> = {}) {
   })
 }
 
-const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const waited = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const last = () => FakeSocket.all.at(-1) as FakeSocket
 
@@ -235,12 +235,53 @@ describe('LiveVoice on a connection that goes quiet', () => {
     await expect(words).rejects.toMatchObject({ status: 0 })
   })
 
+  it('lets go of a socket gone half open while words are owed, and sends them on another', async () => {
+    const voice = live(undefined, { pingMs: 5, quietMs: 40 })
+    const said = voice.begin('m20')
+    await tick()
+    const half = last()
+    half.accept()
+    said.frame(pcm())
+    void said.end(false)
+    await waited(80) // asked, and nothing came back, not even a close
+    expect(half.sent).toContainEqual({ type: 'ping' })
+    expect(half.readyState).toBe(3)
+    const again = last()
+    expect(again).not.toBe(half)
+    again.accept()
+    expect(again.sent.slice(1)).toEqual([
+      { type: 'start', id: 'm20' },
+      { frame: 0, bytes: 3200 },
+      { type: 'end', frames: 1, turn: false },
+    ])
+    voice.close()
+  })
+
+  it('keeps a socket that answers, and asks nothing of one with nothing owed', async () => {
+    const voice = live(undefined, { pingMs: 5, quietMs: 40 })
+    const idle = voice.begin('m21')
+    await tick()
+    const socket = last()
+    socket.accept()
+    await waited(60)
+    expect(socket.sent).not.toContainEqual({ type: 'ping' })
+    idle.frame(pcm())
+    void idle.end(false)
+    for (let n = 0; n < 8; n += 1) {
+      await waited(10)
+      socket.answer({ type: 'pong' }) // a slow hearing: the server still reads and answers
+    }
+    expect(socket.sent).toContainEqual({ type: 'ping' })
+    expect(FakeSocket.all).toEqual([socket])
+    voice.close()
+  })
+
   it('tries again when a socket opens but never says ready', async () => {
     const voice = live(undefined, { openMs: 10 })
     voice.begin('m10').speaking()
     await tick()
     const silent = last()
-    await after(30)
+    await waited(30)
     expect(FakeSocket.all.length).toBeGreaterThan(1)
     expect(silent.readyState).toBe(3)
     last().accept()
@@ -285,6 +326,39 @@ describe('LiveVoice on a connection that goes quiet', () => {
     expect(last().sent).toContainEqual({ type: 'say', id: 'm12', text: 'Plan my day' })
     last().answer({ type: 'done', turn: TURN })
     expect(await reply).toEqual(TURN)
+  })
+
+  it('after a reconnect asks for the older reply first, and keeps each reply to its turn', async () => {
+    const voice = live()
+    const said = voice.begin('m14')
+    await tick()
+    last().accept()
+    said.frame(pcm())
+    const words = said.end(true)
+    last().answer({ type: 'words', id: 'm14', text: 'Plan my day', language: 'en' })
+    await words
+    const older = voice.answer('m14', 'Plan my day', () => {})
+    const next = voice.begin('m15') // talked over the reply, then the socket dropped
+    next.frame(pcm())
+    const nextWords = next.end(true)
+    last().drop()
+    await tick()
+    const again = last()
+    again.accept()
+    const kinds = again.sent.map((m) => ('type' in m ? `${m.type}:${m.id ?? ''}` : 'frame'))
+    expect(kinds.slice(1)).toEqual(['say:m14', 'start:m15', 'frame', 'end:'])
+    again.answer({ type: 'text', add: 'Morning: ', id: 'm14' })
+    again.answer({ type: 'words', id: 'm15', text: 'No, tomorrow', language: 'en' })
+    await nextWords
+    const shown: string[] = []
+    const newer = voice.answer('m15', 'No, tomorrow', (add) => shown.push(add))
+    await expect(older).rejects.toMatchObject({ message: 'replaced' })
+    again.answer({ type: 'done', turn: TURN, id: 'm14' }) // the older turn ends late
+    again.answer({ type: 'text', add: 'Tomorrow, then.', id: 'm15' })
+    const tomorrow = { ...TURN, reply: 'Tomorrow, then.' }
+    again.answer({ type: 'done', turn: tomorrow, id: 'm15' })
+    expect(await newer).toEqual(tomorrow)
+    expect(shown).toEqual(['Tomorrow, then.'])
   })
 })
 

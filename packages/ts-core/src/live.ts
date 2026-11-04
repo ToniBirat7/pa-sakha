@@ -31,6 +31,10 @@ export type LiveOptions = {
   openMs?: number
   /** How long an ended utterance may wait for its words before the clip routes are tried. */
   wordsMs?: number
+  /** How often the socket is asked whether it is there while something on it is owed. */
+  pingMs?: number
+  /** A socket that says nothing this long while something is owed is taken for gone. */
+  quietMs?: number
 }
 
 type Reply = {
@@ -78,12 +82,22 @@ const AGAIN_MS = [250, 1000, 3000] as const
 // network with no close; without these the turn waited on it for ever.
 const OPEN_MS = 10_000
 const WORDS_MS = 30_000 // hearing may take Gemini's 12 s and Whisper's after it
+// A socket gone half open (a change of network) closes nothing: asked every 4 s while words or
+// a reply are owed, one silent for 10 s is opened again and sent what is owed, well before the
+// words' 30 s. The server reads the socket while it hears, so a slow hearing still answers.
+const PING_MS = 4_000
+const QUIET_MS = 10_000
 /** The longest utterance the socket takes: five minutes, against a clip's 55 s, since a dump
  * is heard a stretch at a time while it is said. */
 export const LIVE_LONGEST_MS = 300_000
 /** A pause this many frames (20 s) after the last stretch ends one: the server hears it at
  * once, whatever is said after it (`STRETCH_FRAMES` in the live route). */
 export const STRETCH_FRAMES = 200
+
+/** Whether a reply's event belongs to the turn `id`; a server before 2026-11-04 named none. */
+function ours(message: Record<string, unknown>, id: string): boolean {
+  return message.id === undefined || message.id === id
+}
 
 function framed(n: number, pcm: ArrayBuffer): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(4 + pcm.byteLength)
@@ -107,6 +121,8 @@ export class LiveVoice {
   // soon as the words are sent, and its first text can arrive before the page asks for it.
   private unclaimed: ({ type: string } & Record<string, unknown>)[] = []
   private closed = false
+  private heardAt = 0
+  private beat: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly options: LiveOptions) {}
 
@@ -221,7 +237,7 @@ export class LiveVoice {
     })
     const waiting = this.unclaimed
     this.unclaimed = []
-    for (const message of waiting) this.take(message)
+    for (const message of waiting) if (ours(message, id)) this.take(message)
     return reply
   }
 
@@ -242,6 +258,7 @@ export class LiveVoice {
    * page that asked is going, and a rejection would send its clip by the other routes. */
   close(): void {
     this.closed = true
+    this.stopBeat()
     if (this.spoken?.waiting) clearTimeout(this.spoken.waiting)
     this.socket?.close()
     this.connecting?.close() // still opening: it would outlive the page that wanted it
@@ -335,11 +352,13 @@ export class LiveVoice {
             }
             this.socket = socket
             this.opening = null // a drop from here on opens again
+            this.listenFor(socket)
             this.resend() // before anything else can be sent on it
             settle(null)
           }
           return
         }
+        this.heardAt = Date.now()
         this.take(message)
       }
       socket.onclose = (event) => {
@@ -349,18 +368,61 @@ export class LiveVoice {
           settle(event.code || 1006)
           return
         }
-        // A socket already replaced closing late owes nothing: opening again for it would
-        // leave two sockets feeding one reply.
-        if (this.socket !== socket) return
-        this.socket = null
-        // Something is owed: open again and send it.
-        if (!this.closed && (this.spoken || this.reply)) void this.connect()
+        this.lost(socket)
       }
       socket.onerror = () => {}
     })
   }
 
+  /** A socket that is no more: open again and send what is owed. A socket already replaced
+   * closing late owes nothing; opening again for it would leave two sockets feeding one reply. */
+  private lost(socket: WebSocket): void {
+    if (this.socket !== socket) return
+    this.socket = null
+    this.stopBeat()
+    if (!this.closed && (this.spoken || this.reply)) void this.connect()
+  }
+
+  /** While words or a reply are owed, asks the open socket whether it is there; one that has
+   * said nothing for `quietMs` is let go and another opened. Nothing is asked while idle. */
+  private listenFor(socket: WebSocket): void {
+    this.stopBeat()
+    this.heardAt = Date.now()
+    const quietMs = this.options.quietMs ?? QUIET_MS
+    this.beat = setInterval(() => {
+      if (this.socket !== socket) return
+      const owed = Boolean(this.spoken?.sent || this.reply)
+      if (!owed) {
+        this.heardAt = Date.now()
+        return
+      }
+      if (Date.now() - this.heardAt < quietMs) {
+        this.sendText({ type: 'ping' })
+        return
+      }
+      socket.onmessage = null
+      socket.onclose = null
+      this.lost(socket)
+      socket.close()
+    }, this.options.pingMs ?? PING_MS)
+  }
+
+  private stopBeat(): void {
+    if (this.beat) clearInterval(this.beat)
+    this.beat = null
+  }
+
   private resend(): void {
+    // A reply can still be owed while a new utterance is open (a tap to talk while Sakha
+    // speaks): it is asked for as well, or its turn would never be heard from again. It goes
+    // first, so the turn of the newer utterance, started when its words are heard, is the
+    // one the server sends last.
+    if (this.reply) {
+      // The words came back and the turn started: the same words under the same id get the
+      // reply that turn stores, and start no second one.
+      this.reply.onRestart()
+      this.sendText({ type: 'say', id: this.reply.id, text: this.reply.words })
+    }
     const spoken = this.spoken
     if (spoken?.sent) {
       this.sendText({ type: 'start', id: spoken.id })
@@ -369,14 +431,6 @@ export class LiveVoice {
       if (spoken.peeked > (spoken.cuts.at(-1) ?? 0) && !spoken.ended)
         this.sendText({ type: 'peek', frames: spoken.peeked })
       if (spoken.ended) this.sendText(ending(spoken))
-    }
-    // A reply can still be owed while a new utterance is open (a tap to talk while Sakha
-    // speaks): it is asked for as well, or its turn would never be heard from again.
-    if (this.reply) {
-      // The words came back and the turn started: the same words under the same id get the
-      // reply that turn stores, and start no second one.
-      this.reply.onRestart()
-      this.sendText({ type: 'say', id: this.reply.id, text: this.reply.words })
     }
   }
 
@@ -429,6 +483,7 @@ export class LiveVoice {
           this.unclaimed.push(message)
           return
         }
+        if (!ours(message, reply.id)) return // an older turn still sending after a reconnect
     }
     switch (message.type) {
       case 'text':

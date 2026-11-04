@@ -293,7 +293,7 @@ async def store_document(
     sealed = seal(dek, version, data, aad=field_aad(user_id, "attachments", "blob", attachment_id))
     sha256 = hashlib.sha256(sealed).hexdigest()
     key = blob_key(user_id, attachment_id, sha256)
-    blobs.put(key, sealed)
+    await asyncio.to_thread(blobs.put, key, sealed)  # S3 blocks: off the event loop
     _removed_unless_committed(session, blobs, key)
     return await _record(
         session, keyring, user_id, attachment_id, sha256,
@@ -407,7 +407,7 @@ async def original(
     row = await session.get(Attachment, attachment_id)
     if row is None:
         raise LookupError("no such document")
-    sealed = sealed_bytes(blobs, user_id, attachment_id, row.blob_sha256)
+    sealed = await asyncio.to_thread(sealed_bytes, blobs, user_id, attachment_id, row.blob_sha256)
     dek = await keyring.get(session, user_id, key_version_of(sealed))
     return open_sealed(dek, sealed, aad=field_aad(user_id, "attachments", "blob", attachment_id))
 
@@ -426,4 +426,4 @@ async def delete_document(
     await session.delete(row)
     await session.flush()
     await undone.note(user_id, "document", attachment_id)
-    return blobs.keys(blob_prefix(user_id, attachment_id))
+    return await asyncio.to_thread(blobs.keys, blob_prefix(user_id, attachment_id))

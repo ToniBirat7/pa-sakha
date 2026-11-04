@@ -3,8 +3,9 @@ resource "aws_lb" "main" {
   load_balancer_type = "application"
   subnets            = aws_subnet.public[*].id
   security_groups    = [aws_security_group.alb.id]
-  # A streamed chat reply is one long request; the idle timeout stays above a turn's deadline.
-  idle_timeout               = 120
+  # A streamed chat reply is one long request; the idle timeout stays above a turn's deadline
+  # (`chat.TURN_DEADLINE`, 180 s), since a turn can send nothing while a tool runs.
+  idle_timeout               = 240
   drop_invalid_header_fields = true
 }
 

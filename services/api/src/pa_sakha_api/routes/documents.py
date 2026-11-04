@@ -6,6 +6,7 @@ like a dump, and anyone else's is kept for the quarantined reader in chat. A lin
 by the server into a snapshot of the page, which is always someone else's words.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -217,4 +218,4 @@ async def delete(
         if stored is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such document")
     for key in stored:  # after the commit, so a row never names bytes that are gone
-        blobs.delete(key)
+        await asyncio.to_thread(blobs.delete, key)

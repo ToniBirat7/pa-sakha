@@ -200,6 +200,9 @@ export function Chat({
 
   const scroll = useRef<ScrollView>(null)
   const unsent = useRef<{ said: string; id: string } | null>(null)
+  // Which send is the current one: a turn spoken over a reply still being written takes over,
+  // and the send it replaced ends with no error, no words put back and nothing shown.
+  const sends = useRef(0)
 
   const load = useCallback(async () => {
     try {
@@ -319,7 +322,10 @@ export function Chat({
     sameId?: string,
   ) => {
     const said = (explicitText ?? text).trim()
-    if (!said || busy) return
+    // Typing waits for the reply; a spoken turn (timed) is said over it and takes its place.
+    if (!said || (busy && !timing)) return
+    const mine = ++sends.current
+    const current = () => mine === sends.current
     setBusy(true)
     setError('')
     setSent(said)
@@ -371,6 +377,7 @@ export function Chat({
 
     try {
       const show = (chunk: string) => {
+        if (!current()) return
         if (chunk.trim()) timing?.mark('written_ms')
         setWriting(chunk)
         if (live && readHandler) {
@@ -378,6 +385,7 @@ export function Chat({
         }
       }
       const turn = source ? await source.reply(show) : await session.say(said, show, id, live)
+      if (!current()) return // its reply is stored, and shown when the chat loads
       unsent.current = null
       if (live && turn?.reply && readHandler) {
         readHandler.end(plainText(readReply(turn.reply)))
@@ -391,15 +399,18 @@ export function Chat({
       }
       await shown(turn)
     } catch (e) {
+      if (!current()) return // replaced by the turn said over it, which is not an error
       timed()
       setError(message(e))
       unsent.current = { said, id }
       if (!explicitText) setText(said)
       if (live) setLiveState(undefined)
     } finally {
-      setSent('')
-      setWriting('')
-      setBusy(false)
+      if (current()) {
+        setSent('')
+        setWriting('')
+        setBusy(false)
+      }
     }
   }
 

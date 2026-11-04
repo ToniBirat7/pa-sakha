@@ -2253,6 +2253,52 @@ describe('A29 Chat layout and shell', () => {
     recordSpy.mockRestore()
   })
 
+  it('in Live, a turn said over a reply still being written is sent, and the one it replaced ends quietly', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    let words = ['What first?', 'No, tomorrow']
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: words.shift() ?? '', language: 'english' })),
+    })
+    const quick = session.say
+    let late: (() => void) | null = null
+    session.say = jest.fn((said: string, show: (chunk: string) => void, ...rest: never[]) => {
+      if (said !== 'What first?') return quick(said, show, ...rest)
+      show('Pay rent first. Then ') // a sentence is said while the rest is still written
+      return new Promise((_done, fail) => {
+        late = () => fail(new Error('the stream was cut off'))
+      })
+    }) as typeof session.say
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///b.ogg', name: 'b.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    await waitFor(() => expect(session.say).toHaveBeenCalledTimes(2))
+    expect((session.say as jest.Mock).mock.calls[1]?.[0]).toBe('No, tomorrow')
+    await act(async () => late?.())
+    expect(screen.queryByText('the stream was cut off')).toBeNull()
+    expect(screen.queryByDisplayValue('What first?')).toBeNull()
+    words = []
+    recordSpy.mockRestore()
+  })
+
   it('in Live with the socket on, streams what is said, takes the turn over it, and times it as the socket turn', async () => {
     micStreams().length = 0
     const live = liveVoice()

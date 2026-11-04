@@ -118,6 +118,7 @@ async def test_speech_sent_while_it_is_said_is_heard_and_takes_the_turn(
         }  # fmt: skip
         done = await until(socket, "done")
         assert done["turn"]["held"]  # no model key in tests: held, as a typed turn is
+        assert done["id"] == said  # the reply names its turn
         await socket.close()
     # The listener got the frames in order as one WAV, and nothing else.
     assert given == [(wav(b"".join(SPOKEN)), "audio/wav")]
@@ -366,3 +367,40 @@ async def test_a_stretch_that_failed_is_heard_again_at_the_end(api: Api) -> None
         await socket.close()
     assert words["text"] == f"{STRETCH_FRAMES} frames 5 frames"
     assert sorted(given) == sorted([STRETCH_FRAMES, STRETCH_FRAMES, 5])
+
+
+async def test_the_socket_is_read_while_an_utterance_is_heard(api: Api) -> None:
+    """A hearing takes seconds: meanwhile a ping is answered, so the device can tell a slow
+    listener from a socket gone half open, and a new utterance replaces the one being heard."""
+    assert api.app is not None
+    headers = await api.adult("user_live_ping")
+    release = asyncio.Event()
+    given = hears(api.app, "Call Sita")
+    quick = api.app.state.transcribe
+
+    async def slow(audio: bytes, kind: str) -> Heard:
+        await release.wait()
+        return await quick(audio, kind)
+
+    api.app.state.transcribe = slow
+    async with serving(api.app) as url:
+        socket = await opened(url, headers)
+        first, second = str(uuid4()), str(uuid4())
+        await socket.send(json.dumps({"type": "start", "id": first}))
+        await socket.send(frame(0, SPOKEN[0]))
+        await socket.send(json.dumps({"type": "end", "frames": 1, "turn": False}))
+        await socket.send(json.dumps({"type": "ping"}))
+        assert await got(socket) == {"type": "pong"}  # before the words, which are held
+        await socket.send(json.dumps({"type": "start", "id": second}))
+        await socket.send(frame(0, SPOKEN[1]))
+        await socket.send(json.dumps({"type": "end", "frames": 1, "turn": False}))
+        await asyncio.sleep(0.05)
+        release.set()
+        assert await got(socket) == {
+            "type": "words",
+            "id": second,
+            "text": "Call Sita",
+            "language": "nepali",
+        }
+        await socket.close()
+    assert [audio for audio, _ in given] == [wav(SPOKEN[1])]  # the first was given up

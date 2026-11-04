@@ -12,12 +12,12 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | V1 | Chat replies on Gemini arrive whole: the reply is an output tool's arguments, which `gemini-3.5-flash-lite` sends in one piece (first text after 8.17 s, against 0.77 s for the same reply as JSON text with a schema, measured 2026-11-04), so nothing is shown or spoken until the reply is written | checked; native JSON output for Google endpoints on a `try/` branch, trial before merge |
 | V2 | The socket heard every utterance twice: the end's frame count never matched the peek's, because the silence that ends an utterance is streamed after it | done (1027fc5): `end` carries `peeked` when nothing was said after the peek |
 | V3 | Time to first sound can reach 21 s: the stream route waits on two Gemini voices of 8 s each, the phone gives up at 5 s and asks for the sentence whole, which waits on them again, and the stream given up keeps spending the shared keys | done: a stream's first sound is waited on 3 s over all voices (`speaking.STREAM_FIRST_S`), and one rest table serves both ways of saying a sentence |
-| V4 | Talking over Sakha while its reply is still being written loses the new turn: the interrupt stops the voice, not the request in flight, and socket replies carry no id | open |
+| V4 | Talking over Sakha while its reply is still being written loses the new turn: the interrupt stops the voice, not the request in flight, and socket replies carry no id | done on the phone's chat: a spoken turn is sent over a send in flight, which then ends with no error and no words put back (`Chat.tsx`, `sends`); reply events carry their id (V6) |
 | V5 | A voice queue's `close()` after `stop()` still ends the old turn and can cancel the recording the person is in | done: a stopped queue does not end again |
-| V6 | After a reconnect, `say` for the old reply is resent after the new `end`, and the old turn's `done` answers the new one | open |
+| V6 | After a reconnect, `say` for the old reply is resent after the new `end`, and the old turn's `done` answers the new one | done: the owed reply is asked for before the utterance, and each reply event names its turn's id |
 | V7 | The Live pill gets new callbacks on each chat render, which restarts listening mid-utterance; a stale `muted` can reopen the microphone | done: the pill reads what the chat passes from a ref, `muted` likewise, and a listen counter keeps an older listen from acting |
-| V8 | The socket has no heartbeat: a half-open socket leaves Live on "thinking" until the 30 s words timeout | open |
-| V9 | The server reads nothing on a socket while it hears an utterance, and a send that fails after a hearing escapes as an error log | open |
+| V8 | The socket has no heartbeat: a half-open socket leaves Live on "thinking" until the 30 s words timeout | done: `ping` every 4 s while something is owed, and a socket silent for 10 s is opened again |
+| V9 | The server reads nothing on a socket while it hears an utterance, and a send that fails after a hearing escapes as an error log | done: the end is heard in its own task, a send to a device that left is dropped, and a new `start` gives up the hearing |
 | V10 | Spend never metered: cancelled peeks, hedge losers and a stream cut off by the player | part done: a stream is metered as it starts; peeks and hedge losers open |
 | V11 | Barge-in loses the words said between detection and the listener's start, and listening reopens on `mic`, not the echo-cancelled source | open |
 | V12 | The web's end-of-speech check runs on animation frames, which stop in a hidden tab while the microphone streams on | open |
@@ -30,10 +30,10 @@ State: open, checked (read in the code and confirmed), done (with its commit), o
 | # | What | State |
 |---|---|---|
 | B1 | `/ready` is held by the busy check and shares the pool with workflows, so a burst marks a healthy task unhealthy; it stays green when DBOS or the lock has died | open |
-| B2 | Blocking S3 calls (get, a 10 MB put, deletes, keys) run on the event loop, up to 30 s with retries | open |
+| B2 | Blocking S3 calls (get, a 10 MB put, deletes, keys) run on the event loop, up to 30 s with retries | done for requests (store, read, delete); the key rotator and the restore replay are commands and stay as they are, and the undo of an upload rolled back is still on the loop |
 | B3 | Per-process state breaks with more than one task: voice tickets, the link throttle, key and voice rests | open; tickets first |
 | B4 | No process-wide cap on file-reading child processes (1 to 2 GiB each) in a 1 GiB task | open |
-| B5 | The load balancer's idle timeout (120 s) is shorter than a turn's deadline (180 s) for routes that send nothing while a turn runs | open |
+| B5 | The load balancer's idle timeout (120 s) is shorter than a turn's deadline (180 s) for routes that send nothing while a turn runs | done: 240 s (`infra/tofu/alb.tf`) |
 | B6 | Every deletion lists the whole `undone/` prefix inside its transaction, which grows with users | open |
 | B7 | No per-user cap on requests in flight or on live sockets | open |
 | B8 | Migrations set no `lock_timeout` and build no index `CONCURRENTLY` | open |
