@@ -556,6 +556,13 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/memory')))
   }
 
+  /** The person's facts that match `q`, best first, as a chat turn finds them. */
+  async searchKnowledge(q: string): Promise<Schemas['FactView'][]> {
+    return need(
+      await this.authed(() => this.api.GET('/v1/memory/search', { params: { query: { q } } })),
+    )
+  }
+
   /** A domain's facts from `offset` on, in the largest page the API gives. */
   async factsIn(domain: string, offset: number): Promise<Schemas['FactView'][]> {
     const query = { domain, offset, limit: 500 }

@@ -635,6 +635,7 @@ describe('VoiceHome on Android', () => {
       }),
       knowledge: async () => ({ groups: [], to_confirm: [] }),
       factsIn: async () => [],
+      searchKnowledge: async () => [],
       episodes: async () => [],
       correctEpisode: async () => {},
       deleteEpisode: async () => {},

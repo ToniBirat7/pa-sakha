@@ -6015,6 +6015,71 @@
         ]
       }
     },
+    "/v1/memory/search": {
+      "get": {
+        "description": "The person's facts that match `q`, best first, found as a chat turn finds them (across\nthe ways of writing, \"my brother\" for his name, a name that sounds the same). The person's\nown screen shows their highly sensitive facts too, so the search does; nothing is counted\nas used.",
+        "operationId": "search_what_sakha_knows_v1_memory_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FactView"
+                  },
+                  "title": "Response Search What Sakha Knows V1 Memory Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search What Sakha Knows",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/v1/nudges/{nudge_id}": {
       "post": {
         "description": "Feedback on a proactive message; muting a kind stops it until unmuted in settings.",

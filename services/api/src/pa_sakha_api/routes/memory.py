@@ -17,6 +17,7 @@ from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, Said, SessionsDep
 from pa_sakha_core.coverage import coverage
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.pages import read_pages
+from pa_sakha_core.memory.retrieve import retrieve
 from pa_sakha_core.memory.store import confirm, correct, forget
 from pa_sakha_core.rights import (
     Ahead,
@@ -118,6 +119,30 @@ async def facts_in_domain(
         facts = await knowledge(session, keyring, principal.user_id)
     shown = [fact for fact in facts if fact.status not in UNSURE and fact.domain == domain]
     return shown[offset : offset + limit]
+
+
+# What one search shows: a screenful, ranked as a chat turn's memory is.
+SEARCH_LIMIT = 30
+
+
+@router.get("/v1/memory/search")
+async def search_what_sakha_knows(
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+) -> list[FactView]:
+    """The person's facts that match `q`, best first, found as a chat turn finds them (across
+    the ways of writing, "my brother" for his name, a name that sounds the same). The person's
+    own screen shows their highly sensitive facts too, so the search does; nothing is counted
+    as used."""
+    async with user_session(sessions, principal.user_id) as session:
+        hits = await retrieve(
+            session, keyring, principal.user_id, q, limit=SEARCH_LIMIT, include_sensitive=True,
+            include_pending=True, mark_used=False,
+        )  # fmt: skip
+        views = [await fact_view(session, keyring, principal.user_id, h.fact_id) for h in hits]
+    return [v for v in views if v is not None]
 
 
 @router.get("/v1/memory/coverage")

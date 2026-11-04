@@ -939,6 +939,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search What Sakha Knows
+         * @description The person's facts that match `q`, best first, found as a chat turn finds them (across
+         *     the ways of writing, "my brother" for his name, a name that sounds the same). The person's
+         *     own screen shows their highly sensitive facts too, so the search does; nothing is counted
+         *     as used.
+         */
+        get: operations["search_what_sakha_knows_v1_memory_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nudges/{nudge_id}": {
         parameters: {
             query?: never;
@@ -4333,6 +4356,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_what_sakha_knows_v1_memory_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactView"][];
                 };
             };
             /** @description Validation Error */
