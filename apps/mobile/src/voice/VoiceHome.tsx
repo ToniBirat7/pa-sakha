@@ -31,7 +31,7 @@ import { Icon } from '../Icon'
 import type { Session } from '../session'
 import { HoldButton } from './Hold'
 import { askMicrophone, type Clip, microphoneAllowed, type Recording, record } from './listen'
-import { replyOver, type Source, type Streamed, streamed } from './live'
+import { replyOver, type Source, type Streamed, streamed, wordsOf } from './live'
 import { vh } from './palette'
 import { type Cloud, openVoice, type Speaking, speak, warmVoices } from './speak'
 import { type LightState, Wave, type WaveHandle } from './Wave'
@@ -402,6 +402,7 @@ export function VoiceHome({
       }
       setLight('thinking')
       let clip = file
+      let more: DeviceFile[] = []
       const socket = live.current
       if (said && socket) {
         // With no card open the words take their turn on the server at once; with one, they
@@ -416,7 +417,7 @@ export function VoiceHome({
             trouble(e instanceof Error ? e.message : String(e))
             return
           }
-          clip = said.clip()
+          ;[clip = null, ...more] = said.clips()
         }
         if (heard !== undefined) {
           const words = heard?.text.trim() ?? ''
@@ -443,6 +444,9 @@ export function VoiceHome({
           if (session.words) {
             const out = await session.words(clip)
             words = (typeof out === 'string' ? out : out.transcript).trim()
+            // A dump longer than one clip: the rest of it, in order.
+            const after = await wordsOf(more, session.words)
+            words = [words, after].filter(Boolean).join(' ')
           } else if (session.voice) {
             const out = await session.voice(clip, said?.id ?? clientId())
             words = out.transcript.trim()

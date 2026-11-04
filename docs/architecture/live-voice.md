@@ -65,7 +65,7 @@ From the server:
   A stretch whose hearing failed is heard again at the end, where its error is the one given; after a reconnect the device sends its stretch peeks again in order, and the server cuts the same stretches.
   In a dump the device asks for no early words at its pauses (they are not the end), so a dump costs one hearing a stretch.
 - An utterance holds at most 10 MB (`MOST_BYTES`, five and a half minutes of this PCM); a longer one is refused with 413.
-  The phone's way back when the socket cannot be had again is the kept frames as one WAV clip, which the clip routes refuse past 2 MB, so a dump longer than about a minute is lost then; a drop the socket can come back from loses nothing.
+  The phone's way back when the socket cannot be had again is the kept frames as WAV clips of at most 50 s (under the clip routes' 2 MB), each but the last cut at its quietest 100 ms in its last 10 s, heard one after another by `POST /v1/voice/words` and joined (`pieces`, `wordsOf` in `apps/mobile/src/voice/live.ts`); a drop the socket can come back from loses nothing.
 - Hearing is metered as tier `stt` inside the person's daily budget (`speech.listen`), and a turn is one `run_turn` with `spoken=True`, so Guard, the masker, taint and the turn deadline are unchanged.
 - A turn runs as its own task (`turns.Turns`): a socket that drops leaves it running, and its stored reply is what the device reads when it sends the same message id again.
 - Nothing in the socket is lost across a reconnect: the device keeps an utterance's frames until its words come back, and after reconnecting sends `start` with the same id and every frame again; hearing twice costs one more `stt` call, and the turn under a known id is answered once.

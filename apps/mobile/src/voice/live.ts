@@ -5,12 +5,12 @@ import {
   type LiveWords,
   type Schemas,
 } from '@pa-sakha/ts-core'
-import { wav } from './pcm'
+import { peakDb, wav } from './pcm'
 
 /** One utterance sent over the live voice socket (docs/architecture/live-voice.md). Android
  * gives an app one microphone capture at a time, so no clip is recorded beside the stream:
  * the frames are kept here instead, in memory only, until the words come back, and when the
- * socket cannot be had again they are the clip (`clip`). */
+ * socket cannot be had again they are the clips (`clips`). */
 export type Streamed = {
   /** The message id the utterance, and the turn on its words, go under. */
   id: string
@@ -26,8 +26,46 @@ export type Streamed = {
   end: (turn: boolean) => Promise<LiveWords>
   /** Drops the utterance unheard. */
   cancel: () => void
-  /** The kept frames as a WAV clip for the clip routes, once; null when none were kept. */
-  clip: () => DeviceFile | null
+  /** The kept frames as WAV clips for the clip routes, once: one, or for a dump longer than a
+   * clip may be, several in order (`pieces`); none when none were kept. */
+  clips: () => DeviceFile[]
+}
+
+/** Frames in one clip at most: 50 s, under the clip routes' 2 MB. */
+export const PIECE_FRAMES = 500
+/** A long dump is cut at its quietest frame among the last this many of each piece (10 s). */
+const CUT_WITHIN = 100
+
+/** `frames` in pieces of at most `PIECE_FRAMES`, each but the last cut at its quietest frame
+ * near the end (the latest of equals), so a word is seldom split between two clips. */
+export function pieces(frames: readonly ArrayBuffer[]): ArrayBuffer[][] {
+  const out: ArrayBuffer[][] = []
+  let start = 0
+  while (frames.length - start > PIECE_FRAMES) {
+    let cut = start + PIECE_FRAMES
+    let quietest = Number.POSITIVE_INFINITY
+    for (let n = start + PIECE_FRAMES - CUT_WITHIN; n < start + PIECE_FRAMES; n++) {
+      const db = peakDb(frames[n] as ArrayBuffer)
+      if (db <= quietest) {
+        quietest = db
+        cut = n + 1
+      }
+    }
+    out.push(frames.slice(start, cut))
+    start = cut
+  }
+  if (start < frames.length) out.push(frames.slice(start))
+  return out
+}
+
+/** The words of `clips` one after another, each heard alone. */
+export async function wordsOf(
+  clips: readonly DeviceFile[],
+  hear: (file: DeviceFile) => Promise<{ transcript: string }>,
+): Promise<string> {
+  const said: string[] = []
+  for (const clip of clips) said.push((await hear(clip)).transcript.trim())
+  return said.filter(Boolean).join(' ')
 }
 
 export function streamed(live: LiveVoice, id: string, onEarly: (text: string) => void): Streamed {
@@ -57,17 +95,19 @@ export function streamed(live: LiveVoice, id: string, onEarly: (text: string) =>
       kept = []
       said.cancel()
     },
-    clip: () => {
-      if (kept.length === 0) return null
-      const bytes = wav(kept)
+    clips: () => {
+      const all = pieces(kept)
       kept = []
       // Never written to the phone's storage (ADR 0035): the upload reads these bytes.
-      return {
-        uri: 'memory:voice.wav',
-        name: 'voice.wav',
-        type: 'audio/wav',
-        bytes: async () => bytes,
-      }
+      return all.map((piece) => {
+        const bytes = wav(piece)
+        return {
+          uri: 'memory:voice.wav',
+          name: 'voice.wav',
+          type: 'audio/wav',
+          bytes: async () => bytes,
+        }
+      })
     },
   }
 }

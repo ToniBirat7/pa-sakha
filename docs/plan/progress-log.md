@@ -10,18 +10,19 @@ Plan and targets: [implementation-plan.md](implementation-plan.md); open decisio
 2. A dump on the phone stopped at 55 s (a clip's length), and what was said after it became a new turn that Sakha answered in the middle.
    Over the live socket a dump is now heard a stretch at a time (`try/long-dump`, 9e38aac): at a pause 20 s or more past the last stretch the device sends a `peek` that ends a stretch, the server hears it at once while the person goes on, and the end hears only what came after it; the words are joined in order.
    So a dump over the socket runs to five minutes, a dump asks for no early words at each pause (one hearing a stretch), a stretch that failed is heard again at the end, and after a reconnect the device sends its stretch peeks again in order ([live voice](../architecture/live-voice.md)).
-   The phone's way back when the socket cannot be had again is still one WAV clip, which the clip routes refuse past 2 MB, so a dump over about a minute is lost then.
 3. Its trial, two synthetic dumps spoken sentence by sentence by the app's Gemini voice with a 0.7 s pause between sentences and heard by the app's Gemini listener alone (`gemini-3.1-flash-lite`, no Groq key), whole and in the route's stretches:
    a 71 s mixed dump, word error 0.457 whole and 0.432 in three stretches, the end's hearing 7.9 s whole and 6.2 s for the last stretch; a 49 s Devanagari and English dump, no words at all whole (no answer inside the 12 s hearing budget, after 14.3 s) and 0.097 in stretches, the last one heard in 4.3 s.
    Most of the mixed dump's error is romanised Nepali written back in Devanagari, on both sides; read sentence by sentence, the two transcripts say the same things.
    Verdict: no worse words, a shorter wait at the end, and no lost dump; merged (behind "Send voice as you speak", off by default). It also shows a clip near its 55 s can miss Gemini's 12 s budget and fall to Whisper on the clip routes.
+4. The phone's way back, when the socket cannot be had again, was the kept frames as one WAV clip, which the clip routes refuse past 2 MB, so a dump over about a minute would have been lost.
+   The frames now become clips of at most 50 s, each but the last cut at its quietest 100 ms in its last 10 s, heard in order by `POST /v1/voice/words` and joined before the turn (`pieces`, `wordsOf`), on the voice home and in Live.
 
 ### Where to resume
 
 - The frozen trial's timer runs 2026-11-04 14:15 on bb005b0; nothing else spends the app's Groq day before it ends.
 - Then, one at a time on the shared keys: the Maya reading on the app route for `try/tpm-window`, the held plan-language branch's reading, one memory reading of `try/own-facts`, or of `try/vectors` instead if the founder says yes to Q-75, and one trajectories run of `try/lean-context` (Day 25's list).
 - `try/hedged-hearing` waits on recordings of the speech sheet, which only the founder can make.
-- On the phone: the APK at 287a1f7 is installed; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on and compare the socket with the clip in `python -m pa_sakha_core.ops voice`; a new APK carries item 2.
+- On the phone: the APK built at 61442a0 is installed (09:59, with item 2) and the daily API was restarted on it; check the web fixes of Day 25 item 38 by hand, turn "Send voice as you speak" on, try a dump of two minutes, and compare the socket with the clip in `python -m pa_sakha_core.ops voice`.
 - For the founder: Q-73, Q-74, Q-75, whether Gemini may answer chat turns, the blocked paid key (I8) and the daily caps (I11).
 
 ## 2026-11-03 - Day 25: Gemini hears and speaks, spoken replies kept short, the phone's voice, the summary and Sources merged

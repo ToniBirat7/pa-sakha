@@ -44,7 +44,7 @@ import type { Session } from './session'
 import { useTheme } from './theme'
 import { LivePill } from './voice/LivePill'
 import { type Clip, type Recording, record } from './voice/listen'
-import { replyOver, type Source, type Streamed } from './voice/live'
+import { replyOver, type Source, type Streamed, wordsOf } from './voice/live'
 import { openVoice, type Speaking, speak } from './voice/speak'
 import type { LightState } from './voice/Wave'
 
@@ -412,6 +412,7 @@ export function Chat({
     setLiveState('thinking')
     try {
       let clip = clipFile
+      let more: DeviceFile[] = []
       const socket = liveVoice.current
       if (said && socket) {
         timing.over('socket')
@@ -421,7 +422,7 @@ export function Chat({
         } catch (e) {
           if (!(e instanceof LiveError && e.status === 0)) throw e
           timing.over('clip')
-          clip = said.clip()
+          ;[clip = null, ...more] = said.clips()
         }
         if (heard !== undefined) {
           const words = heard?.text.trim() ?? ''
@@ -441,7 +442,9 @@ export function Chat({
       if (!transcript && clip) {
         if (session.words) {
           const res = await session.words(clip)
-          transcript = res.transcript.trim()
+          // A dump longer than one clip: the rest of it, in order.
+          const after = await wordsOf(more, session.words)
+          transcript = [res.transcript.trim(), after].filter(Boolean).join(' ')
         } else if (session.voice) {
           const res = await session.voice(clip)
           transcript = res.transcript.trim()
