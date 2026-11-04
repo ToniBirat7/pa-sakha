@@ -2,6 +2,7 @@
 
 from pa_sakha_core.chat import said_share
 from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, devanagari_as, kept_back, no_ids
+from pa_sakha_core.search import withheld
 
 
 def test_the_card_holds_no_figure_and_no_row_id() -> None:
@@ -33,3 +34,11 @@ def test_devanagari_is_told_as_hindi_or_nepali_by_its_own_words() -> None:
     assert devanagari_as("म ठिक छु, तपाईंलाई कस्तो छ?") == "nepali"
     assert devanagari_as("Okay, Sakha here.") is None
     assert devanagari_as("नमस्ते") is None
+
+
+def test_a_search_never_carries_a_figure_or_the_persons_intimate_life() -> None:
+    assert withheld("Nepal news today") is None
+    assert withheld("Nepal budget 2026") is None  # a year is no one's figure
+    assert withheld("rate cut home loan Rs 40,00,000") == "figures"
+    assert withheld("call 9841234567 back") == "figures"
+    assert withheld("how to get over a breakup") == "personal"

@@ -29,6 +29,7 @@ from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes.talk import NOT_SENT
 from pa_sakha_core.chat import LOOKED_UP, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -40,7 +41,7 @@ from pa_sakha_core.front import TOOL, card
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
-from pa_sakha_core.search import Found
+from pa_sakha_core.search import Found, SearchError
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import streamed_wav_head
 
@@ -439,6 +440,35 @@ async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
     assert tiers == ["front", "search"]
     messages = (await api.client.get("/v1/chat", headers=headers)).json()
     assert messages[-1]["text"] == NEWS
+
+
+async def test_a_search_with_the_persons_figures_is_never_sent(api: Api) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_talk_withheld")
+    sessions_opened = fronted(api.app)
+    asked: list[str] = []
+
+    async def look_up(chain: Any, query: str, language: str, now: Any) -> Found:
+        asked.append(query)
+        raise SearchError
+
+    api.app.state.look_up = look_up
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        live = sessions_opened[0]
+        live.says.put_nowait(heard("Is the rate cut good for my loan of Rs 40,00,000?"))
+        query = {"query": "rate cut home loan Rs 40,00,000"}
+        call = SimpleNamespace(id="call-3", name="search", args=query)
+        live.says.put_nowait(SimpleNamespace(tool_call=SimpleNamespace(function_calls=[call])))
+        await asyncio.wait_for(live.answered.wait(), 10)
+        assert live.answers == [{"status": "error", "found": NOT_SENT}]
+        live.says.put_nowait(said(VOICE, "I will not search with your loan's figure."))
+        live.says.put_nowait(ended())
+        await until(socket, "kept")
+        await socket.close()
+    assert asked == []  # the figure reached no searcher
+    messages = (await api.client.get("/v1/chat", headers=headers)).json()
+    assert messages[-1]["text"] == "I will not search with your loan's figure."
 
 
 async def test_a_session_google_ends_is_taken_up_again_with_its_handle(api: Api) -> None:

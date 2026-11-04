@@ -46,7 +46,7 @@ from pa_sakha_core.front import SEARCH, TOOL, card, devanagari_as, instruction
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
 from pa_sakha_core.safety import is_crisis
-from pa_sakha_core.search import LookUp, SearchError
+from pa_sakha_core.search import LookUp, SearchError, withheld
 from pa_sakha_core.speaking import streamed_wav_head
 
 router = APIRouter(tags=["voice"])
@@ -74,6 +74,11 @@ BUSY = "I am still working on what you asked before. Give me a moment."
 # trains may not say (report 47): the reply is on the screen, read by the device's own voice.
 ON_SCREEN = "It is on your screen."
 NOT_FOUND = "The search did not answer just now."
+# A query the searcher may not get (`search.withheld`); the front says so in its own words.
+NOT_SENT = (
+    "Not searched: a search never carries the person's figures or private life. Say so, and "
+    "offer to look it up without them."
+)
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 
 
@@ -137,7 +142,8 @@ class Turn:
     answered: bool = False  # the brain's answer went back to the front
     reply: str | None = None  # the brain's reply, as stored
     provider_data: bool = False
-    searched: bool = False  # the front searched: the reply holds someone else's words
+    searched: bool = False  # the front called `search` this turn
+    found: bool = False  # and what it found is in the reply: someone else's words
     crisis: bool = False
     stopped: bool = False  # the person tapped to stop it: what is left is not played
 
@@ -362,6 +368,10 @@ class Talk:
     async def _search(self, live: Any, turn: Turn, fc: Any, query: str) -> None:
         """A Google search for the front (A-100); what it found is someone else's words, so the
         exchange is kept tainted."""
+        if withheld(query) is not None:
+            turn.reply = NOT_SENT
+            await self._answer(live, turn, fc, {"status": "error", "found": NOT_SENT})
+            return
         await self._send({"type": "searching", "query": query})
         heard = f"{turn.words()} {query}"
         language = "Nepali, in Devanagari" if _DEVANAGARI.search(heard) else "English"
@@ -373,6 +383,7 @@ class Talk:
             response: dict[str, Any] = {"status": "error", "found": NOT_FOUND}
         else:
             self._calls.append(found.call)
+            turn.found = True
             turn.reply = found.text
             response = {"status": "ok", "found": found.text, "sources": found.sources}
         await self._answer(live, turn, fc, response)
@@ -467,7 +478,7 @@ class Talk:
                 if written := devanagari_as(spoken):
                     # How often the front writes Hindi for Nepali (report 49 section 5.7).
                     log.info("talk: the front answered in %s", written)
-                await self._keep(said, spoken, tainted=turn.searched)
+                await self._keep(said, spoken, tainted=turn.found)
             if turn.asking is not None and not turn.searched and turn.reply and spoken:
                 # How much of the brain's reply the front said as written (report 49 section
                 # 5.1): a share of its words in order, logged with no word of either.

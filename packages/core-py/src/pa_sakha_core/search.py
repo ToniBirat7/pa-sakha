@@ -17,6 +17,8 @@ from typing import Any
 from pa_sakha_core.llm.registry import Registry, Searcher
 from pa_sakha_core.llm.router import api_keys
 from pa_sakha_core.llm.runtime import MeteredCall
+from pa_sakha_core.masking import Vault
+from pa_sakha_core.safety import is_personal
 from pa_sakha_core.settings import Settings
 
 TOOL = "search"
@@ -43,6 +45,17 @@ class Found:
 
 type Chain = list[tuple[str, Searcher, list[str]]]
 type LookUp = Callable[[Chain, str, str, datetime], Awaitable[Found]]
+
+
+def withheld(query: str) -> str | None:
+    """Why `query` may not go to a searcher, which trains on what it gets (A-100): it holds a
+    figure the masker knows (the front hears them as said), or the person's intimate life.
+    None when it may go."""
+    if Vault().mask(query) != query:
+        return "figures"
+    if is_personal(query):
+        return "personal"
+    return None
 
 
 def may_search(searcher: Searcher) -> bool:
