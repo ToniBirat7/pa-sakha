@@ -1,6 +1,6 @@
 # 0036. Local embeddings for other words: one small model in the process, filling what the words leave empty
 
-- Status: Proposed
+- Status: Accepted (A-95, 2026-11-04; merged once its memory reading on `try/vectors` passes, ADR 0027)
 - Date: 2026-11-04
 - Deciders: founder
 - Refines: [0026](0026-sealed-per-user-retrieval-index.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)

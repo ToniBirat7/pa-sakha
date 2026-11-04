@@ -900,6 +900,97 @@ describe('VoiceHome over the live voice socket', () => {
     live.close()
   })
 
+  it('streams a dump past the 55 s of a clip, a stretch heard at a pause once it is 20 s long', async () => {
+    jest.useFakeTimers()
+    try {
+      const live = liveVoice()
+      const session = makeVoiceSession({ live: async () => live })
+      render(<VoiceHome session={session} onOpen={() => {}} />)
+      await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+      const socket = LiveSocket.all[0] as LiveSocket
+      act(() => socket.accept())
+      await act(async () => {
+        jest.advanceTimersByTime(200)
+      })
+      const loud = speech(1600).data
+      const quiet = new ArrayBuffer(3200)
+      const talk = async (ms: number, data: ArrayBuffer) => {
+        for (let t = 0; t < ms; t += 100) {
+          act(() => micStreams()[0]?.push({ data, sampleRate: 16_000, channels: 1 }))
+          await act(async () => {
+            jest.advanceTimersByTime(100)
+          })
+        }
+      }
+      const peeks = () => socket.messages().filter((m) => m.type === 'peek')
+      await talk(10_000, loud)
+      await talk(EARLY_MS + 200, quiet) // a breath 10 s in, before the dump: early words
+      expect(peeks()).toHaveLength(1)
+      await talk(15_000, loud)
+      await talk(EARLY_MS + 200, quiet) // a breath in the dump, 25 s since the start: a cut
+      expect(peeks()).toHaveLength(2)
+      expect(Number(peeks()[1]?.frames)).toBeGreaterThanOrEqual(250)
+      await talk(5_000, loud)
+      await talk(EARLY_MS + 200, quiet) // 5 s after the cut: nothing asked for
+      expect(peeks()).toHaveLength(2)
+      await talk(LONGEST_MS - 25_000, loud)
+      expect(socket.messages().some((m) => m.type === 'end')).toBe(false)
+      await talk(DUMP_QUIET_MS + 400, quiet)
+      expect(socket.messages().at(-1)).toEqual({
+        type: 'end',
+        frames: socket.frames().length,
+        turn: true,
+      })
+      live.close()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('sends a dump longer than one clip as clips in order when the socket cannot be had again', async () => {
+    let opened = 0
+    const live = liveVoice((url) => {
+      opened += 1
+      if (opened > 1) throw new Error('no connection')
+      return new LiveSocket(url) as unknown as WebSocket
+    })
+    const sizes: number[] = []
+    const words = jest.fn(async (file: DeviceFile) => {
+      const bytes = (await file.bytes?.()) as Uint8Array
+      sizes.push(bytes.byteLength)
+      return { transcript: `part ${sizes.length}`, language: 'english' }
+    })
+    const session = makeVoiceSession({ live: async () => live, words })
+    render(<VoiceHome session={session} onOpen={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('voice-state')).toHaveTextContent('Listening'))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    // 70 s of speech in one buffer: 700 frames, more than one clip may hold.
+    act(() =>
+      micStreams()[0]?.push({ data: speech(1_120_001).data, sampleRate: 16_000, channels: 1 }),
+    )
+    await wait(100)
+    fireEvent.press(screen.getByLabelText('Done speaking'))
+    await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
+    act(() => socket.drop(1006))
+
+    await waitFor(() => expect(words).toHaveBeenCalledTimes(2))
+    // Every frame once, the first clip cut in its last 10 s at its quietest frame.
+    const [first = 0, second = 0] = sizes.map((size) => (size - 44) / 3200)
+    expect(first + second).toBe(700)
+    expect(first).toBeGreaterThan(400)
+    expect(first).toBeLessThanOrEqual(500)
+    await waitFor(() =>
+      expect(session.say).toHaveBeenCalledWith(
+        'part 1 part 2',
+        expect.any(Function),
+        expect.any(String),
+        true,
+      ),
+    )
+    live.close()
+  })
+
   it('with a card open, ends the utterance for its words only and answers the card', async () => {
     const live = liveVoice()
     const session = makeVoiceSession({ live: async () => live })

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Schemas } from './api'
-import { LiveError, type LiveOptions, LiveVoice } from './live'
+import { LiveError, type LiveOptions, LiveVoice, STRETCH_FRAMES } from './live'
 
 type Sent = Record<string, unknown> | { frame: number; bytes: number }
 
@@ -285,5 +285,36 @@ describe('LiveVoice on a connection that goes quiet', () => {
     expect(last().sent).toContainEqual({ type: 'say', id: 'm12', text: 'Plan my day' })
     last().answer({ type: 'done', turn: TURN })
     expect(await reply).toEqual(TURN)
+  })
+})
+
+describe('LiveVoice in a long dump', () => {
+  it('cuts a stretch at a pause once it is long, and sends the cuts again after a drop', async () => {
+    const voice = live()
+    const said = voice.begin('m9')
+    await tick()
+    last().accept()
+    said.speaking()
+    const peeks = () => last().sent.filter((m) => 'type' in m && m.type === 'peek')
+    for (let n = 0; n < 50; n++) said.frame(pcm())
+    said.pause() // a pause 5 s in: too short to be a stretch, so nothing is asked for
+    expect(peeks()).toEqual([])
+    for (let n = 50; n < STRETCH_FRAMES + 20; n++) said.frame(pcm())
+    said.pause()
+    said.pause() // the same pause again: under a stretch since the cut
+    expect(peeks()).toEqual([{ type: 'peek', frames: STRETCH_FRAMES + 20 }])
+    for (let n = 0; n < 10; n++) said.frame(pcm())
+    said.peek() // a short pause after the cut is a head start, as before
+    last().drop()
+    await tick()
+    last().accept()
+    const again = last().sent
+    expect(again.filter((m) => 'type' in m)).toEqual([
+      { type: 'hello', timezone: 'Asia/Kathmandu' },
+      { type: 'start', id: 'm9' },
+      { type: 'peek', frames: STRETCH_FRAMES + 20 },
+      { type: 'peek', frames: STRETCH_FRAMES + 30 },
+    ])
+    expect(again.filter((m) => 'frame' in m)).toHaveLength(STRETCH_FRAMES + 30)
   })
 })

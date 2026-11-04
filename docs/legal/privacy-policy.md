@@ -13,7 +13,7 @@ Last updated: [DATE].
 - Your content is encrypted with a key unique to you before we store it.
 - Our staff do not browse your content.
 - We never sell your data, never use it for advertising, and never train AI models on it ourselves.
-- Your voice, Sakha's spoken replies, [the brain dumps you give it] and your chat messages, when Sakha reads them for what to remember, go to Google's Gemini API on its free tier, where Google may use them to improve its products and its reviewers may read them, and Google publishes no limit on how long it keeps them (section 6).
+- Your voice, Sakha's spoken replies, [the brain dumps you give it], your chat messages and what Sakha needs to answer them (the parts of what it knows about you that the answer draws on) go to Google's Gemini API on its free tier, where Google may use them to improve its products and its reviewers may read them, and Google publishes no limit on how long it keeps them (section 6).
 - To answer you, Sakha sends the relevant parts of your content to an AI model provider, which processes it outside your country and may keep it for a limited time to detect abuse (30 to 55 days today, section 6).
 - You can see, correct, export and delete your data at any time.
   When you delete your account, your content becomes unreadable in our live systems at once, and the last copies in our backups are gone within [30] days.
@@ -65,13 +65,13 @@ We use a small number of service providers, under contracts that limit them to p
 | Amazon Web Services | Hosting, database, key management | Everything we store, in encrypted form | Mumbai, India |
 | WorkOS | Sign-in | Your sign-in identity (email, name if given) | United States |
 | OpenAI, Anthropic, Google | AI models that write Sakha's replies | The parts of your content needed to answer the current request | United States and other regions where the provider runs its models |
-| Google (Gemini API, free tier) | Hears what you say aloud, speaks Sakha's replies, [reads your brain dumps] and reads your chat messages for what to remember | Your voice recordings and the text of spoken replies, whatever they are about; [your dumps] and your chat messages, except text Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like), which goes only to providers that keep nothing | United States and other regions where Google runs its models |
+| Google (Gemini API, free tier) | Hears what you say aloud, speaks Sakha's replies, [reads your brain dumps], writes Sakha's chat replies and plans, and reads your chat messages for what to remember | Your voice recordings and the text of spoken replies, whatever they are about; [your dumps], your chat messages and the parts of your content needed to answer them, except text Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like), which goes only to providers that keep nothing | United States and other regions where Google runs its models |
 | Pydantic (Logfire) | Technical monitoring | Timings, error codes, costs, a random identifier; no content | Netherlands (European Union) |
 | [App store or merchant of record] | Payments, if you subscribe | Billing details; not your content | [TBD] |
 
 Except for Google's free tier below, AI model providers do not use the requests we send to train their models.
-Google's Gemini API free tier, which hears your voice, speaks Sakha's replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://aistudio.google.com/docs/terms), checked 2026-11-03).
-We chose this on 2026-11-03 for better Nepali speech (A-92); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
+Google's Gemini API free tier, which hears your voice, speaks Sakha's replies, writes its chat replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://aistudio.google.com/docs/terms), checked 2026-11-03).
+We chose this on 2026-11-03 for better Nepali speech (A-92), and on 2026-11-04 for chat replies too (A-97); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
 They keep them for a limited time to detect abuse and then delete them:
 
 | Provider | Kept for abuse detection | Longer only if |
@@ -175,7 +175,7 @@ Every claim above maps to code or a decision; do not publish a claim that is not
   The founder decided on 2026-11-03 to use Gemini anyway (A-93).
   Google's terms say "Do not submit sensitive, confidential, or personal information to the Unpaid Services", which is what A-92 sends ([terms](https://aistudio.google.com/docs/terms#data-use-unpaid)).
   The 55 days are the abuse-monitoring copy ([usage policies](https://aistudio.google.com/docs/usage-policies#how-we-handle-data)); no period is published for what the free tier keeps to improve Google's products or shows its reviewers.
-  Voice clips and spoken replies go to Gemini whatever they are about, since a clip is heard before anything knows its subject; only dumps and chat captures keep the most personal text away from it.
+  Voice clips and spoken replies go to Gemini whatever they are about, since a clip is heard before anything knows its subject; dumps, chat captures and chat turns (A-97, 2026-11-04) keep the most personal text away from it.
   The free tier may not serve users in the European Economic Area, Switzerland or the United Kingdom ([terms, Use Restrictions](https://aistudio.google.com/docs/terms#use-restrictions)), and Sakha has no check on where a user is.
 - DeepSeek is not listed because no tier routes to it; adding it needs a founder decision (Q-17, #68) and a policy update, because it processes data in China.
 - Open for counsel: whether the controller is the Nepal entity or a foreign parent (#1), the Nepali and Hindi versions, the one-year log rule, the nominee right, and whether Washington's My Health My Data Act needs a separate health-data consent for US users ([07 section 1.6](../research/07-privacy-legal-safety.md)).
