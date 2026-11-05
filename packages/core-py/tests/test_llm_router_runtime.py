@@ -91,8 +91,9 @@ def test_gemini_free_keys_serve_only_the_tiers_a_decision_names() -> None:
     # Dumps and captures (A-92), chat, plans and decisions (A-97) go to Gemini's free keys
     # first; other tiers still drop every endpoint that trains, and an intimate turn still
     # goes only where nothing is kept.
-    for tier in ("extract", "fast", "decider"):
+    for tier in ("extract", "decider"):
         assert app.chain(tier, intimate=False)[:2] == ["flash_lite", "flash_31_lite"], tier
+    assert app.chain("fast", intimate=False)[:2] == ["gemini_36_flash", "flash_lite"]
     assert not [n for n in app.chain("agent", intimate=False) if free.endpoints[n].trains]
     assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b"]
     assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
@@ -459,7 +460,7 @@ async def test_a_run_holding_provider_data_skips_every_endpoint_that_trains() ->
     first = await model.request(ask, None, params)
     with provenance.run_holding("google"):
         held = await model.request(ask, None, params)
-    assert first.model_name == free.endpoints["flash_lite"].model  # the free Gemini keys
+    assert first.model_name == free.endpoints["gemini_36_flash"].model  # the free Gemini keys
     assert held.model_name == free.endpoints["qwen"].model  # the first that does not train
     # With nothing else in the chain the run fails rather than send the data.
     alone = NotOnProviderData(TestModel(model_name="trains"))

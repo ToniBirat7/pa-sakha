@@ -30,6 +30,32 @@ limits = { rpm = 5, rpd = 20 }
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
+[endpoints.gemini_36_flash]  # stable, the previous-generation Flash; 5 RPM, 20 RPD per project
+provider = "google"
+model = "gemini-3.6-flash"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 55
+limits = { rpm = 5, rpd = 20 }
+checked = 2026-11-05
+source = "https://aistudio.google.com/docs/models"  # limits: the founder's AI Studio page (report 50)
+
+[endpoints.gemini_3_flash]  # preview; 5 RPM, 20 RPD per project
+provider = "google"
+model = "gemini-3-flash-preview"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 60
+zdr = false
+trains = true
+retention_days = 55
+limits = { rpm = 5, rpd = 20 }
+checked = 2026-11-05
+source = "https://aistudio.google.com/docs/models"  # limits: the founder's AI Studio page (report 50)
+
 [endpoints.flash_lite]  # 15 RPM, 500 RPD per project
 provider = "google"
 model = "gemini-3.5-flash-lite"
@@ -376,7 +402,8 @@ source = "https://api-docs.deepseek.com/quick_start/pricing"
 # "For everything use Gemini, and use Groq as fallback". A decision names Gemini only: the
 # router keeps no other endpoint that trains (DeepSeek stays the evals' last overflow, A-82).
 decider = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_20b", "paid_flash_lite", "cerebras_qwen", "deepseek_flash"], allowed_by = "A-97" }
-fast = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "deepseek_flash"], allowed_by = "A-97" }
+# 3.6 Flash first on trial (report 50 section 6): ten chat-sized tool turns took 4.0 to 6.9 s.
+fast = { chain = ["gemini_36_flash", "flash_lite", "flash_31_lite", "gemini_3_flash", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma", "deepseek_flash"], allowed_by = "A-97" }
 # Brain dumps and chat captures (A-92): Gemini's free keys first, as the dumps evals have
 # always run, though they train on what they get; A-92 names Gemini only, so no other
 # endpoint that trains is in this chain, and an intimate dump still goes only to its zdr ones.

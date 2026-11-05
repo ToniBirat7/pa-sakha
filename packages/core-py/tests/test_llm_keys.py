@@ -436,8 +436,8 @@ def test_training_endpoints_serve_only_processes_that_allow_them() -> None:
         assert not trains or config.allowed_by in ("A-92", "A-97"), tier
         assert all(FREE.endpoints[n].provider == "google" for n in trains), tier
     assert app.chain("fast", intimate=False) == [
-        "flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite",
-        "cerebras_qwen", "cerebras_gpt_oss", "gemma",
+        "gemini_36_flash", "flash_lite", "flash_31_lite", "gemini_3_flash", "qwen",
+        "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss", "gemma",
     ]  # fmt: skip
     assert app.chain("agent", intimate=False) == [
         "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss"
@@ -493,7 +493,15 @@ def test_a_provider_without_keys_is_left_out_of_the_chain() -> None:
     # Gemini's free keys first (A-97), then Groq; Cerebras and the paid key have no keys here.
     assert [m.model_name for m in chain.models] == [
         FREE.endpoints[n].model
-        for n in ("flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "gemma")
+        for n in (
+            "gemini_36_flash",
+            "flash_lite",
+            "flash_31_lite",
+            "gemini_3_flash",
+            "qwen",
+            "gpt_oss_120b",
+            "gemma",
+        )
     ]
     bare = _settings(groq_api_keys=[])
     with pytest.raises(MissingApiKeyError):
