@@ -16,7 +16,8 @@ What it does not do is use every model: a tier's chain moves to its next model o
 That is not a capacity problem today: in the last 24 hours the app made 58 requests to 3.5 Flash-Lite over 29 keys, about 0.3% of that one model's day (`python -m pa_sakha_core.ops health`, measured).
 The real faults found are three: search runs on a model that ends on 2026-12-01 and answers on 12 keys; the chat brain never meets a stronger model than Flash-Lite, since chat turns, the morning plan and the quarantined reader run on the `fast` tier (`chat.CHAT_TIER`), whose Google models are the two Flash-Lites and Gemma; and Talk, whose fallback is the Live pill, would have rested every key for an hour on a busy or down 3.8 Live, since any failed opening rested its key that long.
 The `agent` and `deep` tiers, where 3.8 Flash sits, serve no product code today and name no founder decision, so the app would drop every free Google model from them (`llm/models.free.toml`, the comment over `[tiers]`).
-The first and third are fixed on `main` (sections 4 and 6); the second is a trial (section 6).
+A fourth was in the founder's own evening: in Talk on 2026-11-04, 3.5 Flash-Lite answered requests of 500 to 5,800 tokens (about 40 out) in 18 to 21 s at the median from 20:00 to 22:00 Kathmandu time, the US morning, worst 39 s, where it took about 1.5 s at 11:00 and 19:00, and 3.1 Flash-Lite answered in 1.4 s in those same evening hours (`provider_attempts`, read as the reporting role); with no thinking setting it spent no thought tokens on 2026-11-05, so the time was Google's load, not thinking (measured).
+The first, third and fourth are fixed on `main` (sections 4 and 6); the second is a trial (section 6).
 
 ## 2. What works on the keys
 
@@ -103,7 +104,8 @@ What does not change:
 
 1. A trial branch adding `gemini-3.6-flash` and `gemini-3-flash-preview` as endpoints and putting 3.6 Flash first in `fast`, run through the regression gate on the free keys; merged only if no attributable case is worse and its p95 holds the turn's deadline (ADR 0027, Day 18 item 4's method).
    Its 5 requests a minute per project are 195 a minute over the keys, and a chat turn makes a few.
-2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast`, then its eval bar.
+2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast` (Q-79 in [open questions](../plan/open-questions.md)), then its eval bar.
 3. The listener: it reads `audioTranscription` parts now; next, `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite, which needs the founder's recorded clips (`recordings/speech`, not on this machine).
 4. Done on `main`: Talk no longer rests every key for an hour when 3.8 Live is busy or down; three sessions in a row that would not open for the model's reasons hand over to the Live pill, and only a key's own refusal rests it the hour.
+6. Done on `main`: an endpoint whose last three answers took more than 8 s at the median, less the time their output takes (4 ms a token), goes behind the others in every chain for five minutes, and one slow answer after that sends it back (`KeyPool.slow`, `router.Quickest`); evals never reorder, so a trial keeps to the chain it tests. On an evening like 2026-11-04, chat turns would go to 3.1 Flash-Lite after three slow ones.
 5. Probe 3.8 Flash again in the afternoon: this morning's 503 was "high demand", which Google calls temporary.

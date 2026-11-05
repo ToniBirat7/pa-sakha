@@ -301,6 +301,52 @@ class NotOnProviderData(WrapperModel):
             yield stream
 
 
+class Quickest(FallbackModel):
+    """A chain that, for each request, puts its endpoints that have lately answered slowly
+    (`KeyPool.slow`) behind the others, keeping each group in the registry's order."""
+
+    def __init__(self, *models: Model) -> None:
+        super().__init__(*models)
+        self._order = list(self.models)
+
+    def _quickest(self) -> list[Model]:
+        quick = [m for m in self._order if not _slow(m)]
+        return (
+            quick + [m for m in self._order if _slow(m)]
+            if len(quick) < len(self._order)
+            else self._order
+        )
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        self.models = self._quickest()  # a request already running keeps the list it began
+        return await super().request(messages, model_settings, model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        self.models = self._quickest()
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
+
+
+def _slow(model: Model) -> bool:
+    while not isinstance(model, RotatingModel) and isinstance(model, WrapperModel):
+        model = model.wrapped
+    return isinstance(model, RotatingModel) and model.pool.slow()
+
+
 class Router:
     """Turns a tier into a model with fallbacks; intimate turns see only ZDR endpoints."""
 
@@ -351,4 +397,4 @@ class Router:
             models.append(NotOnProviderData(built) if endpoint.trains else built)
         if not models:
             raise missing or MissingApiKeyError(f"tier {tier} has no endpoint")
-        return Steady(models[0] if len(models) == 1 else FallbackModel(*models))
+        return Steady(models[0] if len(models) == 1 else Quickest(*models))
