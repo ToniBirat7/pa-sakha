@@ -266,3 +266,60 @@ def test_the_real_model_reads_as_its_tokenizer_and_finds_a_meaning() -> None:
         asked = np.frombuffer(MODEL.embed([question]), dtype=np.int8).astype(np.float32)
         cosine = matrix.astype(np.float32) @ asked / np.linalg.norm(matrix, axis=1)
         assert int(np.argmax(cosine)) == nearest, question
+
+
+class _GeminiFake:
+    """google-genai's client as the embedder uses it: each key answers as `answers` says."""
+
+    def __init__(self, answers: dict[str, object]) -> None:
+        self.answers = answers
+        self.asked: list[tuple[str, str, int]] = []
+
+    def __call__(self, *, api_key: str, http_options: object) -> object:
+        from types import SimpleNamespace
+
+        def embed_content(*, model: str, contents: list[object], config: object) -> object:
+            self.asked.append((api_key, config.task_type, len(contents)))  # type: ignore[attr-defined]
+            answer = self.answers[api_key]
+            if isinstance(answer, Exception):
+                raise answer
+            vectors = [
+                SimpleNamespace(values=[1.0 + n] + [0.0] * (embed.DIMS - 1))
+                for n in range(len(contents))
+            ]
+            return SimpleNamespace(embeddings=vectors)
+
+        return SimpleNamespace(models=SimpleNamespace(embed_content=embed_content))
+
+
+def test_gemini_embeds_each_text_on_the_next_key_and_rests_refused_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from google import genai
+    from google.genai import errors
+
+    gone = errors.ClientError(403, {"error": {"code": 403, "message": "no free tier"}})
+    busy = errors.ClientError(429, {"error": {"code": 429, "message": "Resource exhausted"}})
+    fake = _GeminiFake({"k0": gone, "k1": busy, "k2": "ok", "k3": "ok"})
+    monkeypatch.setattr(genai, "Client", fake)
+    gemini = embed.Gemini(["k0", "k1", "k2", "k3"])
+    made = gemini.embed(["a fact", "another fact"])
+    assert len(made) == 2 * embed.DIMS
+    # Each text its own content (gemini-embedding-2 joins a list into one); facts as documents.
+    assert fake.asked == [("k0", "RETRIEVAL_DOCUMENT", 2), ("k1", "RETRIEVAL_DOCUMENT", 2),
+                          ("k2", "RETRIEVAL_DOCUMENT", 2)]  # fmt: skip
+    fake.asked.clear()
+    gemini.embed(["a question"], query=True)
+    # The next request starts one key on, past the refused key (a day) and the busy one (a minute).
+    assert fake.asked == [("k2", "RETRIEVAL_QUERY", 1)]
+
+
+def test_the_settings_pick_gemini_when_there_are_google_keys(tmp_path: Path) -> None:
+    from pa_sakha_core.settings import Settings
+
+    def settings(**values: object) -> Settings:
+        return Settings(_env_file=None, environment="test", embedding_dir=tmp_path, **values)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+    assert isinstance(embed.from_settings(settings(gemini_api_keys="k1,k2")), embed.Gemini)
+    assert embed.from_settings(settings(gemini_api_keys="k1", embedding_model="local")) is None
+    assert embed.from_settings(settings()) is None  # no key and no local files: lexical alone

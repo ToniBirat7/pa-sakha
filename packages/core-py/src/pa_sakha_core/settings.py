@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # The local embedding model's directory (ADR 0036), as `python -m
     # pa_sakha_core.memory.embed fetch` fills it; unset, retrieval is lexical alone.
     embedding_dir: Path | None = None
+    # Which model embeds facts and questions (A-101, 2026-11-05): Gemini's free embedding model
+    # on the Google keys, or the local one from `embedding_dir`; with no Google key, the local.
+    embedding_model: Literal["gemini", "local"] = "gemini"
 
     # Tracing (ADR 0020): OTLP/HTTP base URL, for example https://logfire-eu.pydantic.dev, and
     # headers as "Authorization=<write token>". Unset means no export.

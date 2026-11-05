@@ -70,6 +70,7 @@ from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.questions import open_questions
 from pa_sakha_core.reading import read_picture
 from pa_sakha_core.settings import Settings
+from pa_sakha_evals import eval_settings
 from pa_sakha_evals.devanagari import devanagari_language
 from pa_sakha_evals.membench.score import normalize
 from pa_sakha_evals.trajectories.cases import (
@@ -811,7 +812,8 @@ def eval_database() -> tuple[Sessions, Keyring]:
         config.set_main_option("sqlalchemy.url", url)
         command.upgrade(config, "head")
         settings = Settings(_env_file=None, environment="test", database_url=url)  # pyright: ignore[reportCallIssue]
-        embed.use(embed.found(settings.embedding_dir or embed.DEFAULT_DIR))
+        # The embedder with the eval's keys (A-101): this database's settings carry none.
+        embed.use(embed.from_settings(eval_settings()))
         _database = (
             create_sessionmaker(create_app_engine(settings)),
             Keyring(LocalKeyWrapper(os.urandom(32))),

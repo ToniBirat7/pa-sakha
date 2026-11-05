@@ -145,11 +145,11 @@ def create_app(
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
         app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
         app.state.turns = Turns()
-        # The local embedding model (ADR 0036); none without its files, and retrieval is
+        # The embedding model the settings name (A-101, ADR 0036); none, and retrieval is
         # lexical alone. Tests use only one they pass, whatever the machine's settings say.
         installed = embedder
         if installed is None and settings.environment != "test":
-            installed = embed.found(settings.embedding_dir or embed.DEFAULT_DIR)
+            installed = embed.from_settings(settings)
         embedder_before = embed.use(installed)
         # Loaded now, beside the start, so the first question does not load it inside a
         # turn's open transaction.

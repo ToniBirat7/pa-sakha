@@ -940,7 +940,7 @@ async def _filled(
     def nearest() -> list[int]:
         # Off the event loop with the question's vector: at 20,000 facts the pass over the
         # matrix, and building it after new vectors, would hold every other request.
-        asked = embedder.embed([query])
+        asked = embedder.embed([query], query=True)
         near = memory.near
         if near is None or near.source is not facts.vectors:
             near = memory.near = Near(memory)

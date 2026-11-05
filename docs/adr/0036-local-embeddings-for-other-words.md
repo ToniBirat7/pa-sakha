@@ -1,6 +1,7 @@
 # 0036. Local embeddings for other words: one small model in the process, filling what the words leave empty
 
 - Status: Accepted (A-95, 2026-11-04; merged once its memory reading on `try/vectors` passes, ADR 0027)
+- Amended: 2026-11-05 (A-101): Gemini's free `gemini-embedding-001` is the default embedder, the local model the fallback (`embedding_model`)
 - Date: 2026-11-04
 - Deciders: founder
 - Refines: [0026](0026-sealed-per-user-retrieval-index.md), [0021](0021-sealed-memory-store-and-in-app-retrieval.md)
@@ -39,3 +40,11 @@ Proposed: option 4.
 - A segment is sealed again for its vectors only after 100 new ones, or half the person's facts if fewer; until then a process keeps the newest in its cache, and a cold one makes them again in milliseconds.
 - onnxruntime and numpy join the API's dependencies, both under licenses ADR 0014 allows; the model file is reviewed as a file, as ADR 0014 asks for weights.
 - A cloud machine without AVX2 would need the generic int8 file, measured again.
+
+## Amendment, 2026-11-05 (A-101)
+
+The founder allowed the free embedding endpoints, with no restrictions of the app's own, so option 2 is taken as the default: `memory.embed.Gemini` embeds facts as `RETRIEVAL_DOCUMENT` and questions as `RETRIEVAL_QUERY` with `gemini-embedding-001` at 384 dimensions, on the free keys with the key pool's rests; `embedding_model = "local"` or no Google key gives the local model above, unchanged.
+On the recall benchmark among 2,000 other people's facts it finds 7 of 10 `meaning` questions (MRR 0.53) against Granite's 6 (0.34), and 3 of 10 `when` questions against 6 ([report 50](../research/50-google-free-models-and-keys.md) section 8, measured 2026-11-05).
+It costs no memory in the process; a question is sent only when the words left places empty, and takes 0.7 to 0.9 s at the median.
+A highly sensitive fact is still never embedded, as its ranking never shows one by meaning, and a provider's data is never sent, which is Google's policy (report 47), not the app's.
+Merged, as before, only once the memory reading passes (ADR 0027).

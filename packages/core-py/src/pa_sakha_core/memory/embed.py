@@ -29,6 +29,7 @@ import marshal
 import subprocess
 import sys
 import threading
+import time
 import zlib
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -76,9 +77,9 @@ class Embedder(Protocol):
         """The model a vector came from; a vector made by another is never compared."""
         ...
 
-    def embed(self, texts: Sequence[str]) -> bytes:
-        """`DIMS` int8 values for each text, one after the other. Blocking: called in a
-        worker thread."""
+    def embed(self, texts: Sequence[str], *, query: bool = False) -> bytes:
+        """`DIMS` int8 values for each text, one after the other; `query` when the text is a
+        question rather than a fact. Blocking: called in a worker thread."""
         ...
 
 
@@ -185,9 +186,10 @@ class Granite:
         encoding, _ = self._load()
         return [START, *encoding.encode_ordinary(text)[: MAX_TOKENS - 2], END]
 
-    def embed(self, texts: Sequence[str]) -> bytes:
+    def embed(self, texts: Sequence[str], *, query: bool = False) -> bytes:
         import numpy as np
 
+        del query  # Granite embeds a question as it does a fact
         _, session = self._load()
         rows = [self.ids(t) for t in texts]
         width = max(len(r) for r in rows)
@@ -211,9 +213,10 @@ class FakeEmbedder:
     def __init__(self, alike: Mapping[str, str] | None = None) -> None:
         self._alike = dict(alike or {})
 
-    def embed(self, texts: Sequence[str]) -> bytes:
+    def embed(self, texts: Sequence[str], *, query: bool = False) -> bytes:
         import numpy as np
 
+        del query
         vectors = np.zeros((len(texts), DIMS), dtype=np.float32)
         for n, said in enumerate(texts):
             for word in normalize(said).split():
@@ -239,6 +242,100 @@ def found(directory: Path | None) -> Granite | None:
             log.warning("no embedding model: a file is not the pinned one")
             return None
     return _granite.setdefault(directory, Granite(directory))
+
+
+# Gemini's free embedding model (A-101). On the recall benchmark, among 2,000 other people's
+# facts, it found 7 of 10 questions in other words where Granite found 6, with each fact a
+# RETRIEVAL_DOCUMENT and each question a RETRIEVAL_QUERY (report 50 section 8, 2026-11-05).
+# `gemini-embedding-2` answers a list of texts with one vector unless each is its own Content.
+GEMINI = "gemini-embedding-001"
+GEMINI_TRIES = 3  # keys tried for one batch, not counting keys refused for the day
+GEMINI_TIMEOUT_MS = 10_000
+
+
+class Gemini:
+    """Gemini's embedding model on the free keys, each request on the next key not resting."""
+
+    def __init__(self, keys: Sequence[str], model: str = GEMINI) -> None:
+        if not keys:
+            raise ValueError("Gemini's embedder needs a key")
+        self.name = f"{model} {DIMS}"
+        self._model = model
+        self._keys = list(keys)
+        self._clients: dict[int, Any] = {}
+        self._resting = [0.0] * len(self._keys)
+        self._next = 0
+        self._lock = threading.Lock()
+
+    def _order(self) -> list[int]:
+        with self._lock:
+            size = len(self._keys)
+            start, self._next = self._next, (self._next + 1) % size
+        now = time.monotonic()
+        return [k for k in ((start + i) % size for i in range(size)) if self._resting[k] <= now]
+
+    def _client(self, key: int) -> Any:
+        from google import genai
+        from google.genai import types
+
+        with self._lock:
+            if key not in self._clients:
+                self._clients[key] = genai.Client(
+                    api_key=self._keys[key],
+                    http_options=types.HttpOptions(
+                        timeout=GEMINI_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)
+                    ),
+                )
+            return self._clients[key]
+
+    def embed(self, texts: Sequence[str], *, query: bool = False) -> bytes:
+        import numpy as np
+        from google.genai import types
+
+        from pa_sakha_core.llm.keys import DAY, MINUTE, until_gemini_day_turns
+
+        config = types.EmbedContentConfig(
+            output_dimensionality=DIMS,
+            task_type="RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT",
+        )
+        contents = [types.Content(parts=[types.Part(text=t)]) for t in texts]
+        last: Exception | None = None
+        tried = 0
+        for key in self._order():
+            if tried == GEMINI_TRIES:
+                break
+            try:
+                got = self._client(key).models.embed_content(
+                    model=self._model, contents=contents, config=config
+                )
+            except Exception as exc:  # the type and code only: an error's text can hold a fact
+                last = exc
+                code = getattr(exc, "code", None)
+                if code in (401, 402, 403, 404) or (code == 400 and "API_KEY_INVALID" in str(exc)):
+                    self._resting[key] = time.monotonic() + DAY  # the key may not, for the day
+                    continue
+                if code == 429:
+                    wait = until_gemini_day_turns() if "PerDay" in str(exc) else MINUTE
+                    self._resting[key] = time.monotonic() + wait
+                tried += 1
+                continue
+            embeddings: list[Any] = list(got.embeddings or [])
+            values: list[list[float]] = [list(e.values or []) for e in embeddings]
+            if len(values) != len(texts) or any(not v for v in values):
+                raise ValueError("Gemini answered with a vector missing")
+            return quantise(np.asarray(values, dtype=np.float32))
+        raise last or RuntimeError("every Gemini key rests")
+
+
+def from_settings(settings: Any) -> Embedder | None:
+    """The embedder the settings name (A-101): Gemini's on the Google keys, else the local
+    model when its files are there, else none and retrieval is lexical alone."""
+    if settings.embedding_model == "gemini":
+        from pa_sakha_core.llm.router import api_keys
+
+        if keys := api_keys(settings, "google"):
+            return Gemini(keys)
+    return found(settings.embedding_dir or DEFAULT_DIR)
 
 
 def _sha256(path: Path) -> str:
@@ -279,7 +376,7 @@ async def warm(embedder: Embedder) -> None:
 
 async def question(embedder: Embedder, text: str) -> bytes:
     """The vector of one question, off the event loop (the model loads on first use)."""
-    return await asyncio.to_thread(embedder.embed, [text])
+    return await asyncio.to_thread(lambda: embedder.embed([text], query=True))
 
 
 async def facts(embedder: Embedder, texts: Sequence[str]) -> bytes:
