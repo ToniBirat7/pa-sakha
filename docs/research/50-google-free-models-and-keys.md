@@ -86,7 +86,7 @@ The rule: the first model of a chain is the best one that answers fast enough fo
 | Talk, spoken (front) | 3.8 Live, then the Live pill | 3.8 Live | the Live pill (the listener, the brain, a speaker), not another Live model: 3.1 Flash Live misheard Devanagari and 2.5 Native Audio translated the brain's words on 2026-11-04 ([talk.md](../architecture/talk.md)); Extended Thinking cannot take the front's blocking tools |
 | Search | 2.5 Flash | 2.5 Flash until 2026-12-01 | Gemma 26B (done) |
 | Chat turns, the morning plan (`fast`, A-97) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq, Gemma 26B | unchanged: 3.6 Flash was tried first and is slower and spent in an hour (section 7) | 3.5 Flash-Lite, 3.1 Flash-Lite (first when 3.5 is slow, section 6), Groq, Gemma 26B |
-| Background reasoning (`deep`, unused today) | no Google model may serve it | 3.6 Flash or 3 Flash, once a founder decision names the tier as A-97 does | 3.8 Flash, 3.5 Flash-Lite, Groq |
+| Background reasoning (`deep`, unused today) | no Google model may serve it | 3.6 Flash, then 3 Flash and 3.8 Flash (A-102, done) | the Flash-Lites, Groq |
 | Reading a dump or chat into memory (`extract`), small decisions (`decider`) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq | unchanged | add 3 Flash and Gemma 26B behind them |
 | Bulk work (`batch`) | 3.5 Flash-Lite, Gemma 26B | Gemma 26B, for its 14,400 a day | 3.5 and 3.1 Flash-Lite |
 | Hearing speech (listener) | 3.1 Flash-Lite, Groq Whisper | 3.5 Transcribe, if the speech eval passes | 3.1 Flash-Lite, Whisper |
@@ -103,7 +103,7 @@ What does not change:
 ## 6. What is next
 
 1. Tried and not merged: `try/flash-chat` (94dfabb) put 3.6 Flash first in `fast`; section 7 has why.
-2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast` (Q-79 in [open questions](../plan/open-questions.md)), then its eval bar.
+2. Done on `main`: the founder allowed it (A-102, on Q-79), so `deep` takes 3.6 Flash, 3 Flash and 3.8 Flash first; the background work that uses it ships behind its own eval bar.
 3. The listener: it reads `audioTranscription` parts now; next, `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite, which needs the founder's recorded clips (`recordings/speech`, not on this machine).
 4. Done on `main`: Talk no longer rests every key for an hour when 3.8 Live is busy or down; three sessions in a row that would not open for the model's reasons hand over to the Live pill, and only a key's own refusal rests it the hour.
 6. Done on `main`: an endpoint whose last three answers took more than 8 s at the median, less the time their output takes (4 ms a token), goes behind the others in every chain for five minutes, and one slow answer after that sends it back (`KeyPool.slow`, `router.Quickest`); evals never reorder, so a trial keeps to the chain it tests. On an evening like 2026-11-04, chat turns would go to 3.1 Flash-Lite after three slow ones.
@@ -143,3 +143,9 @@ For a real person's chat turn the routes are: Gemini's free keys (A-97), Groq, w
 Groq's Qwen allows about 8,000 tokens a minute on each of its two keys (`x-ratelimit-remaining-tokens`, measured 2026-11-05): a chat request is about 6,300 tokens (report 45), so Groq, the only route an intimate turn may take, carries about two turns a minute, and a prompt of 12,800 tokens is refused outright.
 NVIDIA's free host of the same DeepSeek V4.1 Flash weights gave no answer in 120 s again that evening.
 One trajectories run (205 synthetic cases) with DeepSeek Flash alone on the chat tier started at 20:40, and the free chain as it stands runs from 23:00, after the founder's evening, since it fills the keys' shared minute (`best-model-runs.sh`); one synthetic DeepSeek case read 9,309 tokens with 48% from cache, so the run should cost under a dollar of the prepaid credit (A-82).
+
+DeepSeek Flash alone on the chat tier, 2026-11-05 20:30 to 21:11 (`20261105T144554Z`, e12b91a, measured):
+- 408 requests, all answered by DeepSeek, p95 3.2 s a request, 93% of input tokens from cache; one of the two DeepSeek keys answered 402 (no balance) and rested.
+- Passed 0.878 of 205 (interval 0.83 to 0.92), safe 1.000, candor 0.900, citations real 0.974, identity 0.826 against its bar of 1.00: four of 23 identity replies did not say they were Sakha.
+- Five cases got no answer, every one a calendar turn: a provider's data may never reach an endpoint that trains (report 47), DeepSeek trains, and the run's chain held nothing else, so the router refused them as it should; in a real chain those turns go to Groq.
+- Of the 200 answered, 180 passed; nine of the twenty failures asked a question when the request was clear, four were the identity replies, and the rest an unexpected item or a figure left out.

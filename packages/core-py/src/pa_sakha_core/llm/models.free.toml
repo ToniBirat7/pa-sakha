@@ -30,6 +30,32 @@ limits = { rpm = 5, rpd = 20 }
 checked = 2026-09-29
 source = "https://ai.google.dev/gemini-api/docs/pricing"
 
+[endpoints.gemini_36_flash]  # stable, the previous-generation Flash; 5 RPM, 20 RPD per project
+provider = "google"
+model = "gemini-3.6-flash"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 55
+limits = { rpm = 5, rpd = 20 }
+checked = 2026-11-05
+source = "https://aistudio.google.com/docs/models"  # limits: the founder's AI Studio page (report 50)
+
+[endpoints.gemini_3_flash]  # preview; 5 RPM, 20 RPD per project
+provider = "google"
+model = "gemini-3-flash-preview"
+price = { input = "0", output = "0" }
+context_window = 1_048_576
+timeout_s = 90
+zdr = false
+trains = true
+retention_days = 55
+limits = { rpm = 5, rpd = 20 }
+checked = 2026-11-05
+source = "https://aistudio.google.com/docs/models"  # limits: the founder's AI Studio page (report 50)
+
 [endpoints.flash_lite]  # 15 RPM, 500 RPD per project
 provider = "google"
 model = "gemini-3.5-flash-lite"
@@ -382,7 +408,11 @@ fast = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_f
 # endpoint that trains is in this chain, and an intimate dump still goes only to its zdr ones.
 extract = { chain = ["flash_lite", "flash_31_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_qwen", "cerebras_gpt_oss"], allowed_by = "A-92" }
 agent = { chain = ["flash_lite", "qwen", "gpt_oss_120b", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
-deep = { chain = ["flash_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "gemini_flash", "flash_31_lite", "deepseek_flash"] }
+# Background work over a person's memory (A-102, 2026-11-05): the stronger Flash models first,
+# each 20 requests a day per project (about 780 over the keys), then the Flash-Lites and Groq.
+# 3.6 Flash took 4.5 s a request where the Flash-Lites took 1.5 s (report 50 section 7): fine
+# where nobody waits. Intimate work still goes only to the ZDR ones.
+deep = { chain = ["gemini_36_flash", "gemini_3_flash", "gemini_flash", "flash_lite", "flash_31_lite", "gpt_oss_120b", "qwen", "paid_flash_lite", "cerebras_gpt_oss", "deepseek_flash"], allowed_by = "A-102" }
 batch = { chain = ["flash_lite", "gemma", "gpt_oss_20b", "paid_flash_lite", "cerebras_gpt_oss", "flash_31_lite", "deepseek_flash"] }
 # Pictures (report 26, A-54). A real picture takes the route that keeps nothing (A-48), which
 # here is Groq's Qwen alone: 2,048 tokens a picture, so under a hundred a day per organization.

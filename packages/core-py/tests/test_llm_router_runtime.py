@@ -94,6 +94,12 @@ def test_gemini_free_keys_serve_only_the_tiers_a_decision_names() -> None:
     for tier in ("extract", "fast", "decider"):
         assert app.chain(tier, intimate=False)[:2] == ["flash_lite", "flash_31_lite"], tier
     assert not [n for n in app.chain("agent", intimate=False) if free.endpoints[n].trains]
+    # Background work over memory (A-102): the stronger Flash models first, and still only
+    # where nothing is kept for an intimate piece of it.
+    assert app.chain("deep", intimate=False)[:4] == [
+        "gemini_36_flash", "gemini_3_flash", "gemini_flash", "flash_lite"
+    ]  # fmt: skip
+    assert all(free.endpoints[n].zdr for n in app.chain("deep", intimate=True))
     assert app.chain("extract", intimate=True) == ["qwen", "gpt_oss_120b"]
     assert app.chain("fast", intimate=True) == ["qwen", "gpt_oss_120b"]
 
