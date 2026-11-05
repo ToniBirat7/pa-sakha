@@ -31,7 +31,7 @@ from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.blob_sweep import sweep as sweep_blobs
-from pa_sakha_core.chat import answer_held, cut_off, say_lost, unanswered
+from pa_sakha_core.chat import answer_held, cut_off, keep_spoken, say_lost, unanswered
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -39,6 +39,7 @@ from pa_sakha_core.connectors.google import GoogleCalendar
 from pa_sakha_core.consolidate import consolidate, due_night
 from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
+from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Message, RitualKind, User
@@ -46,6 +47,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import purge as purge_debug
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.dump.extract import (
+    CHAT,
     EXTRACT_TIER,
     due_for_replay,
     extract_event,
@@ -85,6 +87,12 @@ WAIT_QUEUE = "waiting"
 # message, so in a queue of its own a burst of messages never holds a turn being finished or a
 # deletion behind it.
 QUIET_QUEUE = "quiet"
+# The wait to read a person's words once they have been quiet (`read_when_quiet`): one sleeper
+# for every message, typed or said in Talk, so on `WAIT_QUEUE` a few people talking would hold a
+# cut-off turn's answer and a deletion behind them (a second reader's finding, 2026-11-05).
+# One wait a stretch was tried and undone the same night: a wait that failed kept its name, so
+# the rest of that sitting was never read, and its clock was the database's against the app's.
+STRETCH_QUEUE = "stretches"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -232,6 +240,17 @@ async def still_here(user_id: str) -> bool:
 async def file_and_warm(user_id: str) -> None:
     await file_facts(user_id)
     await warm_memory(user_id)
+
+
+@DBOS.workflow()
+async def warm_only(user_id: str) -> None:
+    await warm_memory(user_id)
+
+
+async def enqueue_warm(user_id: UUID, turn_id: UUID | str) -> None:
+    """The index and the pages rebuilt after a turn whose tools wrote memory, so the next turn
+    finds them ready instead of compiling on its request path (report 48 D12)."""
+    await _enqueue_memory(f"warm-{turn_id}", str(user_id), warm_only, str(user_id))
 
 
 @DBOS.workflow()
@@ -523,15 +542,24 @@ async def purge_pending_calendar_connections() -> int:
         return await db.scalar(text("SELECT purge_pending_calendar_connections()")) or 0
 
 
+@DBOS.step()
+async def purge_speech_tickets() -> int:
+    async with _get().sessions.begin() as db:
+        return await db.scalar(text("SELECT purge_speech_tickets()")) or 0
+
+
 @DBOS.workflow()
 async def debug_purge(scheduled_at: datetime, context: object) -> None:
-    """Daily: delete expired debug captures and Calendar connection codes."""
+    """Daily: delete expired debug captures, Calendar connection codes and sentences no
+    stream was opened for."""
     del scheduled_at, context
     await purge_expired_captures()
     if await DBOS.patch_async("purge-calendar-handoffs"):
         await purge_expired_calendar_handoffs()
     if await DBOS.patch_async("purge-pending-calendar-connections"):
         await purge_pending_calendar_connections()
+    if await DBOS.patch_async("purge-speech-tickets"):
+        await purge_speech_tickets()
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=10.0)
@@ -654,6 +682,11 @@ async def remove_orphaned_blobs() -> tuple[int, int, int]:
         return 0, 0, 0
     try:
         counts = await sweep_blobs(deps.sessions, deps.blobs, apply=True)
+        # In the same step, so the workflow's steps are unchanged: the records of what people
+        # deleted, past any backup, which the writes no longer prune (backlog B6).
+        now = datetime.now(UTC)
+        await asyncio.to_thread(erasures.prune, deps.blobs, now)
+        await asyncio.to_thread(undone.prune, deps.blobs, now)
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return counts.scanned, counts.orphaned, counts.deleted
@@ -876,6 +909,96 @@ async def answer_cut_off(alive: Alive) -> int:
     return len(mine)
 
 
+# A person's chat is read into memory a stretch at a time, once they have been quiet this long
+# (replan 2.1), as Talk's is.
+STRETCH_QUIET_S = 600
+
+
+@DBOS.step()
+async def newest_unread(user_id: str) -> str | None:
+    """The person's newest message still to be read, if any."""
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        newest = await db.scalar(
+            select(Message.id)
+            .where(Message.user_id == UUID(user_id), Message.to_read)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+        )
+    return str(newest) if newest else None
+
+
+@DBOS.step()
+async def read_stretch(user_id: str, timezone: str) -> str | None:
+    """What the person said since their stretch was last read, as one capture."""
+    deps = _get()
+    capture = await keep_spoken(deps.sessions, deps.keyring, UUID(user_id), timezone, source=CHAT)
+    return str(capture) if capture else None
+
+
+@DBOS.workflow()
+async def read_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """Once the person has been quiet `STRETCH_QUIET_S` after `message_id`, read what they said
+    in that sitting into memory as one capture; a message they sent later has its own wait,
+    which reads it instead. Safe twice at once: the stretch's rows are taken once."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by Talk, or by a wait that ran before this one
+    if newest != message_id:
+        return "later"  # said more since: that message's wait reads the stretch
+    if not await still_here(user_id):
+        return "gone"
+    capture = await read_stretch(user_id, timezone)
+    if capture is None:
+        return "short"
+    await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
+    return "queued"
+
+
+async def enqueue_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+    """The wait for one message; its id is the message's, so it is queued once."""
+    with SetWorkflowID(f"stretch-{message_id}"), _theirs(user_id):
+        await DBOS.enqueue_workflow_async(
+            STRETCH_QUEUE, read_when_quiet, str(user_id), str(message_id), timezone
+        )
+
+
+@DBOS.step()
+async def read_talk_stretch(user_id: str, timezone: str) -> str | None:
+    """As `read_stretch`, for words said in Talk, read as Talk's are (`dump.extract.TALK`)."""
+    deps = _get()
+    capture = await keep_spoken(deps.sessions, deps.keyring, UUID(user_id), timezone)
+    return str(capture) if capture else None
+
+
+@DBOS.workflow()
+async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """`read_when_quiet` for something said in Talk that its front answered: the session
+    reads its words itself, but one whose process stopped (a restart, a deploy) left them
+    waiting until the person opened Talk again, maybe never (report 49 section 5.6)."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by the session, as it usually is
+    if newest != message_id:
+        return "later"
+    if not await still_here(user_id):
+        return "gone"
+    capture = await read_talk_stretch(user_id, timezone)
+    if capture is None:
+        return "short"
+    await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
+    return "queued"
+
+
+async def enqueue_talk_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+    """The wait for one thing said in Talk, queued once, as `enqueue_stretch`."""
+    with SetWorkflowID(f"talk-stretch-{message_id}"), _theirs(user_id):
+        await DBOS.enqueue_workflow_async(
+            STRETCH_QUEUE, read_talk_when_quiet, str(user_id), str(message_id), timezone
+        )
+
+
 async def enqueue_late_answer(user_id: UUID, timezone: str, key: str) -> None:
     """One late answer per user and key: several held messages in a minute share one."""
     with SetWorkflowID(f"late-{user_id}-{key}"), _theirs(user_id):
@@ -941,6 +1064,7 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
             "name": "pa-sakha",
             "executor_id": _alive.executor_id,
             "system_database_url": settings.database_url,
+            "sys_db_pool_size": settings.database_dbos_pool_size,
             "dbos_system_schema": "dbos",
             "log_level": "WARNING",
             # One fixed application version (ADR 0030). The default names the version after
@@ -959,6 +1083,9 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     )
     await DBOS.register_queue_async(
         QUIET_QUEUE, worker_concurrency=1000, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.register_queue_async(
+        STRETCH_QUEUE, worker_concurrency=2000, polling_interval_sec=polling_interval_sec
     )
     await DBOS.register_queue_async(
         MEMORY_QUEUE,
@@ -1029,7 +1156,8 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
 
 
 def running() -> bool:
-    return _deps is not None
+    """Started, and still holding this process's lock as far as it knows (`Alive.well`)."""
+    return _deps is not None and (_alive is None or _alive.well())
 
 
 async def stop() -> None:

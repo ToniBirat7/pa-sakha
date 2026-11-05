@@ -33,7 +33,9 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Readiness: the database answers and, where workflows run, DBOS is launched.
+         * @description Readiness: the database answers and, where workflows run, they run and this process
+         *     still holds its lock. Every connection taken is busy, not broken: it answers ready then
+         *     without waiting for one, or a burst would take a healthy task out of the balancer.
          */
         get: operations["ready_ready_get"];
         put?: never;
@@ -281,6 +283,27 @@ export interface paths {
         post: operations["report_message_v1_chat__message_id__report_post"];
         /** Withdraw Message Report */
         delete: operations["withdraw_message_report_v1_chat__message_id__report_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chat/{said_id}/heard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heard Of Reply
+         * @description How much of the spoken reply to the person's message `said_id` (the id the client made
+         *     for it) they heard before they talked over it or stopped it.
+         */
+        post: operations["heard_of_reply_v1_chat__said_id__heard_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -937,6 +960,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search What Sakha Knows
+         * @description The person's facts that match `q`, best first, found as a chat turn finds them (across
+         *     the ways of writing, "my brother" for his name, a name that sounds the same). The person's
+         *     own screen shows their highly sensitive facts too, so the search does; nothing is counted
+         *     as used.
+         */
+        get: operations["search_what_sakha_knows_v1_memory_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nudges/{nudge_id}": {
         parameters: {
             query?: never;
@@ -1075,6 +1121,70 @@ export interface paths {
          *     app stores neither the text nor the audio.
          */
         post: operations["voice_speech_v1_voice_speech_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice/speech/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voice Speech Stream
+         * @description One sentence handed over to be streamed in the server's voice as it is made (report 43
+         *     step 4): the address it gives is for a player, which opens it with the person's sign-in
+         *     and no body. Within the day's budget, as `POST /v1/voice/speech`.
+         */
+        post: operations["voice_speech_stream_v1_voice_speech_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice/speech/stream/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Voice Speech Streamed
+         * @description The sentence as a WAV whose length is not known yet, sent as the voice makes it; a
+         *     voice that starts and then stops leaves what was said. Metered when it ends.
+         */
+        get: operations["voice_speech_streamed_v1_voice_speech_stream__ticket__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice/talk/audio/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Talk Audio
+         * @description One turn of the front's voice as a WAV whose length is not known yet, sent as it is
+         *     said; opened by the person whose turn it is, again from the start if their player asks.
+         */
+        get: operations["talk_audio_v1_voice_talk_audio__token__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1674,6 +1784,14 @@ export interface components {
              */
             status: "ok";
         };
+        /** HeardIn */
+        HeardIn: {
+            /**
+             * Said
+             * @description The reply's words as the device read them aloud, up to where it stopped
+             */
+            said: string;
+        };
         /** InboxOut */
         InboxOut: {
             /** Approvals */
@@ -2127,6 +2245,14 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** StreamOut */
+        StreamOut: {
+            /**
+             * Url
+             * @description Where the sentence is streamed, once, within five minutes
+             */
+            url: string;
+        };
         /** StreamedTurnIn */
         StreamedTurnIn: {
             /**
@@ -2263,6 +2389,12 @@ export interface components {
             disclosure: string | null;
             /** Held */
             held: boolean;
+            /**
+             * Provider Data
+             * @description The reply holds a connected provider's data (the calendar): a voice that trains on what it gets must not say it (report 47)
+             * @default false
+             */
+            provider_data?: boolean;
             /** Reply */
             reply: string;
         };
@@ -2759,6 +2891,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many turns running at once */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     chat_stream_v1_chat_stream_post: {
@@ -2793,6 +2932,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Too many turns running at once */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2845,6 +2991,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heard_of_reply_v1_chat__said_id__heard_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                said_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeardIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -4279,6 +4460,39 @@ export interface operations {
             };
         };
     };
+    search_what_sakha_knows_v1_memory_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     nudge_feedback_v1_nudges__nudge_id__post: {
         parameters: {
             query?: never;
@@ -4614,6 +4828,133 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    voice_speech_stream_v1_voice_speech_stream_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeechIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamOut"];
+                };
+            };
+            /** @description Nothing to say, or more than one sentence's worth */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Today's spend cap is reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    voice_speech_streamed_v1_voice_speech_stream__ticket__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sentence, as it is said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": unknown;
+                };
+            };
+            /** @description No such sentence waiting, or it was streamed already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description No voice could start it: the client says it another way */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    talk_audio_v1_voice_talk_audio__token__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One turn's voice, as it is said */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/wav": unknown;
+                };
+            };
+            /** @description No such turn, or it was opened already */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

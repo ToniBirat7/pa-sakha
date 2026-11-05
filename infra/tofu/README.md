@@ -10,15 +10,21 @@ Written and checked with OpenTofu 1.12.7 (`tofu fmt -check`, `tofu validate`); n
 - An Application Load Balancer: TLS ends there, with an ACM certificate you give it.
   The site's `/v1/*` goes to the API, checked on `/ready`, and everything else to the web image.
   Both are on one host, so the session cookie stays first-party (ADR 0019).
-  The idle timeout is 120 seconds, above a chat turn's deadline.
+  The idle timeout is 240 seconds, above a chat turn's 180-second deadline (it was 120 until 2026-11-04, under the deadline).
 - ECS on Fargate: an `api` service, a `web` service and a `migrate` task definition.
-  The API is given 120 seconds to stop, above its 110-second drain, and a deploy starts the new task before the old one goes.
+  The API is given 120 seconds to stop: an 80-second drain, 25 seconds more for turns whose client left, then the workflows stop; a deploy starts the new task before the old one goes.
 - RDS for PostgreSQL 18 in the private subnets: encrypted, seven days of backups, deletion protection and a final snapshot in production.
 - Two KMS keys: the root key for people's data keys (only the API's task role may use it), and one for what the database, the logs and the secrets hold at rest.
 - An S3 bucket for sealed blobs (uploaded files, and the records that a person's deletion happened), encrypted with the storage key, closed to the public and to plain HTTP; the API reads it as `PA_SAKHA_BLOB_BUCKET` and refuses to start in staging or production without it.
 - Alarms by email (`alarm_email`, A-65): no API task ready, more than 10 server errors in five minutes, database CPU, database free disk, fewer API tasks running than wanted.
   The address must confirm the subscription in a mail from AWS.
 - Secrets Manager: the database URL and the cookie secret, written by OpenTofu from generated passwords; the operator's own secrets are given by ARN in `extra_secrets`.
+
+## Connections to the database
+
+One API task opens at most 37 connections (`pa_sakha_core.db.session.connections_per_task`): the app's pool of 5 with 10 more under load, DBOS's pool of 20 and its one listening connection, and the connection that holds the task's lock.
+RDS for PostgreSQL's default `max_connections` is `LEAST({DBInstanceClassMemory/9531392}, 5000)`, where the memory is the class's less what RDS keeps for itself ([AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html#RDS_Limits.MaxConnections), checked 2026-11-04), so under 225 on `db.t4g.small`'s 2 GiB.
+Five tasks (185) leave room for a migration and an operator; more need a larger class, smaller pools, or RDS Proxy.
 
 ## Using it
 

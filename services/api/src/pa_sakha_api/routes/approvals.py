@@ -12,6 +12,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, status
+from opentelemetry import trace
 from pydantic import BaseModel, field_validator
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, SessionsDep
@@ -92,6 +93,7 @@ async def decide_pending(
     )
     if outcome.approval_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no pending approval")
+    trace.get_current_span().set_attribute("pa_sakha.approval_refused", not body.approve)
     return DecisionOut(status=outcome.status, reason=outcome.reason, result=outcome.result)
 
 

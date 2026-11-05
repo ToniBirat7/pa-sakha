@@ -20,8 +20,6 @@ import asyncio
 import ipaddress
 import re
 import socket
-import time
-from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
@@ -216,29 +214,6 @@ async def fetch(
             return await _fetch(url, resolver, http)
     except TimeoutError:
         raise LinkError("the page took too long") from None
-
-
-class Throttle:
-    """At most `limit` tries per key in `window_s` seconds, counted in this process: a link
-    that fails costs a fetch too, so tries are counted, not what was kept."""
-
-    def __init__(
-        self, limit: int, window_s: float, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        self._limit, self._window, self._clock = limit, window_s, clock
-        self._tries: dict[object, deque[float]] = {}
-
-    def allow(self, key: object) -> bool:
-        now = self._clock()
-        for idle in [k for k, tries in self._tries.items() if now - tries[-1] > self._window]:
-            del self._tries[idle]
-        tries = self._tries.setdefault(key, deque())
-        while tries and now - tries[0] > self._window:
-            tries.popleft()
-        if len(tries) >= self._limit:
-            return False
-        tries.append(now)
-        return True
 
 
 LinkFetcher = Callable[[str], Awaitable[Fetched]]  # `fetch`, or a stand-in for tests

@@ -150,6 +150,61 @@ class Budget(BaseModel, frozen=True):
         return self
 
 
+class Front(BaseModel, frozen=True):
+    """A model that holds the spoken conversation itself (ADR 0038, A-98, A-99): it hears the
+    person, decides when they have finished, answers in its own voice, and hands what acts or
+    looks deeper to Sakha's brain through one tool. Billed by the tokens it reads and makes."""
+
+    provider: Literal["google"]
+    model: str
+    voice: str
+    usd_per_million_in: Decimal = Field(ge=0)
+    usd_per_million_out: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")  # as for a listener
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, tokens_in: int, tokens_out: int) -> Decimal:
+        return (self.usd_per_million_in * tokens_in + self.usd_per_million_out * tokens_out) / (
+            _MILLION
+        )
+
+
+class Searcher(BaseModel, frozen=True):
+    """A model that answers from a Google search (A-100): for the news and anything else about
+    the world now. What it returns is someone else's words. Billed by the tokens it reads and
+    makes; the searches themselves are counted by Google against the key's day."""
+
+    provider: Literal["google"]
+    model: str
+    usd_per_million_in: Decimal = Field(ge=0)
+    usd_per_million_out: Decimal = Field(ge=0)
+    timeout_s: PositiveInt
+    # Tokens the model may think before it answers; None leaves it to the model. 2.5 Flash
+    # thinks by default, and with none a grounded search took 3.5 s at the median instead of
+    # 9.0 s (2026-11-05, report 49 section 5.2).
+    thinking_budget: NonNegativeInt | None = None
+    # How much the model thinks, for models that take a level and refuse a budget. Gemma 4
+    # 26B answered 10 of 12 grounded searches with MINIMAL and none of 12 with no thinking
+    # setting, every one a 500 or 504 (2026-11-05, report 50 section 4).
+    thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] | None = None
+    zdr: bool
+    trains: bool = False
+    allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")
+    retention_days: NonNegativeInt
+    checked: date
+    source: HttpUrl
+
+    def cost(self, tokens_in: int, tokens_out: int) -> Decimal:
+        return (self.usd_per_million_in * tokens_in + self.usd_per_million_out * tokens_out) / (
+            _MILLION
+        )
+
+
 class Registry(BaseModel, frozen=True):
     version: PositiveInt
     budgets: dict[str, Budget]
@@ -159,6 +214,9 @@ class Registry(BaseModel, frozen=True):
     listeners: dict[str, Listener] = {}
     # Text to speech, tried in order; only a speaker that keeps nothing says a reply.
     speakers: dict[str, Speaker] = {}
+    # The spoken conversation's front, tried in order (A-99).
+    fronts: dict[str, Front] = {}
+    searchers: dict[str, Searcher] = {}
 
     @model_validator(mode="after")
     def _complete(self) -> Self:

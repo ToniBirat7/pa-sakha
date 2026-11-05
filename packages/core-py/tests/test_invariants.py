@@ -60,11 +60,13 @@ def test_only_the_chat_gives_an_agent_tools_and_only_the_guard_runs_one() -> Non
     assert runs == {"packages/core-py/src/pa_sakha_core/agent/guard.py"}
     # And the tools the chat hands over are the guarded ones, built in one place.
     chat = (PYTHON[0] / "chat.py").read_text()
-    assert "tools=_agent_tools(guard, tools, quarantine, approvals, refs)" in chat
+    assert "tools=_agent_tools(guard, tools, quarantine, approvals, refs, ran)" in chat
 
 
 HTTP_CLIENTS = {
+    "packages/core-py/src/pa_sakha_core/front.py",  # Gemini Live, Google's fixed address
     "packages/core-py/src/pa_sakha_core/links.py",  # a link the person gave: checked addresses
+    "packages/core-py/src/pa_sakha_core/search.py",  # Google's search, its fixed address
     "packages/core-py/src/pa_sakha_core/llm/router.py",  # model providers
     "services/api/src/pa_sakha_api/app.py",  # Google's API, fixed addresses
     "services/pilot-bot/src/pa_sakha_pilot/__main__.py",  # Pushover's API, for the alerts
@@ -153,6 +155,7 @@ BANNED = re.compile(
 ALLOWED = {
     "packages/core-py/src/pa_sakha_core/safety.py": 2,
     "packages/core-py/src/pa_sakha_core/chat.py": 1,
+    "packages/core-py/src/pa_sakha_core/front.py": 1,  # "never a therapist", as chat's persona
     "services/pilot-bot/src/pa_sakha_pilot/texts.py": 1,
     "services/pilot-bot/src/pa_sakha_pilot/reply.py": 1,
 }

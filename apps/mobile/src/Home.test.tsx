@@ -5,6 +5,8 @@ import {
   type Schemas,
   STILL_COMING,
   sentAt,
+  type TalkEvents,
+  TalkVoice,
   UNSORTED,
   UNSORTED_NOTE,
 } from '@pa-sakha/ts-core'
@@ -209,6 +211,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
     factsIn: jest.fn((_domain: string, _offset: number) =>
       Promise.resolve<Schemas['FactView'][]>([]),
     ),
+    searchKnowledge: jest.fn((_q: string) => Promise.resolve<Schemas['FactView'][]>([])),
     keepDays: (shown: Schemas['EpisodeView'][]) => {
       days = shown
     },
@@ -372,12 +375,13 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       ]
       return Promise.resolve({
         reply,
-        disclosure: log.length === 2 ? 'Sakha is an AI assistant, not a person.' : null,
+        disclosure: log.length === 2 ? 'Sakha is an AI, not a person.' : null,
         crisis: false,
         held,
-        citations: [],
-        approvals: [],
-      })
+        provider_data: false,
+        citations: [] as Schemas['CitationOut'][],
+        approvals: [] as Schemas['ActionCard'][],
+      } as Schemas['TurnOut'])
     }),
     questions: jest.fn(() => Promise.resolve(asked)),
     inbox: jest.fn(() =>
@@ -850,7 +854,7 @@ describe('Chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('Pay rent first.')).toBeOnTheScreen()
     expect(screen.getByText('What first?')).toBeOnTheScreen()
-    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI, not a person.')).toBeOnTheScreen()
     expect(session.say).toHaveBeenCalledWith(
       'What first?',
       expect.any(Function),
@@ -1004,14 +1008,14 @@ describe('Chat', () => {
       ...message('a1', 'assistant', 'chat', 'Sita turns 30 on 12 October.'),
       citations: [{ fact_id: 'f1', subject: 'Sita', predicate: 'birthday', value: '12 October' }],
       disclosed: true,
-      disclosure: 'Sakha is an AI assistant, not a person.',
+      disclosure: 'Sakha is an AI, not a person.',
     }
     jest
       .mocked(session.conversation)
       .mockResolvedValue([message('u1', 'user', 'chat', 'When is Sita turning 30?'), reply])
     render(<Home session={session} />)
     expect(await screen.findByText('Sita turns 30 on 12 October.')).toBeOnTheScreen()
-    expect(screen.getByText('Sakha is an AI assistant, not a person.')).toBeOnTheScreen()
+    expect(screen.getByText('Sakha is an AI, not a person.')).toBeOnTheScreen()
     // The facts it used are behind Sources, not written under the reply (report 40, A32).
     expect(screen.queryByText(/Sita birthday 12 October/)).toBeNull()
     fireEvent.press(screen.getByRole('button', { name: 'Sources' }))
@@ -1390,6 +1394,32 @@ describe('Memory', () => {
     expect(session.confirm).toHaveBeenCalledWith('f3', true)
   })
 
+  it('shows what the drawer search finds, and nothing found, until it is cleared', async () => {
+    const knee = { ...fact('f3', 'knee problem'), subject: 'Ama', domain: 'health' }
+    const session = fakeSession(signedIn, {
+      searchKnowledge: jest.fn((q: string) => Promise.resolve(q === 'knee' ? [knee] : [])),
+    })
+    render(<Home session={session} />)
+    const searchFor = async (words: string) => {
+      fireEvent.press(await screen.findByRole('button', { name: 'Open menu' }))
+      const box = await screen.findByLabelText('Search knowledge')
+      fireEvent.changeText(box, words)
+      fireEvent(box, 'submitEditing')
+    }
+
+    await searchFor('knee')
+    expect(await screen.findByText('Search: “knee”')).toBeOnTheScreen()
+    expect(session.searchKnowledge).toHaveBeenCalledWith('knee')
+    expect(screen.getAllByText('knee problem').length).toBeGreaterThan(0)
+
+    fireEvent.press(screen.getByRole('button', { name: 'Clear search' }))
+    await waitFor(() => expect(screen.queryByText('Search: “knee”')).toBeNull())
+
+    fireEvent.press(screen.getByRole('button', { name: 'Back to chat' }))
+    await searchFor('trekking')
+    expect(await screen.findByText('Nothing Sakha knows matches “trekking”.')).toBeOnTheScreen()
+  })
+
   it('shows the rest of a domain past its first page', async () => {
     const more = [fact('f5', 'Pokhara Traders'), fact('f6', 'Lalitpur Co-op')]
     const session = fakeSession(signedIn, {
@@ -1660,9 +1690,21 @@ describe('Settings', () => {
       .mockRejectedValueOnce(new Error('keystore locked'))
     await openSettings()
     const toggle = await screen.findByLabelText('Send voice as you speak')
-    fireEvent(toggle, 'valueChange', true)
+    expect(toggle).toHaveProp('value', true) // on unless this phone turns it off
+    fireEvent(toggle, 'valueChange', false)
     expect(await screen.findByText(/could not be saved on this phone/)).toBeOnTheScreen()
-    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', false)
+    expect(screen.getByLabelText('Send voice as you speak')).toHaveProp('value', true)
+    write.mockRestore()
+  })
+
+  it('keeps the interrupt switch on this phone, off until turned on (A-96)', async () => {
+    const write = jest.spyOn(devicePlatform.vault, 'set')
+    await openSettings()
+    const toggle = await screen.findByLabelText('Interrupt by talking')
+    expect(toggle).toHaveProp('value', false)
+    fireEvent(toggle, 'valueChange', true)
+    await waitFor(() => expect(write).toHaveBeenCalledWith('pa-sakha-barge', 'on'))
+    expect(screen.getByLabelText('Interrupt by talking')).toHaveProp('value', true)
     write.mockRestore()
   })
 
@@ -2162,6 +2204,46 @@ describe('A29 Chat layout and shell', () => {
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
   })
 
+  it('keeps one Talk socket for the whole conversation, however often the chat reloads', async () => {
+    LiveSocket.all = []
+    const talk = jest.fn(
+      async (events: TalkEvents) =>
+        new TalkVoice(
+          {
+            url: 'ws://test/v1/voice/talk',
+            timezone: 'Asia/Kathmandu',
+            open: (url) => new LiveSocket(url) as unknown as WebSocket,
+            againMs: [],
+          },
+          events,
+        ),
+    )
+    const session = fakeSession(signedIn, {
+      talk,
+      talkAudio: (path: string) => ({ uri: `https://api.test${path}`, headers: {} }),
+    })
+    // The conversation grows by one exchange each time a turn is stored, as the server's does.
+    const said: ReturnType<typeof message>[] = []
+    jest.mocked(session.conversation).mockImplementation(async () => [...said])
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    expect(await screen.findByLabelText('Talk')).toBeOnTheScreen()
+    await waitFor(() => expect(LiveSocket.all).toHaveLength(1))
+    const socket = LiveSocket.all[0] as LiveSocket
+    await act(async () => socket.accept())
+    // Each stored turn reloads the conversation; Talk must stay on the same session.
+    for (const reply of ['Ramro.', 'Ma pani.']) {
+      said.push(message(`u${said.length}`, 'user', 'chat', 'Kasto chha?'))
+      said.push(message(`a${said.length}`, 'assistant', 'chat:live', reply))
+      await act(async () => socket.answer({ type: 'kept', said: 'Kasto chha?', reply }))
+      expect(await screen.findByText(reply)).toBeOnTheScreen()
+      await act(async () => socket.answer({ type: 'done' }))
+    }
+    await waitFor(() => expect(session.conversation).toHaveBeenCalled())
+    expect(talk).toHaveBeenCalledTimes(1)
+    expect(LiveSocket.all).toHaveLength(1)
+  })
+
   it('toggles Live voice mode on tap and ends on ✕', async () => {
     const session = fakeSession(signedIn)
     render(<Home session={session} />)
@@ -2239,6 +2321,86 @@ describe('A29 Chat layout and shell', () => {
     await act(async () => speakSpy.mock.calls[0]?.[1]?.onDone?.())
     await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
     expect(timings).toHaveBeenCalledTimes(1)
+    recordSpy.mockRestore()
+  })
+
+  it('in Live, a turn said over a reply still being written is sent, and the one it replaced ends quietly', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    let words = ['What first?', 'No, tomorrow']
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: words.shift() ?? '', language: 'english' })),
+    })
+    const quick = session.say
+    let late: (() => void) | null = null
+    session.say = jest.fn((said: string, show: (chunk: string) => void, ...rest: never[]) => {
+      if (said !== 'What first?') return quick(said, show, ...rest)
+      show('Pay rent first. Then ') // a sentence is said while the rest is still written
+      return new Promise((_done, fail) => {
+        late = () => fail(new Error('the stream was cut off'))
+      })
+    }) as typeof session.say
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///b.ogg', name: 'b.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    await waitFor(() => expect(session.say).toHaveBeenCalledTimes(2))
+    expect((session.say as jest.Mock).mock.calls[1]?.[0]).toBe('No, tomorrow')
+    await act(async () => late?.())
+    expect(screen.queryByText('the stream was cut off')).toBeNull()
+    expect(screen.queryByDisplayValue('What first?')).toBeNull()
+    words = []
+    recordSpy.mockRestore()
+  })
+
+  it('in Live, a reply talked over is told to the server as heard up to the word being said', async () => {
+    type OnClip = Parameters<typeof listenModule.record>[1]
+    let onClip: OnClip | null = null
+    const recordSpy = jest.spyOn(listenModule, 'record').mockImplementation(async (_l, clip) => {
+      onClip = clip
+      return { finish: () => {}, cancel: () => {}, settle: () => {} }
+    })
+    const session = fakeSession(signedIn, {
+      words: jest.fn(async () => ({ transcript: 'What first?', language: 'english' })),
+      heard: jest.fn(async (_saidId: string, _said: string) => {}),
+    })
+    const quick = session.say
+    const reply = '**Pay** rent first. Then call Sita.'
+    session.say = jest.fn(async (said: string, show: (chunk: string) => void, ...rest: never[]) => {
+      const turn = await quick(said, () => {}, ...rest)
+      show(reply)
+      return turn ? { ...turn, reply } : turn
+    }) as typeof session.say
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      onClip?.({
+        heardSpeech: true,
+        file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
+      } as never)
+    })
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    // The device voice was on the first word; the reply is told as read aloud, without markup.
+    const saidId = (session.say as jest.Mock).mock.calls[0]?.[2]
+    await waitFor(() => expect(session.heard).toHaveBeenCalledWith(saidId, 'Pay'))
     recordSpy.mockRestore()
   })
 

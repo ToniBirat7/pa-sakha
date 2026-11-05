@@ -9,7 +9,8 @@ import argparse
 import asyncio
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 from pydantic_ai.models import Model
@@ -31,6 +32,8 @@ from pa_sakha_evals.membench.dumps import (
     DUMPS_VERSION,
     FOLLOWUPS_SNAPSHOT,
     FOLLOWUPS_VERSION,
+    SPOKEN_SNAPSHOT,
+    SPOKEN_VERSION,
     DumpCase,
     dump_cases,
     generate_dumps,
@@ -45,7 +48,7 @@ from pa_sakha_evals.membench.episodes import (
     load_episodes,
 )
 from pa_sakha_evals.membench.generate import SNAPSHOT, SNAPSHOT_V1, dump, generate, load
-from pa_sakha_evals.membench.memory_path import MemoryPathSystem, without_daily_caps, zones
+from pa_sakha_evals.membench.memory_path import MemoryPathSystem, Stages, without_daily_caps, zones
 from pa_sakha_evals.membench.model import Question
 from pa_sakha_evals.membench.score import is_correct, summarize
 from pa_sakha_evals.membench.systems import (
@@ -128,23 +131,36 @@ class Tolerant:
 
 async def run_dumps(
     system: DumpSystem, limit: int | None, followups: bool = False, show: bool = False,
-    episodes: bool = False,
+    episodes: bool = False, spoken: bool = False,
 ) -> None:  # fmt: skip
-    cases: Sequence[DumpCase] = load_episodes() if episodes else load_dumps(
-        FOLLOWUPS_SNAPSHOT if followups else DUMPS_SNAPSHOT
-    )  # fmt: skip
+    snapshot = SPOKEN_SNAPSHOT if spoken else FOLLOWUPS_SNAPSHOT if followups else DUMPS_SNAPSHOT
+    cases: Sequence[DumpCase] = load_episodes() if episodes else load_dumps(snapshot)
     cases = cases[:limit]
     missed: list[str] | None = [] if show else None
     tolerant = Tolerant(system)
     report = await evaluate_dumps(tolerant, cases, missed)
     track = f"follow-ups {FOLLOWUPS_VERSION}" if followups else f"dumps {DUMPS_VERSION}"
     track = f"episodes {EPISODES_VERSION}" if episodes else track
+    track = f"spoken {SPOKEN_VERSION}" if spoken else track
     print(f"SakhaMemBench {track}, system {system.name}, {len(cases)} dumps")
     print("\n".join(report.lines()))
     if tolerant.failed:
         print(f"{tolerant.failed} dumps got no model answer (scored as storing nothing)")
     if missed:
         print("\n".join(["", "Misses:", *missed]))
+
+
+def stage_lines(stages: Mapping[str, Stages]) -> str:
+    """How many questions with an answer to keep got through each stage, and where the wrong
+    ones were lost (M5)."""
+    n = len(stages)
+    each = ", ".join(
+        f"{name} {sum(getattr(s, name) for s in stages.values())}"
+        for name in ("stored", "retrieved", "cited", "correct")
+    )
+    lost = Counter(s.lost for s in stages.values() if not s.correct)
+    where = ", ".join(f"{k} {v}" for k, v in sorted(lost.items())) or "none"
+    return f"stages of {n} questions with an answer to keep: {each}; wrong ones lost: {where}"
 
 
 async def run(
@@ -217,6 +233,7 @@ async def run(
                     kept = await system.items(q.id.rsplit("-q", 1)[0], q.text)
                     print(f"    items on the question's words: {kept or 'none'}")
     if isinstance(system, MemoryPathSystem):
+        print(stage_lines(system.stages))
         print(f"extractions by status: {system.extractions}")
         if system.unanswered:  # a held reply scores as a miss, or as a pass on a leakage probe
             print(f"NOT A READING: {system.unanswered} of {len(answers)} questions got no model "
@@ -268,6 +285,9 @@ def main() -> None:
         "--followups", action="store_true", help="dumps said while earlier items are open"
     )
     dumps.add_argument("--episodes", action="store_true", help="dumps that tell a day (ADR 0034)")
+    dumps.add_argument(
+        "--spoken", action="store_true", help="stretches of Talk read as one capture (report 49)"
+    )
     dumps.add_argument("--misses", action="store_true", help="print what each case got wrong")
     args = parser.parse_args()
     if args.command == "generate":
@@ -280,7 +300,9 @@ def main() -> None:
               f"{EPISODES_SNAPSHOT}")  # fmt: skip
     elif args.command == "dumps":
         system = build_dumps(args.system, args.tier, args.endpoint)
-        asyncio.run(run_dumps(system, args.limit, args.followups, args.misses, args.episodes))
+        asyncio.run(
+            run_dumps(system, args.limit, args.followups, args.misses, args.episodes, args.spoken)
+        )
     else:
         if args.deadline_minutes is not None and (
             not math.isfinite(args.deadline_minutes) or args.deadline_minutes <= 0

@@ -3,6 +3,7 @@ import {
   type CloudSaid,
   clientId,
   cloudSpeech,
+  cloudStream,
   createApi,
   type DeviceFile,
   hearWords,
@@ -10,6 +11,8 @@ import {
   LiveVoice,
   type Schemas,
   sendVoice,
+  type TalkEvents,
+  TalkVoice,
   tomorrowMorning,
   uploadDocument,
   type VoiceClock,
@@ -66,6 +69,11 @@ const ADULT = 'adult' // that the person confirmed 18+, for a start with no conn
  * on when this phone's store has it set to `on` (Settings, Voice), off by default, as the web's
  * local storage key of the same name. */
 export const LIVE_KEY = 'pa-sakha-live'
+/** Talking over Sakha stops it (A-96), while it is tried: off unless this phone turns it on. */
+export const BARGE_KEY = 'pa-sakha-barge'
+/** Talk through the Live front (A-99, docs/architecture/talk.md): on unless this phone sets
+ * it to `off` (Settings, Voice), when Live is the pill of turns sent one by one. */
+export const TALK_KEY = 'pa-sakha-talk'
 
 /** A capture written down on the phone before the network is tried (ADR 0031): it carries
  * the id it will be sent with, so sending it twice is still one capture (ADR 0030). */
@@ -362,6 +370,14 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
+  /** How much of the spoken reply to the person's message `saidId` they heard before they
+   * talked over it or stopped it: the reply's words as read aloud, up to there. Kept with the
+   * reply; a reply not found, or words the server does not take for its own, are let go. */
+  async heard(saidId: string, said: string): Promise<void> {
+    const params = { path: { said_id: saidId } }
+    await this.authed(() => this.api.POST('/v1/chat/{said_id}/heard', { params, body: { said } }))
+  }
+
   /** One chat turn, streamed: `show` gets the reply as far as it has been written, and the
    * turn returned replaces it. A reply held while every model is busy comes later as a
    * `chat:late` message in the conversation, and so does the answer to a turn that broke
@@ -414,12 +430,13 @@ export class Session {
     return need(result)
   }
 
-  /** The live voice socket (docs/architecture/live-voice.md) when this phone has it on
-   * (`LIVE_KEY`), else null; nothing is opened until an utterance begins. The upgrade carries
+  /** The live voice socket (docs/architecture/live-voice.md) unless this phone turned it off
+   * (`LIVE_KEY`; on by default since 2026-11-04, report 48 D15: the founder's first test ran
+   * the clip path), else null; nothing is opened until an utterance begins. The upgrade carries
    * the access token as the API calls do, and one closed for an expired token (4401) is opened
    * again after a refresh. */
   async live(): Promise<LiveVoice | null> {
-    if ((await this.platform.vault.get(LIVE_KEY)) !== 'on') return null
+    if ((await this.platform.vault.get(LIVE_KEY)) === 'off') return null
     return new LiveVoice({
       url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/live`,
       timezone: this.platform.timezone(),
@@ -432,14 +449,54 @@ export class Session {
     })
   }
 
+  /** Talk through the Live front (A-99), unless this phone turned it off (`TALK_KEY`); the
+   * socket opens when `start` is called. Its upgrade carries the access token, read at each
+   * opening, and one closed for an expired token is opened again after a refresh. */
+  async talk(events: TalkEvents): Promise<TalkVoice | null> {
+    if ((await this.platform.vault.get(TALK_KEY)) === 'off') return null
+    return new TalkVoice(
+      {
+        url: `${this.baseUrl.replace(/^http/, 'ws')}/v1/voice/talk`,
+        timezone: this.platform.timezone(),
+        open: (url) => this.platform.socket(url, { Authorization: `Bearer ${this.access ?? ''}` }),
+        refresh: async () => {
+          if (!(await this.refresh())) throw new Error('Signed out. Sign in again.')
+        },
+      },
+      events,
+    )
+  }
+
+  /** Where the player opens one Talk turn's voice, with the sign-in. */
+  talkAudio(path: string): { uri: string; headers: Record<string, string> } {
+    return {
+      uri: `${this.baseUrl}${path}`,
+      headers: { Authorization: `Bearer ${this.access ?? ''}` },
+    }
+  }
+
+  /** Whether talking over Sakha stops it on this phone (`BARGE_KEY`). */
+  async bargeIn(): Promise<boolean> {
+    return (await this.platform.vault.get(BARGE_KEY)) === 'on'
+  }
+
   /** How long a spoken turn's stages took, sent with no words in it (report 43, step 1). */
   timings(clock: VoiceClock): void {
     clock.send(this.api)
   }
 
-  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3). */
-  async cloudSpeech(text: string, signal?: AbortSignal): Promise<CloudSaid> {
-    return cloudSpeech(this.api, text, signal)
+  /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36, step 3); a
+   * sentence the person waits on is streamed as it is made (report 43, step 4): the player opens
+   * the address with the access token. */
+  async cloudSpeech(text: string, signal?: AbortSignal, waiting = false): Promise<CloudSaid> {
+    if (!waiting) return cloudSpeech(this.api, text, signal)
+    const got = await cloudStream(this.api, text, signal)
+    if (!got.url) return got.off ? got : cloudSpeech(this.api, text, signal)
+    return {
+      ...got,
+      url: `${this.baseUrl}${got.url}`,
+      headers: { Authorization: `Bearer ${this.access ?? ''}` },
+    }
   }
 
   /** Actions waiting for the person's approval (ADR 0010). */
@@ -537,6 +594,13 @@ export class Session {
    * for the person. */
   async knowledge(): Promise<Schemas['KnowledgeOut']> {
     return need(await this.authed(() => this.api.GET('/v1/memory')))
+  }
+
+  /** The person's facts that match `q`, best first, as a chat turn finds them. */
+  async searchKnowledge(q: string): Promise<Schemas['FactView'][]> {
+    return need(
+      await this.authed(() => this.api.GET('/v1/memory/search', { params: { query: { q } } })),
+    )
   }
 
   /** A domain's facts from `offset` on, in the largest page the API gives. */

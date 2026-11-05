@@ -36,11 +36,13 @@ SEALED = (
     # The primary key is the user; the blob is bound to the segment's own id.
     Sealed("memory_index_segments"),
     Sealed("messages"),
+    Sealed("messages", column="heard"),  # how much of a spoken reply was heard
     Sealed("pages"),
     Sealed("pending_calendar_connections"),
     Sealed("questions"),
     Sealed("reply_reports"),
     Sealed("rituals"),
+    Sealed("speech_tickets"),
 )
 
 # An uploaded file's bytes, outside Postgres: bound to this label and the attachment's id.

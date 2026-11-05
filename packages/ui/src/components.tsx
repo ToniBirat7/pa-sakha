@@ -1,9 +1,10 @@
 import { argLabel, asSentence, factLabel } from '@pa-sakha/ts-core'
 import {
-  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from 'react'
 
@@ -13,11 +14,78 @@ export function Button({
   variant = 'primary',
   className = '',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<'button'> & {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
 }) {
   return (
     <button type="button" className={`ps-button ps-button-${variant} ${className}`} {...props} />
+  )
+}
+
+/** A delete that asks once before it happens: the first press shows what it will do, with a
+ * button to go ahead (focused) and one to keep it, which hands focus back. */
+export function DeleteButton({
+  label,
+  warning,
+  onDelete,
+  disabled,
+  children = 'Delete',
+  variant = 'danger',
+}: {
+  label: string
+  warning: string
+  onDelete: () => void
+  disabled?: boolean
+  children?: ReactNode
+  variant?: 'secondary' | 'danger' | 'ghost'
+}) {
+  const [asking, setAsking] = useState(false)
+  const first = useRef<HTMLButtonElement>(null)
+  const sure = useRef<HTMLButtonElement>(null)
+  const back = useRef(false)
+  useEffect(() => {
+    if (asking) sure.current?.focus()
+    else if (back.current) first.current?.focus()
+    back.current = false
+  }, [asking])
+  if (!asking)
+    return (
+      <Button
+        ref={first}
+        variant={variant}
+        disabled={disabled}
+        aria-label={`Delete ${label}`}
+        onClick={() => setAsking(true)}
+      >
+        {children}
+      </Button>
+    )
+  return (
+    <span className="ps-confirm">
+      <span className="ps-small">{warning}</span>
+      <Button
+        ref={sure}
+        variant="danger"
+        disabled={disabled}
+        aria-label={`Yes, delete ${label}`}
+        onClick={() => {
+          setAsking(false)
+          onDelete()
+        }}
+      >
+        Delete
+      </Button>
+      <Button
+        variant="ghost"
+        aria-label={`Keep ${label}`}
+        onClick={() => {
+          back.current = true
+          setAsking(false)
+        }}
+      >
+        Keep
+      </Button>
+    </span>
   )
 }
 
@@ -57,7 +125,7 @@ export function Card({
 /** The capture pill: say anything, Sakha sorts it. Enter sends, Shift+Enter adds a line. */
 export function CapturePill({
   onSubmit,
-  placeholder = 'Dump anything: tasks, promises, ideas...',
+  placeholder = 'Dump anything: tasks, promises, ideas…',
   busy = false,
   label = 'Capture',
   given = '',
@@ -95,6 +163,8 @@ export function CapturePill({
       <textarea
         aria-label={label}
         className="ps-capture-input"
+        name="capture"
+        autoComplete="off"
         placeholder={placeholder}
         rows={2}
         value={text}
@@ -102,7 +172,7 @@ export function CapturePill({
         onKeyDown={onKey}
       />
       <Button onClick={() => void send()} disabled={busy || !text.trim()}>
-        {busy ? 'Saving' : 'Send'}
+        {busy ? 'Saving…' : 'Send'}
       </Button>
     </div>
   )
@@ -151,7 +221,8 @@ export function RitualCard({
           ))}
         </ol>
       ) : (
-        rest.map((line) => <p key={line}>{line}</p>)
+        // biome-ignore lint/suspicious/noArrayIndexKey: two lines of a ritual can read the same
+        rest.map((line, i) => <p key={`${i}-${line}`}>{line}</p>)
       )}
     </Card>
   )
@@ -208,7 +279,7 @@ export function ApprovalCard({
                 <Badge tone="warning">from content you did not write</Badge>
               ) : null}
             </dt>
-            <dd>{names?.[key] ?? String(value)}</dd>
+            <dd>{names?.[key] ?? (typeof value === 'string' ? value : JSON.stringify(value))}</dd>
           </div>
         ))}
       </dl>
@@ -467,9 +538,11 @@ export function FactRow(props: FactRowProps) {
             >
               Correct
             </Button>
-            <Button variant="danger" onClick={props.onDelete} aria-label={`Delete ${label}`}>
-              Delete
-            </Button>
+            <DeleteButton
+              label={label}
+              warning="Sakha will no longer know this."
+              onDelete={props.onDelete}
+            />
           </>
         )}
       </div>

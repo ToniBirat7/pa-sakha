@@ -15,6 +15,8 @@ export const NO_SPEECH_MS = 8000
 /** The server takes 60 seconds of a clip; stop a little before. Streamed to the live socket,
  * an utterance may run to `LIVE_LONGEST_MS`. */
 export const LONGEST_MS = 55_000
+// How often the level is read: about an animation frame, while the tab is in front.
+const LOOK_MS = 20
 
 /** `sameAsEarly`: nothing was said after the clip given to `onEarly`, so its words stand. */
 export type Clip = { blob: Blob; heardSpeech: boolean; sameAsEarly: boolean }
@@ -68,11 +70,14 @@ export async function record(
   let early: 'none' | 'asked' | 'given' | 'paused' = 'none'
   // The early clip's words sound finished and nothing was said after them.
   let settled = false
-  let raf = 0
+  // The level is read on a timer, not on animation frames: those stop in a hidden tab while
+  // the microphone goes on, and the end of speech was never seen (a hidden tab runs the timer
+  // at least once a second).
+  let timer: ReturnType<typeof setInterval> | undefined
   let context: AudioContext | null = null
 
   const release = () => {
-    cancelAnimationFrame(raf)
+    clearInterval(timer)
     for (const track of stream.getTracks()) track.stop()
     if (context && context.state !== 'closed') void context.close().catch(() => {})
     level(0)
@@ -96,6 +101,7 @@ export async function record(
     })
   }
   const end = (drop: boolean) => {
+    clearInterval(timer)
     dropped = drop
     if (recorder.state !== 'inactive') recorder.stop()
     else release()
@@ -132,7 +138,8 @@ export async function record(
       if (!speaking || (now - started < 300 && rms < 0.15)) floor = floor * 0.95 + rms * 0.05
       level(Math.min(1, rms * 6))
       if (speaking) {
-        if (!heardSpeech) onSpeech()
+        // At its start and again after a pause, so the socket knows a peek is not all of it.
+        if (!heardSpeech || early !== 'none') onSpeech()
         heardSpeech = true
         spokeSince ||= now
         if (!long && now - spokeSince >= DUMPING_AFTER_MS) {
@@ -163,9 +170,8 @@ export async function record(
         return end(false)
       }
       if (now - started > (onPcm ? LIVE_LONGEST_MS : LONGEST_MS)) return end(false)
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
+    timer = setInterval(tick, LOOK_MS)
   } catch {
     // No level and no end of speech in this browser: the person ends the clip with a tap.
     heardSpeech = true

@@ -4,6 +4,7 @@
 - Date: 2026-11-04
 - Deciders: founder
 - Amends: [0007](0007-voice-architecture.md) (its transport line only)
+- Amended by: [0038](0038-live-front-and-background-brain.md) (the Live front is the default conversation, not a flag, 2026-11-04)
 
 ## Context
 

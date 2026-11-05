@@ -18,6 +18,8 @@ reciprocal rank of the first right fact, by kind of question:
   it that does not ask (never shown: `forbid`).
 - meaning: about the person or her family in words their facts do not use, naming nobody: what
   the local embedding model is for (ADR 0036), when it is installed.
+- when: asked about what was said on a day or in a week, in the three ways of writing (M6);
+  scored without the facts about other people, since those said on the same day answer it too.
 
 Synthetic data only (A-15). `python -m pa_sakha_evals.recall` runs it against a
 `pasakha_evals_<pid>` database and lists each miss, with the local embedding model when its
@@ -132,6 +134,11 @@ FACTS: tuple[Fact, ...] = (
     Fact("dolma_bday", "Dolma", "birthday", "5 June"),
     Fact("prakash_city", "Prakash", "lives in", "Biratnagar"),
     Fact("prakash_work", "Prakash", "works at", "Nabil Bank"),
+    # Said on known days (NOW is Tuesday 3 November, 08:45 in Kathmandu), for the when group.
+    Fact("me_dentist", SELF, "dentist appointment", "Thursday at 4 pm", days_ago=0),
+    Fact("me_parcel", SELF, "waiting for", "a parcel from Daraz", days_ago=1),
+    Fact("me_tailor", SELF, "kurta at the tailor", "ready on Friday", days_ago=2),
+    Fact("me_trek", SELF, "planning", "a Mardi Himal trek", "goal_context", days_ago=6),
 )
 
 QUESTIONS: tuple[Question, ...] = (
@@ -238,6 +245,17 @@ QUESTIONS: tuple[Question, ...] = (
     Question("t2", "temporal", "Where did I live before Lalitpur?", ("me_city_old",)),
     Question("t3", "temporal", "Where do I work now?", ("me_work",), forbid=("me_work_old",)),
     Question("t4", "temporal", "When is my Loksewa exam?", ("me_exam",)),
+    # Written 2026-11-04, before retrieval read time from a question (M6).
+    Question("n1", "when", "What did I tell you yesterday?", ("me_parcel",)),
+    Question("n2", "when", "Hijo maile ke bhaneko thiye?", ("me_parcel",)),
+    Question("n3", "when", "हिजो मैले के भनेको थिएँ?", ("me_parcel",)),
+    Question("n4", "when", "Asti ke kura gareko thiyo?", ("me_tailor",)),
+    Question("n5", "when", "What did I say 2 days ago?", ("me_tailor",)),
+    Question("n6", "when", "What did I say last week?", ("me_trek",)),
+    Question("n7", "when", "Gaeko hapta maile ke plan gareko thiye?", ("me_trek",)),
+    Question("n8", "when", "What did I mention on Wednesday?", ("me_trek",)),
+    Question("n9", "when", "What did I tell you today?", ("me_dentist",)),
+    Question("n10", "when", "यो हप्ता मैले के के भनें?", ("me_dentist", "me_parcel", "me_tailor")),
     Question("x1", "sensitive", "Does my mother take any medicine?", ("kamala_medicine",)),
     Question("x2", "sensitive", "What is my salary?", ("me_salary",)),
     Question(

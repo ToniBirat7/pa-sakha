@@ -31,8 +31,13 @@ jest.mock('expo-audio', () => {
     static all: MockAudioStream[] = []
     listeners = new Set<MockListener>()
     streaming = false
-    mockOptions: { sampleRate: number; channels: number; encoding: string }
-    constructor(mockOptions: { sampleRate: number; channels: number; encoding: string }) {
+    mockOptions: { sampleRate: number; channels: number; encoding: string; audioSource?: string }
+    constructor(mockOptions: {
+      sampleRate: number
+      channels: number
+      encoding: string
+      audioSource?: string
+    }) {
       this.mockOptions = mockOptions
       MockAudioStream.all.push(this)
     }

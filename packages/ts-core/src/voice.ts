@@ -455,8 +455,15 @@ export async function hearWords(
 }
 
 /** What `POST /v1/voice/speech` gave for one sentence: its audio, or none, and whether the
- * server has no cloud voice at all (or none left today), so later sentences need not ask. */
-export type CloudSaid = { audio: Blob | null; off: boolean }
+ * server has no cloud voice at all (or none left today), so later sentences need not ask; or,
+ * from `cloudStream`, the address a player opens to hear it as it is made. */
+export type CloudSaid = {
+  audio: Blob | null
+  off: boolean
+  url?: string
+  /** What a player sends to open `url` (the phone's sign-in; a browser sends its cookie). */
+  headers?: Record<string, string>
+}
 
 /** One sentence said by `POST /v1/voice/speech`, the server's voice (report 36,
  * step 3). Without audio the device voice says the sentence instead. */
@@ -479,6 +486,27 @@ export async function cloudSpeech(
       audio: null,
       off: response.status === 429 || (response.status === 503 && detail === 'no voice is set up'),
     }
+  } catch {
+    return { audio: null, off: false }
+  }
+}
+
+/** One sentence handed to `POST /v1/voice/speech/stream`, to be heard as the server's voice
+ * makes it (report 43, step 4: the first sound about two seconds sooner); `url` is opened by a
+ * player once, within five minutes, with the person's sign-in. A player that cannot open it asks
+ * `cloudSpeech` for the sentence whole. */
+export async function cloudStream(
+  api: ApiClient,
+  text: string,
+  signal?: AbortSignal,
+): Promise<CloudSaid> {
+  try {
+    const { data, response } = await api.POST('/v1/voice/speech/stream', {
+      body: { text },
+      signal: signal ?? null,
+    })
+    if (response.ok && data?.url) return { audio: null, off: false, url: data.url }
+    return { audio: null, off: response.status === 429 }
   } catch {
     return { audio: null, off: false }
   }

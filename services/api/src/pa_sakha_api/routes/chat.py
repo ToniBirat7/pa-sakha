@@ -1,22 +1,24 @@
 """Talking to Sakha (#86). The turn logic, with its safety order, is `pa_sakha_core.chat`."""
 
+import asyncio
 import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from opentelemetry import trace
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
 from pa_sakha_api.routes.approvals import ActionCard
-from pa_sakha_api.turns import Turns, watch
+from pa_sakha_api.turns import TooManyTurnsError, Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
-from pa_sakha_core.chat import DISCLOSURE, citations_of, history, take_turn
+from pa_sakha_core.chat import DISCLOSURE, citations_of, history, keep_heard, take_turn
 from pa_sakha_core.db.models import ReportReason
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import AlreadyReportedError, report_reply, withdraw_report
@@ -76,6 +78,11 @@ class TurnOut(BaseModel):
     held: bool
     citations: list[CitationOut]
     approvals: list[ActionCard]
+    provider_data: bool = Field(
+        default=False,
+        description="The reply holds a connected provider's data (the calendar): a voice that "
+        "trains on what it gets must not say it (report 47)",
+    )
 
 
 class MessageOut(BaseModel):
@@ -103,6 +110,14 @@ class ReportOut(BaseModel):
     id: UUID
 
 
+class HeardIn(BaseModel):
+    said: str = Field(
+        min_length=1,
+        max_length=20_000,
+        description="The reply's words as the device read them aloud, up to where it stopped",
+    )
+
+
 @router.post("/v1/chat/{message_id}/report", status_code=status.HTTP_201_CREATED)
 async def report_message(
     message_id: UUID,
@@ -121,6 +136,7 @@ async def report_message(
             raise HTTPException(status_code=409, detail=str(exc)) from None
     if report_id is None:
         raise HTTPException(status_code=404, detail="reply not found")
+    trace.get_current_span().set_attribute("pa_sakha.report_reason", body.reason)
     return ReportOut(id=report_id)
 
 
@@ -131,6 +147,25 @@ async def withdraw_message_report(
     async with user_session(sessions, principal.user_id) as db:
         if not await withdraw_report(db, principal.user_id, message_id):
             raise HTTPException(status_code=404, detail="report not found")
+
+
+@router.post("/v1/chat/{said_id}/heard", status_code=status.HTTP_204_NO_CONTENT)
+async def heard_of_reply(
+    said_id: UUID,
+    body: HeardIn,
+    principal: AdultPrincipalDep,
+    sessions: SessionsDep,
+    keyring: KeyringDep,
+) -> None:
+    """How much of the spoken reply to the person's message `said_id` (the id the client made
+    for it) they heard before they talked over it or stopped it."""
+    async with user_session(sessions, principal.user_id) as db:
+        kept = await keep_heard(db, keyring, principal.user_id, said_id, body.said)
+    if kept is None:
+        raise HTTPException(status_code=404, detail="no reply to that message")
+    if kept is False:
+        raise HTTPException(status_code=422, detail="those are not words of the reply")
+    trace.get_current_span().set_attribute("pa_sakha.heard_share", round(kept, 2))
 
 
 async def run_turn(
@@ -152,15 +187,20 @@ async def run_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
         forwarded=forwarded, tainted=tainted, client_id=client_id, say=say, spoken=spoken,
     )  # fmt: skip
-    if result.capture is not None:
+    if result.to_read is not None and workflows.running():
         try:
-            await workflows.enqueue_extraction(principal.user_id, result.capture, timezone)
+            await workflows.enqueue_stretch(principal.user_id, result.to_read, timezone)
         except Exception as exc:
-            # Recorded as owed with the message: the replay sweep queues it (report 29, L3).
-            log.error("a chat message's sorting was not queued: %s", type(exc).__name__)
+            # The message keeps `to_read`: the next message's wait, or Talk, reads it.
+            log.error("a chat stretch's reading was not queued: %s", type(exc).__name__)
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
         await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
+    if result.memory_changed and workflows.running():  # best effort: the next turn can wait
+        try:
+            await workflows.enqueue_warm(principal.user_id, client_id or uuid7())
+        except Exception as exc:
+            log.warning("warming after a turn was not queued: %s", type(exc).__name__)
     async with user_session(sessions, principal.user_id) as db:
         await mark_engaged(db, principal.user_id, datetime.now(UTC))
         cards = [
@@ -175,21 +215,40 @@ async def run_turn(
         held=result.held,
         citations=[CitationOut(**asdict(c)) for c in result.citations],
         approvals=[ActionCard(**asdict(c)) for c in cards],
+        provider_data=result.provider_data,
     )
 
 
-@router.post("/v1/chat")
+def _too_many() -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "Sakha is still answering your last messages. Try again in a moment.",
+        headers={"retry-after": "5"},
+    )
+
+
+@router.post("/v1/chat", responses={429: {"description": "Too many turns running at once"}})
 async def chat(
     body: TurnIn,
+    request: Request,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
     keyring: KeyringDep,
     runtime: RuntimeDep,
 ) -> TurnOut:
-    return await run_turn(
-        principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-        client_id=body.id, spoken=body.spoken,
-    )  # fmt: skip
+    turns: Turns = request.app.state.turns
+    try:
+        _, turn = turns.start(
+            principal.user_id,
+            lambda _say: run_turn(
+                principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+                client_id=body.id, spoken=body.spoken,
+            ),
+        )  # fmt: skip
+    except TooManyTurnsError:
+        raise _too_many() from None
+    # Shielded: a client that leaves stops waiting, and the turn runs on to store its reply.
+    return await asyncio.shield(turn)
 
 
 @router.post(
@@ -202,7 +261,8 @@ async def chat(
             "`restart` withdraws what was shown; `done` carries a TurnOut whose reply replaces "
             "what was shown; `failed` ends a turn that broke. The turn runs to its end when "
             "the client leaves.",
-        }
+        },
+        429: {"description": "Too many turns running at once"},
     },
 )
 async def chat_stream(
@@ -214,12 +274,16 @@ async def chat_stream(
     runtime: RuntimeDep,
 ) -> StreamingResponse:
     turns: Turns = request.app.state.turns
-    said, turn = turns.start(
-        lambda say: run_turn(
-            principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
-            client_id=body.id, say=say, spoken=body.spoken,
-        )
-    )  # fmt: skip
+    try:
+        said, turn = turns.start(
+            principal.user_id,
+            lambda say: run_turn(
+                principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
+                client_id=body.id, say=say, spoken=body.spoken,
+            ),
+        )  # fmt: skip
+    except TooManyTurnsError:
+        raise _too_many() from None
     return StreamingResponse(
         watch(said, turn),
         media_type="text/event-stream",

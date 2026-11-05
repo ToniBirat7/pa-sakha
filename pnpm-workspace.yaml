@@ -8,3 +8,6 @@ packages:
 # Expo resolves peer-heavy packages reliably only from a flat node_modules
 # (docs.expo.dev/guides/monorepos, checked 2026-09-28).
 nodeLinker: hoisted
+
+patchedDependencies:
+  expo-audio@57.0.5: patches/expo-audio@57.0.5.patch

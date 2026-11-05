@@ -148,12 +148,20 @@ async def test_a_bill_whose_lines_do_not_add_up_is_said_to_the_chat_turn(
     assert off.index("add up to 250") < off.index("<from_others>")
 
 
+async def _theirs(
+    sessions: Sessions, user: UUID, now: datetime | None = None
+) -> list[tuple[UUID, UUID]]:
+    """The sweep's list, of this test's person only: the database is shared with every test
+    in the process, and one before this can leave a picture of its own unread."""
+    return [p for p in await unread_pictures(sessions, now) if p[0] == user]
+
+
 async def test_a_picture_with_nothing_written_on_it_is_not_asked_about_again(
     sessions: Sessions, keyring: Keyring, tmp_path: Path
 ) -> None:
     blobs = LocalBlobStore(tmp_path)
     user, picture = await _kept(sessions, keyring, blobs)
-    assert await unread_pictures(sessions) == [(user, picture)]
+    assert await _theirs(sessions, user) == [(user, picture)]
     runtime = _runtime(Reader(f" {NOTHING}\n"), sessions)
     tool = next(
         t for t in user_tools(sessions, keyring, user, "Asia/Kathmandu") if t.name == "documents"
@@ -163,7 +171,7 @@ async def test_a_picture_with_nothing_written_on_it_is_not_asked_about_again(
     assert await tool.run(ReadDocuments(document_id=picture)) == PICTURE_BLANK
     async with user_session(sessions, user) as db:
         assert await document_text(db, keyring, user, picture) == ""
-    assert await unread_pictures(sessions) == []
+    assert await _theirs(sessions, user) == []
 
 
 async def test_with_no_route_that_keeps_nothing_a_picture_stays_unread(
@@ -177,10 +185,10 @@ async def test_with_no_route_that_keeps_nothing_a_picture_stays_unread(
             _runtime(reader, sessions, load_registry()), sessions, keyring, blobs, user, picture
         )
     assert reader.endpoints == []
-    assert await unread_pictures(sessions) == [(user, picture)]
+    assert await _theirs(sessions, user) == [(user, picture)]
     # After a day it is left as it is.
     later = datetime.now(UTC) + READ_WITHIN + timedelta(minutes=1)
-    assert await unread_pictures(sessions, later) == []
+    assert await _theirs(sessions, user, later) == []
 
 
 async def test_a_picture_deleted_while_it_was_read_leaves_nothing(

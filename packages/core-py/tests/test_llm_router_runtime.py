@@ -443,3 +443,26 @@ def test_free_models_are_capped_by_tokens_when_spend_stays_zero() -> None:
     assert budget_state(Spent(Decimal(0), 10**9), no_tokens) == "ok"
     with pytest.raises(ValueError, match="both"):
         Budget(soft_usd=Decimal("0.1"), hard_usd=Decimal("0.2"), hard_tokens=5)
+
+
+async def test_a_run_holding_provider_data_skips_every_endpoint_that_trains() -> None:
+    from pydantic_ai.messages import ModelRequest
+    from pydantic_ai.models import ModelRequestParameters
+
+    from pa_sakha_core.llm import provenance
+    from pa_sakha_core.llm.router import NotOnProviderData, ProviderDataRefusedError
+
+    free = load_registry(Path(registry.__file__).with_name("models.free.toml"))
+    model = Router(free, _settings(), _builder()).model("fast", intimate=False)
+    ask: list[ModelMessage] = [ModelRequest.user_text_prompt("plan my day")]
+    params = ModelRequestParameters()
+    first = await model.request(ask, None, params)
+    with provenance.run_holding("google"):
+        held = await model.request(ask, None, params)
+    assert first.model_name == free.endpoints["flash_lite"].model  # the free Gemini keys
+    assert held.model_name == free.endpoints["qwen"].model  # the first that does not train
+    # With nothing else in the chain the run fails rather than send the data.
+    alone = NotOnProviderData(TestModel(model_name="trains"))
+    with provenance.run_holding("google"), pytest.raises(ProviderDataRefusedError):
+        await alone.request(ask, None, params)
+    assert (await alone.request(ask, None, params)).model_name == "trains"

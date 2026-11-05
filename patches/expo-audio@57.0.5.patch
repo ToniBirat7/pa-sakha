@@ -1,0 +1,41 @@
+diff --git a/android/src/main/java/expo/modules/audio/AudioRecords.kt b/android/src/main/java/expo/modules/audio/AudioRecords.kt
+index 86880d92fd5b6413e8596e1b2b8ae28f2981addd..0999e4b9d7d6b4e3e8212baf5145e37f83592419 100644
+--- a/android/src/main/java/expo/modules/audio/AudioRecords.kt	
++++ b/android/src/main/java/expo/modules/audio/AudioRecords.kt
+@@ -137,6 +137,10 @@ class AudioStreamOptions : Record {
+   @Field var channels: Int = 1
+ 
+   @Field var encoding: AudioStreamEncoding = AudioStreamEncoding.FLOAT32
++
++  // pa-sakha: the capture source, so a stream may use voice_communication, where Android puts
++  // its echo canceller and noise suppressor (unset: MIC, as before).
++  @Field var audioSource: RecordingSource? = null
+ }
+ 
+ enum class RecordingSource(val value: String) : Enumerable {
+diff --git a/android/src/main/java/expo/modules/audio/AudioStream.kt b/android/src/main/java/expo/modules/audio/AudioStream.kt
+index 8ecdcc126876853204ba8b92ec4ccfaef6faadb0..ee1b06ee4d31e30dd07d6d976e58cde30e21ab1b 100644
+--- a/android/src/main/java/expo/modules/audio/AudioStream.kt	
++++ b/android/src/main/java/expo/modules/audio/AudioStream.kt
+@@ -139,7 +139,7 @@ class AudioStream(
+   @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+   private fun createAudioRecord(config: ResolvedAudioConfig): AudioRecord {
+     val recorder = AudioRecord(
+-      MediaRecorder.AudioSource.MIC,
++      options.audioSource?.toAudioSource() ?: MediaRecorder.AudioSource.MIC,
+       config.sampleRate,
+       config.channelConfig,
+       config.audioEncoding,
+diff --git a/build/AudioStream.types.d.ts b/build/AudioStream.types.d.ts
+index da91d060bbf66fe6e5a8c890d12609ef20d1ea93..bf25f0bd5a11cac4c3ee5b7ecc4cabef9a8afb32 100644
+--- a/build/AudioStream.types.d.ts	
++++ b/build/AudioStream.types.d.ts
+@@ -58,6 +58,8 @@ export declare class AudioStream extends SharedObject<AudioStreamEvents> {
+         sampleRate: number;
+         channels: number;
+         encoding: string;
++        /** pa-sakha: Android's capture source; `voice_communication` has its echo canceller. */
++        audioSource?: string;
+     });
+     id: string;
+     /** Actual sample rate being delivered, in Hz. Available after `start()`. */

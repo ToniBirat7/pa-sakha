@@ -6,7 +6,8 @@ from typing import Any, cast
 import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import RunContext
-from pydantic_ai.messages import ModelMessage, ModelResponseStreamEvent
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ModelResponseStreamEvent
 from pydantic_ai.models import (
     CompletedStreamedResponse,
     Model,
@@ -19,6 +20,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
+from pa_sakha_core.llm import provenance
 from pa_sakha_core.llm.keys import KeyPool, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, ProviderName, Registry, Tier
 from pa_sakha_core.settings import Settings
@@ -260,6 +262,91 @@ class Steady(WrapperModel):
             yield cast(StreamedResponse, Mended(stream, again))
 
 
+class ProviderDataRefusedError(ModelAPIError):
+    """An endpoint that trains was asked to serve a run holding a provider's API data; the
+    chain goes on to the next endpoint (`llm.provenance`)."""
+
+
+class NotOnProviderData(WrapperModel):
+    """An endpoint that trains on what it gets, refusing every request of a run that holds a
+    provider's API data (report 47 section 1), before anything is sent."""
+
+    def _refuse(self) -> None:
+        if held := provenance.held():
+            raise ProviderDataRefusedError(
+                self.model_name, f"trains on content; the run holds {held[0]} data"
+            )
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        self._refuse()
+        return await super().request(messages, model_settings, model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        self._refuse()
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
+
+
+class Quickest(FallbackModel):
+    """A chain that, for each request, puts its endpoints that have lately answered slowly
+    (`KeyPool.slow`) behind the others, keeping each group in the registry's order."""
+
+    def __init__(self, *models: Model) -> None:
+        super().__init__(*models)
+        self._order = list(self.models)
+
+    def _quickest(self) -> list[Model]:
+        quick = [m for m in self._order if not _slow(m)]
+        return (
+            quick + [m for m in self._order if _slow(m)]
+            if len(quick) < len(self._order)
+            else self._order
+        )
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        self.models = self._quickest()  # a request already running keeps the list it began
+        return await super().request(messages, model_settings, model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        self.models = self._quickest()
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
+
+
+def _slow(model: Model) -> bool:
+    while not isinstance(model, RotatingModel) and isinstance(model, WrapperModel):
+        model = model.wrapped
+    return isinstance(model, RotatingModel) and model.pool.slow()
+
+
 class Router:
     """Turns a tier into a model with fallbacks; intimate turns see only ZDR endpoints."""
 
@@ -301,10 +388,13 @@ class Router:
         models: list[Model] = []
         missing: MissingApiKeyError | None = None
         for name in self.chain(tier, intimate=intimate):
+            endpoint = self.registry.endpoints[name]
             try:
-                models.append(self._build(self.registry.endpoints[name]))
+                built = self._build(endpoint)
             except MissingApiKeyError as exc:
                 missing = exc
+                continue
+            models.append(NotOnProviderData(built) if endpoint.trains else built)
         if not models:
             raise missing or MissingApiKeyError(f"tier {tier} has no endpoint")
-        return Steady(models[0] if len(models) == 1 else FallbackModel(*models))
+        return Steady(models[0] if len(models) == 1 else Quickest(*models))

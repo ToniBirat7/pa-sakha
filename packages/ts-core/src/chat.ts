@@ -8,11 +8,13 @@ export const STILL_COMING = 'Sakha has not answered this yet. The answer will ap
 /** Said in its place once the screen has stopped looking: the API stopped trying before. */
 export const NOT_COMING = 'Sakha did not answer this. Send it again when you are ready.'
 
+// Made once: a formatter is slow to build (on Hermes most of all), and these run for every
+// message on every render.
+const SENT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+
 /** When a message was sent, as the person's own device writes dates. */
-export const sentAt = (at: string): string =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(at),
-  )
+export const sentAt = (at: string): string => SENT.format(new Date(at))
 
 /** The divider above the first message of a day (report 39 section 3.1): "Today",
  * "Yesterday", or the day as "Thu 30 Oct", in the device's own time zone. */
@@ -23,9 +25,7 @@ export const dayDivider = (at: string, now: Date = new Date()): string => {
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
   if (day.toDateString() === yesterday.toDateString()) return 'Yesterday'
-  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-    .format(day)
-    .replace(',', '')
+  return DAY.format(day).replace(',', '')
 }
 
 /** How many messages one read of the conversation brings. */

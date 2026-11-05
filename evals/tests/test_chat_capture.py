@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_evals.chat_capture import CASES, Said, grade, oracle, run_case
+from pa_sakha_evals.chat_capture import CASES, SESSIONS, Said, grade, oracle, run_case
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -35,3 +35,15 @@ def test_a_fact_said_in_passing_that_memory_lacks_is_missed() -> None:
     graded = grade(case, [])
     assert graded.kept == 0 and graded.notes == ["missed: Sita lives in pokhara"]
     assert isinstance(case.passing[0], Said)
+
+
+async def test_the_oracle_keeps_what_a_sitting_says_and_nothing_of_a_steered_message(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    for case in SESSIONS:
+        graded = await run_case(sessions, keyring, case, oracle(case))
+        assert graded.notes == [], case.id
+        assert graded.kept == graded.stored == len(case.passing)
+    [steered] = [c for c in SESSIONS if any(t for _, t in c.then)]
+    graded = grade(steered, [("me", "Himal Bank", "active"), ("Ravi", "lent Rs 5000", "active")])
+    assert graded.notes == ["unexpected: Ravi: lent Rs 5000"]

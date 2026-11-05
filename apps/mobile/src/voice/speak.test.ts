@@ -1,7 +1,7 @@
 import type { CloudSaid } from '@pa-sakha/ts-core'
 import * as ExpoAudio from 'expo-audio'
 import * as Speech from 'expo-speech'
-import { bytesOf, type Cloud, openVoice, speak } from './speak'
+import { bytesOf, type Cloud, openVoice, speak, streamsPlayAgain } from './speak'
 
 describe('mobile openVoice with cloudSpeech (A34)', () => {
   beforeEach(() => {
@@ -69,14 +69,127 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     expect(ended).toBe(true)
   })
 
-  test('a reply begun in the cloud voice asks once more instead of switching voice', async () => {
+  test('the sentence the person waits on is streamed with the sign-in, later ones asked whole', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const waits: (boolean | undefined)[] = []
+    const cloud: Cloud = jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+      waits.push(waiting)
+      return waiting
+        ? {
+            audio: null,
+            off: false,
+            url: 'https://api.test/v1/voice/speech/stream/t1',
+            headers: { Authorization: 'Bearer a1' },
+          }
+        : { audio: blob as unknown as Blob, off: false }
+    })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second sentence.', at: 16 })
+    voice.close()
+    expect(waits).toEqual([true, false])
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenNthCalledWith(1, {
+      uri: 'https://api.test/v1/voice/speech/stream/t1',
+      headers: { Authorization: 'Bearer a1' },
+    })
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenNthCalledWith(
+      2,
+      expect.stringMatching(/^file:\/\/\/cache\/speech_.*\.mp3$/),
+    )
+    expect(ended).toBe(true)
+  })
+
+  test('a reply stopped before its turn closes it does not end again', () => {
+    const ended = jest.fn()
+    const voice = openVoice(
+      () => {},
+      ended,
+      () => {},
+    )
+    voice.stop()
+    voice.close()
+    expect(ended).not.toHaveBeenCalled()
+  })
+
+  test('a stream the player cannot open is asked for once more, whole, and not streamed again', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const make = jest.mocked(ExpoAudio.createAudioPlayer)
+    const usual = make.getMockImplementation()
+    // The stream's player says it failed (a refused or expired sign-in), as Media3 does.
+    make.mockImplementationOnce((source) => {
+      const player = usual?.(source) as unknown as {
+        play: () => void
+        addListener: (event: string, cb: (status: unknown) => void) => void
+      }
+      let hear: (status: unknown) => void = () => {}
+      player.addListener = (_event, cb) => {
+        hear = cb
+      }
+      player.play = () => setTimeout(() => hear({ error: 'Response code: 401' }), 5)
+      return player as never
+    })
+    const waits: (boolean | undefined)[] = []
+    const cloud: Cloud = jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+      waits.push(waiting)
+      return waiting
+        ? { audio: null, off: false, url: 'https://api.test/v1/voice/speech/stream/t1' }
+        : { audio: blob as unknown as Blob, off: false }
+    })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'Only sentence.', at: 0 })
+    voice.close()
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(waits).toEqual([true, false])
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
+    expect(Speech.speak).not.toHaveBeenCalled()
+    expect(ended).toBe(true)
+
+    // A stream did not play: for a while the next reply is asked for whole from its first sentence.
+    const later: (boolean | undefined)[] = []
+    const again = openVoice(
+      () => {},
+      () => {},
+      () => {},
+      jest.fn(async (_text: string, _signal: AbortSignal, waiting?: boolean) => {
+        later.push(waiting)
+        return { audio: blob as unknown as Blob, off: false }
+      }),
+    )
+    again.add({ text: 'Next reply.', at: 0 })
+    again.close()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(later).toEqual([false])
+    streamsPlayAgain()
+  })
+
+  test('a sentence the server could not say goes to the device at once, not after a second ask', async () => {
     const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
     const answers: CloudSaid[] = [
       { audio: blob as unknown as Blob, off: false },
       { audio: null, off: false },
-      { audio: blob as unknown as Blob, off: false },
     ]
     const cloud: Cloud = jest.fn(async () => answers.shift() ?? { audio: null, off: false })
+    jest.mocked(Speech.speak).mockImplementationOnce((_text, options) => {
+      options?.onStart?.()
+      setTimeout(() => options?.onDone?.(), 5)
+    })
     let ended = false
     const voice = openVoice(
       () => {},
@@ -90,9 +203,36 @@ describe('mobile openVoice with cloudSpeech (A34)', () => {
     voice.add({ text: 'Second sentence.', at: 16 })
     voice.close()
     await new Promise((resolve) => setTimeout(resolve, 60))
-    expect(cloud).toHaveBeenCalledTimes(3)
-    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(2)
-    expect(Speech.speak).not.toHaveBeenCalled()
+    expect(cloud).toHaveBeenCalledTimes(2)
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(1)
+    expect(Speech.speak).toHaveBeenCalledWith('Second sentence.', expect.anything())
+    expect(ended).toBe(true)
+  })
+
+  test('each sentence is asked for as it comes, so the next is ready while one is said', async () => {
+    const blob = { size: 512, type: 'audio/mpeg', arrayBuffer: async () => new ArrayBuffer(512) }
+    const calls: string[] = []
+    const cloud: Cloud = jest.fn(async (text: string) => {
+      calls.push(text)
+      return { audio: blob as unknown as Blob, off: false }
+    })
+    let ended = false
+    const voice = openVoice(
+      () => {},
+      () => {
+        ended = true
+      },
+      () => {},
+      cloud,
+    )
+    voice.add({ text: 'First sentence.', at: 0 })
+    voice.add({ text: 'Second one.', at: 16 })
+    voice.add({ text: 'भोलि बिहान।', at: 28 })
+    // Asked before the reply is complete: nothing waits on its end.
+    expect(calls).toEqual(['First sentence.', 'Second one.', 'भोलि बिहान।'])
+    voice.close()
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(ExpoAudio.createAudioPlayer).toHaveBeenCalledTimes(3)
     expect(ended).toBe(true)
   })
 

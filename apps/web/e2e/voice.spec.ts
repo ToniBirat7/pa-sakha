@@ -162,6 +162,9 @@ const spoken = (page: Page) =>
 test('the voice home listens, speaks, takes a spoken choice and only a held approval', async ({
   page,
 }) => {
+  // Three journeys in one, 12 s on a quiet machine: past 30 s when other projects' containers
+  // load it (three gates in a row on 2026-11-04), so it gets three times the usual limit.
+  test.slow()
   await installFakeVoice(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   await newUser(page)
@@ -182,6 +185,17 @@ test('the voice home listens, speaks, takes a spoken choice and only a held appr
   await expect(page).toHaveURL(/\/live$/)
   const state = page.getByRole('status')
   await expect(state).toHaveText('Listening')
+  // The browser's bar is the voice home's night, not the page's day.
+  const bar = () =>
+    page.evaluate(() => {
+      const night = document.querySelector('[data-night]')
+      const want = night ? getComputedStyle(night).getPropertyValue('--ps-bg').trim() : ''
+      const meta = document.querySelector('meta[name="theme-color"]')?.getAttribute('content')
+      return { want, meta }
+    })
+  await expect.poll(async () => (await bar()).want).not.toBe('')
+  const { want, meta } = await bar()
+  expect(meta).toBe(want)
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(await overflow()).toBeLessThanOrEqual(0)
@@ -387,7 +401,7 @@ test('words that sound finished end the wait sooner; words that lead on do not',
   const leadsOn = await wait('Remind me to call Sita and')
   await expect(state).not.toHaveText('Listening')
   await page.getByRole('button', { name: 'Talk to Sakha' }).click()
-  // These sound finished: the clip ends once the quiet reaches 0.6 s and the words are back.
+  // A question sounds finished: the clip ends once the quiet reaches 0.9 s and the words are back.
   const finished = await wait('Is the dentist on Tuesday?')
   expect(leadsOn).toBeGreaterThanOrEqual(1200)
   expect(finished).toBeLessThan(leadsOn - 200)
@@ -410,7 +424,12 @@ test("the server's voice says what it can and the device the rest", async ({ pag
         this.src = src
       }
       async play() {
-        win.__played.push(await (await fetch(this.src)).text())
+        const got = await fetch(this.src)
+        if (!got.ok) {
+          setTimeout(() => this.onerror?.(), 0) // a stream the server could not say, as a browser
+          return
+        }
+        win.__played.push(await got.text())
         this.currentTime = 1
         setTimeout(() => this.onended?.(), 30)
       }
@@ -426,8 +445,68 @@ test("the server's voice says what it can and the device the rest", async ({ pag
   await expect(page.getByTestId('voice-reply')).toHaveText('Ask Maya first. Then rest.')
   await expect(page.getByRole('status')).toHaveText('Tap to talk')
   const played = await page.evaluate(() => (window as unknown as { __played: string[] }).__played)
-  expect(played).toEqual(['ID3 Ask Maya first.'])
+  // The sentence waited on is streamed (a WAV head, then the voice as it is made).
+  expect(played).toHaveLength(1)
+  expect(played[0]).toMatch(/^RIFF[\s\S]*PCM Ask Maya first\.$/)
   // The second sentence the server could not say is said by the device, after the first.
+  expect((await spoken(page)).trim()).toBe('Then rest.')
+})
+
+test('with the socket on, the sentence waited on is streamed and the rest asked for whole', async ({
+  page,
+}) => {
+  await installFakeVoice(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('pa-sakha-live', 'on')
+    const win = window as unknown as { __played: string[] }
+    win.__played = []
+    // A stream's WAV says no length: the player reports Infinity, as a browser does.
+    class FakeAudio {
+      duration = Number.POSITIVE_INFINITY
+      currentTime = 0
+      src: string
+      onended: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(src: string) {
+        this.src = src
+      }
+      async play() {
+        const got = await fetch(this.src)
+        if (!got.ok) {
+          setTimeout(() => this.onerror?.(), 0) // a refused stream, as a browser's player
+          return
+        }
+        const bytes = new Uint8Array(await got.arrayBuffer())
+        win.__played.push(
+          `${got.headers.get('content-type')} ${new TextDecoder().decode(bytes.slice(44))}`,
+        )
+        this.currentTime = 1
+        setTimeout(() => this.onended?.(), 30)
+      }
+      pause() {}
+    }
+    window.Audio = FakeAudio as unknown as typeof Audio
+  })
+  const asked: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/v1/voice/speech'))
+      asked.push(`${r.method()} ${new URL(r.url()).pathname}`)
+  })
+  await newUser(page)
+  await openLive(page)
+  await page.getByRole('button', { name: 'Type instead' }).click()
+  await page.getByLabel('Type to Sakha').fill('Say it in your own voice')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByTestId('voice-reply')).toHaveText('Ask Maya first. Then rest.')
+  await expect(page.getByRole('status')).toHaveText('Tap to talk')
+  const played = await page.evaluate(() => (window as unknown as { __played: string[] }).__played)
+  expect(played).toEqual(['audio/wav PCM Ask Maya first.'])
+  // The first sentence was handed over and streamed. "Then rest." was streamed too if the first
+  // had ended before it was written, else asked for whole; the fake voice cannot say it either
+  // way, so it was asked for once more, whole, and then said by the device.
+  expect(asked[0]).toBe('POST /v1/voice/speech/stream')
+  expect(asked).toContainEqual(expect.stringMatching(/^GET \/v1\/voice\/speech\/stream\/.+/))
+  expect(asked.at(-1)).toBe('POST /v1/voice/speech')
   expect((await spoken(page)).trim()).toBe('Then rest.')
 })
 

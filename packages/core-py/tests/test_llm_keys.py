@@ -28,6 +28,8 @@ from pa_sakha_core.llm.keys import (
     MINUTE,
     SHARED_REST,
     SILENT_TRIP,
+    SLOW_REST,
+    SLOW_S,
     WAITED,
     Attempt,
     KeyPool,
@@ -38,6 +40,7 @@ from pa_sakha_core.llm.keys import (
 from pa_sakha_core.llm.registry import TierConfig, load_registry
 from pa_sakha_core.llm.router import (
     MissingApiKeyError,
+    Quickest,
     Router,
     Steady,
     TrainingOnlyError,
@@ -126,6 +129,9 @@ def test_rest_follows_the_error() -> None:
     assert rest_for(ModelHTTPError(429, "m", told_in_body)) == 37.0  # Gemini's own advice
     assert rest_for(ModelHTTPError(401, "m")) == DAY  # a dead key
     assert rest_for(ModelHTTPError(402, "m")) == DAY  # its project's prepaid credit ran out
+    invalid = {"error": {"status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}}
+    assert rest_for(ModelHTTPError(400, "m", invalid)) == DAY  # deleted or expired, says Gemini
+    assert rest_for(ModelHTTPError(400, "m", {"error": "bad request"})) is None  # not the key
     assert rest_for(ModelHTTPError(503, "m")) is None  # the model is busy, not the key
 
 
@@ -641,3 +647,59 @@ def test_every_endpoint_names_the_time_it_may_take() -> None:
     for registry_ in (FREE, load_registry()):
         for name, endpoint in registry_.endpoints.items():
             assert endpoint.timeout_s and endpoint.timeout_s <= 180, name
+
+
+def test_an_endpoint_that_answers_slowly_goes_behind_the_others_for_a_while() -> None:
+    """3.5 Flash-Lite took 18 to 21 s at the median on the evening of 2026-11-04, where 3.1
+    Flash-Lite took 1.4 s (report 50): three slow answers in a row send an endpoint back."""
+    clock = Clock()
+    pool = KeyPool(1, clock)
+    pool.took(SLOW_S + 10, 40)
+    pool.took(1.5, 40)
+    pool.took(SLOW_S + 12, 40)
+    assert pool.slow()  # the median of three is slow
+    clock.now = SLOW_REST
+    assert not pool.slow()  # it goes first again after its rest
+    pool.took(SLOW_S + 5, 30)
+    assert pool.slow()  # and one more slow answer sends it straight back
+    clock.now = 2 * SLOW_REST
+    pool.took(2.0, 30)  # a quick one ends the probation
+    pool.took(SLOW_S + 5, 30)
+    assert not pool.slow()
+    long = KeyPool(1, clock)
+    for _ in range(3):
+        long.took(SLOW_S + 2, 2000)  # a long reply takes its time: not slow
+    assert not long.slow()
+    evals = KeyPool(1, clock, wait_s=60)
+    for _ in range(3):
+        evals.took(SLOW_S + 20, 10)
+    assert not evals.slow()  # a trial keeps to the chain it tests
+
+
+async def test_a_chain_asks_a_slow_endpoint_last() -> None:
+    log: list[str] = []
+
+    def both(name: str) -> FunctionModel:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages, info
+            log.append(name)
+            return ModelResponse(parts=[TextPart(name)], model_name="m")
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:
+            del messages, info
+            log.append(name)
+            yield name
+
+        return FunctionModel(respond, stream_function=stream, model_name="m")
+
+    first = KeyPool(1)
+    chain = Quickest(
+        RotatingModel([both("first")], first), RotatingModel([both("second")], KeyPool(1))
+    )
+    assert (await Agent(chain).run("hi")).output == "first"
+    for _ in range(3):
+        first.took(SLOW_S + 10, 10)
+    assert (await Agent(chain).run("hi")).output == "second"
+    async with Agent(chain).run_stream("hi") as run:
+        assert await run.get_output() == "second"
+    assert log == ["first", "second", "second"]

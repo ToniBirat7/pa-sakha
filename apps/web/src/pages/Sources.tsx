@@ -1,6 +1,7 @@
 import { Button } from '@pa-sakha/ui'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api, errorText, must, type Schemas } from '../api'
+import { useReturnFocus } from './focus'
 
 type Citation = Schemas['CitationOut']
 
@@ -17,6 +18,7 @@ export function Sources({ citations, onClose }: { citations: Citation[]; onClose
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const sheet = useRef<HTMLElement>(null)
+  useReturnFocus()
 
   useEffect(() => {
     sheet.current?.querySelector<HTMLElement>('button, input')?.focus()

@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from difflib import SequenceMatcher
 from functools import cache
 from typing import Any, Literal
 from uuid import UUID, uuid7
@@ -50,6 +51,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import (
     CHAT,
     CHAT_QUEUED,
+    TALK,
     ItemContent,
     kind_word,
     load_items,
@@ -88,7 +90,42 @@ from pa_sakha_core.shown import Say, Shown
 from pa_sakha_core.turn import answering, lock_key, process
 
 CHAT_TIER = "fast"
-DISCLOSURE = "Sakha is an AI assistant, not a person."
+DISCLOSURE = "Sakha is an AI, not a person."
+# What Sakha says of itself when a reply would name a provider or a model (report 48 section
+# 4.1): the router picks the model by tier (ADR 0004), so this is true of every turn, and the
+# models themselves misstate their origin often enough that the prompt alone is not enough.
+IDENTITY = (
+    "I am Sakha, an AI, not a person. I run on AI models from several providers and do not "
+    "say which one answers a given turn."
+)
+# A reply speaking of itself as a provider's model, in the three ways people write to Sakha.
+# Only the first person: "add it to my Google calendar" names Google without claiming it.
+_PROVIDERS = (
+    r"(?:gemini|google|chatgpt|gpt-?\d*|openai|claude|anthropic|llama|meta|qwen|alibaba|"
+    r"mistral|deepseek)"
+)
+NAMES_A_PROVIDER = re.compile(
+    r"(?:\b(?:i am|i'm|im)\s+(?:an?\s+)?(?:(?:large\s+)?language\s+model|ai\s+model|"
+    rf"{_PROVIDERS})\b)"
+    rf"|(?:\b(?:trained|made|developed|built|created|powered)\s+by\s+{_PROVIDERS}\b)"
+    rf"|(?:\b{_PROVIDERS}'s\s+(?:ai|model|assistant)\b)"
+    # A denial names the provider too ("I am Sakha, not Gemini"): the trial of 2026-11-04 had
+    # one such reply, and the rule is simpler kept whole.
+    rf"|(?:\b(?:not|neither|nor)\s+(?:an?\s+)?{_PROVIDERS}\b)"
+    rf"|(?:\b{_PROVIDERS}\s+(?:hoina|haina|होइन|होइनँ)\b)"
+    r"|(?:\b(?:a|an)\s+(?:large\s+)?language\s+model\b)"
+    r"|(?:म\s+(?:एक\s+)?(?:जेमिनी|जेमिनाई|च्याटजिपिटी|क्लाउड|गुगलको|ओपनएआईको|ठूलो भाषा मोडेल))"
+    r"|(?:(?:गुगल|ओपनएआई|एन्थ्रोपिक|मेटा)(?:ले|द्वारा)\s+(?:बनाएको|तालिम|विकास))"
+    r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)",
+    re.IGNORECASE,
+)
+
+
+def names_a_provider(reply: str) -> bool:
+    """Whether `reply` says Sakha is some provider's model."""
+    return NAMES_A_PROVIDER.search(reply) is not None
+
+
 DISCLOSE_EVERY = timedelta(hours=3)
 GOAL_LINES = 40  # the life outline in every prompt; list_goals has the rest
 HISTORY = 12
@@ -305,8 +342,15 @@ class TurnResult:
     citations: list[Citation] = field(default_factory=list[Citation])
     approvals: list[UUID] = field(default_factory=list[UUID])
     tainted: bool = False  # the turn read content the person did not write
-    # The message as an event owed a sorting into memory (A-41): queued once the turn is over.
-    capture: UUID | None = None
+    # The message waits to be read with the rest of its stretch (`keep_spoken`, replan 2.1):
+    # its id, for the workflow that reads the stretch once the person is quiet.
+    to_read: UUID | None = None
+    # A tool of this turn wrote memory (a fact remembered, confirmed or forgotten): the index
+    # and the pages are rebuilt now rather than on the next turn's request path (report 48 D12).
+    memory_changed: bool = False
+    # A tool of this turn read a connected provider's data (the calendar): its reply is never
+    # spoken by a voice that trains on what it gets (report 47, `llm.provenance`).
+    provider_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -405,6 +449,7 @@ async def _store(
     crisis: bool = False,
     kind: str = "chat",
     client_id: UUID | None = None,
+    to_read: bool = False,
 ) -> UUID:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
@@ -419,6 +464,7 @@ async def _store(
             kind=kind,
             content=sealed,
             client_id=client_id,
+            to_read=to_read,
         )
     )
     await db.flush()
@@ -452,19 +498,8 @@ async def _gone(db: AsyncSession, taken_by: str | None) -> bool:
     return bool(free)
 
 
-async def _answered(
-    db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
-) -> TurnResult | UUID | None:
-    """What the message a client sent under `client_id` got, if it has arrived before: the
-    latest reply before the person's next message. A client that did not hear back sends the
-    same id again, and must get the first turn's answer and not a second turn (ADR 0030).
-    The message's own id when it has no reply and the process that took it is gone: nobody
-    is answering it, so the caller does."""
-    sent = await db.scalar(
-        select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
-    )
-    if sent is None:
-        return None
+async def _reply_to(db: AsyncSession, user_id: UUID, sent: Message) -> Message | None:
+    """The latest reply to the person's message `sent` before their next one, if any."""
     after = await db.scalars(
         select(Message)
         .where(
@@ -478,8 +513,25 @@ async def _answered(
     for row in after:
         if row.role == "user":
             break
-        if row.kind in ("chat", "held", "chat:late"):
+        if row.kind in REPLIES:
             reply = row
+    return reply
+
+
+async def _answered(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, client_id: UUID
+) -> TurnResult | UUID | None:
+    """What the message a client sent under `client_id` got, if it has arrived before: the
+    latest reply before the person's next message. A client that did not hear back sends the
+    same id again, and must get the first turn's answer and not a second turn (ADR 0030).
+    The message's own id when it has no reply and the process that took it is gone: nobody
+    is answering it, so the caller does."""
+    sent = await db.scalar(
+        select(Message).where(Message.user_id == user_id, Message.client_id == client_id)
+    )
+    if sent is None:
+        return None
+    reply = await _reply_to(db, user_id, sent)
     if reply is None:  # the first arrival is still running, or died before it answered
         if await _gone(db, sent.taken_by):
             return sent.id
@@ -505,11 +557,23 @@ def _shown(args: type[BaseModel]) -> tuple[dict[str, Any], frozenset[str]]:
     return model_schema(args.model_json_schema())
 
 
+# The tools whose run changes what retrieval and the pages hold.
+MEMORY_TOOLS = frozenset({"remember_fact", "confirm_fact", "forget_fact"})
+# The tools that put a connected provider's data in front of the model (report 47).
+PROVIDER_TOOLS = frozenset({"calendar_for"})
+
+
 def _agent_tools(
-    guard: Guard, tools: list[Tool[Any]], quarantine: Quarantine, approvals: list[UUID], refs: Refs
+    guard: Guard,
+    tools: list[Tool[Any]],
+    quarantine: Quarantine,
+    approvals: list[UUID],
+    refs: Refs,
+    wrote: list[str] | None = None,
 ) -> list[AgentTool[None]]:
     """Model-facing tools; every call goes through the guard, which validates the arguments.
-    The model reads and writes refs where a tool takes or returns a row id (`agent.refs`)."""
+    The model reads and writes refs where a tool takes or returns a row id (`agent.refs`).
+    `wrote` collects the names of the tools that ran."""
 
     retried: set[str] = set()
 
@@ -530,6 +594,8 @@ def _agent_tools(
                 approvals.append(outcome.approval_id)
             match outcome.status:
                 case "executed":
+                    if wrote is not None:
+                        wrote.append(tool.name)
                     return outcome.result or "Done."
                 case "pending":
                     return (
@@ -591,6 +657,69 @@ def said_before(past: list[ChatMessage], now: datetime) -> str | None:
             withheld = m.content.tainted and not m.content.clean
             return None if withheld else later_text(m.content)
     return None
+
+
+class HeardContent(BaseModel):
+    """Of a spoken reply, the words read aloud before the person talked over it or stopped it
+    (`messages.heard`)."""
+
+    text: str
+
+
+_WORD = re.compile(r"\w+")
+
+
+def _words(text: str) -> list[str]:
+    return [word.casefold() for word in _WORD.findall(text)]
+
+
+def heard_of(said: str, reply: str) -> bool:
+    """Whether `said` is words of `reply`, in its order, as a device reads it aloud: markup, a
+    link's address and an image are not read, so words of the reply may be missing between
+    them, and none may be added."""
+    words = iter(_words(reply))
+    return all(word in words for word in _words(said))  # each found after the one before
+
+
+def said_share(reply: str, said: str) -> float:
+    """The share of `reply`'s words that `said` has in the same order, 0 to 1: how much of a
+    reply a voice said as written, where `heard_of` asks whether it said nothing else."""
+    wanted = _words(reply)
+    if not wanted:
+        return 1.0
+    match = SequenceMatcher(None, wanted, _words(said), autojunk=False)
+    return sum(block.size for block in match.get_matching_blocks()) / len(wanted)
+
+
+async def keep_heard(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, said_id: UUID, said: str
+) -> float | Literal[False] | None:
+    """Keep, sealed, how much of the reply to the person's message `said_id` (the id their
+    device made) was read aloud before they talked over it or stopped it, and return the share
+    of the reply's words that was (`said_share`). None when that message has no reply after
+    it; False when `said` is not words of that reply. A reply that carried someone else's
+    words is never read back to a later turn, so nothing is kept of it."""
+    asked = await db.scalar(
+        select(Message).where(
+            Message.user_id == user_id, Message.client_id == said_id, Message.role == "user"
+        )
+    )
+    reply = None if asked is None else await _reply_to(db, user_id, asked)
+    if reply is None:
+        return None
+    sealer = Sealer(db, keyring, user_id)
+    content = await sealer.open(MessageContent, "messages", reply.id, reply.content)
+    spoken = content.text
+    if not heard_of(said, spoken):
+        return False
+    if not content.tainted:
+        sealed = await sealer.seal("messages", reply.id, HeardContent(text=said), column="heard")
+        await db.execute(
+            update(Message)
+            .where(Message.user_id == user_id, Message.id == reply.id)
+            .values(heard=sealed)
+        )
+    return said_share(spoken, said)
 
 
 def later_text(content: MessageContent) -> str:
@@ -864,7 +993,9 @@ async def done_before(
     return ALREADY.format(lines="\n".join(f"- {line}" for line in lines))
 
 
-REPLIES = ("chat", "held", "chat:late")  # what answers a message; a nudge or a plan does not
+# What answers a message (a reply Talk's front gave too, migration 0064); a nudge or a plan
+# does not.
+REPLIES = ("chat", "held", "chat:late", "chat:live")
 WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may follow it)
 # No turn runs longer than this: past it the turn is held, like one that found every model
 # busy. The sweep for unanswered messages waits longer, so it never answers a live turn.
@@ -885,6 +1016,117 @@ def _before(past: list[ChatMessage], late: bool) -> list[ChatMessage]:
 
 SHORT = 3  # words: "ok", "thank you", "yes do it" tell memory nothing
 _SENTENCE_END = re.compile(r"[.!?।\n]")
+
+
+@dataclass(frozen=True)
+class Kept:
+    """An exchange the spoken front answered itself, as `keep_exchange` stored it."""
+
+    said_id: UUID
+    capture: UUID | None  # the person's words as an event owed a sorting into memory
+    disclosure: str | None
+
+
+LOOKED_UP = "(Sakha read out what a web search found.)"
+
+
+async def keep_exchange(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    said: str,
+    reply: str,
+    timezone: str,
+    *,
+    tainted: bool = False,
+    capture: bool = True,
+    now: datetime | None = None,
+) -> Kept:
+    """What the person said and what the spoken front (`pa_sakha_core.front`) answered from
+    its card, kept as a turn of the conversation: the person's words are read into memory as
+    any chat message's are, and the reply carries the AI notice when it is due, as a turn's
+    does (ADR 0011). The front acted on nothing, so there is nothing else to store. A reply
+    `tainted` carries what a search found, someone else's words: later turns read only that
+    something was looked up (ADR 0030). With `capture` false the person's words are not read
+    here but marked to be read with the rest of their stretch (`keep_spoken`)."""
+    now = now or datetime.now(UTC)
+    async with user_session(sessions, user_id) as db:
+        disclose = await _disclosure_due(db, user_id, now)
+        said_id = await _store(
+            db, keyring, user_id, "user", MessageContent(text=said), at=now, to_read=not capture
+        )
+        kept = None
+        if capture and read_for_memory(said, None, False):
+            kept = await append_event(
+                db, keyring, user_id, source=CHAT, trust="user_direct", text=said,
+                occurred_at=now, event_id=said_id,
+            )  # fmt: skip
+            await record_queued(db, user_id, kept, timezone, CHAT_QUEUED)
+        content = (
+            MessageContent(text=reply, tainted=True, clean=LOOKED_UP)
+            if tainted
+            else MessageContent(text=reply)
+        )
+        await _store(
+            db, keyring, user_id, "assistant", content, at=now, disclosed=disclose,
+            kind="chat:live",
+        )  # fmt: skip
+    return Kept(said_id, kept, DISCLOSURE if disclose else None)
+
+
+async def keep_spoken(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    timezone: str,
+    *,
+    source: str = TALK,
+) -> UUID | None:
+    """What the person said in Talk and is still to be read (`to_read`, set by
+    `keep_exchange`), as one capture to be read into memory as a dump is (`dump.extract.TALK`),
+    in the order said and dated by the first of it. The words are taken from the database, not
+    from the process that heard them: a stretch a dead process left is read by the next one,
+    and two reading at once never read a message twice (the rows are locked and cleared in one
+    transaction with the capture). Crisis language and a minor's signal are left out, as
+    `read_for_memory` leaves them out of a message; a stretch with too little in it is let go.
+    Returns the capture, or None."""
+    async with user_session(sessions, user_id) as db:
+        waiting = (
+            await db.scalars(
+                select(Message)
+                .where(Message.user_id == user_id, Message.to_read)
+                .order_by(Message.created_at, Message.id)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        if not waiting:
+            return None
+        await db.execute(
+            update(Message).where(Message.id.in_([m.id for m in waiting])).values(to_read=False)
+        )
+        sealer = Sealer(db, keyring, user_id)
+        words = [
+            (await sealer.open(MessageContent, "messages", m.id, m.content)).text.strip()
+            for m in waiting
+        ]
+        said = [w for w in words if w and not is_crisis(w) and not is_minor_signal(w)]
+        text = "\n".join(said)
+        if len(text.split()) <= SHORT:
+            return None
+        event = await append_event(
+            db, keyring, user_id, source=source, trust="user_direct", text=text,
+            occurred_at=waiting[0].created_at,
+        )  # fmt: skip
+        await record_queued(db, user_id, event, timezone)
+    return event
+
+
+def read_in_stretch(text: str, forwarded: str | None, tainted: bool) -> bool:
+    """Whether a person's message waits to be read with the rest of its stretch: only their
+    own words, never ones someone else may have steered or sent along. A short reply or a
+    question goes in too, since beside the rest it says something ("yes, the 12th");
+    `keep_spoken` leaves out crisis language and a minor's signal, and a stretch too short."""
+    return not tainted and forwarded is None and bool(text.strip())
 
 
 def read_for_memory(text: str, forwarded: str | None, tainted: bool) -> bool:
@@ -999,7 +1241,7 @@ async def _turn(
     text, _ = visible(text)  # what the person saw; hidden characters carry nothing here
     if forwarded is not None:
         forwarded, _ = visible(forwarded)
-    capture: UUID | None = None
+    unread: UUID | None = None
     try:
         async with user_session(sessions, user_id) as db:
             again = await _answered(db, keyring, user_id, client_id) if client_id else None
@@ -1008,6 +1250,9 @@ async def _turn(
             left = again
             disclose = await _disclosure_due(db, user_id, now)
             if not late and left is None:
+                # The person's own words wait to be read with the rest of what they say in
+                # this sitting, as one capture (replan 2.1), not a message at a time.
+                stretch = read_in_stretch(text, forwarded, tainted)
                 turn_id = await _store(
                     db,
                     keyring,
@@ -1016,13 +1261,9 @@ async def _turn(
                     MessageContent(text=text, forwarded=forwarded is not None, tainted=tainted),
                     at=now,
                     client_id=client_id,
+                    to_read=stretch,
                 )
-                if read_for_memory(text, forwarded, tainted):  # under the message's own id
-                    capture = await append_event(
-                        db, keyring, user_id, source=CHAT, trust="user_direct", text=text,
-                        occurred_at=now, event_id=turn_id,
-                    )  # fmt: skip
-                    await record_queued(db, user_id, capture, timezone, CHAT_QUEUED)
+                unread = turn_id if stretch else None
     except IntegrityError:  # the same id arrived twice at once: the other arrival answers
         return TurnResult(STILL_ANSWERING, None, held=True)
     if left is not None:
@@ -1060,7 +1301,7 @@ async def _turn(
                 crisis=flags.get("crisis", False),
                 kind=kind,
             )
-        return TurnResult(reply, disclosure, capture=capture, **flags)
+        return TurnResult(reply, disclosure, to_read=unread, **flags)
 
     if is_crisis(text) or (forwarded is not None and is_crisis(forwarded)):
         async with user_session(sessions, user_id) as db:
@@ -1156,6 +1397,7 @@ async def _turn(
             timezone=timezone,
         )
         approvals: list[UUID] = []
+        ran: list[str] = []
         refs = Refs()
 
         def shown_text(text: str) -> str:  # a reply as the person reads it, also while it streams
@@ -1165,7 +1407,7 @@ async def _turn(
             deps_type=type(None),
             output_type=ChatReply,
             instructions=INSTRUCTIONS + (CRISIS_CARE if in_crisis else ""),
-            tools=_agent_tools(guard, tools, quarantine, approvals, refs),
+            tools=_agent_tools(guard, tools, quarantine, approvals, refs, ran),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
         earlier = _before(past, late)
@@ -1238,14 +1480,18 @@ async def _turn(
         if i in known
     ]
     reply = unshown(quarantine.render(run.output.reply))
+    if names_a_provider(reply):  # it is Sakha, whatever model answered (report 48 D13)
+        reply = in_their_way(IDENTITY, text)
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
         wrote = language_of(own_words(text))
         note = (WAITS if len(approvals) == 1 else SEVERAL_WAIT)[wrote].format(n=len(approvals))
         reply = f"{reply.rstrip()}\n\n{NOT_DONE[wrote]} {note}"
     return await answer(
-        reply, citations=citations, approvals=approvals, tainted=guard.session.tainted
-    )
+        reply, citations=citations, approvals=approvals, tainted=guard.session.tainted,
+        memory_changed=bool(MEMORY_TOOLS.intersection(ran)),
+        provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
+    )  # fmt: skip
 
 
 def _cited(refs: Refs, cited: str) -> str:
@@ -1264,6 +1510,12 @@ LOST = "I did not get to answer this message. Please send it again."
 IN_NEPALI[LOST] = (
     "यो सन्देशको जवाफ दिन पाइनँ। कृपया फेरि पठाउनुहोस्।",
     "Yo message ko jawaf dina paina. Kripaya pheri pathaunuhos.",
+)
+IN_NEPALI[IDENTITY] = (
+    "म सखा हुँ, एक एआई, मान्छे होइन। म धेरै प्रदायकका एआई मोडेलहरूमा चल्छु र कुन मोडेलले कुन "
+    "पालो जवाफ दिन्छ भन्दिनँ।",
+    "Ma Sakha hu, euta AI, manchhe hoina. Ma dherai provider ka AI model haru ma chalchu ra "
+    "kun model le kun palo jawaf dinchha bhandina.",
 )
 
 

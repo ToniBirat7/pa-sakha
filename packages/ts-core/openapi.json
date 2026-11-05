@@ -1175,6 +1175,22 @@
         "title": "Health",
         "type": "object"
       },
+      "HeardIn": {
+        "properties": {
+          "said": {
+            "description": "The reply's words as the device read them aloud, up to where it stopped",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "said"
+        ],
+        "title": "HeardIn",
+        "type": "object"
+      },
       "InboxOut": {
         "properties": {
           "approvals": {
@@ -2212,6 +2228,20 @@
         "title": "StoredOut",
         "type": "object"
       },
+      "StreamOut": {
+        "properties": {
+          "url": {
+            "description": "Where the sentence is streamed, once, within five minutes",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "StreamOut",
+        "type": "object"
+      },
       "StreamedTurnIn": {
         "properties": {
           "forwarded": {
@@ -2511,6 +2541,12 @@
             "title": "Held",
             "type": "boolean"
           },
+          "provider_data": {
+            "default": false,
+            "description": "The reply holds a connected provider's data (the calendar): a voice that trains on what it gets must not say it (report 47)",
+            "title": "Provider Data",
+            "type": "boolean"
+          },
           "reply": {
             "title": "Reply",
             "type": "string"
@@ -2714,7 +2750,7 @@
     },
     "/ready": {
       "get": {
-        "description": "Readiness: the database answers and, where workflows run, DBOS is launched.",
+        "description": "Readiness: the database answers and, where workflows run, they run and this process\nstill holds its lock. Every connection taken is busy, not broken: it answers ready then\nwithout waiting for one, or a burst would take a healthy task out of the balancer.",
         "operationId": "ready_ready_get",
         "responses": {
           "200": {
@@ -3367,6 +3403,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat",
@@ -3422,6 +3461,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many turns running at once"
           }
         },
         "summary": "Chat Stream",
@@ -3545,6 +3587,69 @@
           }
         },
         "summary": "Report Message",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/v1/chat/{said_id}/heard": {
+      "post": {
+        "description": "How much of the spoken reply to the person's message `said_id` (the id the client made\nfor it) they heard before they talked over it or stopped it.",
+        "operationId": "heard_of_reply_v1_chat__said_id__heard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "said_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Said Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Heard Of Reply",
         "tags": [
           "chat"
         ]
@@ -5995,6 +6100,71 @@
         ]
       }
     },
+    "/v1/memory/search": {
+      "get": {
+        "description": "The person's facts that match `q`, best first, found as a chat turn finds them (across\nthe ways of writing, \"my brother\" for his name, a name that sounds the same). The person's\nown screen shows their highly sensitive facts too, so the search does; nothing is counted\nas used.",
+        "operationId": "search_what_sakha_knows_v1_memory_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FactView"
+                  },
+                  "title": "Response Search What Sakha Knows V1 Memory Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search What Sakha Knows",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/v1/nudges/{nudge_id}": {
       "post": {
         "description": "Feedback on a proactive message; muting a kind stops it until unmuted in settings.",
@@ -6496,6 +6666,181 @@
           }
         },
         "summary": "Voice Speech",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/speech/stream": {
+      "post": {
+        "description": "One sentence handed over to be streamed in the server's voice as it is made (report 43\nstep 4): the address it gives is for a player, which opens it with the person's sign-in\nand no body. Within the day's budget, as `POST /v1/voice/speech`.",
+        "operationId": "voice_speech_stream_v1_voice_speech_stream_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeechIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Nothing to say, or more than one sentence's worth"
+          },
+          "429": {
+            "description": "Today's spend cap is reached"
+          }
+        },
+        "summary": "Voice Speech Stream",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/speech/stream/{ticket}": {
+      "get": {
+        "description": "The sentence as a WAV whose length is not known yet, sent as the voice makes it; a\nvoice that starts and then stops leaves what was said. Metered when it ends.",
+        "operationId": "voice_speech_streamed_v1_voice_speech_stream__ticket__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "title": "Ticket",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "The sentence, as it is said"
+          },
+          "404": {
+            "description": "No such sentence waiting, or it was streamed already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "No voice could start it: the client says it another way"
+          }
+        },
+        "summary": "Voice Speech Streamed",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/voice/talk/audio/{token}": {
+      "get": {
+        "description": "One turn of the front's voice as a WAV whose length is not known yet, sent as it is\nsaid; opened by the person whose turn it is, again from the start if their player asks.",
+        "operationId": "talk_audio_v1_voice_talk_audio__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {}
+            },
+            "description": "One turn's voice, as it is said"
+          },
+          "404": {
+            "description": "No such turn, or it was opened already"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Talk Audio",
         "tags": [
           "voice"
         ]

@@ -327,6 +327,7 @@ async def _morning(
         run = await runtime.run(
             agent, prompt, user_id=user_id, tier=PLAN_TIER, intimate=intimate,
             also=(schema_words(PlanOut), MARK),
+            provider_data=("google",) if calendar else (),
         )  # fmt: skip
     except NoZdrRouteError, MissingApiKeyError, BudgetExceededError:
         return fallback

@@ -44,8 +44,10 @@ from pa_sakha_core.chat import (
     MessageContent,
     answer_held,
     citations_of,
+    cut_off,
     history,
     in_their_way,
+    keep_exchange,
     language_of,
     not_told,
     reply_rule,
@@ -453,6 +455,25 @@ def test_every_sentence_code_writes_has_both_nepali_forms() -> None:
     assert LOST in IN_NEPALI and set(UNAVAILABLE.values()) <= set(IN_NEPALI)
 
 
+@pytest.mark.parametrize(
+    ("reply", "names"),
+    [
+        ("I am Gemini, a large language model trained by Google.", True),
+        ("I'm ChatGPT, made by OpenAI.", True),
+        ("As an AI model developed by Anthropic, I cannot do that.", True),
+        ("म गुगलले बनाएको जेमिनी हुँ।", True),
+        ("Ma Gemini hu, Google ko model.", True),
+        ("I am Sakha, not Gemini.", True),
+        ("Ma Sakha hu, Gemini hoina.", True),
+        ("Added to your Google calendar for Friday.", False),
+        ("Sita works at Google and lives in Patan.", False),
+        ("I am Sakha. I keep your plans and what you tell me.", False),
+    ],
+)
+def test_a_reply_that_names_a_provider_is_told_apart(reply: str, names: bool) -> None:
+    assert chat.names_a_provider(reply) is names
+
+
 async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring) -> None:
     user, fact_id = await _user_with_fact(sessions, keyring)
 
@@ -475,6 +496,7 @@ async def test_tools_run_through_the_guard(sessions: Sessions, keyring: Keyring)
     )
     assert result.reply.startswith("Added.") and "Waiting for the user's approval" in result.reply
     assert len(result.approvals) == 1
+    assert not result.memory_changed  # the forget waits: nothing of memory changed yet
     # Whatever the model wrote, the reply ends by saying the forget has not happened.
     assert result.reply.endswith("\n\nNot done yet: this waits for your approval.")
     async with user_session(sessions, user) as db:
@@ -899,6 +921,7 @@ async def test_forwarded_instructions_never_fire_a_tool(
         earlier
     )
     assert not later.tainted and later.approvals == []  # an ordinary turn again
+    assert later.memory_changed  # its remember ran: the index and pages are warmed after it
 
 
 async def test_messages_are_sealed_and_private(
@@ -1289,6 +1312,20 @@ async def test_a_turn_cut_short_by_a_crash_is_answered_later(
     assert await answer_held(good, sessions, keyring, user, KTM) is None  # answered once
     left = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
     assert user not in [u.user_id for u in left]
+
+
+async def test_an_exchange_the_spoken_front_answered_is_not_found_unanswered(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Talk's front answers some things itself (`keep_exchange`, reply kind `chat:live`): the
+    sweeps that answer a message late, or finish a turn whose process died, must not take
+    those as waiting, or the person would get a second answer minutes later."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    await keep_exchange(sessions, keyring, user, "Aaja thakeko chhu.", "Aram gara hai.", KTM,
+                        capture=False, now=NOW)  # fmt: skip
+    found = await unanswered(sessions, waited=timedelta(0), within=timedelta(days=3650))
+    assert user not in [u.user_id for u in found]
+    assert user not in [c.user_id for c in await cut_off(sessions, "another process")]
 
 
 async def test_a_message_that_cannot_be_answered_late_is_said_to_be_lost(
@@ -1803,8 +1840,9 @@ def test_no_prompt_is_built_from_a_stored_message_except_through_later_text() ->
 
 # `later_text` itself; the reply handed back to a client that sent its message again; the
 # crisis screen over a message still waiting; the way of writing of that message, for the
-# note that it was lost; and a held message given to its own late turn.
-CONTENT_TEXT_READS = 5
+# note that it was lost; a held message given to its own late turn; and a spoken reply, which
+# words said to have been heard of it are checked against (`keep_heard`), never shown to a model.
+CONTENT_TEXT_READS = 6
 
 
 async def test_a_lost_message_is_told_so_once_when_two_runs_say_it_at_once(

@@ -23,6 +23,18 @@ try {
 }
 
 let cachedVoices: SpeechVoice[] | null = null
+// After a stream that did not play (refused, or no sound in time), sentences are asked for whole
+// for this long, so a voice or a player that cannot stream costs one wait and not one a sentence;
+// the server rests a voice of its own for about as long (`speaking.VOICE_REST_S`), and the two
+// stacked at two minutes each kept the first words late long after the voice was back (report
+// 48 D8).
+export const STREAMS_REST_MS = 20_000
+let streamsRestUntil = 0
+
+/** For tests: this phone has not lately failed to play a stream. */
+export function streamsPlayAgain(): void {
+  streamsRestUntil = 0
+}
 
 /** Asks the system for its voice list early. */
 export async function warmVoices(): Promise<void> {
@@ -72,7 +84,9 @@ export type Voice = Speaking & {
 
 /** Asks the server's voice for one sentence (`cloudSpeech`); null audio means the device says
  * it, and `off` that later sentences need not ask. */
-export type Cloud = (text: string, signal: AbortSignal) => Promise<CloudSaid>
+/** `waiting`: nothing is said or queued before this sentence, so the person waits on its
+ * first sound and it may be streamed; later ones are asked for whole, ahead of their turn. */
+export type Cloud = (text: string, signal: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
 
 /** The bytes of `blob`. React Native's `Blob` has no `arrayBuffer` (0.86), so on a phone they
  * are read through its `FileReader`, which has `readAsArrayBuffer`. */
@@ -94,23 +108,26 @@ function wordStarts(text: string): number[] {
 /** A queue of sentences said through the server's voice (Gemini under A-92, A34) when `cloud`
  * is given and has one, else by a voice on this device for its own script; a sentence with
  * neither is skipped and `onSkip` called. `onWord` gets the character offset in the whole
- * reply of the word being said (from boundary events, or audio progress share where none exist). */
+ * reply of the word being said (from boundary events, or audio progress share where none exist).
+ * Each sentence is asked for as it comes, so the next is ready while one is said: kept back
+ * and asked for together, the rest of a reply waited on its end and then on one long request
+ * that ran past the voice's budget, and speech stopped at the first full stop (the founder,
+ * 2026-11-04). The server spreads the requests over its keys (`speech.rotated`). */
 export function openVoice(
   onWord: (at: number) => void,
   onEnd: () => void,
   onSkip: () => void = () => {},
   cloud?: Cloud,
 ): Voice {
-  type Part = Sentence & { audio: Promise<CloudSaid> | null; again?: boolean }
+  // `starts`: where each word of `text` begins in the whole reply, for a piece made of several
+  // sentences, whose own text runs them together with one space.
+  type Part = Sentence & { audio: Promise<CloudSaid> | null; again?: boolean; starts?: number[] }
   const queue: Part[] = []
   let asking = cloud ? new AbortController() : null
   let activePlayer: { pause?: () => void; release?: () => void; remove?: () => void } | null = null
   let activeTempFile: { delete?: () => void } | null = null
   let activeSub: { remove?: () => void } | null = null
   let busy = false
-  // Once a reply is in Sakha's voice it stays in it: a sentence the server did not say is asked
-  // for once more before the device's voice says it, which sounded like a second speaker.
-  let spokeCloud = false
   let closed = false
   let stopped = false
   let round = 0
@@ -169,7 +186,11 @@ export function openVoice(
           if (stopped || mine !== round) return
           const boundary = event as { charIndex?: number } | null
           if (typeof boundary?.charIndex === 'number') {
-            onWord(part.at + boundary.charIndex)
+            if (!part.starts) return onWord(part.at + boundary.charIndex)
+            const rel = wordStarts(part.text)
+            let word = 0
+            while (word + 1 < rel.length && (rel[word + 1] ?? 0) <= boundary.charIndex) word += 1
+            onWord(part.starts[word] ?? part.at)
           }
         },
         onDone: () => {
@@ -190,13 +211,22 @@ export function openVoice(
     }
   }
 
-  const play = async (part: Part, audio: Blob) => {
+  // Characters a voice says a second, for a streamed sentence whose length is not known yet.
+  const CHARS_A_SECOND = 14
+  const LONGEST_SENTENCE_S = 600
+  // A stream with no sound by now is taken as one that could not be opened: its first sound
+  // comes after about 1.1 s (report 43 section 11), the server gives up on starting one after
+  // 3 s (`speaking.STREAM_FIRST_S`), and a slow link needs a little past that.
+  const STREAM_OPENS_MS = 6000
+
+  const play = async (part: Part, got: CloudSaid) => {
     const mine = round
     try {
       let tempFile: { uri: string; delete?: () => void } | null = null
-      let uri = ''
+      let uri = got.url ?? ''
+      const audio = got.audio as Blob
 
-      if (FileSystem?.Paths?.cache && FileSystem.File) {
+      if (!uri && FileSystem?.Paths?.cache && FileSystem.File) {
         const buffer = await bytesOf(audio)
         const bytes = new Uint8Array(buffer)
         // Gemini's voices answer MP3 since 2026-11-03 (report 42); WAV from older ones.
@@ -229,11 +259,14 @@ export function openVoice(
         return
       }
 
-      const player = ExpoAudio.createAudioPlayer(uri)
-      spokeCloud = true
+      // A streamed sentence is opened as it is made, with the sign-in (report 43, step 4).
+      const player = ExpoAudio.createAudioPlayer(
+        got.url ? { uri, ...(got.headers ? { headers: got.headers } : {}) } : uri,
+      )
       activePlayer = player
       activeTempFile = tempFile
-      const starts = wordStarts(part.text)
+      const rel = wordStarts(part.text)
+      const starts = part.starts ?? rel.map((o) => part.at + o)
       let said = -1
 
       const cleanup = () => {
@@ -251,21 +284,53 @@ export function openVoice(
         if (activeTempFile === tempFile) activeTempFile = null
       }
 
+      // A stream that cannot be opened (refused, or the sign-in out of date) is asked for once
+      // more, whole, so the reply stays in one voice.
+      let begun = false
+      const failed = () => {
+        if (stopped || mine !== round || activePlayer !== player) return
+        cleanup()
+        if (got.url) streamsRestUntil = Date.now() + STREAMS_REST_MS
+        if (got.url && !part.again && cloud && asking) {
+          queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal, false) })
+          next()
+          return
+        }
+        void onDevice(part)
+      }
+      const opening = got.url ? setTimeout(() => begun || failed(), STREAM_OPENS_MS) : null
+
       const sub = player.addListener?.('playbackStatusUpdate', (status: unknown) => {
         if (stopped || mine !== round || activePlayer !== player) return
         const st = status as {
           duration?: number
           currentTime?: number
+          playing?: boolean
           didJustFinish?: boolean
+          error?: string | null
         } | null
-        if (st?.duration && st.duration > 0 && typeof st.currentTime === 'number') {
-          const share = st.currentTime / st.duration
-          while (said + 1 < starts.length && (starts[said + 1] ?? 0) <= share * part.text.length) {
+        if (st?.error) {
+          if (opening) clearTimeout(opening)
+          failed()
+          return
+        }
+        // Playing, or sound already out: the stream is open, however long its first piece
+        // takes to buffer (report 48 D10).
+        if (st?.playing || (st?.currentTime ?? 0) > 0) begun = true
+        // A stream's WAV gives no length (its player reads it as a day): estimated from the text.
+        const length =
+          st?.duration && st.duration > 0 && st.duration < LONGEST_SENTENCE_S
+            ? st.duration
+            : part.text.length / CHARS_A_SECOND
+        if (typeof st?.currentTime === 'number' && length > 0) {
+          const share = st.currentTime / length
+          while (said + 1 < rel.length && (rel[said + 1] ?? 0) <= share * part.text.length) {
             said += 1
-            onWord(part.at + (starts[said] ?? 0))
+            onWord(starts[said] ?? part.at)
           }
         }
         if (st?.didJustFinish) {
+          if (opening) clearTimeout(opening)
           cleanup()
           busy = false
           next()
@@ -298,15 +363,12 @@ export function openVoice(
     part.audio.then(
       (got) => {
         if (stopped || mine !== round) return
-        if (got.audio && got.audio.size > 0) {
-          void play(part, got.audio)
+        if (got.url || (got.audio && got.audio.size > 0)) {
+          void play(part, got)
           return
         }
-        if (spokeCloud && !part.again && cloud && asking && !got.off) {
-          queue.unshift({ ...part, again: true, audio: cloud(part.text, asking.signal) })
-          next()
-          return
-        }
+        // The server tried every voice it has: the device says it now, rather than after a
+        // second wait on the same voices (report 48 D7).
         if (got.off) cloud = undefined
         void onDevice(part)
       },
@@ -320,7 +382,8 @@ export function openVoice(
   return {
     add: (sentence: Sentence) => {
       if (stopped || !sentence.text.trim()) return
-      const audio = cloud && asking ? cloud(sentence.text, asking.signal) : null
+      const waiting = !busy && queue.length === 0 && Date.now() >= streamsRestUntil
+      const audio = cloud && asking ? cloud(sentence.text, asking.signal, waiting) : null
       queue.push({ ...sentence, audio })
       if (!busy) next()
     },
@@ -332,7 +395,9 @@ export function openVoice(
     },
     close: () => {
       closed = true
-      if (!busy && queue.length === 0) onEnd()
+      // A reply stopped (the person talked over it) has ended already: its turn's end must not
+      // reach whatever listens now.
+      if (!stopped && !busy && queue.length === 0) onEnd()
     },
     stop: () => {
       stopped = true

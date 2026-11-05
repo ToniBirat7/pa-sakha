@@ -4,7 +4,7 @@ docs/legal/ai-disclosure.md; product copy never says therapy, counselling or tre
 from pa_sakha_core.db.models import Ritual
 from pa_sakha_pilot.settings import PilotSettings
 
-DISCLOSURE = "Reminder: I'm Sakha, an AI assistant, not a person."
+DISCLOSURE = "Reminder: I'm Sakha, an AI, not a person."
 
 # The four confirmations in pilot-consent.md, asked one at a time.
 CONSENT_QUESTIONS = (

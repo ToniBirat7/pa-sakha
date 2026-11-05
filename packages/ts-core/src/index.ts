@@ -1,4 +1,4 @@
-export { type ReadAlong, readAlong, type Sentence, sentencesFrom } from './aloud'
+export { heardUpTo, type ReadAlong, readAlong, type Sentence, sentencesFrom } from './aloud'
 export {
   ANSWER_WITHIN_MS,
   type ApiClient,
@@ -85,6 +85,7 @@ export { answered, clientId, sendOnce } from './once'
 export { READERS, READERS_TITLE } from './privacy'
 export { type Align, type Block, type Inline, plainText, readReply } from './reply'
 export { SILENT_FOR_MS, watchTurn } from './stream'
+export { NO_FRONT, type TalkEvents, type TalkOptions, TalkVoice } from './talk'
 export {
   keptTurns,
   readLine,
@@ -108,6 +109,7 @@ export {
 export {
   type CloudSaid,
   cloudSpeech,
+  cloudStream,
   hearWords,
   isSpokenApprovalYes,
   parseSpokenChoice,

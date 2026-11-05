@@ -7,8 +7,10 @@ its stream reads (it sends the same message id again, ADR 0030)."""
 import asyncio
 import json
 import logging
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -20,9 +22,14 @@ log = logging.getLogger(__name__)
 # connections leaves this one alone.
 ALIVE_EVERY_S = 15.0
 ALIVE = ": \n\n"
-# How long a stop waits for turns under way: inside the server's 110 seconds of grace
-# (`pa_sakha_api.__main__`), with time left to stop the workflows and send the last spans.
-FINISH_WITHIN_S = 100.0
+# How long a stop waits for turns under way, after the server's 80 seconds of grace
+# (`pa_sakha_api.__main__`): with both, and time to stop the workflows and send the last
+# spans, a stop ends inside the platform's 120 seconds.
+FINISH_WITHIN_S = 25.0
+# Turns one person may have running in this process at once. Talking over a reply leaves the
+# older turn running to store its reply, so two are ordinary; more are a client gone wrong or
+# someone taking the shared model keys from everyone else (hardening backlog B7).
+MOST_TURNS = 3
 
 
 def event(name: str, data: str) -> str:
@@ -36,21 +43,32 @@ class Ended:
     """Put after the last text of a turn: nothing more will be said."""
 
 
+class TooManyTurnsError(Exception):
+    """The person has `MOST_TURNS` turns running already; nothing was started or stored."""
+
+
 class Turns:
     """The turns under way in this process."""
 
-    def __init__(self) -> None:
+    def __init__(self, most: int = MOST_TURNS) -> None:
         self._running: set[asyncio.Task[Any]] = set()
+        self._most = most
+        self._theirs = Counter[UUID]()
 
     def start[T](
-        self, turn: Callable[[Say], Coroutine[Any, Any, T]]
+        self, owner: UUID, turn: Callable[[Say], Coroutine[Any, Any, T]]
     ) -> tuple[Said, asyncio.Task[T]]:
-        """Start a turn given what it says its reply into; returns that and the task. The
-        queue has no bound and is as long as one reply at most."""
+        """Start a turn of `owner`'s given what it says its reply into; returns that and the
+        task. The queue has no bound and is as long as one reply at most. Raises
+        `TooManyTurnsError` when they have `most` running already."""
+        if self._theirs[owner] >= self._most:
+            raise TooManyTurnsError
         said: Said = asyncio.Queue()
         task = asyncio.create_task(turn(said.put_nowait))
         self._running.add(task)  # the loop keeps only a weak reference to a task
+        self._theirs[owner] += 1
         task.add_done_callback(self._ended)
+        task.add_done_callback(lambda _: self._theirs.subtract((owner,)))
         task.add_done_callback(lambda _: said.put_nowait(Ended))
         return said, task
 

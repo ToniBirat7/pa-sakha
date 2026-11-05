@@ -650,6 +650,8 @@ class Message(Base):
         Index("ix_messages_user_id_created_at", "user_id", "created_at"),
         # For the sweep that finishes unanswered turns (migration 0028).
         Index("ix_messages_said_at", "created_at", postgresql_where=text("role = 'user'")),
+        # Talk's words still to be read into memory (migration 0063).
+        Index("ix_messages_to_read", "user_id", postgresql_where=text("to_read")),
         _once_per_client("messages"),
     )
 
@@ -662,11 +664,17 @@ class Message(Base):
     disclosed: Mapped[bool] = mapped_column(server_default=text("false"))  # carried the AI notice
     crisis: Mapped[bool] = mapped_column(server_default=text("false"))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    # Of a spoken reply, the part the person heard before they talked over it or stopped it,
+    # sealed apart from `content`, which stays as written (migration 0062).
+    heard: Mapped[bytes | None] = mapped_column(LargeBinary)
     client_id: Mapped[UUID | None] = mapped_column()  # as on events
     # The process that took the message (`turn.process`), so one left by a dead process is
     # answered at once; None when the process had no id to give (migration 0048); `chat.LEFT`
     # once its turn failed and the process lived on (migration 0050).
     taken_by: Mapped[str | None] = mapped_column(Text, default=turn.process)
+    # Words said in Talk not yet read into memory with the rest of their stretch
+    # (`chat.keep_spoken`, migration 0063).
+    to_read: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 # Rituals and nudges (#29). Times are local to the user's time zone.
@@ -894,6 +902,32 @@ class CalendarHandoff(Base):
 class PendingCalendarConnection(Base):
     __tablename__ = "pending_calendar_connections"
     __table_args__ = (Index("ix_pending_calendar_connections_expires_at", "expires_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(Text, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class LinkTry(Base):
+    """One link a person asked Sakha to fetch, kept only while it counts against their
+    limit (`pa_sakha_api.tries`): no address, no content."""
+
+    __tablename__ = "link_tries"
+    __table_args__ = (Index("ix_link_tries_user_id_tried_at", "user_id", "tried_at"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SpeechTicket(Base):
+    """One sentence handed over to be streamed (`pa_sakha_api.tickets`): kept sealed until its
+    stream is opened once or it expires."""
+
+    __tablename__ = "speech_tickets"
+    __table_args__ = (Index("ix_speech_tickets_expires_at", "expires_at"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

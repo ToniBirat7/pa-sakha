@@ -44,3 +44,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0035](0035-voice-first-assistant.md) | Voice first: Sakha is an assistant you call and talk to | Proposed |
 | [0036](0036-local-embeddings-for-other-words.md) | Local embeddings for other words: one small model in the process, filling what the words leave empty (refines 0026) | Accepted |
 | [0037](0037-voice-over-our-own-websocket.md) | Voice over our own WebSocket through the API, not LiveKit (amends 0007's transport) | Accepted |
+| [0038](0038-live-front-and-background-brain.md) | A Live front that speaks only what the brain wrote, and a brain that reads the conversation in the background (amends 0007 and 0037's "behind a flag"; refines 0027, 0030, 0035) | Accepted |

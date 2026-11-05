@@ -237,7 +237,9 @@ async def why(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: U
     content = await sealer.open(FactContent, "facts", fact.id, fact.content)
     sources: list[Source] = []
     events = await session.scalars(
-        select(Event).where(Event.id.in_(fact.evidence_event_ids)).order_by(Event.occurred_at)
+        select(Event)
+        .where(Event.id.in_(fact.evidence_event_ids))
+        .order_by(Event.occurred_at, Event.id)
     )
     for event in events:
         said = await read_event_text(session, keyring, event.id) or ""

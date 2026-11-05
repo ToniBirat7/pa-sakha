@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
-from pa_sakha_api.turns import Turns
+from pa_sakha_api.turns import TooManyTurnsError, Turns
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.llm.registry import Endpoint, load_registry
@@ -225,7 +225,39 @@ async def test_a_stop_does_not_wait_for_a_turn_past_its_limit() -> None:
         await never.wait()
         return BaseModel()
 
-    _, task = turns.start(long)
+    _, task = turns.start(uuid4(), long)
     assert await turns.finish(within=0.05) == 1 and not task.done()
     never.set()
     assert await turns.finish(within=5) == 0 and task.done()
+
+
+async def test_one_person_has_at_most_three_turns_running_and_others_are_not_held() -> None:
+    """Talking over a reply leaves the older turn running, so two are ordinary; past three a
+    person is told to wait, and nobody else is (hardening backlog B7)."""
+    turns, never = Turns(), asyncio.Event()
+
+    async def long(say: object) -> BaseModel:
+        del say
+        await never.wait()
+        return BaseModel()
+
+    me, someone = uuid4(), uuid4()
+    for _ in range(3):
+        turns.start(me, long)
+    with pytest.raises(TooManyTurnsError):
+        turns.start(me, long)
+    turns.start(someone, long)
+    never.set()
+    assert await turns.finish(within=5) == 0
+    turns.start(me, long)  # ended ones free their place
+
+
+async def test_a_turn_past_the_limit_is_refused_with_nothing_stored(api: Api) -> None:
+    assert api.app is not None
+    headers = await api.adult("user_too_many_turns")
+    api.app.state.turns = Turns(most=0)
+    said = {"text": "Plan my day", "timezone": "Asia/Kathmandu", "id": str(uuid4())}
+    for path in ("/v1/chat", "/v1/chat/stream"):
+        refused = await api.client.post(path, json=said, headers=headers)
+        assert refused.status_code == 429 and refused.headers["retry-after"] == "5"
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []

@@ -44,7 +44,10 @@ body {
   transition:
     transform var(--ps-motion-fast) var(--ps-motion-ease),
     box-shadow var(--ps-motion-base) var(--ps-motion-ease),
-    filter var(--ps-motion-base) var(--ps-motion-ease);
+    filter var(--ps-motion-base) var(--ps-motion-ease),
+    background-color var(--ps-motion-fast) var(--ps-motion-ease),
+    border-color var(--ps-motion-fast) var(--ps-motion-ease),
+    color var(--ps-motion-fast) var(--ps-motion-ease);
 }
 
 .ps-button:not(:disabled):active {
@@ -90,6 +93,18 @@ body {
 .ps-button-ghost {
   background: transparent;
   color: var(--ps-text-muted);
+}
+
+/* Every kind of button answers the pointer, not only the primary one. */
+.ps-button-secondary:not(:disabled):hover,
+.ps-button-danger:not(:disabled):hover {
+  background: var(--ps-surface-muted);
+  border-color: currentColor;
+}
+
+.ps-button-ghost:not(:disabled):hover {
+  background: var(--ps-surface-muted);
+  color: var(--ps-text);
 }
 
 .ps-badge {
@@ -342,6 +357,13 @@ body {
 
 .ps-item-actions {
   display: flex;
+  gap: var(--ps-space-xs);
+  flex-wrap: wrap;
+}
+
+.ps-confirm {
+  display: inline-flex;
+  align-items: center;
   gap: var(--ps-space-xs);
   flex-wrap: wrap;
 }

@@ -5,7 +5,7 @@ restoring one would bring the account back. Each deletion is therefore recorded 
 database first, in the blob store, as the person's id and the time and nothing else; after a
 restore, `replay` deletes every recorded account the restored database still holds, before
 it takes traffic (docs/architecture/after-a-restore.md). A record is kept for `KEPT`, longer
-than any backup is, and old ones are dropped whenever a new one is written.
+than any backup is, and old ones are dropped by the daily blob sweep (`prune`).
 
     python -m pa_sakha_core.db.erasures replay
 """
@@ -35,18 +35,26 @@ PREFIX = "erased/"
 def record(blobs: BlobStore, user_id: UUID, now: datetime | None = None) -> None:
     """Write down that this account is being deleted. Called before the deletion, so a
     deletion that committed is always on record; `erase` takes the record back when the
-    deletion failed."""
+    deletion failed. One write and nothing else, since the deletion waits on it."""
     now = now or datetime.now(UTC)
+    blobs.put(_key(user_id), now.isoformat().encode())
+
+
+def prune(blobs: BlobStore, now: datetime) -> int:
+    """Drops records older than `KEPT`; how many. Daily, from the blob sweep; in S3 the
+    bucket's lifecycle rule drops them as well."""
+    gone = 0
     for key in blobs.keys(PREFIX):
         try:
             old = _at(blobs, key) < now - KEPT
         except FileNotFoundError, ValueError:
-            # Dropped by another deletion since the listing, or cut short when its process
-            # ended: neither may stop this deletion, and the second is still a record.
+            # Dropped by another process since the listing, or cut short when its process
+            # ended: the second is still a record, and kept.
             continue
         if old:
             blobs.delete(key)
-    blobs.put(_key(user_id), now.isoformat().encode())
+            gone += 1
+    return gone
 
 
 async def erase(

@@ -25,6 +25,7 @@ FLOOR = {
     "temporal": (1.0, 0.75),
     "sensitive": (1.0, 1.0),
     "meaning": (0.0, 0.0),  # m1 to m10, added 2026-11-04 for I14: every one missed
+    "when": (0.0, 0.0),  # n1 to n10, added 2026-11-04 for M6: every one missed
 }
 # With the local embedding model filling what the words leave empty (ADR 0036), measured
 # 2026-11-04 on try/vectors: nine of ten, all but "What does my kid enjoy doing?", which is in
@@ -67,7 +68,10 @@ async def test_facts_about_other_people_take_no_answer_out(
     alone is still found and only ranks move; before her own facts came first for a question in
     the first person, the follow-up "Where does he work again?" lost its answer."""
     alone = {s.question.id: s.recall for s in await evaluate(sessions, keyring)}
-    crowded = await evaluate(sessions, keyring, noise=20_000)
+    # Not the when group: a fact about someone else said the same day answers it as well.
+    crowded = [
+        s for s in await evaluate(sessions, keyring, noise=20_000) if s.question.category != "when"
+    ]
     assert all(s.recall >= alone[s.question.id] and not s.leaked for s in crowded), [
         (s.question.id, s.found) for s in crowded if s.recall < alone[s.question.id] or s.leaked
     ]

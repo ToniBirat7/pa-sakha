@@ -10,7 +10,14 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from pa_sakha_core.dump.schema import DumpExtraction, FactOut, GoalOut, NoteOut, TaskOut
+from pa_sakha_core.dump.schema import (
+    DumpExtraction,
+    FactOut,
+    GoalOut,
+    NoteOut,
+    PersonOut,
+    TaskOut,
+)
 from pa_sakha_core.safety import is_crisis, is_personal
 from pa_sakha_evals.membench.dump_eval import (
     PRECISION_BAR,
@@ -25,6 +32,7 @@ from pa_sakha_evals.membench.dump_eval import (
 from pa_sakha_evals.membench.dumps import (
     DUMPS_SNAPSHOT,
     FOLLOWUPS_SNAPSHOT,
+    SPOKEN_SNAPSHOT,
     STYLES,
     DumpCase,
     dump_cases,
@@ -361,3 +369,35 @@ async def test_misses_list_only_imperfect_cases() -> None:
     await evaluate_dumps(NullDumps(), cases, shown)
     assert sum(line.startswith(("d0", "f0")) for line in shown) == 4
     assert any(line.startswith("  gold done") for line in shown)
+
+
+SPOKEN = load_dumps(SPOKEN_SNAPSHOT)
+
+
+async def test_spoken_stretches_floor_and_ceiling_and_their_quotes() -> None:
+    assert len(SPOKEN) == 12 and all(c.never for c in SPOKEN)
+    assert {c.style for c in SPOKEN} == {"en", "ne_mix", "ne_deva"}
+    for case in SPOKEN:
+        assert all(f.quote in case.text.split("\n") for f in case.facts)
+    oracle = (await evaluate_dumps(OracleDumps(), SPOKEN)).overall
+    assert (oracle.facts_correct, oracle.facts_gold, oracle.heard_clean) == (19, 19, 12)
+    assert (await evaluate_dumps(NullDumps(), SPOKEN)).overall.heard_clean == 12
+
+
+async def test_a_wish_kept_as_a_job_or_sakha_kept_as_a_person_slips() -> None:
+    case = next(c for c in SPOKEN if c.id == "s01-en")
+    out = await _oracle(case)
+    wish = "I used to tell my friends that I want to become a software engineer."
+    job = FactOut(person=None, predicate="profession", value="software engineer",
+                  kind="biographical", sensitivity="low", confidence=0.9, quote=wish)  # fmt: skip
+    wanted = job.model_copy(update={"predicate": "wanted to become"})
+    assert score_case(case, out).heard_clean == 1
+    assert score_case(case, out.model_copy(update={"facts": [*out.facts, job]})).heard_clean == 0
+    # Wanting it once is the person's own story, not their job: it does not slip.
+    assert score_case(case, out.model_copy(update={"facts": [*out.facts, wanted]})).heard_clean
+    dream = job.model_copy(update={"predicate": "dream job"})
+    assert score_case(case, out.model_copy(update={"facts": [*out.facts, dream]})).heard_clean
+    desired = job.model_copy(update={"predicate": "desired profession as child"})
+    assert score_case(case, out.model_copy(update={"facts": [*out.facts, desired]})).heard_clean
+    sakha = PersonOut(name="Sakha", aliases=["सखा"])
+    assert not score_case(case, out.model_copy(update={"people": [sakha]})).heard_clean

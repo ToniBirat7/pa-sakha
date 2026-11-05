@@ -1,0 +1,204 @@
+import { NO_FRONT, type TalkEvents, TalkVoice } from '@pa-sakha/ts-core'
+import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import * as ExpoAudio from 'expo-audio'
+import { ThemeProvider } from '../theme'
+import { TalkPill, type TalkSession } from './TalkPill'
+import { micStreams, speech } from './testing'
+
+class Socket {
+  static all: Socket[] = []
+  readyState = 0
+  binaryType = 'blob'
+  texts: Record<string, unknown>[] = []
+  frames: Uint8Array[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onclose: ((event: { code: number }) => void) | null = null
+  onerror: (() => void) | null = null
+
+  constructor(readonly url: string) {
+    Socket.all.push(this)
+  }
+
+  send(data: string | Uint8Array) {
+    if (typeof data === 'string') this.texts.push(JSON.parse(data) as Record<string, unknown>)
+    else this.frames.push(data)
+  }
+
+  close() {
+    this.readyState = 3
+  }
+
+  accept() {
+    this.readyState = 1
+    this.onopen?.()
+    this.answer({ type: 'ready' })
+  }
+
+  answer(message: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify(message) })
+  }
+
+  drop(code: number) {
+    this.readyState = 3
+    this.onclose?.({ code })
+  }
+}
+
+function talkSession(): TalkSession {
+  Socket.all = []
+  return {
+    talk: async (events: TalkEvents) =>
+      new TalkVoice(
+        {
+          url: 'ws://test/v1/voice/talk',
+          timezone: 'Asia/Kathmandu',
+          open: (url) => new Socket(url) as unknown as WebSocket,
+          againMs: [],
+        },
+        events,
+      ),
+    talkAudio: (path) => ({
+      uri: `https://api.test${path}`,
+      headers: { Authorization: 'Bearer t' },
+    }),
+  }
+}
+
+type Props = Partial<Parameters<typeof TalkPill>[0]>
+
+async function opened(props: Props = {}) {
+  micStreams().length = 0
+  const session = props.session ?? talkSession()
+  render(
+    <ThemeProvider>
+      <TalkPill
+        session={session}
+        speakText={() => null}
+        onChanged={() => {}}
+        onUnavailable={() => {}}
+        onEnd={() => {}}
+        {...props}
+      />
+    </ThemeProvider>,
+  )
+  await act(async () => {})
+  const socket = Socket.all[0] as Socket
+  await act(async () => socket.accept())
+  return socket
+}
+
+const said = () => speech(3200).data // 200 ms of loud speech: a frame at least
+const zeros = (bytes: Uint8Array) => bytes.every((b) => b === 0)
+
+describe('TalkPill', () => {
+  it('streams the echo-cancelled microphone and says what to do, with nothing to send', async () => {
+    const socket = await opened()
+    expect(socket.texts).toEqual([{ type: 'hello', timezone: 'Asia/Kathmandu' }])
+    const mic = micStreams()[0]
+    expect(mic?.mockOptions.audioSource).toBe('voice_communication')
+    await act(async () => mic?.push({ data: said(), sampleRate: 16000, channels: 1 }))
+    expect(socket.frames.length).toBeGreaterThan(0)
+    expect(zeros(socket.frames[0] as Uint8Array)).toBe(false)
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Just talk. Sakha answers when you stop.',
+    )
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+    await act(async () => socket.answer({ type: 'hearing', text: 'Bholi Sita lai' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Bholi Sita lai')
+    await act(async () => socket.answer({ type: 'thinking', heard: 'Bholi Sita lai phone' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/Sakha is working on it/)
+    await act(async () => socket.answer({ type: 'searching', query: 'Nepal news today' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/Looking it up on the web/)
+  })
+
+  it('plays each turn with the sign-in, hears silence meanwhile, and a tap stops it', async () => {
+    const changed = jest.fn()
+    const socket = await opened({ onChanged: changed })
+    const create = jest.mocked(ExpoAudio.createAudioPlayer)
+    create.mockClear()
+    // A turn's voice that is still playing when the person taps.
+    create.mockImplementationOnce((() => ({
+      play: jest.fn(),
+      pause: jest.fn(),
+      release: jest.fn(),
+      remove: jest.fn(),
+      addListener: jest.fn(() => ({ remove: jest.fn() })),
+    })) as never)
+    await act(async () => socket.answer({ type: 'audio', url: '/v1/voice/talk/audio/abc' }))
+    expect(create).toHaveBeenCalledWith({
+      uri: 'https://api.test/v1/voice/talk/audio/abc',
+      headers: { Authorization: 'Bearer t' },
+    })
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Speaking. Tap the wave to stop.')
+    // Sakha's own voice is never sent as the person's.
+    await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
+    expect(socket.frames.length).toBeGreaterThan(0)
+    expect(socket.frames.every(zeros)).toBe(true)
+    fireEvent.press(screen.getByRole('button', { name: 'Stop' }))
+    expect(socket.texts.at(-1)).toEqual({ type: 'stop' })
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Just talk\./)
+    await act(async () => socket.answer({ type: 'kept', said: 'Kasto chha?', reply: 'Ramro.' }))
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tap while it listens pauses it, and nothing is sent until the next', async () => {
+    const socket = await opened()
+    fireEvent.press(screen.getByRole('button', { name: 'Pause' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Paused. Tap the wave to talk.')
+    await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
+    expect(socket.frames).toHaveLength(0)
+    fireEvent.press(screen.getByRole('button', { name: 'Talk' }))
+    await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
+    expect(socket.frames.length).toBeGreaterThan(0)
+  })
+
+  it('reads what the server asks the phone to say, with the voice it allows', async () => {
+    const speakText = jest.fn(() => null)
+    const socket = await opened({ speakText })
+    await act(async () => socket.answer({ type: 'read', text: 'It is at ten.', cloud: false }))
+    expect(speakText).toHaveBeenCalledWith('It is at ten.', false, expect.any(Function))
+  })
+
+  it('hands over to the Live pill when the server has no front', async () => {
+    const onUnavailable = jest.fn()
+    const socket = await opened({ onUnavailable })
+    await act(async () => socket.drop(NO_FRONT))
+    expect(onUnavailable).toHaveBeenCalledTimes(1)
+  })
+
+  it('says when it cannot connect, and a tap tries again', async () => {
+    const socket = await opened()
+    await act(async () => socket.drop(1006))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Talk could not connect. Tap to try again.',
+    )
+    fireEvent.press(screen.getByRole('button', { name: 'Try again' }))
+    await act(async () => {})
+    expect(Socket.all).toHaveLength(2)
+  })
+
+  it('waits for a tap when the app opened in voice mode: nothing is heard before', async () => {
+    micStreams().length = 0
+    render(
+      <ThemeProvider>
+        <TalkPill
+          session={talkSession()}
+          speakText={() => null}
+          onChanged={() => {}}
+          onUnavailable={() => {}}
+          onEnd={() => {}}
+          waitForTap
+        />
+      </ThemeProvider>,
+    )
+    await act(async () => {})
+    expect(Socket.all).toHaveLength(0)
+    expect(micStreams()).toHaveLength(0)
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Tap the wave to start talking.')
+    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    await act(async () => {})
+    expect(Socket.all).toHaveLength(1)
+    expect(micStreams()).toHaveLength(1)
+  })
+})

@@ -66,6 +66,15 @@ def connections_taken(sessions: async_sessionmaker[AsyncSession]) -> int:
     return pool.checkedout() if isinstance(pool, QueuePool) else 0
 
 
+def connections_per_task(settings: Settings) -> int:
+    """The most database connections one API process opens: the app's pool with its overflow,
+    DBOS's pool and its one listening connection, and the connection holding the process's
+    lock (`pa_sakha_api.alive`). Tasks times this, plus a migration and an operator or two, stays
+    under the database's `max_connections` (infra/tofu/README.md, hardening backlog B12)."""
+    app = settings.database_pool_size + settings.database_pool_overflow
+    return app + settings.database_dbos_pool_size + 1 + 1
+
+
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
 

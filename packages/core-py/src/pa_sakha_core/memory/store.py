@@ -80,18 +80,22 @@ class Sealer:
         # Private text is kept only for this Sealer, never in a process-wide cache.
         self._sensitivity_cache: dict[str, bool] = {}
 
-    async def seal(self, table: str, row_id: UUID, model: BaseModel) -> bytes:
+    async def seal(
+        self, table: str, row_id: UUID, model: BaseModel, column: str = "content"
+    ) -> bytes:
         if self._current is None:
             self._current, key = await self._keyring.current(self._session, self.user_id)
             self._keys[self._current] = key
-        aad = field_aad(self.user_id, table, "content", row_id)
+        aad = field_aad(self.user_id, table, column, row_id)
         return seal(
             self._keys[self._current], self._current, model.model_dump_json().encode(), aad=aad
         )
 
-    async def open[M: BaseModel](self, model: type[M], table: str, row_id: UUID, blob: bytes) -> M:
+    async def open[M: BaseModel](
+        self, model: type[M], table: str, row_id: UUID, blob: bytes, column: str = "content"
+    ) -> M:
         return model.model_validate_json(
-            await self._open_raw(table, row_id, blob),
+            await self._open_raw(table, row_id, blob, column),
             context={"sensitivity_cache": self._sensitivity_cache},
         )
 
@@ -109,18 +113,22 @@ class Sealer:
             raw, context={"sensitivity_cache": self._sensitivity_cache}
         )
 
-    async def _open_raw(self, table: str, row_id: UUID, blob: bytes) -> bytes:
+    async def _open_raw(
+        self, table: str, row_id: UUID, blob: bytes, column: str = "content"
+    ) -> bytes:
         version = key_version_of(blob)
         if version not in self._keys:
             self._keys[version] = await self._keyring.get(self._session, self.user_id, version)
-        aad = field_aad(self.user_id, table, "content", row_id)
+        aad = field_aad(self.user_id, table, column, row_id)
         return open_sealed(self._keys[version], blob, aad=aad)
 
 
 async def load_entities(
     sealer: Sealer, session: AsyncSession
 ) -> list[tuple[Entity, EntityContent]]:
-    rows = await session.scalars(select(Entity).where(Entity.user_id == sealer.user_id))
+    rows = await session.scalars(
+        select(Entity).where(Entity.user_id == sealer.user_id).order_by(Entity.id)
+    )
     return [(e, await sealer.open(EntityContent, "entities", e.id, e.content)) for e in rows]
 
 
@@ -140,7 +148,13 @@ async def load_facts(
     column, so a write about one person does not have to open what is known about everyone
     else (report 29, G5). `predicate` skips full validation of facts outside that slot,
     after each sealed blob has been authenticated and opened."""
-    query = select(Fact).where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+    # In write order (ids are UUIDv7): heap order changes once rows are updated or vacuumed,
+    # and retrieval's ties and `known_slots` follow this order.
+    query = (
+        select(Fact)
+        .where(Fact.user_id == sealer.user_id, Fact.status.in_(statuses))
+        .order_by(Fact.id)
+    )
     if about is not ANYONE:
         query = query.where(
             Fact.subject_entity_id.is_(None) if about is None else Fact.subject_entity_id == about

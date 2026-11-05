@@ -7,7 +7,7 @@ import httpx2
 import pytest
 
 from pa_sakha_core import links
-from pa_sakha_core.links import Fetched, LinkError, Throttle, fetch, parse, public, resolve
+from pa_sakha_core.links import Fetched, LinkError, fetch, parse, public, resolve
 
 NAMES = {
     "example.com": ["93.184.216.34"],
@@ -255,12 +255,3 @@ async def test_a_server_that_fails_is_a_plain_refusal() -> None:
     for handler in (refused, broken):
         with pytest.raises(LinkError, match="could not be fetched"):
             await get("https://example.com/", Handler(handler))
-
-
-def test_tries_are_counted_per_person_within_a_window() -> None:
-    now = [0.0]
-    tries = Throttle(2, 60, clock=lambda: now[0])
-    assert [tries.allow("a") for _ in range(3)] == [True, True, False]
-    assert tries.allow("b")  # someone else is not held back
-    now[0] = 61
-    assert tries.allow("a")  # the window has passed

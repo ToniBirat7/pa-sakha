@@ -6,6 +6,7 @@ like a dump, and anyone else's is kept for the quarantined reader in chat. A lin
 by the server into a snapshot of the page, which is always someone else's words.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -30,6 +31,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import (
     MAX_BYTES,
     DocumentError,
+    ReadersBusyError,
     delete_document,
     list_documents,
     original,
@@ -65,6 +67,13 @@ class StoredOut(BaseModel):
     event_id: UUID | None  # poll GET /v1/dumps/{event_id} for what it became
 
 
+def _busy(exc: Exception) -> HTTPException:
+    """Every file reader is in use: nothing is wrong with the file (hardening backlog B4)."""
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE, str(exc), headers={"retry-after": "10"}
+    )
+
+
 @router.post("/v1/documents", responses={413: {}, 415: {}})
 async def upload(
     file: UploadFile,
@@ -87,6 +96,8 @@ async def upload(
     mime = (file.content_type or "").split(";")[0].strip()
     try:
         reading = await read_document(mime, data)  # before the session: it can take seconds
+    except ReadersBusyError as exc:
+        raise _busy(exc) from None
     except DocumentError as exc:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from None
     async with user_session(sessions, principal.user_id) as db:
@@ -146,11 +157,14 @@ async def keep_link(
                 Attachment.created_at > datetime.now(UTC) - timedelta(days=1),
             )
         )
-    if (today or 0) >= KEPT_A_DAY or not tries.allow(principal.user_id):
+        allowed = (today or 0) < KEPT_A_DAY and await tries.allow(db, principal.user_id)
+    if not allowed:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "That is enough for now.")
     try:
         page = await fetch(body.url)
         reading = await read_document(page.mime, page.data)
+    except ReadersBusyError as exc:
+        raise _busy(exc) from None
     except (LinkError, DocumentError) as exc:
         reason = f"Sakha could not keep that link: {exc}."
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, reason) from None
@@ -217,4 +231,4 @@ async def delete(
         if stored is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such document")
     for key in stored:  # after the commit, so a row never names bytes that are gone
-        blobs.delete(key)
+        await asyncio.to_thread(blobs.delete, key)

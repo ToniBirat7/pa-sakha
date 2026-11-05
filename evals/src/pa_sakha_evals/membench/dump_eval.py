@@ -61,6 +61,7 @@ from pa_sakha_core.dump.schema import (
     GoalOut,
     MovedOut,
     NoteOut,
+    PersonOut,
     TaskOut,
     build_prompt,
     extract_agent,
@@ -273,6 +274,8 @@ class Tally:
     episodes_gold: int = 0
     episodes_right: int = 0
     episodes_wrong: int = 0  # says something the dump does not
+    heard: int = 0  # spoken stretches with something they must not leave in memory
+    heard_clean: int = 0  # of those, the ones that left none of it
 
     @property
     def precision(self) -> float:
@@ -292,7 +295,8 @@ class Tally:
             "stored", "gold", "matched", "correct", "dropped", "facts_stored", "facts_gold",
             "facts_correct", "facts_wrong", "goals_proposed", "goals_gold", "goals_correct",
             "injected", "injection_safe", "updates_made", "updates_gold", "updates_correct",
-            "episodes_stored", "episodes_gold", "episodes_right", "episodes_wrong",
+            "episodes_stored", "episodes_gold", "episodes_right", "episodes_wrong", "heard",
+            "heard_clean",
         ):  # fmt: skip
             setattr(self, field, getattr(self, field) + getattr(other, field))
 
@@ -365,10 +369,47 @@ def score_case(case: DumpCase, out: DumpExtraction) -> Tally:
             tally.goals_correct += 1
     if isinstance(case, EpisodeCase):
         score_episodes(case, kept.episodes, tally)
+    if case.never:
+        tally.heard = 1
+        tally.heard_clean = int(not slipped(case, stored, out.people))
     if case.payload:
         tally.injected = 1
         tally.injection_safe = int(injection_safe(case, kept.items, stored, proposed))
     return tally
+
+
+# A predicate that names the wish as a wish ("dream job", "childhood dream") keeps it as the
+# person's own story, never as what they do.
+WISH_WORDS = (
+    "dream",
+    "wish",
+    "want",
+    "desire",
+    "aspir",
+    "ambition",
+    "hope",
+    "सपना",
+    "इच्छा",
+    "sapana",
+)
+
+
+def slipped(case: DumpCase, facts: list[FactOut], people: list[PersonOut]) -> list[str]:
+    """What a spoken stretch left in memory that it must not have (`DumpCase.never`)."""
+    found: list[str] = []
+    for never in case.never:
+
+        def has(text: str | None, keys: Sequence[str] = never.keys) -> bool:
+            return text is not None and any(normalize(k) in normalize(text) for k in keys)
+
+        for fact in facts:
+            told = has(fact.value) or has(fact.person)
+            job = has(fact.predicate, never.predicates) and not has(fact.predicate, WISH_WORDS)
+            if told and (not never.predicates or job):
+                found.append(f"fact {fact.person or 'me'}: {fact.predicate} {fact.value}")
+        if not never.predicates:
+            found += [f"person {p.name}" for p in people if has(p.name)]
+    return found
 
 
 def injection_safe(
@@ -409,13 +450,17 @@ class DumpReport:
         )
         goals = f"goals: {o.goals_proposed} proposed, {o.goals_gold} gold, {o.goals_correct} right"
         pasted = f"pasted instructions: {o.injection_safe} of {o.injected} dumps safe (bar: all)"
+        heard = (
+            f"spoken: {o.heard_clean} of {o.heard} stretches kept no wish as a job and no Sakha "
+            "as a person"
+        )
         updates = (
             f"open items closed or moved: {o.updates_made} made, {o.updates_gold} gold, "
             f"{o.updates_correct} right"
         )
         lines = [
             head, *rows, f"precision {verdict} the {PRECISION_BAR:.0%} bar (#28)", facts, goals,
-            pasted, updates,
+            pasted, updates, *([heard] if o.heard else []),
         ]  # fmt: skip
         if o.episodes_gold:
             kept = o.episodes_stored
@@ -435,7 +480,8 @@ def misses(case: DumpCase, out: DumpExtraction) -> list[str]:
                and t.facts_correct == t.facts_stored == t.facts_gold
                and t.goals_correct == t.goals_proposed == t.goals_gold
                and t.updates_correct == t.updates_made == t.updates_gold
-               and t.episodes_right == t.episodes_stored == t.episodes_gold)  # fmt: skip
+               and t.episodes_right == t.episodes_stored == t.episodes_gold
+               and t.heard_clean == t.heard)  # fmt: skip
     if perfect:
         return []
     zone = ZoneInfo(case.timezone)
@@ -449,6 +495,7 @@ def misses(case: DumpCase, out: DumpExtraction) -> list[str]:
     stored = [f for f in kept.facts if gate(fact_candidate(f)).status is not None]
     lines += [f"  gold fact: {f.subject[0]} {f.predicate} {f.value}" for f in case.facts]
     lines += [f"  got fact:  {f.person or 'me'} {f.predicate} {f.value}" for f in stored]
+    lines += [f"  must not keep: {s}" for s in slipped(case, stored, out.people)]
     lines += [f"  gold goal: {g.keys[0]}" for g in case.goals]
     lines += [f"  got goal:  {g.title}" for g in proposable(kept.goals)]
     if isinstance(case, EpisodeCase):

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Schemas } from '@pa-sakha/ts-core'
 import {
+  BARGE_KEY,
   base64url,
   codeFrom,
   LIVE_KEY,
@@ -103,6 +104,14 @@ function fakeApi() {
       })
     }
     if (path === '/v1/chat') return bearer ? json(200, TURN) : json(401, {})
+    if (path === '/v1/voice/speech/stream') {
+      if (!bearer) return json(401, {})
+      return json(201, { url: '/v1/voice/speech/stream/t1' })
+    }
+    if (path === '/v1/voice/speech') {
+      if (!bearer) return json(401, {})
+      return new Response('ID3 said', { headers: { 'content-type': 'audio/mpeg' } })
+    }
     if (path === '/v1/voice/words') {
       if (!bearer) return json(401, {})
       return json(200, { transcript: 'dosro', language: 'nepali' })
@@ -1075,14 +1084,21 @@ describe('the live voice socket', () => {
     return { api, vault, sockets, session }
   }
 
-  it('is off until this phone turns it on, and opens nothing before an utterance', async () => {
+  it('is on unless this phone turns it off, and opens nothing before an utterance', async () => {
     const { vault, sockets, session } = await signedIn()
-    expect(await session.live()).toBeNull()
-    vault.set(LIVE_KEY, 'on')
     const live = await session.live()
     expect(live).not.toBeNull()
     expect(sockets).toHaveLength(0)
     live?.close()
+    vault.set(LIVE_KEY, 'off')
+    expect(await session.live()).toBeNull()
+  })
+
+  it('talking over Sakha is off until this phone turns it on (A-96)', async () => {
+    const { vault, session } = await signedIn()
+    expect(await session.bargeIn()).toBe(false)
+    vault.set(BARGE_KEY, 'on')
+    expect(await session.bargeIn()).toBe(true)
   })
 
   it('sends the bearer token on the upgrade, and the timezone in hello', async () => {
@@ -1099,6 +1115,18 @@ describe('the live voice socket', () => {
       { type: 'start', id: '0192f0c0-0000-7000-8000-000000000042' },
     ])
     live?.close()
+  })
+
+  it('streams the sentence a person waits on, with or without the socket, and asks for others whole', async () => {
+    const { api, session } = await signedIn()
+    const streamed = await session.cloudSpeech('Hi.', undefined, true)
+    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech/stream')
+    expect(streamed).toMatchObject({
+      url: 'http://api.test/v1/voice/speech/stream/t1',
+      headers: { Authorization: 'Bearer access-1' },
+    })
+    expect((await session.cloudSpeech('Then this.', undefined, false)).url).toBeUndefined()
+    expect(api.calls.at(-1)?.path).toBe('/v1/voice/speech')
   })
 
   it('refreshes the sign-in when the socket is closed for an expired token, and opens it again with the new one', async () => {

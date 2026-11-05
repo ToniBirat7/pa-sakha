@@ -22,6 +22,11 @@ export class LiveSocket {
   }
 
   send(data: string | Uint8Array) {
+    // The socket's heartbeat is answered as the server does, and kept out of what was sent.
+    if (typeof data === 'string' && (JSON.parse(data) as Message).type === 'ping') {
+      queueMicrotask(() => this.answer({ type: 'pong' }))
+      return
+    }
     this.sent.push(
       typeof data === 'string'
         ? (JSON.parse(data) as Message)
@@ -72,7 +77,7 @@ export function liveVoice(open?: (url: string) => WebSocket): LiveVoice {
 }
 
 type MockStream = {
-  mockOptions: { sampleRate: number; channels: number; encoding: string }
+  mockOptions: { sampleRate: number; channels: number; encoding: string; audioSource?: string }
   push: (buffer: { data: ArrayBuffer; sampleRate: number; channels: number }) => void
 }
 

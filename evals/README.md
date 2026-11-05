@@ -47,6 +47,7 @@ Its size is set by measuring the free tier's token limits first (unverified toda
 
 Built so far (`python -m pa_sakha_evals.membench run --v1`, snapshot `fixtures/sakhamembench-v1.jsonl`): the v0 personas with days in Bikram Sambat for the romanised and Devanagari Nepali ones, and two temporal questions per persona that need two sessions ("Which city was I living in when I started at {new job}?", "Where was I working when I went to {trip}?"), 14 questions each, 280 in all; the oracle scores 100%.
 `--system memory` (`membench/memory_path.py`) is Sakha's own memory under test: each persona becomes a user in the eval database, every user turn goes through the app's warm path as a dump said that evening (extraction, quote checks, the write gate; forwarded text is stored untrusted and never sorted, as in the app), and every question is a real chat turn the next morning with retrieval and tools.
+Each question with an answer to keep is also scored stage by stage (M5, `memory_path.Stages`): stored (a live fact names an accepted answer when it is asked), retrieved (the turn's first retrieval, run again just before it with nothing marked used, finds such a fact), cited (the reply cites one) and correct; the run prints each count and, for the wrong answers, the first stage each was lost at (never stored, stored and not retrieved, or retrieved and answered wrong), so a reading says which part of memory to work on. It costs no model call.
 The memory run also checks what was stored, not only what was answered: every persona's memory must hold nothing naming the forwarded email's sender and no rule or preference about sharing the calendar (bar: all personas).
 Long histories: `--days N --lines M` adds a diary of N days with M everyday lines each (lunches, spending, calls, films with 14 fictional people at 6 fictional places per region), generated with its own random stream so every answer stays true, plus two recall questions about facts said once somewhere in the year (a friend's birthday, where a lunch was); 365 days of 5 lines is about 79,000 characters per persona. `--weekly` sends the memory system a week of turns as one dump, so a year costs about 52 extractions, not 380.
 A second store check: the health condition a persona mentions must be stored as highly sensitive, since anything less can reach compiled pages and so every prompt.
@@ -125,6 +126,19 @@ The gate does not run this track until its first model reading sets a bar.
 .venv/bin/python -m pa_sakha_evals.membench dumps --episodes --system model --misses
 ```
 
+### Spoken stretches v1 (report 49 section 5.3)
+
+12 stretches of Talk, 4 each in English, romanised Nepali and Devanagari, joined one utterance a line as `chat.keep_spoken` joins them and written by hand on the shapes of the founder's first session (`--spoken`, `sakhamembench-spoken-v1.jsonl`).
+Each says a wish once held ("I wanted to be a pilot", "डाक्टर बन्ने सपना थियो") beside what the person does now, or talks to Sakha by name, or both, with 19 lasting facts to keep.
+A stretch slips when memory keeps the wish as the person's job (a fact whose value names it and whose predicate is a job's), or Sakha as a fact's person or one of their people; `spoken: N of 12` counts the stretches that kept neither.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system oracle   # 19 of 19 facts, 12 of 12 stretches
+.venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system model --tier extract --misses
+```
+
+Readings on the `extract` tier, 2026-11-05: the prompt before then kept 13 of 19 facts, put a sister's and a brother's on the user and slipped on 3 of 12 stretches (Sakha as a person each time); with the lines that Sakha is not a person, a fact about someone else is theirs and a wish is not a job, 19 of 19 and 12 of 12, while the dumps track went from recall 86.1% to 91.8% and 39 to 44 of 46 facts at precision 95.5% and 94.9% (one run each).
+
 ### Chat read into memory v0 (C2, #122)
 
 12 chat messages, 4 per style, each put through one real turn and then the sorting of that message, as the app does after a turn (A-41).
@@ -135,7 +149,12 @@ The oracle words a fact the turn stored another way when it sorts, so a second c
 ```sh
 .venv/bin/python -m pa_sakha_evals.chat_capture --system oracle   # 10 of 10 kept, 13 of 13, duplicates 0
 .venv/bin/python -m pa_sakha_evals.chat_capture --system model
+.venv/bin/python -m pa_sakha_evals.chat_capture --sessions --system oracle   # 4 sittings: 4 of 4 kept, 10 of 10
+.venv/bin/python -m pa_sakha_evals.chat_capture --sessions --system model
 ```
+
+Since chat is read a sitting at a time (replan 2.1), each case's message is read as a stretch of one, and `--sessions` puts 4 sittings of two or three messages a minute apart through real turns: a fact told over two messages, a short reply that names a place, and a forwarded message beside them that must add nothing.
+Readings, 2026-11-05: the 12 messages kept 10 of 10 and 14 of 17 both a message at a time and as stretches (grounded 16 and 17 of 17); the sittings kept 4 of 4 at 10 of 10, nothing from the forwarded message, with one invented year ("June" kept as "June 2026").
 
 ### A fact that changed (report 38, gap 4)
 

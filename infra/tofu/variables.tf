@@ -34,7 +34,7 @@ variable "site_origin" {
 }
 
 variable "api_tasks" {
-  description = "API tasks to run. DBOS shares its work through Postgres, so more tasks need nothing else."
+  description = "API tasks to run. Work (DBOS), stream tickets and the link throttle are shared through Postgres (hardening backlog B3); each task learns provider rests for itself, and the caps of three turns and three live sockets a person hold per task."
   type        = number
   default     = 1
 }

@@ -305,3 +305,69 @@ def test_the_cache_forgets_idle_users_and_keeps_the_most_recent() -> None:
     assert cache.get(a, 2) is None  # a changed since
     clock[0] = 61
     assert cache.get(c, 1) is None  # idle too long
+
+
+def test_the_cache_holds_no_more_than_its_bytes_and_keeps_the_newest() -> None:
+    # Hardening backlog B10: 256 users of 20,000 facts were about 3.9 GiB in a 1 GiB task.
+    def sized(facts: int) -> Snapshot:
+        columns = Columns()
+        for i in range(facts):
+            columns.ids.append(str(i))
+            columns.contents.append(["me", "likes", "momo"])
+        return Snapshot(1, columns, {})
+
+    one = sized(100)
+    assert one.size >= 100 * retrieval.BYTES_A_FACT
+    cache = MemoryCache(max_users=10, max_bytes=int(one.size * 2.5))
+    a, b, c, d = uuid7(), uuid7(), uuid7(), uuid7()
+    cache.put(a, sized(100))
+    cache.put(b, sized(100))
+    assert len(cache) == 2 and cache.bytes == 2 * one.size
+    cache.put(c, sized(100))  # over the bytes: the least recently used goes
+    assert cache.get(a, 1) is None and len(cache) == 2
+    cache.put(c, sized(100))  # put again: counted once
+    assert cache.bytes == 2 * one.size
+    cache.put(d, sized(1000))  # bigger than everything allowed: kept alone
+    assert len(cache) == 1 and cache.get(d, 1) is not None
+    cache.drop(d)
+    assert cache.bytes == 0
+
+
+def test_a_segment_format_follows_what_the_code_builds_not_its_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Hardening backlog B9: a hash of four modules' source made every edit, a comment
+    # included, start every user cold. The fingerprint moves only when what a segment holds
+    # would: here the tokenizer.
+    assert retrieval._format() == retrieval.FORMAT  # pyright: ignore[reportPrivateUsage]
+
+    def by_spaces(words: str) -> frozenset[str]:
+        return frozenset(words.split())
+
+    monkeypatch.setattr(retrieval, "indexed_tokens", by_spaces)
+    assert retrieval._format() != retrieval.FORMAT  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.undo()
+    monkeypatch.setattr(retrieval, "LAYOUT", retrieval.LAYOUT + 1)
+    assert retrieval._format() != retrieval.FORMAT  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_segment_format_is_the_same_in_every_process() -> None:
+    # Sets iterate in a different order in each process (string hashing is seeded).
+    import subprocess
+    import sys
+
+    seen = {
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from pa_sakha_core.memory import retrieve; print(retrieve.FORMAT)",
+            ],
+            env={"PYTHONHASHSEED": str(seed), "PATH": ""},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for seed in (1, 2, 3)
+    }
+    assert seen == {retrieval.FORMAT}

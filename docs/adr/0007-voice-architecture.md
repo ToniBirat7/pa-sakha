@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-09-25
 - Deciders: founder
+- Amended by: [0037](0037-voice-over-our-own-websocket.md) (the transport, 2026-11-04) and [0038](0038-live-front-and-background-brain.md) (the speech-to-speech front is the default conversation, with the cascade as the per-turn fallback, 2026-11-04)
 
 ## Context
 

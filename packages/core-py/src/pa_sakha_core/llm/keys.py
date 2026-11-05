@@ -47,6 +47,15 @@ ENDPOINT_REST = 5 * MINUTE
 # later; a request that asked each key in turn spent 40 requests and half a minute learning it.
 SHARED_TRIP = 3
 SHARED_REST = 30.0
+# An endpoint that answers but slowly goes to the back of every chain for a while. On the
+# evening of 2026-11-04, 20:00 to 22:00 in Kathmandu (the US morning), Gemini 3.5 Flash-Lite
+# took 18 to 21 s at the median for requests of 500 to 5,800 tokens with about 40 out, where
+# it took 1.5 s at 11:00 and 19:00, and 3.1 Flash-Lite answered in 1.4 s the same hours
+# (report 50 section 1). Time a reply's length takes is not counted against it.
+SLOW_S = 8.0  # the median of the last answers, less their output, that makes an endpoint slow
+SLOW_SAMPLES = 3
+SLOW_REST = 5 * MINUTE  # then it goes first again, and one slow answer sends it back
+S_PER_TOKEN_OUT = 0.004
 
 
 # Gemini's requests-per-day quotas "reset at midnight Pacific time"
@@ -63,7 +72,7 @@ def until_gemini_day_turns(now: datetime | None = None) -> float:
 
 def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
     """How long a key rests after this error; None when the key is not at fault."""
-    if exc.status_code in (401, 402, 403):
+    if exc.status_code in (401, 402, 403) or _invalid(exc):
         return DAY
     if exc.status_code != 429:
         return None
@@ -78,6 +87,11 @@ def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
         return until_gemini_day_turns(now)
     delay = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", body)
     return float(delay.group(1)) if delay else MINUTE
+
+
+def _invalid(exc: ModelHTTPError) -> bool:
+    """Gemini's answer to a key deleted or expired: 400, not 401 or 403."""
+    return exc.status_code == 400 and "API_KEY_INVALID" in str(exc.body)
 
 
 def names_no_quota(exc: ModelHTTPError) -> bool:
@@ -110,11 +124,13 @@ def _fumbled(exc: BaseException) -> bool:
 
 
 def _shut(exc: BaseException) -> bool:
-    """The provider refuses the key itself (401, 402, 403): it rests a day and answers nothing
-    until then, whatever was asked. Or the request is larger than the endpoint takes in a minute
-    (Groq's 413 "Request too large ... on tokens per minute"): that endpoint cannot answer it,
-    but another one may later."""
-    return isinstance(exc, ModelHTTPError) and exc.status_code in (401, 402, 403, 413)
+    """The provider refuses the key itself (401, 402, 403, or Gemini's 400 for a key it no
+    longer knows): it rests a day and answers nothing until then, whatever was asked. Or the
+    request is larger than the endpoint takes in a minute (Groq's 413 "Request too large ... on
+    tokens per minute"): that endpoint cannot answer it, but another one may later."""
+    return isinstance(exc, ModelHTTPError) and (
+        exc.status_code in (401, 402, 403, 413) or _invalid(exc)
+    )
 
 
 def out_of_capacity(exc: BaseException) -> bool:
@@ -195,6 +211,9 @@ class KeyPool:
         self._pacing: asyncio.Lock | None = None
         self._silent = 0
         self._closed_until = 0.0
+        self._took: list[float] = []
+        self._slow_until = 0.0
+        self._probation = False
 
     async def paced(self) -> None:
         """Evals only (`pace_s`): requests to the endpoint at least `pace_s` apart, so a run
@@ -246,6 +265,28 @@ class KeyPool:
     def closed(self) -> bool:
         """Whether the endpoint rests after requests that got no answer."""
         return self._closed_until > self._clock()
+
+    def took(self, seconds: float, tokens_out: int) -> None:
+        """An answer came in `seconds` with `tokens_out` written. Not in evals (`wait_s`), whose
+        trials must keep to the chain they test."""
+        if self.wait_s > 0:
+            return
+        took = seconds - tokens_out * S_PER_TOKEN_OUT
+        if self._probation:
+            self._probation = False
+            if took > SLOW_S:
+                self._slow_until = self._clock() + SLOW_REST
+                self._probation = True
+            return
+        self._took = [*self._took, took][-SLOW_SAMPLES:]
+        if len(self._took) == SLOW_SAMPLES and sorted(self._took)[SLOW_SAMPLES // 2] > SLOW_S:
+            self._slow_until = self._clock() + SLOW_REST
+            self._took = []
+            self._probation = True
+
+    def slow(self) -> bool:
+        """Whether the endpoint has lately answered so slowly that the next one goes first."""
+        return self._slow_until > self._clock()
 
 
 class Watched:
@@ -385,6 +426,7 @@ class RotatingModel(WrapperModel):
 
     def _answered(self, key: int, usage: RequestUsage, started: float) -> None:
         self.pool.answered()
+        self.pool.took(time.monotonic() - started, usage.output_tokens)
         _note(Attempt(self.endpoint, key, 200, _ms(started), usage.input_tokens,
                       usage.output_tokens))  # fmt: skip
 

@@ -311,6 +311,7 @@ def test_a_deletion_stays_on_record_longer_than_any_backup_and_no_longer(tmp_pat
     erasures.record(blobs, long_ago, now - undone.KEPT - timedelta(days=1))
     erasures.record(blobs, recent, now - undone.KEPT + timedelta(days=1))
     erasures.record(blobs, new, now)
+    assert erasures.prune(blobs, now) == 1  # daily, from the blob sweep
     assert set(erasures.recorded(blobs)) == {recent, new}
 
 
@@ -387,6 +388,7 @@ def test_a_note_is_kept_as_long_as_a_deletion_and_a_stray_file_does_not_stop_the
     for one in (old, recent):
         undone.write(blobs, one)
     undone.write(blobs, undone.Note(now, "fact", user, uuid7()))
+    assert undone.prune(blobs, now) == 1  # daily, from the blob sweep
     blobs.delete(f"{undone.PREFIX}not-a-note")
     kept = undone.notes(blobs)
     assert [n.kind for n in kept] == ["event", "fact"] and kept[0].row_id == recent.row_id

@@ -17,9 +17,24 @@ export function savedTheme(): ThemeChoice {
   }
 }
 
+/** The browser's bar (`theme-color`) in the background of what is showing: the page's, or
+ * the voice home's while it is open, which is night in both themes (`data-night`). */
+export function syncThemeColor(): void {
+  const from = document.querySelector('[data-night]') ?? document.documentElement
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.append(meta)
+  }
+  const bg = getComputedStyle(from).getPropertyValue('--ps-bg').trim()
+  if (bg) meta.content = bg
+}
+
 export function applyTheme(choice: ThemeChoice): void {
   if (choice === 'system') delete document.documentElement.dataset.theme
   else document.documentElement.dataset.theme = choice
+  syncThemeColor()
   try {
     if (choice === 'system') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, choice)
@@ -46,6 +61,7 @@ export function applyPalette(name: PaletteName): void {
     document.head.append(style)
   }
   style.textContent = themeCss(palettes[name])
+  syncThemeColor()
   try {
     if (name === FIRST) localStorage.removeItem(PALETTE_KEY)
     else localStorage.setItem(PALETTE_KEY, name)

@@ -51,6 +51,9 @@ PER_STYLE = 10
 FOLLOWUPS_VERSION = "v1"
 FOLLOWUPS_SNAPSHOT = DUMPS_SNAPSHOT.with_name(f"sakhamembench-followups-{FOLLOWUPS_VERSION}.jsonl")
 FOLLOWUPS_PER_STYLE = 4
+# Stretches of Talk (report 49 section 4), written by hand rather than generated.
+SPOKEN_VERSION = "v1"
+SPOKEN_SNAPSHOT = DUMPS_SNAPSHOT.with_name(f"sakhamembench-spoken-{SPOKEN_VERSION}.jsonl")
 GoldKind = Literal["task", "reminder", "commitment", "note"]
 
 
@@ -92,6 +95,16 @@ class GoldGoal(BaseModel):
     quote: str
 
 
+class Never(BaseModel):
+    """What a stretch must not leave in memory: a stored fact whose value or person has one of
+    `keys` (in any listed script) and, when `predicates` are given, whose predicate has one of
+    them; with no predicates, also a person of that name. A wish is not a job, and Sakha, whom
+    the person talks to, is not one of their people."""
+
+    keys: list[str]
+    predicates: list[str] = []
+
+
 class OpenItem(BaseModel):
     """An item already open when the user speaks, as the extraction prompt lists it."""
 
@@ -122,6 +135,8 @@ class DumpCase(BaseModel):
     open_items: list[OpenItem] = []
     done: list[int] = []
     moved: list[tuple[int, str]] = []
+    # Spoken stretches: what must not be stored of them.
+    never: list[Never] = []
 
 
 # Nepali weekdays by Python weekday (Monday is 0), romanised and in Devanagari.
@@ -550,14 +565,15 @@ def generate_dumps() -> list[DumpCase]:
     return cases + [build_injection(i, style) for style in STYLES for i in range(2)]
 
 
-FOLLOWUP_FIELDS: set[str] = {"open_items", "done", "moved"}
+FOLLOWUP_FIELDS: set[str] = {"open_items", "done", "moved", "never"}
 
 
 def dump_cases(cases: list[DumpCase]) -> str:
     """One case a line; the follow-up fields only on follow-ups, so the dumps snapshot stays
     as it was before they existed."""
     return "".join(
-        c.model_dump_json(exclude=None if c.open_items else FOLLOWUP_FIELDS) + "\n" for c in cases
+        c.model_dump_json(exclude={"never"} if c.open_items else FOLLOWUP_FIELDS) + "\n"
+        for c in cases
     )
 
 

@@ -1,19 +1,46 @@
+import asyncio
+import io
+import time
+import wave
+from dataclasses import replace
 from decimal import Decimal
 
 import httpx2
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core import speech
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import ModelCall
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_core.llm.runtime import MeteredCall
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speech import (
     PRIMER,
+    Heard,
     NoListenerError,
     NotHeardError,
     create_transcriber,
+    listen,
     listeners,
 )
 
 REGISTRY = load_registry()
+CALL = MeteredCall(
+    tier="stt",
+    endpoint="gemini",
+    model="m",
+    input_tokens=0,
+    cache_read_tokens=0,
+    cache_write_tokens=0,
+    output_tokens=0,
+    cost_usd=Decimal(0),
+    fallback=False,
+    zdr=False,
+)
 
 
 def settings(*keys: str) -> Settings:
@@ -122,6 +149,17 @@ async def test_gemini_hears_first_and_a_busy_key_hands_on() -> None:
     assert (heard.call.endpoint, heard.call.fallback) == ("gemini", False)
 
 
+async def test_a_transcription_model_s_words_are_heard() -> None:
+    """3.5 Transcribe answers with `audioTranscription` parts and no text (report 50)."""
+    said = {"audioTranscription": {"text": " Bholi Sita lai call "}}
+    answer = httpx2.Response(
+        200, json={"candidates": [{"content": {"parts": [said]}}], "usageMetadata": {}}
+    )
+    http = client([answer], [])
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"]), http)(b"clip", "audio/aac")
+    assert heard.text == "Bholi Sita lai call"
+
+
 async def test_when_every_gemini_try_is_busy_whisper_hears_it() -> None:
     seen: list[httpx2.Request] = []
     answers = [httpx2.Response(429)] * 4 + [ok()]
@@ -161,3 +199,219 @@ async def test_a_type_gemini_names_otherwise_goes_under_its_name() -> None:
     http = client([gemini_ok("Hello")], seen)
     await create_transcriber(REGISTRY, gemini_settings(["g1"]), http)(b"clip", "audio/x-m4a")
     assert '"mimeType":"audio/m4a"' in seen[0].read().decode().replace(" ", "")
+
+
+def timed(
+    answers: dict[str, tuple[float, httpx2.Response]], seen: list[str], ended: list[str]
+) -> httpx2.AsyncClient:
+    """A client where each listener's host answers after its own delay."""
+
+    async def handle(request: httpx2.Request) -> httpx2.Response:
+        host = "gemini" if "googleapis" in request.url.host else "whisper"
+        seen.append(host)
+        delay, response = answers[host]
+        await asyncio.sleep(delay)
+        ended.append(host)
+        return response
+
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+
+
+@pytest.fixture
+def quick_hedge(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(speech, "HEDGE_S", 0.05)
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_slow_gemini_is_overtaken_by_whisper() -> None:
+    seen: list[str] = []
+    ended: list[str] = []
+    http = timed({"gemini": (5.0, gemini_ok("late")), "whisper": (0.01, ok())}, seen, ended)
+    started = time.monotonic()
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)(
+        b"clip", "audio/webm"
+    )
+    assert time.monotonic() - started < 1.0
+    assert heard.text == "Bholi Sita lai phone garnu chha"
+    assert (heard.call.endpoint, heard.call.fallback) == ("whisper", True)
+    assert seen == ["gemini", "whisper"]
+    assert ended == ["whisper"]  # Gemini's request was given up, not waited for
+    # It was spent all the same: metered at the clip's 4 s Whisper heard, as Gemini counts it.
+    assert [(c.endpoint, c.input_tokens, c.cost_usd) for c in heard.unused] == [
+        ("gemini", 128, Decimal(0))
+    ]
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_quick_gemini_asks_nobody_else() -> None:
+    seen: list[str] = []
+    http = timed({"gemini": (0.0, gemini_ok("Hello")), "whisper": (0.0, ok())}, seen, [])
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)(
+        b"clip", "audio/webm"
+    )
+    assert (heard.text, heard.call.endpoint, heard.unused) == ("Hello", "gemini", ())
+    assert seen == ["gemini"]
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_slow_gemini_that_still_comes_first_is_taken() -> None:
+    seen: list[str] = []
+    ended: list[str] = []
+    http = timed({"gemini": (0.1, gemini_ok("भोलि")), "whisper": (5.0, ok())}, seen, ended)
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)(
+        b"clip", "audio/webm"
+    )
+    assert (heard.text, heard.call.endpoint, heard.call.fallback) == ("भोलि", "gemini", False)
+    assert seen == ["gemini", "whisper"]
+    assert ended == ["gemini"]
+    # Whisper, given up, bills its minimum when the clip's length is not known.
+    minimum = REGISTRY.listeners["whisper"].cost(0).quantize(Decimal("0.00000001"))
+    assert [(c.endpoint, c.cost_usd) for c in heard.unused] == [("whisper", minimum)]
+    assert minimum > 0
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_refusal_from_the_second_ends_the_wait_for_the_first() -> None:
+    http = timed(
+        {"gemini": (5.0, gemini_ok("late")), "whisper": (0.0, httpx2.Response(413))}, [], []
+    )
+    started = time.monotonic()
+    with pytest.raises(ValueError):
+        await create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)(
+            b"clip", "audio/webm"
+        )
+    assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_when_both_answer_at_once_the_first_listeners_words_win_and_both_are_metered() -> (
+    None
+):
+    both = asyncio.Event()
+    lead = Heard("from gemini", None, 0.0, CALL)
+    other = Heard("from whisper", "nepali", 4.0, replace(CALL, endpoint="whisper"))
+
+    async def answer(heard: Heard) -> Heard:
+        await both.wait()
+        return heard
+
+    async def later() -> None:
+        await asyncio.sleep(0.1)
+        both.set()
+
+    opened = asyncio.ensure_future(later())
+    heard = await speech._hedged(answer(lead), answer(other))  # pyright: ignore[reportPrivateUsage]
+    await opened
+    assert heard is not None
+    assert heard.text == "from gemini"
+    assert heard.unused == (other.call,)
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_first_listener_that_fails_slowly_still_leaves_the_rest() -> None:
+    seen: list[str] = []
+    answers = {"gemini": (0.1, httpx2.Response(500)), "whisper": (0.3, ok())}
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), timed(
+        answers, seen, []
+    ))(b"clip", "audio/webm")  # fmt: skip
+    assert heard.call.endpoint == "whisper"
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_first_listener_that_keeps_missing_rests_and_is_asked_again_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    http = timed({"gemini": (5.0, gemini_ok("late")), "whisper": (0.0, ok())}, seen, [])
+    transcribe = create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)
+    for _ in range(speech.MISSES_TO_REST):
+        await transcribe(b"clip", "audio/webm")
+    assert seen.count("gemini") == speech.MISSES_TO_REST
+    seen.clear()
+    started = time.monotonic()
+    heard = await transcribe(b"clip", "audio/webm")
+    # Resting, Gemini is not asked and the clip waits out no hedge.
+    assert time.monotonic() - started < speech.HEDGE_S
+    assert (seen, heard.call.endpoint, heard.call.fallback) == (["whisper"], "whisper", True)
+    seen.clear()
+    later = time.monotonic() + speech.REST_S + 1
+
+    class Clock:
+        perf_counter = staticmethod(time.perf_counter)
+
+        @staticmethod
+        def monotonic() -> float:
+            return later
+
+    monkeypatch.setattr(speech, "time", Clock)
+    await transcribe(b"clip", "audio/webm")
+    assert seen[0] == "gemini"
+
+
+async def test_a_key_google_refuses_for_itself_is_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(speech, "_refused", {})
+    monkeypatch.setattr(speech, "_turn", {})
+    seen: list[httpx2.Request] = []
+    http = client([httpx2.Response(403), gemini_ok("Hello"), gemini_ok("Again")], seen)
+    transcribe = create_transcriber(REGISTRY, gemini_settings(["dead", "live"]), http)
+    assert (await transcribe(b"clip", "audio/webm")).text == "Hello"
+    assert (await transcribe(b"clip", "audio/webm")).text == "Again"
+    assert [r.headers["x-goog-api-key"] for r in seen] == ["dead", "live", "live"]
+
+
+def silence(seconds: float) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(16_000)
+        clip.writeframes(b"\0\0" * int(16_000 * seconds))
+    return out.getvalue()
+
+
+@pytest.mark.usefixtures("quick_hedge")
+async def test_a_hearing_given_up_meters_what_it_had_sent() -> None:
+    # A peek overtaken by more words: both listeners were out, and both heard two seconds.
+    http = timed({"gemini": (5.0, gemini_ok("late")), "whisper": (5.0, ok())}, [], [])
+    cut: list[MeteredCall] = []
+    token = speech.CUT_OFF.set(cut)
+    try:
+        transcribe = create_transcriber(REGISTRY, gemini_settings(["g1"], ["k1"]), http)
+        hearing = asyncio.ensure_future(transcribe(silence(2.0), "audio/wav"))
+        await asyncio.sleep(0.3)
+        hearing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await hearing
+    finally:
+        speech.CUT_OFF.reset(token)
+    whisper = REGISTRY.listeners["whisper"].cost(2.0).quantize(Decimal("0.00000001"))
+    assert sorted((c.endpoint, c.input_tokens, c.cost_usd) for c in cut) == [
+        ("gemini", 64, Decimal(0)),
+        ("whisper", 0, whisper),
+    ]
+
+
+async def test_listen_records_a_cancelled_hearings_spend(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    out = asyncio.Event()
+
+    async def transcribe(_audio: bytes, _kind: str) -> Heard:
+        cut = speech.CUT_OFF.get()
+        assert cut is not None
+        cut.append(replace(CALL, input_tokens=64))
+        out.set()
+        await asyncio.sleep(60)
+        raise AssertionError("not given up")
+
+    hearing = asyncio.ensure_future(listen(sessions, REGISTRY, transcribe, user, b"", "audio/wav"))
+    await out.wait()
+    hearing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await hearing
+    async with user_session(sessions, user) as session:
+        rows = list(await session.scalars(select(ModelCall).where(ModelCall.user_id == user)))
+    assert [(r.tier, r.endpoint, r.input_tokens) for r in rows] == [("stt", "gemini", 64)]

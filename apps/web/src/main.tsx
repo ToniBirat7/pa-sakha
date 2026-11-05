@@ -6,10 +6,12 @@ import './app.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { applyPalette, applyTheme, savedPalette, savedTheme } from './theme'
+import { applyPalette, applyTheme, savedPalette, savedTheme, syncThemeColor } from './theme'
 
 applyPalette(savedPalette())
 applyTheme(savedTheme())
+// "System" follows the device's light and dark, and the browser's bar with it.
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', syncThemeColor)
 
 const root = document.getElementById('root')
 if (root) {

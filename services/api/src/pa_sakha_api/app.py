@@ -1,8 +1,10 @@
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Literal
+from uuid import UUID
 
 import httpx2
 import opentelemetry.instrumentation.fastapi as otel_fastapi  # pyright: ignore[reportMissingTypeStubs]
@@ -32,27 +34,31 @@ from pa_sakha_api.routes import (
     onboarding,
     questions,
     rituals,
+    talk,
     voice,
     webhooks,
 )
+from pa_sakha_api.tries import LinkTries
 from pa_sakha_api.turns import Turns
 from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
-from pa_sakha_core import links
+from pa_sakha_core import front, links, search
 from pa_sakha_core.alerting import Alerts, ErrorsToAlerts, create_alerts
 from pa_sakha_core.blobs import create_blob_store
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
+from pa_sakha_core.db.session import connections_taken, create_app_engine, create_sessionmaker
 from pa_sakha_core.documents import BlobStore
+from pa_sakha_core.front import Opener
 from pa_sakha_core.keys import create_key_wrapper
-from pa_sakha_core.links import LinkFetcher, Throttle
+from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory import embed
+from pa_sakha_core.search import LookUp
 from pa_sakha_core.settings import Settings, refuse_eval_routes
-from pa_sakha_core.speaking import Speak, create_speaker
+from pa_sakha_core.speaking import Speak, Stream, create_speaker, create_streamer
 from pa_sakha_core.speech import Transcribe, create_transcriber
 from pa_sakha_core.telemetry import configure_tracing
 
@@ -75,6 +81,7 @@ def _google(settings: Settings, http: httpx2.AsyncClient) -> GoogleCalendar | No
 # are about starting and stopping the process, before any person's request.
 ALERTING_LOGGERS = ("pa_sakha_api", "pa_sakha_core", "uvicorn.error")
 LINK_TRIES, LINK_WINDOW_S = 20, 600.0  # links one person may try in ten minutes
+READY_S = 2.0  # how long `/ready` waits on the database, inside the balancer's 5 s
 
 
 def create_app(
@@ -93,6 +100,9 @@ def create_app(
     transcribe: Transcribe | None = None,
     speak: Speak | None = None,
     embedder: embed.Embedder | None = None,
+    stream_speech: Stream | None = None,
+    open_front: Opener | None = None,
+    look_up: LookUp | None = None,
 ) -> FastAPI:
     """The API. Tests inject sessions, keyring, provider, runtime and a span exporter;
     otherwise they come from settings. `run_workflows=False` skips DBOS (brain dumps need it)."""
@@ -112,7 +122,7 @@ def create_app(
         app.state.fetch_link = fetch_link or links.fetch
         # Tries, kept or not, per user in this process; the daily cap on what is kept is in
         # the route.
-        app.state.link_tries = Throttle(LINK_TRIES, LINK_WINDOW_S)
+        app.state.link_tries = LinkTries(LINK_TRIES, LINK_WINDOW_S)
         http = httpx2.AsyncClient(timeout=10)
         app.state.google = google or _google(settings, http)
         app.state.alerts = alerts or create_alerts(settings, http)
@@ -133,6 +143,7 @@ def create_app(
         app.state.runtime = llm
         app.state.transcribe = transcribe or create_transcriber(llm.registry, settings, http)
         app.state.speak = speak or create_speaker(llm.registry, settings, http)
+        app.state.stream_speech = stream_speech or create_streamer(llm.registry, settings, http)
         app.state.turns = Turns()
         # The local embedding model (ADR 0036); none without its files, and retrieval is
         # lexical alone. Tests use only one they pass, whatever the machine's settings say.
@@ -143,6 +154,16 @@ def create_app(
         # Loaded now, beside the start, so the first question does not load it inside a
         # turn's open transaction.
         app.state.warming = asyncio.create_task(embed.warm(installed)) if installed else None
+        app.state.live_sockets = Counter[UUID]()  # open per person (routes/live.py)
+        # Talk through the Live front (routes/talk.py): its fronts, each turn's voice waiting
+        # for its player, and the sessions open per person.
+        app.state.fronts = front.fronts(llm.registry, settings)
+        app.state.searchers = search.searchers(llm.registry, settings)
+        app.state.look_up = look_up or search.search
+        app.state.open_front = open_front or front.open_session
+        app.state.talk_audio = {}
+        app.state.talks = Counter[UUID]()
+        app.state.front_rests = {}  # key: when it may be tried again (routes/talk.py)
         if run_workflows:
             deps = workflows.Deps(
                 llm,
@@ -194,12 +215,16 @@ def create_app(
 
     @app.get("/ready", responses={503: {"description": "Not ready to take traffic"}})
     async def ready() -> Health:  # pyright: ignore[reportUnusedFunction]
-        """Readiness: the database answers and, where workflows run, DBOS is launched."""
-        try:
-            async with app.state.sessions() as db:
-                await db.execute(text("SELECT 1"))
-        except Exception as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database") from exc
+        """Readiness: the database answers and, where workflows run, they run and this process
+        still holds its lock. Every connection taken is busy, not broken: it answers ready then
+        without waiting for one, or a burst would take a healthy task out of the balancer."""
+        most = settings.database_pool_size + settings.database_pool_overflow
+        if connections_taken(app.state.sessions) < most:
+            try:
+                async with asyncio.timeout(READY_S), app.state.sessions() as db:
+                    await db.execute(text("SELECT 1"))
+            except Exception as exc:
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database") from exc
         if run_workflows and not workflows.running():
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "workflows")
         return Health(status="ok", environment=settings.environment)
@@ -224,4 +249,5 @@ def create_app(
     app.include_router(documents.router)
     app.include_router(voice.router)
     app.include_router(live.router)
+    app.include_router(talk.router)
     return app

@@ -505,3 +505,22 @@ async def test_the_days_come_a_page_at_a_time_with_none_skipped_or_repeated(
     after = {"before_day": whole[0]["day"], "before_id": whole[0]["id"]}
     theirs = await api.client.get("/v1/memory/episodes", headers=stranger, params=after)
     assert theirs.json() == []
+
+
+async def test_knowledge_is_searched_as_a_chat_turn_finds_it(
+    api: Api, sessions: Sessions, keyring: Keyring
+) -> None:
+    # Hardening backlog U5: the phone's drawer had a search box that searched nothing.
+    headers, _, _ = await _seed(api, sessions, keyring, "user_searching")
+
+    async def search(q: str) -> list[str]:
+        response = await api.client.get("/v1/memory/search", headers=headers, params={"q": q})
+        assert response.status_code == 200, response.text
+        return [f["value"] for f in response.json()]
+
+    assert (await search("Sita"))[0] == "mangoes"
+    assert (await search("सीता"))[0] == "mangoes"  # another way of writing her name
+    assert "knee problem" in await search("knee")  # the person's own screen shows it
+    assert await search("trekking") == []
+    refused = await api.client.get("/v1/memory/search", headers=headers, params={"q": ""})
+    assert refused.status_code == 422
