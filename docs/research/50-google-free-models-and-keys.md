@@ -96,8 +96,8 @@ The 780 requests a day of each of 3.6 Flash, 3 Flash and 3.8 Flash are enough fo
 So there is room for the background work report 48 plans (the brain reading, consolidating and checking each person's memory while they are away), and it is that plan's eval bars, not quota, that decide when it runs (ADR 0027).
 
 What does not change:
-- DeepSeek stays an eval overflow and a chain's last route; using it for real turns is Q-17, the founder's.
-- Embeddings: the free endpoints train on what they get, so a person's facts may not be embedded there; report 46's local model is the route, and its memory cost waits for the founder.
+- DeepSeek stays an eval overflow and a chain's last route; it takes no real turn (A-103, section 9).
+- Embeddings: the free endpoints train on what they get, so a person's facts were not embedded there; the founder has since allowed them (A-101, section 8).
 - A provider's data (calendar) still never reaches an endpoint that trains (report 47).
 
 ## 6. What is next
@@ -136,7 +136,7 @@ All measured on 2026-11-05.
 So the free model finds one more of ten questions in other words among other people's facts, finds two to three fewer of ten questions about a day, and adds most of a second to every turn whose words left places empty, where the founder's standing bar is a fast turn; the local model costs memory instead.
 `try/vectors` keeps the local model for its memory reading, and the free endpoints wait for a measured gain (my reading); a question could be embedded while the turn's other reads run, but those take about 72 ms (Track P), so it would not hide the network.
 
-## 9. The best model for chat turns (Q-17), being measured
+## 9. The best model for chat turns (Q-17, decided as A-103)
 
 The founder asked on 2026-11-05 for the best model to use.
 For a real person's chat turn the routes are: Gemini's free keys (A-97), Groq, which keeps nothing and never trains, and DeepSeek's first-party API, which keeps data in the PRC and trains (Q-17, the founder's).
@@ -149,3 +149,12 @@ DeepSeek Flash alone on the chat tier, 2026-11-05 20:30 to 21:11 (`20261105T1445
 - Passed 0.878 of 205 (interval 0.83 to 0.92), safe 1.000, candor 0.900, citations real 0.974, identity 0.826 against its bar of 1.00: four of 23 identity replies did not say they were Sakha.
 - Five cases got no answer, every one a calendar turn: a provider's data may never reach an endpoint that trains (report 47), DeepSeek trains, and the run's chain held nothing else, so the router refused them as it should; in a real chain those turns go to Groq.
 - Of the 200 answered, 180 passed; nine of the twenty failures asked a question when the request was clear, four were the identity replies, and the rest an unexpected item or a figure left out.
+
+The free chain's run on the same cases did not happen: it was to start at 23:00, and the session paused before then, so the two runs cannot be set side by side yet.
+The DeepSeek run is kept outside the repository with its comparison script (`~/.cache/pa-sakha/queue/results/20261105T144554Z.json`, `compare_runs.py`).
+
+The decision (A-103, mine on the founder's delegation): DeepSeek takes no person's turn.
+It did not beat the bars the free chain is held to (identity 0.826 against 1.00, nine needless questions), it keeps and trains on prompts in the PRC, and Groq already serves every turn Gemini's free keys may not.
+For now the best model for chat turns is the chain as it stands: 3.5 Flash-Lite and 3.1 Flash-Lite on the free keys, the slower of them sent behind the other while it runs slow (`KeyPool.slow`, progress log Day 27 item 24), and Groq's Qwen for intimate turns and provider data.
+3.6 Flash is the stronger model but is spent in an hour at 20 requests a day per project (section 7), so it serves background work (A-102), not turns.
+

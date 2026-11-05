@@ -60,19 +60,36 @@ The founder slept and the phone was away; the work went down [report 49](../rese
 26. Evening: the APK built at 23da827 (the phone's code has not changed since) installed on the founder's phone with the app not running, and not opened. The founder allowed the free embedding endpoints (A-101) and asked for the best model for chat (Q-17). `try/vectors` merged with `main` (4d94811, 3,120 tests pass) and read on the recall benchmark with Gemini's embedding models in place of the local one ([report 50](../research/50-google-free-models-and-keys.md) section 8): `gemini-embedding-001` finds 7 of 10 questions in other words among 2,000 other facts against Granite's 6, but 3 of 10 day questions against 6, and adds 0.7 to 0.9 s to a turn; the local model stays. Groq's Qwen allows about 8,000 tokens a minute a key, two keys: about two chat turns a minute on the only route intimate turns may take.
 27. `best-model-runs.sh` (a transient unit): trajectories with DeepSeek Flash alone on `fast` from 20:40 on synthetic cases, then the free chain from 23:00, both on e12b91a from a detached tree, for Q-17.
 28. The founder answered at night: Q-79 yes (A-102), embeddings on the free endpoints with no restrictions (A-101 amended), and Q-17 left to the writer. On `main`: `gemini_36_flash` and `gemini_3_flash` are endpoints, and `deep` takes 3.6 Flash, 3 Flash and 3.8 Flash first under A-102, intimate work still only where nothing is kept (a test). No product code runs on `deep` yet, so no live turn changes.
+29. The DeepSeek run (20:30 to 21:11, `20261105T144554Z`): passed 0.878 of 205, safe 1.000, candor 0.900, identity 0.826 against its bar of 1.00, p95 3.2 s a request, 93% of input from cache; the five calendar cases were refused as they should be, since DeepSeek trains. The free chain's run was stopped before it started, at the founder's pause.
+30. Q-17 decided on the founder's delegation (A-103): DeepSeek takes no person's turn; the chat chain stays as it is ([report 50](../research/50-google-free-models-and-keys.md) section 9).
+31. `try/vectors`' memory smoke installed `gemini-embedding-001` at 384 dimensions (the harness reads the eval settings' keys), then was stopped at the pause; its memory reading is owed.
+32. The pause, cleaned: every background run and wait stopped (only the founder's API and `tailscale serve` run), 15 clean worktrees removed (their branches stay, local and on the remote), the eval results they held kept in `~/.cache/pa-sakha/queue/results`, one dead eval database dropped, `try/vectors`' own venv deleted, and Docker's build cache pruned (5.2 GB); the system drive has 5.9 GB free.
 
 ### Where to resume
 
-- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at bad46d5 (items 12 to 24), migration 0065. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
-- `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
-- Search falls back to Gemma 4 26B when 2.5 Flash's 12 keys refuse (item 20); after 2026-12-01 Gemma is the only free search, and 2.5 Flash's searcher entry can go.
-- Report 50 sections 6 and 7: 3.6 Flash is not for chat (item 25); `deep` on the Flash models (A-102, item 28), the listener on 3.5 Transcribe after `speech stt`.
-- Still open in report 49, both for the founder and now in [open questions](open-questions.md): Q-77 (the morning's headlines on the card, section 5.2) and Q-78 (what a search found, repeated in the front's later replies, section 5.8).
-- What a typed message tells memory now arrives about ten minutes after the person stops, in one capture for the sitting; check on the phone that a fact told in chat shows in Knowledge after the pause.
-- Step 2.1's other half (`try/agreed`, item 10): two of its three cases answer an offer to act ("Shall I keep your Saturday mornings free?"), which is the brain's turn to do with its tools, and what a turn did is not read again from the stretch (`said_in_chat`).
-  Before more trials, the cases should be answers that confirm or correct something about the person ("Do you still work at the bank?" "no, I left in June"), and the trajectories suite should hold a "yes please" that the turn acts on.
-- Open, small: chat and Talk messages share `to_read`, so a stretch holding both is read as whichever surface's reader comes first; since item 18 the two differ on notes and goals (Talk's keeps them). A message's own surface on its row would let `keep_spoken` read each as its own.
-- Day 26's list below stands for the rest.
+The state at the pause (2026-11-05 night):
+- `main` is pushed and gated; the daily API runs bad46d5 (migration 0065), so `deep`'s new chain (item 28) is not live, and no product code uses `deep` yet anyway. `tools/stack.sh start` after a pull puts it on the newest `main`.
+- Nothing model-backed runs: `pa-sakha-best-model` is stopped and no eval waits. The phone holds the APK built at 23da827, installed 20:08 and never opened.
+- Branches waiting, all pushed: `try/vectors` (36d23df, worktree `~/.cache/pa-sakha/wt/vectors`; its venv was deleted, so `uv venv --python 3.14 ~/.cache/pa-sakha/venv-vectors` and `uv sync` there first), `try/flash-chat` (94dfabb, not kept, kept as the record), `try/typed-search` (cbd21cc), `try/agreed` (02460b3), `try/native-reply`, `try/heard-cut`, `try/hedged-hearing`, `try/tpm-window`, `try/own-facts`. The removed worktrees come back with `git worktree add ~/.cache/pa-sakha/wt/<name> <branch>`.
+
+Next, in order:
+1. The free chain's trajectories run on the same 205 cases as the DeepSeek run, from a detached worktree of e12b91a with `PA_SAKHA_MODEL_REGISTRY` at that tree's `models.free.toml`, not in the founder's evening (it fills the keys' shared minute); then `compare_runs.py` against `~/.cache/pa-sakha/queue/results/20261105T144554Z.json`. If the free chain falls well below 0.878, A-103 says when to ask again.
+2. `try/vectors`' memory reading, with a `main` memory reading the same day for the comparison (ADR 0027); run from the main tree's directory with `PYTHONPATH` at the worktree and `PA_SAKHA_MODEL_REGISTRY` at its registry. Report 50 section 8 has the recall numbers: Gemini's embedding finds more questions in other words and fewer day questions than Granite, so the memory reading decides.
+3. Something to run on `deep`: report 48's nightly pass over a person's memory (the replan's step 2.3) is the first product code for it, behind its suite.
+4. The listener on 3.5 Transcribe first, once the founder records the speech sheet (`pa_sakha_evals.speech sheet`, then `speech stt`).
+5. `try/typed-search`'s trajectories run, then `try/agreed` with the cases item 10 asks for.
+
+Lessons from the day to keep:
+- A branch eval reads main's registry unless `PA_SAKHA_MODEL_REGISTRY` names the branch's; check the smoke case's "answered by" line first.
+- 3.6 Flash, 3 Flash and 3.8 Flash allow 20 requests a day per project, and refused requests seem to count: a trial on them runs right after the day turns (13:45 Kathmandu), with no probes first.
+- Evals sort paid endpoints last, so a run of one paid model needs a registry whose chain holds it alone (`~/.cache/pa-sakha/queue/reg-deepseek.toml`).
+- Groq's Qwen carries about two chat turns a minute on two keys; more Groq organisations are the founder's to add if intimate turns queue.
+
+For the founder:
+- On the phone: Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6); check that a fact told in chat shows in Knowledge about ten minutes after the pause.
+- Open in [open questions](open-questions.md): Q-77 (the morning's headlines on the card) and Q-78 (what a search found, repeated in the front's later replies).
+
+Still open from earlier today: search falls back to Gemma 4 26B and is Gemma alone after 2026-12-01, when 2.5 Flash's searcher entry can go; chat and Talk messages share `to_read`, so a stretch holding both is read by whichever reader comes first. Day 26's list below stands for the rest.
 
 ## 2026-11-04 - Day 26: the APK on the phone, a dump over the live socket runs to five minutes, and the fifth brief's replan
 
