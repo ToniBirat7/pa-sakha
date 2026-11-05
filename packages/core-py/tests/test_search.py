@@ -112,3 +112,34 @@ async def test_cite_markers_written_into_the_answer_are_not_read_aloud(
     monkeypatch.setattr(genai, "Client", google)
     found = await search.search(chain, "Nepal news today", "Nepali, in Devanagari", NOW)
     assert found.text == "आईजीपी नियुक्त गरेको छ. सुनका सिक्का बिक्री हुने."
+
+
+async def test_gemma_searches_when_no_key_opens_2_5_flash(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2.5 Flash answers on 12 of the 42 free keys and ends on 2026-12-01; Gemma 4 26B, next in
+    the registry, grounds on 36 of them, and only with thinking MINIMAL (report 50 section 4)."""
+    monkeypatch.setattr(search, "_pools", {})
+    monkeypatch.setattr(search.random, "sample", in_order)
+    keys = ["k0", "k1", "k2"]
+    chain = [(name, s, keys) for name, s in load_registry().searchers.items()]
+    assert [s.model for _, s, _ in chain] == ["gemini-2.5-flash", "gemma-4-26b-a4b-it"]
+    asked: list[tuple[str, Any]] = []
+
+    def client(*, api_key: str, http_options: Any) -> Any:
+        async def generate_content(*, model: str, config: Any, **_: Any) -> Any:
+            asked.append((model, config.thinking_config))
+            if model == "gemini-2.5-flash":
+                raise errors.ClientError(404, GONE)
+            return SimpleNamespace(text="Found it.", candidates=[], usage_metadata=None)
+
+        async def aclose() -> None:
+            return None
+
+        models = SimpleNamespace(generate_content=generate_content)
+        return SimpleNamespace(aio=SimpleNamespace(models=models, aclose=aclose))
+
+    monkeypatch.setattr(genai, "Client", client)
+    found = await search.search(chain, "Nepal news today", "English", NOW)
+    assert found.text == "Found it." and found.call.model == "gemma-4-26b-a4b-it"
+    assert [m for m, _ in asked] == ["gemini-2.5-flash"] * 3 + ["gemma-4-26b-a4b-it"]
+    gemma = asked[-1][1]
+    assert gemma.thinking_level == "MINIMAL" and gemma.thinking_budget is None

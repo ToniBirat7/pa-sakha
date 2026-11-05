@@ -117,6 +117,9 @@ async def search(chain: Chain, query: str, language: str, now: datetime) -> Foun
         thinking = None
         if searcher.thinking_budget is not None:
             thinking = types.ThinkingConfig(thinking_budget=searcher.thinking_budget)
+        elif searcher.thinking_level is not None:
+            level = types.ThinkingLevel(searcher.thinking_level)
+            thinking = types.ThinkingConfig(thinking_level=level)
         config = types.GenerateContentConfig(
             tools=[types.Tool(google_search=types.GoogleSearch())], thinking_config=thinking
         )

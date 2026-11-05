@@ -188,6 +188,10 @@ class Searcher(BaseModel, frozen=True):
     # thinks by default, and with none a grounded search took 3.5 s at the median instead of
     # 9.0 s (2026-11-05, report 49 section 5.2).
     thinking_budget: NonNegativeInt | None = None
+    # How much the model thinks, for models that take a level and refuse a budget. Gemma 4
+    # 26B answered 10 of 12 grounded searches with MINIMAL and none of 12 with no thinking
+    # setting, every one a 500 or 504 (2026-11-05, report 50 section 4).
+    thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] | None = None
     zdr: bool
     trains: bool = False
     allowed_by: str | None = Field(default=None, pattern=r"^A-\d+$")

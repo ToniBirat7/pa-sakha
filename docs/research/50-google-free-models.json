@@ -1,0 +1,800 @@
+{
+ "about": "The Google models the 42 free Gemini keys open, as of 2026-11-05: report 50.",
+ "checked": "2026-11-05",
+ "sources": {
+  "token_limits_and_methods": "models.list on one free key (no tokens spent)",
+  "free_limits_per_project": "the founder's AI Studio rate-limit page, https://aistudio.google.com/rate-limit, read 2026-11-05; limits are per project, not per key, and the day turns at midnight Pacific (https://aistudio.google.com/docs/rate-limits, checked 2026-11-05)",
+  "status": "https://aistudio.google.com/docs/models, checked 2026-11-05",
+  "keys_that_answer": "one tiny request to each of the 42 keys per model, 2026-11-05 10:00 to 10:40 Kathmandu",
+  "measured": "two working keys per model, and 24 interleaved grounded searches for Gemma 4 26B"
+ },
+ "dead_keys": {
+  "indexes": [
+   1,
+   8,
+   21
+  ],
+  "why": "402 prepayment credits depleted (1, 8); 403 free tier not available for the project (21)"
+ },
+ "models": [
+  {
+   "id": "gemini-2.5-flash-native-audio-latest",
+   "name": "Gemini 2.5 Flash Native Audio Dialog",
+   "version": "Gemini 2.5 Flash Native Audio Latest",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 8192,
+   "methods": [
+    "countTokens",
+    "bidiGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "1M",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.1-flash-live-preview",
+   "name": "Gemini 3 Flash Live",
+   "version": "3.1-flash-live-03-2026",
+   "status": "Preview (legacy), move to 3.8 Live",
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "bidiGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "65K",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.5-live-translate-preview",
+   "name": "Gemini 3.5 Live Translate",
+   "version": "3.5-live-translate-06-2026",
+   "status": "Preview",
+   "listed_on_free_keys": true,
+   "input_token_limit": 16384,
+   "output_token_limit": 32768,
+   "methods": [
+    "bidiGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "20K",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.5-transcribe-live",
+   "name": "Gemini 3.5 Transcribe Live",
+   "version": "3.5-transcribe-live-08-2026",
+   "status": "Stable",
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "bidiGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "20K",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.8-live",
+   "name": "Gemini 3.8 Live",
+   "version": "3.1-flash-live-03-2026",
+   "status": "New, the default Live model",
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "bidiGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "65K",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": "front"
+  },
+  {
+   "id": "gemini-3.8-live-extended-thinking",
+   "name": "Gemini 3.8 Live Extended Thinking",
+   "version": "3.1-flash-live-03-2026",
+   "status": "New",
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "bidiGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": "unlimited",
+    "tpm": "65K",
+    "rpd": "unlimited"
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "antigravity-preview-latest",
+   "name": "Antigravity",
+   "version": "Antigravity Agent Preview Latest",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Agents",
+    "rpm": 60,
+    "tpm": "100K",
+    "rpd": 100
+   },
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.5-transcribe",
+   "name": "Gemini 3.5 Transcribe",
+   "version": "3.5-transcribe-08-2026",
+   "status": "Stable, diarization and word timestamps",
+   "listed_on_free_keys": true,
+   "input_token_limit": 98304,
+   "output_token_limit": 32768,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Live API",
+    "rpm": 3,
+    "tpm": "10K",
+    "rpd": 25
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 10.4
+   },
+   "measured": {
+    "output": "words in parts[].audio_transcription.text, not .text"
+   },
+   "in_registry": null
+  },
+  {
+   "id": "gemini-2.5-flash",
+   "name": "Gemini 2.5 Flash",
+   "version": "001",
+   "status": "Deprecated: from 2026-12-01 requests go to gemini-3.5-flash-lite",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 5,
+    "tpm": "250K",
+    "rpd": 20
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 12,
+    "outcomes": {
+     "ok": 12,
+     "404": 27,
+     "402": 2,
+     "403": 1
+    }
+   },
+   "measured": {
+    "search_grounding": "yes, with thinking_budget 0 (median 3.5 s)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "refuses levels, takes thinking_budget"
+   },
+   "in_registry": "searcher gemini_grounded"
+  },
+  {
+   "id": "gemini-2.5-flash-lite",
+   "name": "Gemini 2.5 Flash Lite",
+   "version": "001",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 10,
+    "tpm": "250K",
+    "rpd": 20
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 12,
+    "outcomes": {
+     "404": 27,
+     "402": 2,
+     "403": 1,
+     "ok": 12
+    },
+    "median_s": 2.37
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3-flash-preview",
+   "name": "Gemini 3 Flash",
+   "version": "3-flash-preview-12-2025",
+   "status": "Preview",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 5,
+    "tpm": "250K",
+    "rpd": 20
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 3.94
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "LOW, MINIMAL"
+   },
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.6-flash",
+   "name": "Gemini 3.6 Flash",
+   "version": "3.6-flash-07-2026",
+   "status": "Stable, previous-generation Flash",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 5,
+    "tpm": "250K",
+    "rpd": 20
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 7.71
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "LOW, MINIMAL"
+   },
+   "in_registry": null
+  },
+  {
+   "id": "gemini-embedding-001",
+   "name": "Gemini Embedding 1",
+   "version": "001",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 2048,
+   "output_token_limit": 1,
+   "methods": [
+    "embedContent",
+    "countTextTokens",
+    "countTokens",
+    "asyncBatchEmbedContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Other",
+    "rpm": 100,
+    "tpm": "30K",
+    "rpd": 1000
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 2.87
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-embedding-2",
+   "name": "Gemini Embedding 2",
+   "version": "2",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 8192,
+   "output_token_limit": 1,
+   "methods": [
+    "embedContent",
+    "countTextTokens",
+    "countTokens",
+    "asyncBatchEmbedContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": {
+    "category": "Other",
+    "rpm": 100,
+    "tpm": "30K",
+    "rpd": 1000
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 2.95
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemma-4-31b-it",
+   "name": "Gemma 4 31B",
+   "version": "001",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 262144,
+   "output_token_limit": 32768,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Other",
+    "rpm": 30,
+    "tpm": "16K",
+    "rpd": 14400
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 8,
+    "outcomes": {
+     "ok": 8,
+     "402": 2,
+     "504": 15,
+     "500": 16,
+     "403": 1
+    },
+    "median_s": 59.53
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemma-4-26b-a4b-it",
+   "name": "Gemma 4 26B",
+   "version": "001",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 262144,
+   "output_token_limit": 32768,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Other",
+    "rpm": 30,
+    "tpm": "16K",
+    "rpd": 14400
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 36,
+    "outcomes": {
+     "ok": 36,
+     "402": 2,
+     "403": 1,
+     "500": 3
+    },
+    "median_s": 6.16
+   },
+   "measured": {
+    "search_grounding": "yes, only with thinking MINIMAL: 10 of 12 (median 5.6 s); with no thinking setting 0 of 12",
+    "function_calling": true,
+    "json_schema": "1 of 2 (one 500)",
+    "thinking_levels": "MINIMAL only; LOW refused (400)"
+   },
+   "in_registry": "endpoint gemma (fast, batch); searcher gemma_grounded"
+  },
+  {
+   "id": "gemini-3.1-flash-lite",
+   "name": "Gemini 3.1 Flash Lite",
+   "version": "3.1-flash-lite-05-2026",
+   "status": "Stable",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 15,
+    "tpm": "250K",
+    "rpd": 500
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 4.67
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "LOW thinks, MINIMAL does not"
+   },
+   "in_registry": "endpoint flash_31_lite; listener gemini"
+  },
+  {
+   "id": "gemini-3.8-flash",
+   "name": "Gemini 3.8 Flash",
+   "version": "3.0",
+   "status": "New",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 5,
+    "tpm": "250K",
+    "rpd": 20
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 0,
+    "outcomes": {
+     "503": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": null
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": "504 on both keys (busy)",
+    "thinking_levels": "LOW; MINIMAL refused (400)"
+   },
+   "in_registry": "endpoint gemini_flash, late in agent and deep, which no product code uses and which drop training endpoints"
+  },
+  {
+   "id": "gemini-3.5-flash-lite",
+   "name": "Gemini 3.5 Flash Lite",
+   "version": "3.5-flash-lite-07-2026",
+   "status": "Stable",
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": {
+    "category": "Text-out",
+    "rpm": 15,
+    "tpm": "250K",
+    "rpd": 500
+   },
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 7.18
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "accepted, no thought tokens"
+   },
+   "in_registry": "endpoint flash_lite, first in every tier; chat turns run on fast"
+  },
+  {
+   "id": "gemini-3.5-flash",
+   "name": "Gemini 3.5 Flash",
+   "version": "3.5-flash-05-2026",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": 13.58
+   },
+   "measured": {
+    "search_grounding": "429 (no free quota)",
+    "function_calling": true,
+    "json_schema": true,
+    "thinking_levels": "LOW, MINIMAL"
+   },
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.7-flash",
+   "name": "Gemini 3.7 Flash",
+   "version": "3.7-flash-08-2026",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 1048576,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "createCachedContent",
+    "batchGenerateContent"
+   ],
+   "thinking": true,
+   "free_limits_per_project": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 0,
+    "outcomes": {
+     "503": 37,
+     "402": 2,
+     "504": 2,
+     "403": 1
+    },
+    "median_s": null
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-2.0-flash",
+   "name": null,
+   "version": null,
+   "status": "Shut down",
+   "listed_on_free_keys": false,
+   "input_token_limit": null,
+   "output_token_limit": null,
+   "methods": null,
+   "thinking": null,
+   "free_limits_per_project": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 0,
+    "outcomes": {
+     "404": 39,
+     "402": 2,
+     "403": 1
+    },
+    "median_s": null
+   },
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "gemini-3.8-flash-tts",
+   "name": "Gemini 3.8 Flash TTS",
+   "version": "3.8-flash-tts",
+   "status": "New, 130 languages",
+   "listed_on_free_keys": true,
+   "input_token_limit": 8192,
+   "output_token_limit": 16384,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "batchGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": null,
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": "speaker"
+  },
+  {
+   "id": "gemini-3.8-flash-lite-tts",
+   "name": "Gemini 3.8 Flash Lite TTS",
+   "version": "3.8-flash-lite-tts",
+   "status": "New, 101 languages",
+   "listed_on_free_keys": true,
+   "input_token_limit": 8192,
+   "output_token_limit": 16384,
+   "methods": [
+    "generateContent",
+    "countTokens",
+    "batchGenerateContent"
+   ],
+   "thinking": null,
+   "free_limits_per_project": null,
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": "speaker"
+  },
+  {
+   "id": "deep-research-pro-preview-12-2025",
+   "name": "Deep Research Pro Preview (Dec-12-2025) [Rerouted]",
+   "version": "deepthink-exp-05-20",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": true,
+   "free_limits_per_project": null,
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "deep-research-preview-04-2026",
+   "name": "Deep Research Preview (Apr-21-2026)",
+   "version": "deepthink-exp-05-20",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": true,
+   "free_limits_per_project": null,
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  },
+  {
+   "id": "deep-research-max-preview-04-2026",
+   "name": "Deep Research Max Preview (Apr-21-2026)",
+   "version": "deepthink-exp-05-20",
+   "status": null,
+   "listed_on_free_keys": true,
+   "input_token_limit": 131072,
+   "output_token_limit": 65536,
+   "methods": [
+    "generateContent",
+    "countTokens"
+   ],
+   "thinking": true,
+   "free_limits_per_project": null,
+   "keys_that_answer": null,
+   "measured": null,
+   "in_registry": null
+  }
+ ]
+}
