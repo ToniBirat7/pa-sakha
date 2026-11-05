@@ -118,3 +118,28 @@ Answered requests account for about 160 of the 780 a day the 39 projects allow, 
 From then on 3.5 Flash-Lite answered the trial's turns, so the run no longer measured the change and was stopped, with its parent's run, to spare the keys' shared minute for the founder's own use.
 So 3.6 Flash is three times slower than Flash-Lite and its day lasts about an hour of steady use; it belongs where a stronger answer is worth waiting for and the requests are few, the background work of Q-79, not every chat turn (my reading).
 A trial of a model allowed 20 requests a day per project needs a pacing that keeps it under that, or it measures the fallback.
+
+## 8. Embeddings on the free endpoints (A-101)
+
+The founder allowed the free embedding endpoints on the evening of 2026-11-05 (A-101), so Gemini's two embedding models were put in place of the local Granite R2 on `try/vectors`, merged with `main` that evening (4d94811), and read on the recall benchmark (`python -m pa_sakha_evals.recall`, synthetic facts, 384 dimensions, vectors filling only the places the words leave empty, ADR 0036).
+
+| Embedder | `meaning`, 48 facts (recall@8 / MRR) | `when`, 48 facts | `meaning`, among 2,000 others | `when`, among 2,000 others | A question embedded |
+|---|---|---|---|---|---|
+| none (the words alone) | 0.00 | 0.00 | - | - | - |
+| Granite R2 97M, local | 0.90 / 0.49 | 0.57 | 0.60 / 0.34 | 0.57 | about 5 ms, 215 MB a process |
+| `gemini-embedding-001`, task types | 0.90 / 0.60 | 0.33 | 0.70 / 0.53 | 0.33 | 0.7 to 0.9 s at the median |
+| `gemini-embedding-001`, none | 0.90 / 0.59 | 0.23 | not run | not run | |
+| `gemini-embedding-2` | 0.70 / 0.44 | 0.50 | not run | not run | 0.67 s |
+
+All measured on 2026-11-05.
+`gemini-embedding-2` takes a list of texts as one input and answers with one vector; each text must go as its own `Content` to get one each (measured).
+So the free model finds one more of ten questions in other words among other people's facts, finds two to three fewer of ten questions about a day, and adds most of a second to every turn whose words left places empty, where the founder's standing bar is a fast turn; the local model costs memory instead.
+`try/vectors` keeps the local model for its memory reading, and the free endpoints wait for a measured gain (my reading); a question could be embedded while the turn's other reads run, but those take about 72 ms (Track P), so it would not hide the network.
+
+## 9. The best model for chat turns (Q-17), being measured
+
+The founder asked on 2026-11-05 for the best model to use.
+For a real person's chat turn the routes are: Gemini's free keys (A-97), Groq, which keeps nothing and never trains, and DeepSeek's first-party API, which keeps data in the PRC and trains (Q-17, the founder's).
+Groq's Qwen allows about 8,000 tokens a minute on each of its two keys (`x-ratelimit-remaining-tokens`, measured 2026-11-05): a chat request is about 6,300 tokens (report 45), so Groq, the only route an intimate turn may take, carries about two turns a minute, and a prompt of 12,800 tokens is refused outright.
+NVIDIA's free host of the same DeepSeek V4.1 Flash weights gave no answer in 120 s again that evening.
+One trajectories run (205 synthetic cases) with DeepSeek Flash alone on the chat tier started at 20:40, and the free chain as it stands runs from 23:00, after the founder's evening, since it fills the keys' shared minute (`best-model-runs.sh`); one synthetic DeepSeek case read 9,309 tokens with 48% from cache, so the run should cost under a dollar of the prepaid credit (A-82).
