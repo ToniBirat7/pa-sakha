@@ -59,7 +59,7 @@ The founder slept and the phone was away; the work went down [report 49](../rese
 
 ### Where to resume
 
-- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at 9d74eb0 (items 12 to 19), migration 0065. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
+- On the phone: the APK built at 23da827 holds every mobile change (nothing in `apps/mobile` or `ts-core` changed since), not installed; the daily API runs `main` at bad46d5 (items 12 to 24), migration 0065. Talk again, then `journalctl --user -u pa-sakha-api | grep "talk: the front"` for the drift share and the Hindi count (the replan's step 1.6).
 - `try/typed-search` gets its trajectories run when the key schedule reaches it (after the frozen trajectories day and `try/native-reply`).
 - Search falls back to Gemma 4 26B when 2.5 Flash's 12 keys refuse (item 20); after 2026-12-01 Gemma is the only free search, and 2.5 Flash's searcher entry can go.
 - Report 50 section 6: a trial branch with 3.6 Flash first in `fast` (the chat tier), a founder decision before Google's free models may serve `deep`, the listener on 3.5 Transcribe after `speech stt`.
