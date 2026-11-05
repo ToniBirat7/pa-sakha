@@ -87,6 +87,12 @@ WAIT_QUEUE = "waiting"
 # message, so in a queue of its own a burst of messages never holds a turn being finished or a
 # deletion behind it.
 QUIET_QUEUE = "quiet"
+# The wait to read a person's words once they have been quiet (`read_when_quiet`): one sleeper
+# for every message, typed or said in Talk, so on `WAIT_QUEUE` a few people talking would hold a
+# cut-off turn's answer and a deletion behind them (a second reader's finding, 2026-11-05).
+# One wait a stretch was tried and undone the same night: a wait that failed kept its name, so
+# the rest of that sitting was never read, and its clock was the database's against the app's.
+STRETCH_QUEUE = "stretches"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -909,18 +915,16 @@ STRETCH_QUIET_S = 600
 
 
 @DBOS.step()
-async def quiet_for(user_id: str) -> int | None:
-    """Whole seconds since the person's newest message still to be read, by the database's
-    clock (which dated it); None when nothing waits."""
+async def newest_unread(user_id: str) -> str | None:
+    """The person's newest message still to be read, if any."""
     async with user_session(_get().sessions, UUID(user_id)) as db:
         newest = await db.scalar(
-            select(func.max(Message.created_at)).where(
-                Message.user_id == UUID(user_id), Message.to_read
-            )
+            select(Message.id)
+            .where(Message.user_id == UUID(user_id), Message.to_read)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
         )
-        if newest is None:
-            return None
-        return int(await db.scalar(select(func.extract("epoch", func.now() - newest))) or 0)
+    return str(newest) if newest else None
 
 
 @DBOS.step()
@@ -931,6 +935,34 @@ async def read_stretch(user_id: str, timezone: str) -> str | None:
     return str(capture) if capture else None
 
 
+@DBOS.workflow()
+async def read_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """Once the person has been quiet `STRETCH_QUIET_S` after `message_id`, read what they said
+    in that sitting into memory as one capture; a message they sent later has its own wait,
+    which reads it instead. Safe twice at once: the stretch's rows are taken once."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by Talk, or by a wait that ran before this one
+    if newest != message_id:
+        return "later"  # said more since: that message's wait reads the stretch
+    if not await still_here(user_id):
+        return "gone"
+    capture = await read_stretch(user_id, timezone)
+    if capture is None:
+        return "short"
+    await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
+    return "queued"
+
+
+async def enqueue_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
+    """The wait for one message; its id is the message's, so it is queued once."""
+    with SetWorkflowID(f"stretch-{message_id}"), _theirs(user_id):
+        await DBOS.enqueue_workflow_async(
+            STRETCH_QUEUE, read_when_quiet, str(user_id), str(message_id), timezone
+        )
+
+
 @DBOS.step()
 async def read_talk_stretch(user_id: str, timezone: str) -> str | None:
     """As `read_stretch`, for words said in Talk, read as Talk's are (`dump.extract.TALK`)."""
@@ -939,70 +971,31 @@ async def read_talk_stretch(user_id: str, timezone: str) -> str | None:
     return str(capture) if capture else None
 
 
-# Rounds of waiting before a stretch still being added to is read anyway: two hours with no
-# pause of ten minutes (a Talk session reads its own every twelve utterances).
-ROUNDS = 12
-
-
-async def _after_quiet(user_id: str, timezone: str, *, talk: bool) -> str:
-    """Sleeps until the person has said nothing for `STRETCH_QUIET_S`, then reads what is
-    still unread as one capture. One wait a stretch: a wait for every message, each asleep ten
-    minutes, would hold a place on `WAIT_QUEUE` for every few seconds of talk (a second
-    reader's finding, 2026-11-05). Safe twice at once: the stretch's rows are taken once."""
-    wait = STRETCH_QUIET_S
-    for _ in range(ROUNDS):
-        await DBOS.sleep_async(wait)
-        quiet = await quiet_for(user_id)
-        if quiet is None:
-            return "read"  # by Talk, or by another wait
-        if quiet >= STRETCH_QUIET_S:
-            break
-        wait = STRETCH_QUIET_S - quiet
+@DBOS.workflow()
+async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
+    """`read_when_quiet` for something said in Talk that its front answered: the session
+    reads its words itself, but one whose process stopped (a restart, a deploy) left them
+    waiting until the person opened Talk again, maybe never (report 49 section 5.6)."""
+    await DBOS.sleep_async(STRETCH_QUIET_S)
+    newest = await newest_unread(user_id)
+    if newest is None:
+        return "read"  # by the session, as it usually is
+    if newest != message_id:
+        return "later"
     if not await still_here(user_id):
         return "gone"
-    capture = await (read_talk_stretch if talk else read_stretch)(user_id, timezone)
+    capture = await read_talk_stretch(user_id, timezone)
     if capture is None:
         return "short"
     await enqueue_extraction(UUID(user_id), UUID(capture), timezone)
     return "queued"
 
 
-@DBOS.workflow()
-async def read_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
-    """A sitting of chat, named by its first message (`message_id`), read into memory once the
-    person has been quiet (replan 2.1)."""
-    return await _after_quiet(user_id, timezone, talk=False)
-
-
-@DBOS.workflow()
-async def read_talk_when_quiet(user_id: str, message_id: str, timezone: str) -> str:
-    """For words said in Talk that its front answered: the session reads them itself, but one
-    whose process stopped (a restart, a deploy) left them waiting until the person opened Talk
-    again, maybe never (report 49 section 5.6). Named by the stretch's first exchange."""
-    return await _after_quiet(user_id, timezone, talk=True)
-
-
-async def enqueue_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
-    """The wait for the sitting `message_id` is in, named by the sitting's first message still
-    to be read, so however many messages it holds it is queued once."""
-    async with user_session(_get().sessions, user_id) as db:
-        first = await db.scalar(
-            select(Message.id)
-            .where(Message.user_id == user_id, Message.to_read)
-            .order_by(Message.created_at, Message.id)
-            .limit(1)
-        )
-    with SetWorkflowID(f"stretch-{first or message_id}"), _theirs(user_id):
-        await DBOS.enqueue_workflow_async(
-            WAIT_QUEUE, read_when_quiet, str(user_id), str(message_id), timezone
-        )
-
-
 async def enqueue_talk_stretch(user_id: UUID, message_id: UUID, timezone: str) -> None:
-    """The wait for a stretch of Talk, named by its first exchange, so it is queued once."""
+    """The wait for one thing said in Talk, queued once, as `enqueue_stretch`."""
     with SetWorkflowID(f"talk-stretch-{message_id}"), _theirs(user_id):
         await DBOS.enqueue_workflow_async(
-            WAIT_QUEUE, read_talk_when_quiet, str(user_id), str(message_id), timezone
+            STRETCH_QUEUE, read_talk_when_quiet, str(user_id), str(message_id), timezone
         )
 
 
@@ -1090,6 +1083,9 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
     )
     await DBOS.register_queue_async(
         QUIET_QUEUE, worker_concurrency=1000, polling_interval_sec=polling_interval_sec
+    )
+    await DBOS.register_queue_async(
+        STRETCH_QUEUE, worker_concurrency=2000, polling_interval_sec=polling_interval_sec
     )
     await DBOS.register_queue_async(
         MEMORY_QUEUE,

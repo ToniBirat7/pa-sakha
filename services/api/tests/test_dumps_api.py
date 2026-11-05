@@ -411,8 +411,8 @@ async def test_a_chat_message_is_sorted_for_memory_after_its_turn(
 async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
     dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One wait a sitting, named by its first message: it waits until the person has been
-    quiet after the last, then reads them all (replan 2.1)."""
+    """Each message waits for the person to be quiet; one said later reads the stretch, so the
+    earlier wait lets it (replan 2.1)."""
     monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 6)
     headers = await dumps.api.adult("user_who_sits")
     for said in ("I joined Himalayan Bank in March.", "My manager there is Sunita."):
@@ -426,9 +426,10 @@ async def test_a_sitting_of_chat_is_read_once_after_its_last_message(
         first, last = await db.scalars(
             select(Message.id).where(Message.role == "user").order_by(Message.created_at)
         )
-    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(f"stretch-{first}")
-    assert await wait.get_result() == "queued"
-    assert await DBOS.get_workflow_status_async(f"stretch-{last}") is None  # none of its own
+    waits: list[WorkflowHandleAsync[str]] = [
+        await DBOS.retrieve_workflow_async(f"stretch-{m}") for m in (first, last)
+    ]
+    assert [await w.get_result() for w in waits] == ["later", "queued"]
     async with user_session(dumps.sessions, user) as db:
         [said] = await db.scalars(select(Event.id).where(Event.source == extract.CHAT))
         assert dumps.api.app is not None
@@ -457,6 +458,10 @@ async def test_talk_words_a_stopped_process_left_are_read_by_their_wait(
         f"talk-stretch-{kept.said_id}"
     )
     assert await wait.get_result() == "queued"
+    # Asleep for ten minutes each, on a queue of their own, they never hold a cut-off turn's
+    # answer or a deletion behind them.
+    status = await DBOS.get_workflow_status_async(f"talk-stretch-{kept.said_id}")
+    assert status is not None and status.queue_name == workflows.STRETCH_QUEUE
     async with user_session(dumps.sessions, user) as db:
         [event] = await db.scalars(select(Event.id).where(Event.source == extract.TALK))
         assert await read_event_text(db, keyring, event) == said
@@ -468,34 +473,6 @@ async def test_talk_words_a_stopped_process_left_are_read_by_their_wait(
     await workflows.enqueue_talk_stretch(user, again.said_id, KTM)
     wait = await DBOS.retrieve_workflow_async(f"talk-stretch-{again.said_id}")
     assert await wait.get_result() == "read"
-
-
-async def test_one_wait_reads_a_stretch_of_talk_once_the_person_is_quiet(
-    dumps: DumpApi, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The wait is queued with a stretch's first exchange; said to more while it sleeps, it
-    sleeps on until the person has been quiet, and reads the whole stretch once."""
-    monkeypatch.setattr(workflows, "STRETCH_QUIET_S", 2)
-    await dumps.api.adult("user_who_talked_on")
-    user = await find_identity(dumps.sessions, PROVIDER, "user_who_talked_on")
-    assert user is not None and dumps.api.app is not None
-    keyring = dumps.api.app.state.keyring
-    lines = ("Ma Pokhara ma baschu, Lakeside najik.", "Mero bhai Suman Japan ma padhdai cha.")
-    first = await keep_exchange(
-        dumps.sessions, keyring, user, lines[0], "Ramro!", KTM, capture=False
-    )  # fmt: skip
-    started = time.monotonic()
-    await workflows.enqueue_talk_stretch(user, first.said_id, KTM)
-    await asyncio.sleep(1)
-    await keep_exchange(dumps.sessions, keyring, user, lines[1], "Wah!", KTM, capture=False)
-    wait: WorkflowHandleAsync[str] = await DBOS.retrieve_workflow_async(
-        f"talk-stretch-{first.said_id}"
-    )
-    assert await wait.get_result() == "queued"
-    assert time.monotonic() - started >= 3  # two seconds after the second exchange
-    async with user_session(dumps.sessions, user) as db:
-        [event] = await db.scalars(select(Event.id).where(Event.source == extract.TALK))
-        assert await read_event_text(db, keyring, event) == "\n".join(lines)
 
 
 async def test_facts_from_a_chat_are_filed_once_the_person_has_been_quiet(

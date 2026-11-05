@@ -462,7 +462,7 @@ async def test_a_key_google_refuses_rests_and_two_turns_share_one_session(
         await socket.close()
     assert len(made) == 1  # both turns on one session
     assert tried.count("refused") == 1  # resting, it was not tried again
-    assert len(waits) == 1  # one wait for the stretch, not one an exchange
+    assert len(waits) == 2  # one wait an exchange, on a queue of their own
 
 
 async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(
