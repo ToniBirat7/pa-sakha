@@ -31,6 +31,7 @@ def _put_at(blobs: LocalBlobStore, key: str, when: datetime, data: bytes = b"orp
     os.utime(blobs.root / key, (stamp, stamp))
 
 
+@pytest.mark.real_clock  # file times are the disk's; libfaketime shifts what stat says
 async def test_local_sweep_counts_then_deletes_only_old_unnamed_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -84,6 +85,7 @@ async def test_local_sweep_counts_then_deletes_only_old_unnamed_files(
     assert blobs.keys("undone/") == ["undone/record"]
 
 
+@pytest.mark.real_clock  # file times are the disk's; libfaketime shifts what stat says
 async def test_sweep_crash_window_keeps_named_young_and_restore_objects(
     sessions: Sessions, keyring: Keyring, tmp_path: Path
 ) -> None:
