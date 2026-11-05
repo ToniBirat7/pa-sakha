@@ -36,7 +36,15 @@
     "tpm": "1M",
     "rpd": "unlimited"
    },
-   "keys_that_answer": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "1011 prepayment depleted": 2,
+     "1008 no free tier": 1
+    }
+   },
    "measured": null,
    "in_registry": null
   },
@@ -58,7 +66,15 @@
     "tpm": "65K",
     "rpd": "unlimited"
    },
-   "keys_that_answer": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "1011 prepayment depleted": 2,
+     "1008 no free tier": 1
+    }
+   },
    "measured": null,
    "in_registry": null
   },
@@ -124,7 +140,15 @@
     "tpm": "65K",
     "rpd": "unlimited"
    },
-   "keys_that_answer": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 39,
+    "outcomes": {
+     "ok": 39,
+     "1011 prepayment depleted": 2,
+     "1008 no free tier": 1
+    }
+   },
    "measured": null,
    "in_registry": "front"
   },
@@ -146,7 +170,15 @@
     "tpm": "65K",
     "rpd": "unlimited"
    },
-   "keys_that_answer": null,
+   "keys_that_answer": {
+    "keys": 42,
+    "ok": 0,
+    "outcomes": {
+     "1007 BLOCKING function calls are not supported": 39,
+     "1011 prepayment depleted": 2,
+     "1008 no free tier": 1
+    }
+   },
    "measured": null,
    "in_registry": null
   },

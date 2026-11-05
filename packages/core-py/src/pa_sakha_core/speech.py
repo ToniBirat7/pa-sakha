@@ -477,9 +477,20 @@ class _Inline(BaseModel):
     data: str = ""
 
 
+class _Said(BaseModel):
+    text: str = ""
+
+
 class _Part(BaseModel):
     text: str = ""
     inline: _Inline | None = Field(default=None, alias="inlineData")
+    # Gemini's transcription models (3.5 Transcribe) answer with the words here and no text
+    # (2026-11-05, report 50 section 3).
+    said: _Said | None = Field(default=None, alias="audioTranscription")
+
+    @property
+    def words(self) -> str:
+        return self.text or (self.said.text if self.said else "")
 
 
 class _Content(BaseModel):
@@ -565,7 +576,7 @@ async def _gemini(
             refused(key, response.status_code)
             continue
         answer = GeminiAnswer.model_validate(response.json())
-        text = "".join(p.text for p in answer.parts)
+        text = "".join(p.words for p in answer.parts)
         return Heard(
             text=visible(text)[0].strip(),
             language=None,

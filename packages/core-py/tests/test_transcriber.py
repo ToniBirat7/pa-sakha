@@ -149,6 +149,17 @@ async def test_gemini_hears_first_and_a_busy_key_hands_on() -> None:
     assert (heard.call.endpoint, heard.call.fallback) == ("gemini", False)
 
 
+async def test_a_transcription_model_s_words_are_heard() -> None:
+    """3.5 Transcribe answers with `audioTranscription` parts and no text (report 50)."""
+    said = {"audioTranscription": {"text": " Bholi Sita lai call "}}
+    answer = httpx2.Response(
+        200, json={"candidates": [{"content": {"parts": [said]}}], "usageMetadata": {}}
+    )
+    http = client([answer], [])
+    heard = await create_transcriber(REGISTRY, gemini_settings(["g1"]), http)(b"clip", "audio/aac")
+    assert heard.text == "Bholi Sita lai call"
+
+
 async def test_when_every_gemini_try_is_busy_whisper_hears_it() -> None:
     seen: list[httpx2.Request] = []
     answers = [httpx2.Response(429)] * 4 + [ok()]

@@ -38,7 +38,8 @@ Of the 42 keys, 39 answer: slots 1 and 8 answer 402 "Your prepayment credits are
 | `gemini-2.0-flash` | 0 (404 "no longer available") | - | - |
 | `gemini-3.5-transcribe` | 39 | 3 / 10K / 25 | 975 |
 | `gemini-embedding-001`, `gemini-embedding-2` | 39 each | 100 / 30K / 1,000 | 39,000 each |
-| `gemini-3.8-live` and the other Live models | not probed per key today | unlimited / 65K or less / unlimited | unlimited requests |
+| `gemini-3.8-live`, `gemini-3.1-flash-live-preview`, `gemini-2.5-flash-native-audio-latest` | 39 each (a session opened, no tokens) | unlimited / 65K (1M for 2.5) / unlimited | unlimited requests |
+| `gemini-3.8-live-extended-thinking` | 0: all 39 refuse with 1007 "BLOCKING function calls are not supported" | unlimited / 65K / unlimited | not as our front, whose tools block |
 
 Limits are from the founder's AI Studio page (<https://aistudio.google.com/rate-limit>, read 2026-11-05); Google says "Rate limits are applied per project, not per API key" and the day turns at midnight Pacific, 13:45 in Kathmandu (<https://aistudio.google.com/docs/rate-limits>, checked 2026-11-05).
 The last column holds only because each key is its own project (A-81).
@@ -57,7 +58,7 @@ Measured on two working keys each (`caps_probe.py`, 2026-11-05):
 - Every model tried makes a function call and answers to a JSON schema, except that 3.8 Flash timed out (504) on the schema both times and Gemma 26B gave one 500 in two.
 - Google Search grounding: every 3.x model answers 429, so the free tier gives them no search quota; 2.5 Flash grounds with `thinking_budget` 0; Gemma 4 26B grounds, and only with thinking `MINIMAL`.
 - Thinking: the 3.x models take a level and refuse a budget; 3.8 Flash refuses `MINIMAL` (400); Gemma refuses `LOW` (400) and takes `MINIMAL`; 3.5 Flash-Lite accepts levels and spent no thought tokens on either.
-- 3.5 Transcribe returns the words in `parts[].audio_transcription.text`, not in `text`, so the listener code cannot read it as it stands; on a synthetic code-mixed clip it wrote "Namaste. Aaj tapaiko tin ota kaam cha. First, 10 baje Meena sanga call." (about 400 audio tokens for 13 s).
+- 3.5 Transcribe returns the words in `parts[].audio_transcription.text`, not in `text`, which the listener did not read until it was taught to on 2026-11-05 (`speech._Part.words`); on a synthetic code-mixed clip it wrote "Namaste. Aaj tapaiko tin ota kaam cha. First, 10 baje Meena sanga call." (about 400 audio tokens for 13 s).
 
 ## 4. Search: the fault fixed today
 
@@ -81,7 +82,7 @@ The rule: the first model of a chain is the best one that answers fast enough fo
 
 | Task | Now | Proposed first | Then |
 |---|---|---|---|
-| Talk, spoken (front) | 3.8 Live, alone | 3.8 Live | 3.1 Flash Live preview (legacy), once the front takes a chain |
+| Talk, spoken (front) | 3.8 Live, alone | 3.8 Live | 3.1 Flash Live preview (legacy, opens on the same 39 keys), once the front takes a chain; Extended Thinking cannot take the front's blocking tools |
 | Search | 2.5 Flash | 2.5 Flash until 2026-12-01 | Gemma 26B (done) |
 | Chat turns, the morning plan (`fast`, A-97) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq, Gemma 26B | 3.6 Flash, if its trial passes on quality and latency | 3.5 Flash-Lite, 3 Flash, 3.1 Flash-Lite, Groq, Gemma 26B |
 | Background reasoning (`deep`, unused today) | no Google model may serve it | 3.6 Flash or 3 Flash, once a founder decision names the tier as A-97 does | 3.8 Flash, 3.5 Flash-Lite, Groq |
@@ -103,6 +104,6 @@ What does not change:
 1. A trial branch adding `gemini-3.6-flash` and `gemini-3-flash-preview` as endpoints and putting 3.6 Flash first in `fast`, run through the regression gate on the free keys; merged only if no attributable case is worse and its p95 holds the turn's deadline (ADR 0027, Day 18 item 4's method).
    Its 5 requests a minute per project are 195 a minute over the keys, and a chat turn makes a few.
 2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast`, then its eval bar.
-3. The listener: read `audio_transcription` parts, then `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite.
+3. The listener: it reads `audioTranscription` parts now; next, `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite, which needs the founder's recorded clips (`recordings/speech`, not on this machine).
 4. A front chain, so Talk survives a 3.8 Live outage.
-5. Probe the Live models per key, and 3.8 Flash again in the afternoon: this morning's 503 was "high demand", which Google calls temporary.
+5. Probe 3.8 Flash again in the afternoon: this morning's 503 was "high demand", which Google calls temporary.
