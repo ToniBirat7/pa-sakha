@@ -387,7 +387,8 @@
     "search_grounding": "429 (no free quota)",
     "function_calling": true,
     "json_schema": true,
-    "thinking_levels": "LOW, MINIMAL"
+    "thinking_levels": "LOW, MINIMAL",
+    "chat_trial": "median 4.5 s a request against 1.4 to 1.7 s for the Flash-Lites; its 20 a day per project spent on every key after about 160 answered requests and 378 refused (report 50 section 7)"
    },
    "in_registry": null
   },

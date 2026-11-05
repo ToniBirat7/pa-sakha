@@ -85,7 +85,7 @@ The rule: the first model of a chain is the best one that answers fast enough fo
 |---|---|---|---|
 | Talk, spoken (front) | 3.8 Live, then the Live pill | 3.8 Live | the Live pill (the listener, the brain, a speaker), not another Live model: 3.1 Flash Live misheard Devanagari and 2.5 Native Audio translated the brain's words on 2026-11-04 ([talk.md](../architecture/talk.md)); Extended Thinking cannot take the front's blocking tools |
 | Search | 2.5 Flash | 2.5 Flash until 2026-12-01 | Gemma 26B (done) |
-| Chat turns, the morning plan (`fast`, A-97) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq, Gemma 26B | 3.6 Flash, if its trial passes on quality and latency | 3.5 Flash-Lite, 3 Flash, 3.1 Flash-Lite, Groq, Gemma 26B |
+| Chat turns, the morning plan (`fast`, A-97) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq, Gemma 26B | unchanged: 3.6 Flash was tried first and is slower and spent in an hour (section 7) | 3.5 Flash-Lite, 3.1 Flash-Lite (first when 3.5 is slow, section 6), Groq, Gemma 26B |
 | Background reasoning (`deep`, unused today) | no Google model may serve it | 3.6 Flash or 3 Flash, once a founder decision names the tier as A-97 does | 3.8 Flash, 3.5 Flash-Lite, Groq |
 | Reading a dump or chat into memory (`extract`), small decisions (`decider`) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq | unchanged | add 3 Flash and Gemma 26B behind them |
 | Bulk work (`batch`) | 3.5 Flash-Lite, Gemma 26B | Gemma 26B, for its 14,400 a day | 3.5 and 3.1 Flash-Lite |
@@ -102,10 +102,19 @@ What does not change:
 
 ## 6. What is next
 
-1. A trial branch adding `gemini-3.6-flash` and `gemini-3-flash-preview` as endpoints and putting 3.6 Flash first in `fast`, run through the regression gate on the free keys; merged only if no attributable case is worse and its p95 holds the turn's deadline (ADR 0027, Day 18 item 4's method).
-   Its 5 requests a minute per project are 195 a minute over the keys, and a chat turn makes a few.
+1. Tried and not merged: `try/flash-chat` (94dfabb) put 3.6 Flash first in `fast`; section 7 has why.
 2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast` (Q-79 in [open questions](../plan/open-questions.md)), then its eval bar.
 3. The listener: it reads `audioTranscription` parts now; next, `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite, which needs the founder's recorded clips (`recordings/speech`, not on this machine).
 4. Done on `main`: Talk no longer rests every key for an hour when 3.8 Live is busy or down; three sessions in a row that would not open for the model's reasons hand over to the Live pill, and only a key's own refusal rests it the hour.
 6. Done on `main`: an endpoint whose last three answers took more than 8 s at the median, less the time their output takes (4 ms a token), goes behind the others in every chain for five minutes, and one slow answer after that sends it back (`KeyPool.slow`, `router.Quickest`); evals never reorder, so a trial keeps to the chain it tests. On an evening like 2026-11-04, chat turns would go to 3.1 Flash-Lite after three slow ones.
 5. Probe 3.8 Flash again in the afternoon: this morning's 503 was "high demand", which Google calls temporary.
+
+## 7. 3.6 Flash first for chat: tried, not kept
+
+`try/flash-chat` (94dfabb) added `gemini-3.6-flash` and `gemini-3-flash-preview` as endpoints and put 3.6 Flash first in `fast`; one trajectories trial of 205 cases ran from 10:54 on 2026-11-05, with a same-day run of its parent to follow (ADR 0027).
+In 80 minutes 3.6 Flash answered 87 requests at a median of 4.5 s each, against 1.4 to 1.7 s for the two Flash-Lites in the same run, and 378 requests were refused with 429 (measured, from the run's `provider_attempts`).
+At 12:15 it stopped answering: every key tried named `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, value 20, with about 71 minutes to the day's turn (measured).
+Answered requests account for about 160 of the 780 a day the 39 projects allow, so refused requests seem to count against the day as well (my reading).
+From then on 3.5 Flash-Lite answered the trial's turns, so the run no longer measured the change and was stopped, with its parent's run, to spare the keys' shared minute for the founder's own use.
+So 3.6 Flash is three times slower than Flash-Lite and its day lasts about an hour of steady use; it belongs where a stronger answer is worth waiting for and the requests are few, the background work of Q-79, not every chat turn (my reading).
+A trial of a model allowed 20 requests a day per project needs a pacing that keeps it under that, or it measures the fallback.
