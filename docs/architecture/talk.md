@@ -41,7 +41,7 @@ The console lists 65,000 tokens a minute for 3.8 and a million for 2.5 on each f
 
 The SDK's `receive` ends at each turn's end, so the route asks again for the next turn on the same session.
 Of the 42 free Google keys, 39 opened a session; one project has no free tier for Live and two have no prepaid credit left.
-A key refused at opening rests for an hour and the next is tried at once.
+A key refused at opening for its own project's reasons (no free tier, no credit, an invalid key) rests for an hour and the next is tried at once; a session that would not open for any other reason, as when the model is busy, rests its key half a minute, and after three in a row Talk hands over to the Live pill (`talk.OPEN_MISSES`), so an outage of the model never rests every key for the hour after it ends.
 
 ## Protocol
 

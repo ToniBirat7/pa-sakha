@@ -6,6 +6,7 @@ import contextlib
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -33,6 +34,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_api.routes import talk
 from pa_sakha_api.routes.talk import NOT_SENT
 from pa_sakha_core.chat import LOOKED_UP, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
@@ -463,6 +465,39 @@ async def test_a_key_google_refuses_rests_and_two_turns_share_one_session(
     assert len(made) == 1  # both turns on one session
     assert tried.count("refused") == 1  # resting, it was not tried again
     assert len(waits) == 2  # one wait an exchange, on a queue of their own
+
+
+async def test_a_busy_front_hands_talk_to_the_pill_and_rests_no_key(api: Api) -> None:
+    """A model Google says is busy fails on every key at once (3.8 Flash answered 503 "high
+    demand" on all 39 keys on 2026-11-05, report 50): three tries, then the Live pill, and no
+    key rests the hour a refused key does, or Talk would stay off after the model is back."""
+    assert api.app is not None
+    headers = await api.adult("user_talk_busy")
+    tried: list[str] = []
+
+    @asynccontextmanager
+    async def open_front(
+        key: str, model: str, voice: str, system: str, handle: str | None = None
+    ) -> AsyncGenerator[FakeLive]:
+        del model, voice, system, handle
+        tried.append(key)
+        raise RuntimeError("1011 None. This model is currently experiencing high demand.")
+        yield FakeLive("")  # never reached
+
+    registry = api.app.state.runtime.registry
+    front = registry.fronts["gemini_live"]
+    keys = [f"k{i}" for i in range(10)]
+    api.app.state.open_front = open_front
+    api.app.state.fronts = [("gemini_live", front, keys)]
+    async with serving(api.app) as port:
+        socket = await connect(f"ws://127.0.0.1:{port}/v1/voice/talk", additional_headers=headers)
+        await socket.send(json.dumps({"type": "hello", "timezone": KTM}))
+        with contextlib.suppress(ConnectionClosed):
+            await asyncio.wait_for(socket.recv(), 10)
+        assert socket.close_code == 4503  # the Live pill instead
+    assert len(tried) == talk.OPEN_MISSES
+    resting = api.app.state.front_rests
+    assert all(until - time.monotonic() <= talk.BUSY_REST_S for until in resting.values())
 
 
 async def test_the_front_searches_for_the_news_and_the_exchange_is_kept_tainted(

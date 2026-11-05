@@ -14,9 +14,9 @@ Every external fact carries its URL and was read on 2026-11-05.
 The key pool already uses every working key: each request starts one key after the last request's first key, parallel requests land on different keys, and a key refused for the day (402, 403, 404, an invalid key) rests until the next day (`llm/keys.py`, `KeyPool.order`, `rest_for`).
 What it does not do is use every model: a tier's chain moves to its next model only when the one before fails, so nearly all traffic is on 3.5 Flash-Lite.
 That is not a capacity problem today: in the last 24 hours the app made 58 requests to 3.5 Flash-Lite over 29 keys, about 0.3% of that one model's day (`python -m pa_sakha_core.ops health`, measured).
-The real faults found are three: search runs on a model that ends on 2026-12-01 and answers on 12 keys; the chat brain never meets a stronger model than Flash-Lite, since chat turns, the morning plan and the quarantined reader run on the `fast` tier (`chat.CHAT_TIER`), whose Google models are the two Flash-Lites and Gemma; and Talk has one front and no fallback.
+The real faults found are three: search runs on a model that ends on 2026-12-01 and answers on 12 keys; the chat brain never meets a stronger model than Flash-Lite, since chat turns, the morning plan and the quarantined reader run on the `fast` tier (`chat.CHAT_TIER`), whose Google models are the two Flash-Lites and Gemma; and Talk, whose fallback is the Live pill, would have rested every key for an hour on a busy or down 3.8 Live, since any failed opening rested its key that long.
 The `agent` and `deep` tiers, where 3.8 Flash sits, serve no product code today and name no founder decision, so the app would drop every free Google model from them (`llm/models.free.toml`, the comment over `[tiers]`).
-The first fault is fixed on `main` (section 4); the others are branches and trials (section 6).
+The first and third are fixed on `main` (sections 4 and 6); the second is a trial (section 6).
 
 ## 2. What works on the keys
 
@@ -82,7 +82,7 @@ The rule: the first model of a chain is the best one that answers fast enough fo
 
 | Task | Now | Proposed first | Then |
 |---|---|---|---|
-| Talk, spoken (front) | 3.8 Live, alone | 3.8 Live | 3.1 Flash Live preview (legacy, opens on the same 39 keys), once the front takes a chain; Extended Thinking cannot take the front's blocking tools |
+| Talk, spoken (front) | 3.8 Live, then the Live pill | 3.8 Live | the Live pill (the listener, the brain, a speaker), not another Live model: 3.1 Flash Live misheard Devanagari and 2.5 Native Audio translated the brain's words on 2026-11-04 ([talk.md](../architecture/talk.md)); Extended Thinking cannot take the front's blocking tools |
 | Search | 2.5 Flash | 2.5 Flash until 2026-12-01 | Gemma 26B (done) |
 | Chat turns, the morning plan (`fast`, A-97) | 3.5 Flash-Lite, 3.1 Flash-Lite, Groq, Gemma 26B | 3.6 Flash, if its trial passes on quality and latency | 3.5 Flash-Lite, 3 Flash, 3.1 Flash-Lite, Groq, Gemma 26B |
 | Background reasoning (`deep`, unused today) | no Google model may serve it | 3.6 Flash or 3 Flash, once a founder decision names the tier as A-97 does | 3.8 Flash, 3.5 Flash-Lite, Groq |
@@ -105,5 +105,5 @@ What does not change:
    Its 5 requests a minute per project are 195 a minute over the keys, and a chat turn makes a few.
 2. For the background work (`deep`): a founder decision that lets Gemini's free keys serve it, as A-97 does for `fast`, then its eval bar.
 3. The listener: it reads `audioTranscription` parts now; next, `python -m pa_sakha_evals.speech stt` with 3.5 Transcribe against 3.1 Flash-Lite, which needs the founder's recorded clips (`recordings/speech`, not on this machine).
-4. A front chain, so Talk survives a 3.8 Live outage.
+4. Done on `main`: Talk no longer rests every key for an hour when 3.8 Live is busy or down; three sessions in a row that would not open for the model's reasons hand over to the Live pill, and only a key's own refusal rests it the hour.
 5. Probe 3.8 Flash again in the afternoon: this morning's 503 was "high demand", which Google calls temporary.

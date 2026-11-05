@@ -69,6 +69,14 @@ REOPEN_S = 1.0  # the wait before a session Google ended is opened again
 READ_EVERY = 12  # utterances gathered before they are read into memory
 READ_AFTER_S = 600.0  # or this long after the first of them
 KEY_REST_S = 3600.0  # a key Google refused a session rests this long
+# What Google says when a key's project may not open a session at all, as against the model
+# being busy or down (3.8 Flash answered 503 "high demand" on every key on 2026-11-05, report
+# 50): only these rest a key the hour, or one outage would rest every key and keep Talk off
+# for an hour after the model is back.
+KEY_REFUSALS = ("prepayment credits", "free tier is not available", "api key not valid",
+                "api_key_invalid", "permission_denied")  # fmt: skip
+OPEN_MISSES = 3  # sessions in a row that would not open for the model's reasons: the Live pill
+BUSY_REST_S = 30.0  # and a key that met one is not asked again at once
 SORRY = "I could not do that just now. Please say it again in a moment."
 BUSY = "I am still working on what you asked before. Give me a moment."
 # What the front says of a reply that holds a connected provider's data, which a voice that
@@ -186,6 +194,7 @@ class Talk:
         self._handle: str | None = None
         self._handle_key: str | None = None
         self._key_in_use: str | None = None
+        self._misses = 0  # sessions in a row that did not open, not for the key's reasons
 
     @property
     def _state(self) -> Any:
@@ -220,6 +229,7 @@ class Talk:
                         key, self._front.model, self._front.voice, system, handle=self._handle
                     ) as live:
                         opened = True
+                        self._misses = 0
                         self._key_in_use = key
                         self._live = live
                         await self._send({"type": "ready"})
@@ -233,9 +243,17 @@ class Talk:
                         continue
                     if not opened:
                         # A key whose project Google refuses (no free tier, no credit; 3 of
-                        # 42 on 2026-11-04) rests, and the next is tried at once.
+                        # 42 on 2026-11-04) rests, and the next is tried at once; a model that
+                        # is busy or down hands Talk to the Live pill after a few tries.
                         resting: dict[str, float] = self._state.front_rests
-                        resting[key] = time.monotonic() + KEY_REST_S
+                        if any(r in str(exc).lower() for r in KEY_REFUSALS):
+                            resting[key] = time.monotonic() + KEY_REST_S
+                            continue
+                        resting[key] = time.monotonic() + BUSY_REST_S
+                        self._misses += 1
+                        if self._misses >= OPEN_MISSES:
+                            self.code = NO_FRONT
+                            break
                         continue
                     await self._send({"type": "reconnecting"})
                     await asyncio.sleep(REOPEN_S)
