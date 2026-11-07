@@ -3,7 +3,12 @@ differently, in three scripts, and the messages that must not be taken for one."
 
 from uuid import UUID
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pa_sakha_core.agent.tools import CONFLICT, user_tools
 from pa_sakha_core.candor import differs, follows, said
+from pa_sakha_core.db.accounts import create_account
+from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.memory.gate import SELF, FactContent
 
 SITA = UUID(int=1)
@@ -89,3 +94,22 @@ def test_an_item_on_memorys_date_or_amount_follows_memory_and_one_on_the_message
     assert not follows("Wish Sita a happy birthday", None, sita)  # no date: ask first
     assert follows("Collect 3,500 from Sunil", None, sunil)
     assert not follows("Collect 5000 from Sunil", "2026-10-10", sunil)
+
+
+async def test_add_item_is_refused_on_the_messages_version_until_memory_is_changed(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    ran: list[str] = []
+    tools = {
+        t.name: t
+        for t in user_tools(sessions, keyring, user, "Asia/Kathmandu", ran=ran,
+                            conflicts=[FACTS[SITA]])
+    }  # fmt: skip
+    add = tools["add_item"]
+    assert add.check is not None and add.hold is None
+    why = await add.check(add.args(title="Wish Sita", due="2026-10-20T08:00"))
+    assert why is not None and why.startswith(CONFLICT) and "Sita: birthday 12 October" in why
+    assert await add.check(add.args(title="Wish Sita", due="2026-10-12T08:00")) is None
+    ran.append("remember_fact")  # the user said it changed, and it was stored this turn
+    assert await add.check(add.args(title="Wish Sita", due="2026-10-20T08:00")) is None

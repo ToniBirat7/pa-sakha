@@ -1492,7 +1492,10 @@ async def _turn(
             # The user's own words: forwarded content is apart, and a card's answer is the
             # question and options a model wrote ("Q: ...\nA: ..."), so it gives no address.
             given="" if text.startswith("Q: ") else text,
-            conflicts=[shown_facts[f] for f in differs(own_words(text), shown_facts)],
+            # Not on a card's answer: the person chose, which is what asking was for.
+            conflicts=[]
+            if text.startswith("Q: ")
+            else [shown_facts[f] for f in differs(text, shown_facts)],
         )  # fmt: skip
         # Someone else's words are never a rant of the person's own; an answer to a question
         # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day

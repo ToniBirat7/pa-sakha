@@ -273,10 +273,6 @@ NO_WEB = "Sakha cannot search the web right now: say so, and answer from what yo
 NO_LINKS = "Sakha cannot read web pages right now: say so."
 # Code's half of the candor rule (`candor`): the model named a conflict and still added an item
 # on the person's version in about one turn in five, so the item waits for them.
-AGAINST_MEMORY = (
-    "what they said gives another date or amount than memory holds: it waits until they say "
-    "which is right"
-)
 # A page is read only at an address the user wrote in this message: an address the model
 # composed could carry their words to any site, the usual way out for a planted instruction.
 NOT_GIVEN = "Not read: only an address the user wrote in this message is read, as written."
@@ -761,9 +757,25 @@ def user_tools(
         )
 
     async def against_memory(args: AddItem) -> str | None:
-        if not conflicts or follows(args.title, args.due, list(conflicts)):
+        """Code's reading of what `declared` asks the model to name: the message gives a fact's
+        date or amount otherwise, and the item takes the message's. Once a fact is stored this
+        turn (the user said it changed), the item goes through."""
+        if not conflicts or "remember_fact" in ran:
             return None
-        return AGAINST_MEMORY
+        if follows(args.title, args.due, list(conflicts)):
+            return None
+        shown = "; ".join(
+            f"{'the user' if c.subject == SELF else c.subject}: {c.predicate} {c.value}"
+            for c in conflicts
+        )
+        return (
+            f"{CONFLICT} {shown}, which the user's message gives otherwise. Make no call with "
+            "the user's version: say what you have, cite it, and ask which is right. Once the "
+            "user says it changed, store that with remember_fact first"
+        )
+
+    async def item_holds(args: AddItem) -> str | None:
+        return await title_holds(args) or await against_memory(args)
 
     async def read_link_check(args: ReadLink) -> str | None:
         if research is None or research.fetch is None:
@@ -822,8 +834,7 @@ def user_tools(
              "day and how many matched: when something happened, how often, with whom.", "read",
              frozenset({"none"}), PastCaptures, past_captures_tool),
         Tool("add_item", "Add a task or note for the user.", "write_own",
-             frozenset({"user_data"}), AddItem, add_item, check=title_holds,
-             hold=against_memory),
+             frozenset({"user_data"}), AddItem, add_item, check=item_holds),
         Tool("list_goals", "The user's vision, values, goals, projects, milestones and "
              "routines as an outline with ids.", "read", frozenset({"none"}), ListGoals,
              list_goals),

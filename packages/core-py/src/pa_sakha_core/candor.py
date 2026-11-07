@@ -3,8 +3,10 @@ subject it names: code's half of the candor rule (progress log, day 28 item 52).
 
 The chat prompt says it twice that a conflict is asked about and not acted on, and still the
 model named the conflict and then added an item on the person's version in about one turn in
-five (candor, 14 and 16 of 20 on the night of 2026-11-07). So the turn's writes are held for
-the person's approval when this finds a conflict: a card asks before anything is done.
+five (candor, 14 and 16 of 20 on the night of 2026-11-07). So `add_item` is refused, and the
+model's answer taken back, when this finds a conflict and the item takes the message's value:
+the model answers again knowing nothing was added, and asks. Held for approval instead (the
+first build), the reply asked "which is right?" beside a card to approve the person's version.
 
 It reads three scripts (English, romanised Nepali and Devanagari, by `memory.text`'s phonetic
 fold for names) and errs toward finding a conflict, since the cost of a false one is a card.
