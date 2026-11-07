@@ -62,16 +62,22 @@ We use a small number of service providers, under contracts that limit them to p
 
 | Provider | What they do | What they receive | Where |
 |---|---|---|---|
-| Amazon Web Services | Hosting, database, key management | Everything we store, in encrypted form | Mumbai, India |
-| WorkOS | Sign-in | Your sign-in identity (email, name if given) | United States |
-| OpenAI, Anthropic, Google | AI models that write Sakha's replies | The parts of your content needed to answer the current request | United States and other regions where the provider runs its models |
+| The founder's own computer, during the closed beta ([ADR 0039](../adr/0039-a-closed-beta-on-one-host-and-paid-routes.md)) | Hosting, the database, the keys | Everything we store, encrypted with a key for each person | Kathmandu, Nepal |
+| Tailscale | Carries the connection between your phone and that computer (Funnel) | The encrypted connection; [to confirm: TLS ends on the founder's computer, so Tailscale cannot read it] | [to confirm] |
+| Amazon Web Services, after the beta | Hosting, database, key management | Everything we store, in encrypted form | Mumbai, India |
+| WorkOS, after the beta | Sign-in (during the beta Sakha signs you in with an invitation code and holds no email) | Your sign-in identity (email, name if given) | United States |
+| Groq | Writes Sakha's replies and reads your words into memory when Gemini cannot, and always for the most personal things; hears what you say when Gemini cannot | The parts of your content needed to answer the current request | United States |
+| Cerebras | A last fallback for replies and memory when Gemini and Groq cannot | The parts of your content needed to answer the current request, never the most personal things | United States |
+| Microsoft (Azure Speech) | Speaks Sakha's replies when Gemini's voice cannot | The text of the reply being spoken | [the region of the key] |
+| Google (Gemini API, paid), once a paid key works (Q-80) | The same work as the free tier below, without training | As the free tier below | United States and other regions where Google runs its models |
 | Google (Gemini API, free tier) | Hears what you say aloud, speaks Sakha's replies, [reads your brain dumps], writes Sakha's chat replies and plans, and reads your chat messages for what to remember | Your voice recordings and the text of spoken replies, whatever they are about; [your dumps], your chat messages and the parts of your content needed to answer them, except text Sakha recognises as about the most personal things (a diagnosis, a breakup, pregnancy, abuse and the like), which goes only to providers that keep nothing | United States and other regions where Google runs its models |
-| Pydantic (Logfire) | Technical monitoring | Timings, error codes, costs, a random identifier; no content | Netherlands (European Union) |
+| Pydantic (Logfire), when set up | Technical monitoring | Timings, error codes, costs, a random identifier; no content | Netherlands (European Union) |
+| Pushover, when set up | Tells the founder when something breaks | An error's kind and code; no content and nothing about you | [to confirm] |
 | [App store or merchant of record] | Payments, if you subscribe | Billing details; not your content | [TBD] |
 
 Except for Google's free tier below, AI model providers do not use the requests we send to train their models.
-Google's Gemini API free tier, which hears your voice, speaks Sakha's replies, writes its chat replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://aistudio.google.com/docs/terms), checked 2026-11-03).
-We chose this on 2026-11-03 for better Nepali speech (A-92), and on 2026-11-04 for chat replies too (A-97); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
+Google's Gemini API free tier, which hears your voice, speaks Sakha's replies, holds the spoken conversation in Talk, searches the web for what you ask about, writes its chat replies and reads your dumps and chat messages for what to remember, may use them to provide, improve and develop Google's products and machine learning, and Google's human reviewers may read, annotate and process them after Google disconnects them from our account ([Gemini API terms](https://aistudio.google.com/docs/terms), checked 2026-11-03).
+We chose this on 2026-11-03 for better Nepali speech (A-92), on 2026-11-04 for chat replies too (A-97), and on 2026-11-07 for everyone in the closed beta, each person told before anything is collected and asked to accept it (A-105); [counsel to review against Nepal Privacy Act s.12(4) and India's DPDP Rules before anyone but the founder uses Sakha; see the drafting notes].
 They keep them for a limited time to detect abuse and then delete them:
 
 | Provider | Kept for abuse detection | Longer only if |
@@ -87,7 +93,7 @@ The current list of providers, with their retention terms, is at [DOMAIN]/subpro
 
 ## 7. Transfers outside your country
 
-Your data is stored in India (Mumbai) and processed by AI model providers mainly in the United States, and technical monitoring data is stored in the European Union.
+During the closed beta your data is stored in Nepal, on the founder's computer; afterwards in India (Mumbai). It is processed by AI model providers mainly in the United States, and technical monitoring data, once set up, is stored in the European Union.
 By turning on Sakha you give specific consent to these transfers, which we ask for separately during onboarding.
 We choose providers with contractual protections, and we do not transfer your data to any country where the law of your country forbids it.
 

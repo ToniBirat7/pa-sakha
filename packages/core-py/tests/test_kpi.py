@@ -413,3 +413,31 @@ async def test_voice_timings_read_as_p50_and_p95_per_stage(db: Db) -> None:
     assert found[("android, socket", "heard_ms")].p50_ms == 900
     shown = "\n".join(ops.voice_lines(list(found.values()), 24))
     assert "words back: p50 3000 ms, p95 4800 ms (5 turns)" in shown
+
+
+async def test_the_beta_roster_reads_devices_and_use_but_no_hash(db: Db, keyring: Keyring) -> None:
+    """`beta people` (ADR 0039): one invited and signed-in person who accepted the notice and
+    wrote this week, beside one invited who never signed in."""
+    from pa_sakha_core import beta
+    from pa_sakha_core.db import sign_ins
+    from pa_sakha_core.db.accounts import NOTICE_VERSION, confirm_adult
+
+    sita, code = await beta.invite_new(db.sessions, keyring)
+    grant = await sign_ins.grant(db.sessions, code, sign_ins.challenge_of("v" * 43))
+    assert grant is not None
+    assert await sign_ins.redeem(db.sessions, grant, "v" * 43) is not None
+    await confirm_adult(db.sessions, sita, notice_version=NOTICE_VERSION)
+    await _insert(
+        db, "messages", id=uuid7(), user_id=sita, role="user", kind="chat",
+        created_at=datetime.now(UTC), content=b"sealed",
+    )  # fmt: skip
+    ram, _ = await beta.invite_new(db.sessions, keyring)
+
+    roster = {p.user_id: p for p in await beta.people(db.reporting)}
+    assert (roster[sita].devices, roster[sita].accepted, roster[sita].messages_7d) == (1, True, 1)
+    assert roster[sita].last_message is not None
+    assert (roster[ram].devices, roster[ram].accepted, roster[ram].last_message) == (0, False, None)
+    for column in ("code_hash", "grant_hash", "access_hash", "refresh_hash", "subject"):
+        async with db.reporting.connect() as connection:
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                await connection.execute(text(f"SELECT {column} FROM sign_ins LIMIT 1"))

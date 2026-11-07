@@ -4,6 +4,8 @@
     python -m pa_sakha_core.beta invite --account <id>   another device for an account that exists
     python -m pa_sakha_core.beta signed-in <id>          an account's devices: when signed in, ended
     python -m pa_sakha_core.beta revoke <id>             sign every device of the account out
+    python -m pa_sakha_core.beta people                  everyone, as the reporting role: devices,
+                                                         the notice, last message, the week's use
 
 A code is printed once and works once, for seven days; send it to the person yourself. The
 API must run with PA_SAKHA_AUTH_MODE=invite for the code to mean anything.
@@ -11,16 +13,19 @@ API must run with PA_SAKHA_AUTH_MODE=invite for the code to mean anything.
 
 import argparse
 import asyncio
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID, uuid7
 
-from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db import sign_ins
-from pa_sakha_core.db.accounts import account_for_identity
+from pa_sakha_core.db.accounts import NOTICE_VERSION, account_for_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Identity, SignIn
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.kpi import reporting_engine
 
 # The label every identity carries, whichever sign-in made it (pa_sakha_api.auth.PROVIDER).
 PROVIDER = "workos"
@@ -62,6 +67,42 @@ async def revoke_all(sessions: async_sessionmaker[AsyncSession], user_id: UUID) 
         return len(ended.all())
 
 
+@dataclass(frozen=True)
+class Person:
+    """What the founder sees of a beta person: ids, times and counts, never content."""
+
+    user_id: UUID
+    joined: datetime
+    devices: int  # signed in and not signed out
+    accepted: bool  # 18+ and the current notice
+    last_message: datetime | None
+    messages_7d: int
+    captures_7d: int
+
+
+_PEOPLE = """
+    SELECT u.id, u.created_at,
+           (SELECT count(*) FROM sign_ins s WHERE s.user_id = u.id
+               AND s.signed_in_at IS NOT NULL AND s.revoked_at IS NULL) AS devices,
+           (u.adult_confirmed_at IS NOT NULL AND u.restricted_at IS NULL
+               AND u.notice_version = :notice) AS accepted,
+           (SELECT max(m.created_at) FROM messages m
+             WHERE m.user_id = u.id AND m.role = 'user') AS last_message,
+           (SELECT count(*) FROM messages m WHERE m.user_id = u.id AND m.role = 'user'
+               AND m.created_at > now() - interval '7 days') AS messages_7d,
+           (SELECT count(*) FROM events e WHERE e.user_id = u.id
+               AND e.occurred_at > now() - interval '7 days') AS captures_7d
+      FROM users u ORDER BY u.created_at
+"""
+
+
+async def people(reporting: AsyncEngine) -> list[Person]:
+    """Everyone, read as the reporting role (migrations 0017 and 0068)."""
+    async with reporting.connect() as db:
+        rows = await db.execute(text(_PEOPLE), {"notice": NOTICE_VERSION})
+        return [Person(*row) for row in rows]
+
+
 async def _cli(args: argparse.Namespace) -> None:
     from pa_sakha_core.db.session import create_app_engine, create_sessionmaker
     from pa_sakha_core.keys import create_key_wrapper
@@ -77,6 +118,18 @@ async def _cli(args: argparse.Namespace) -> None:
         elif args.command == "invite":
             code = await invite_existing(sessions, args.account)
             print(f"account {args.account}\ncode    {code}  (once, for seven days)")
+        elif args.command == "people":
+            reporting = reporting_engine(settings)
+            try:
+                for p in await people(reporting):
+                    last = p.last_message.isoformat(timespec="minutes") if p.last_message else "-"
+                    print(
+                        f"{p.user_id}  joined {p.joined.date()}  devices {p.devices}  "
+                        f"{'accepted' if p.accepted else 'not yet accepted'}  last {last}  "
+                        f"7 days: {p.messages_7d} messages, {p.captures_7d} captures"
+                    )
+            finally:
+                await reporting.dispose()
         elif args.command == "signed-in":
             for row in await sign_ins.of_user(sessions, args.account):
                 state = (
@@ -94,6 +147,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     invite = commands.add_parser("invite", help="a one-time code for a new person or a device")
     invite.add_argument("--account", type=UUID, help="an account that exists (your own)")
+    commands.add_parser("people", help="everyone, with no content")
     for name, what in (("signed-in", "an account's devices"), ("revoke", "sign an account out")):
         commands.add_parser(name, help=what).add_argument("account", type=UUID)
     asyncio.run(_cli(parser.parse_args()))
