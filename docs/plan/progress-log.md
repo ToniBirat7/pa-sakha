@@ -55,7 +55,8 @@ The founder, back after a day off: "We're not building ASS project, i want it to
     - Chatter never a fact: `memory.gate.is_chatter` refuses a fact whose predicate names a topic, a choice or a request to Sakha, or whose value is "as the topic" or "to talk about", for every writer (the gate) and before the extractor's output is stored (`sort_output`); a card's tapped answer no longer joins the stretch read into memory (`questions.Said.own_words`, `run_turn(read=...)`), only an answer in the person's own words does.
     - A question settled in the last three days is not asked again (`questions.settled_lately`): the model is told the answer is there, or that the person skipped it.
     - Report 55's race: a front that begins to say a reply after the device was told to read it is dropped until the person speaks again, and no second `done` is sent (`Talk._late_read`); the Talk test shows the late voice and the next hearing with nothing between.
-    - The APK with the evening's fixes installed on the founder's phone while the app was closed; the API restarted on 4e50797 with the founder idle.
+    - The APK with the evening's fixes installed on the founder's phone while the app was closed; the API restarted on 4e50797 with the founder idle, and again on 7d5f2b5.
+19. Phase 5.1 (c90840e): a 429 keeps the quota it named in `provider_attempts` (migration 0070, a name and never content), and `ops health` counts per endpoint the refusals that named a daily quota and a per-minute one, alerting on the daily ones: a spent day needs another key or a wait until it resets, a busy minute does not.
 
 ### Where to resume
 

@@ -49,25 +49,21 @@ Three tokens are decoration and never carry text: `glowA` and `glowB`, the two t
 `accentText` is held readable on both ends of that gradient.
 The founder asked on 2026-11-03 for a page that is not plain white, with gradients and animation everywhere (A-94); the glows and the gradient are how that is said without a second accent.
 
-## The listening wave
+## The voice dock and its wave
 
-Four sine harmonics under a Gaussian window across the width (report 37 section 3), drawn on a canvas each animation frame, never by a React render per frame.
+Talk and Live share one dark dock (the default palette's night, whatever the palette, so the wave's light adds up on it): the wave across the top, a status line, and two labelled buttons, the one thing a tap does now (Start talking, Mute, Unmute, Stop, Send, Try again) and End (the founder, 2026-11-07; report 55 section 4).
+A tap on the wave does what the action button does.
 
-| Harmonic | Amplitude | Frequency | Phase speed | Colour |
-|---|---|---|---|---|
-| Foundation | 1.00 | 1.2 | 1.5 rad/s | `wave.marigold` |
-| Body | 0.70 | 2.4 | -2.1 rad/s | `wave.rose` |
-| Detail | 0.45 | 3.8 | 3.2 rad/s | `wave.sky` |
-| Sibilance | 0.25 | 5.6 | -4.0 rad/s | `wave.marigold` |
-
-The level follows the microphone (or the voice being played) with a fast attack (20 ms) and a slow release (120 ms).
+The wave is three ribbons of light, one per wave colour (`wave.marigold`, `wave.rose`, `wave.sky`), each the sum of three travelling sinusoids under Gaussian windows that are born and die on their own clocks, mirrored about the centre line and added where they cross (`BlendMode.PLUS`), in the manner of the iOS 9 Siri wave (report 55 section 2).
+It is drawn by the native `SakhaWaveView` on the phone each animation frame, never by a React render per frame; the rest amplitude is 0.12 of the half height and the floor while sound is expected 0.26, so idle and active read as two states.
 
 | State | What the wave does |
 |---|---|
-| Resting | A slow breath at a quarter of a hertz: Sakha is there and ready |
+| Resting | A slow breath: Sakha is there and ready |
 | Listening | Follows your voice, up to its full height |
-| Thinking | Draws in to the centre and travels faster, the marigold harmonics turned sky |
-| Speaking | Follows Sakha's voice; talking over it stops the voice |
+| Thinking | Draws in to the centre and shimmers faster, the marigold ribbon turned sky |
+| Speaking | Follows Sakha's voice: the server sends the voice's loudness as `level` events, applied at the player's position (a native track that reads the level at the loudspeaker is report 55's step 4) |
+| Trouble | A still line in rose |
 
 With reduced motion the wave stands still and only its brightness follows the level.
 
