@@ -254,6 +254,8 @@ async def test_a_stream_is_opened_on_the_next_key_when_one_is_refused() -> None:
     assert log == ["a", "b", "b"]
     assert [(a.slot, a.status) for a in attempts] == [(0, 429), (1, 200), (1, 200)]
     assert attempts[1].output_tokens > 0
+    # A 429 keeps the quota it named, for `ops health` (migration 0070); this one named none.
+    assert [a.quota for a in attempts] == ["none named", None, None]
 
 
 async def test_a_stream_nobody_will_open_goes_to_the_next_endpoint() -> None:

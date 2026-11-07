@@ -46,6 +46,10 @@ class EndpointHealth:
     limited: int  # 429
     failed: int  # 5xx or no response
     p95_ms: float | None
+    # Of the 429s, how many named a daily quota and how many a per-minute one (migration
+    # 0070): a spent day needs another key or a wait until it resets, a busy minute does not.
+    per_day: int = 0
+    per_minute: int = 0
 
     @property
     def failing(self) -> bool:
@@ -71,6 +75,8 @@ _HEALTH = """
     SELECT endpoint, count(*) AS attempts,
            count(*) FILTER (WHERE status = 200) AS answered,
            count(*) FILTER (WHERE status = 429) AS limited,
+           count(*) FILTER (WHERE status = 429 AND quota ~ 'PerDay') AS per_day,
+           count(*) FILTER (WHERE status = 429 AND quota ~ 'PerMinute') AS per_minute,
            count(*) FILTER (WHERE status >= 500 OR status = 0) AS failed,
            percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)
              FILTER (WHERE status = 200) AS p95
@@ -207,8 +213,10 @@ async def health(
     known = caps(registry)
     rows = await db.execute(text(_HEALTH), {"since": now - timedelta(hours=hours)})
     endpoints = [
-        EndpointHealth(r.endpoint, r.attempts, r.answered, r.limited, r.failed, r.p95) for r in rows
-    ]
+        EndpointHealth(r.endpoint, r.attempts, r.answered, r.limited, r.failed, r.p95,
+                       r.per_day, r.per_minute)
+        for r in rows
+    ]  # fmt: skip
     rows = await db.execute(text(_SLOTS), {"day": now - timedelta(days=1)})
     slots = [
         SlotUse(r.endpoint, r.slot, r.requests, int(r.tokens),
@@ -226,6 +234,9 @@ def alerts(endpoints: list[EndpointHealth], slots: list[SlotUse]) -> list[str]:
         if e.failing
     ]
     out += [
+        f"{e.endpoint}: {e.per_day} refusals named a daily quota" for e in endpoints if e.per_day
+    ]
+    out += [
         f"{s.endpoint} slot {s.slot}: {s.share:.0%} of its daily cap"
         for s in slots
         if s.share is not None and s.level in ("warning", "full")
@@ -240,7 +251,8 @@ def lines(endpoints: list[EndpointHealth], slots: list[SlotUse], hours: int) -> 
         flag = "  NEEDS A LOOK" if e.failing else ""
         out.append(
             f"  {e.endpoint}: {e.attempts} attempts, {e.answered} answered, {e.limited} rate "
-            f"limited, {e.failed} failed, p95 {p95}{flag}"
+            f"limited (day {e.per_day}, minute {e.per_minute}), {e.failed} failed, "
+            f"p95 {p95}{flag}"
         )
     out.append("Key slots, last 24 hours, against the daily caps")
     for s in slots:

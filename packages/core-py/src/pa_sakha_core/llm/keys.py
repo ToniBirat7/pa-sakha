@@ -176,6 +176,7 @@ class Attempt:
     latency_ms: int
     input_tokens: int = 0
     output_tokens: int = 0
+    quota: str | None = None  # the quota a 429 named, for `ops health`; a name, never content
 
 
 # The attempts of the model run in progress; LlmRuntime collects and stores them.
@@ -443,7 +444,8 @@ class RotatingModel(WrapperModel):
     def _refused(self, key: int, exc: ModelHTTPError, started: float) -> None:
         """The provider answered with an error: the key rests when the error is the key's,
         and anything else goes to the caller."""
-        _note(Attempt(self.endpoint, key, exc.status_code, _ms(started)))
+        quota = quotas_named(exc) if exc.status_code == 429 else None
+        _note(Attempt(self.endpoint, key, exc.status_code, _ms(started), quota=quota))
         self.pool.answered()
         seconds = rest_for(exc)
         if seconds is None:
@@ -452,9 +454,8 @@ class RotatingModel(WrapperModel):
             # Which limit refused is the one thing that tells a busy minute from a spent day
             # (the founder's live test, 2026-11-07, showed only the status).
             _log.warning(
-                "%s key %d refused 429 (%s), rests %.0f s",
-                self.endpoint, key, quotas_named(exc), seconds,
-            )  # fmt: skip
+                "%s key %d refused 429 (%s), rests %.0f s", self.endpoint, key, quota, seconds
+            )
         self.pool.rest(key, seconds)
 
     def _broke(self, key: int, exc: Exception, started: float) -> None:

@@ -214,6 +214,8 @@ class ProviderAttempt(Base):
     latency_ms: Mapped[int] = mapped_column(Integer)
     input_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The quota a 429 named (migration 0070): a name, never content; None for other answers.
+    quota: Mapped[str | None] = mapped_column(Text)
 
 
 class VoiceTiming(Base):

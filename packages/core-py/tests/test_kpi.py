@@ -256,11 +256,16 @@ async def test_ops_health_counts_failures_and_daily_cap_headroom(db: Db) -> None
 
     free = load_registry(Path(__file__).parents[1] / "src/pa_sakha_core/llm/models.free.toml")
     at = NOW - timedelta(hours=1)
-    rows = [(0, 200, 170_000), (0, 429, 0), (1, 200, 10_000), (1, 503, 0)]
-    for slot, status, tokens in rows:
+    rows = [
+        (0, 200, 170_000, None),
+        (0, 429, 0, "GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+        (1, 200, 10_000, None),
+        (1, 503, 0, None),
+    ]
+    for slot, status, tokens, quota in rows:
         await _insert(db, "provider_attempts", id=uuid7(), at=at, endpoint="groq:qwen/qwen3.8-27b",
                       slot=slot, status=status, latency_ms=900, input_tokens=tokens,
-                      output_tokens=0)  # fmt: skip
+                      output_tokens=0, quota=quota)  # fmt: skip
     await _insert(db, "provider_attempts", id=uuid7(), at=NOW - timedelta(days=2),
                   endpoint="groq:qwen/qwen3.8-27b", slot=0, status=200, latency_ms=1,
                   input_tokens=99_000, output_tokens=0)  # fmt: skip
@@ -268,6 +273,7 @@ async def test_ops_health_counts_failures_and_daily_cap_headroom(db: Db) -> None
         endpoints, slots = await health(connection, free, 24, NOW)
     (qwen,) = endpoints
     assert (qwen.attempts, qwen.answered, qwen.limited, qwen.failed) == (4, 2, 1, 1)
+    assert (qwen.per_day, qwen.per_minute) == (1, 0)  # a spent day, not a busy minute
     assert qwen.failing  # half the attempts went unanswered
     assert [(s.slot, s.tokens, s.level) for s in slots] == [
         (0, 170_000, "warning"),
@@ -275,8 +281,10 @@ async def test_ops_health_counts_failures_and_daily_cap_headroom(db: Db) -> None
     ]
     report = "\n".join(lines(endpoints, slots, 24))
     assert "slot 0: 1 requests, 170,000 tokens, 85% of cap (warning)" in report
+    assert "1 rate limited (day 1, minute 0)" in report
     assert alerts(endpoints, slots) == [
         "groq:qwen/qwen3.8-27b: 2 of 4 attempts unanswered",
+        "groq:qwen/qwen3.8-27b: 1 refusals named a daily quota",
         "groq:qwen/qwen3.8-27b slot 0: 85% of its daily cap",
     ]
     async with db.reporting.connect() as connection:
