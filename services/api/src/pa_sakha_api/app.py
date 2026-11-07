@@ -155,7 +155,9 @@ def create_app(
         app.state.fronts = front.fronts(llm.registry, settings)
         app.state.searchers = search.searchers(llm.registry, settings)
         app.state.look_up = look_up or search.search
-        llm.research = search.Researcher(app.state.searchers, app.state.look_up)
+        llm.research = search.Researcher(
+            app.state.searchers, app.state.look_up, fetch=app.state.fetch_link
+        )
         app.state.open_front = open_front or partial(
             front.open_session, api_version=settings.gemini_live_api_version
         )

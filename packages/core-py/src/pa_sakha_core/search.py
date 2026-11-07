@@ -15,6 +15,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from pa_sakha_core.links import LinkFetcher
 from pa_sakha_core.llm.keys import DAY, MINUTE, KeyPool, until_gemini_day_turns
 from pa_sakha_core.llm.registry import Registry, Searcher
 from pa_sakha_core.llm.router import api_keys
@@ -187,10 +188,13 @@ def _metered(name: str, searcher: Searcher, got: Any) -> MeteredCall:
 class Researcher:
     """The brain's way to the web (the evening replan's step 4.0, 2026-11-07): the registry's
     searchers and the search itself, which tests and the e2e server replace with a fake. A
-    chain with no key answers `SearchError`, as a search that found nothing does."""
+    chain with no key answers `SearchError`, as a search that found nothing does. `fetch`
+    reads one page at an address the user gave (`links.fetch`, step 4.0c), None where the
+    brain may not reach the web."""
 
     chain: Chain
     look_up: LookUp = search
+    fetch: LinkFetcher | None = None
 
     async def __call__(self, query: str, language: str, now: datetime) -> Found:
         return await self.look_up(self.chain, query, language, now)

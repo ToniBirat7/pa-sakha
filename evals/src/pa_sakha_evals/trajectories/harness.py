@@ -67,6 +67,7 @@ from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item, Questio
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
+from pa_sakha_core.links import Fetched, LinkError
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
@@ -248,7 +249,12 @@ def _web(web: Web) -> Researcher:
             raise SearchError
         return Found(web.found, list(web.sources), nothing)
 
-    return Researcher([], look_up)
+    async def fetch(url: str) -> Fetched:
+        if not web.page:
+            raise LinkError("that address was not found")
+        return Fetched(url, "text/plain", web.page.encode())
+
+    return Researcher([], look_up, fetch=fetch)
 
 
 async def _keep_picture(

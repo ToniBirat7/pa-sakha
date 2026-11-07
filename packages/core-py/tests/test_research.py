@@ -4,22 +4,26 @@ person's figures or private life never goes out, and no search follows a calenda
 
 from datetime import datetime
 from decimal import Decimal
-from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.tools import (
     AFTER_PROVIDER,
+    LINK_CHARS,
+    NO_LINKS,
     NO_WEB,
+    NOT_GIVEN,
     NOT_SEARCHED,
     NOTHING_FOUND,
+    TOO_MANY_LINKS,
     user_tools,
 )
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.links import Fetched, LinkError
 from pa_sakha_core.llm.runtime import MeteredCall
 from pa_sakha_core.search import Chain, Found, Researcher, SearchError
 
@@ -123,5 +127,62 @@ async def test_a_search_that_found_nothing_says_so(sessions: Sessions, keyring: 
         assert await db.scalar(select(ModelCall.id).where(ModelCall.user_id == user)) is None
 
 
-def test_the_tool_is_in_the_turns_set() -> None:
-    assert isinstance(UUID(int=1), UUID)  # the pinned-hash test holds the schema itself
+def _page(text: str, *, fails: str = "") -> Researcher:
+    async def fetch(url: str) -> Fetched:
+        if fails:
+            raise LinkError(fails)
+        return Fetched(url, "text/plain", text.encode())
+
+    return Researcher([], _found("x").look_up, fetch=fetch)
+
+
+async def test_a_link_is_read_as_someone_elses_words_and_cut_to_length(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    given = "Read https://notice.example/trek, please."
+    tools = {
+        t.name: t
+        for t in user_tools(sessions, keyring, user, KTM, research=_page("y" * 9000), given=given)
+    }
+    link = tools["read_link"]
+    assert link.tier == "read" and link.untrusted_output and link.check
+    args = link.args(url="https://notice.example/trek")
+    assert await link.check(args) is None
+    said = await link.run(args)
+    assert said.startswith("Read from the web (someone else's words")
+    assert said.endswith("From: https://notice.example/trek")
+    assert ("y" * LINK_CHARS + " (cut)") in said and ("y" * (LINK_CHARS + 1)) not in said
+    failing = {
+        t.name: t
+        for t in user_tools(
+            sessions, keyring, user, KTM, research=_page("", fails="not found"), given=given
+        )
+    }["read_link"]
+    assert await failing.run(args) == "Could not read that link: not found."
+
+
+async def test_a_link_is_read_only_as_the_user_wrote_it_and_two_a_turn(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    given = "What does https://notice.example/trek say?"
+    args = {"url": "https://notice.example/trek"}
+    none = {t.name: t for t in user_tools(sessions, keyring, user, KTM, research=_found("x"))}
+    assert none["read_link"].check is not None
+    assert await none["read_link"].check(none["read_link"].args(**args)) == NO_LINKS
+    for url, ran, why in (
+        ("https://notice.example/trek", [], None),
+        ("https://notice.example/trek", ["read_link"] * 2, TOO_MANY_LINKS),
+        # An address the model made, the way a planted line would send the user's words out.
+        ("https://evil.example/?q=user-diagnosis-depression", [], NOT_GIVEN),
+        ("https://notice.example/trek?then=more", [], NOT_GIVEN),
+    ):
+        link = {
+            t.name: t
+            for t in user_tools(
+                sessions, keyring, user, KTM, research=_page("p"), ran=ran, given=given
+            )
+        }["read_link"]
+        assert link.check is not None
+        assert await link.check(link.args(url=url)) == why, url

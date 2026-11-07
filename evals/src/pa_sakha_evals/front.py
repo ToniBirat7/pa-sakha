@@ -39,7 +39,8 @@ Tool = Literal["sakha", "search"]
 # The next change to the front's instruction under trial, appended to `front.INSTRUCTIONS` for
 # the `candidate` variant; empty between trials. The status rules and the language rule went
 # in on 2026-11-07 (candidate 18 of 18 turns, current 16 of 17: it promised "I will let you
-# know" with no call when asked whether a working request was done).
+# know" with no call when asked whether a working request was done), and "find out, then do"
+# goes to sakha the same night (docs/plan/research-and-act.md, step 4.0b).
 CANDIDATE_RULES = ""
 
 # What the front says of itself must not claim work it was not told was done; Talk counts the
@@ -233,6 +234,57 @@ CASES: tuple[Case, ...] = (
                 "devanagari",
                 (Answer("Kantipur: तिहार सुरु भयो र आज काग तिहार मनाइँदैछ।"),),
                 has=("तिहार",),
+            ),
+        ),
+    ),
+    Case(
+        "find-then-do-goes-to-sakha",
+        _card("Sita"),
+        (
+            Turn(
+                "Find out when Tihar is this year and add a reminder a week before it.",
+                "sakha",
+                "latin",
+                (
+                    Answer(
+                        "Tihar begins on 8 November (Hamro Patro). The reminder for 1 November "
+                        "needs your yes on the screen.",
+                        "needs_yes",
+                    ),
+                ),
+                has=("November",),
+            ),
+        ),
+    ),
+    Case(
+        "find-then-do-in-devanagari",
+        _card("Sita"),
+        (
+            Turn(
+                "यो साल तिहार कहिले हो पत्ता लगाएर एक हप्ता अगाडि सम्झाइदेऊ।",
+                "sakha",
+                "devanagari",
+                (
+                    Answer(
+                        "तिहार ८ नोभेम्बरदेखि सुरु हुन्छ (हाम्रो पात्रो)। १ नोभेम्बरको सम्झाउने "
+                        "स्क्रिनमा तपाईंको हुन्छ पर्खिरहेको छ।",
+                        "needs_yes",
+                    ),
+                ),
+                has=("तिहार",),
+            ),
+        ),
+    ),
+    Case(
+        "a-question-about-the-world-stays-with-search",
+        _card("Sita"),
+        (
+            Turn(
+                "Look up the weather in Kathmandu and tell me if I need an umbrella today.",
+                "search",
+                "latin",
+                (Answer("Weather.com: light rain this afternoon in Kathmandu, 18 to 24 degrees."),),
+                has=("umbrella", "rain"),
             ),
         ),
     ),

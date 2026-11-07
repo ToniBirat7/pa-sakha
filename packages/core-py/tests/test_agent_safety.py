@@ -47,6 +47,7 @@ ALL = frozenset(
 PINNED = {
     "search_memory": "4d3dbacf0c60e7af", "read_page": "c6fdd9457bbd73ce",
     "research": "78c22c776c7483c3",
+    "read_link": "5982839ad35a872d",
     "list_items": "8209e3002b69d6f2",
     "add_item": "b11d7485db8b9a8b", "complete_item": "d7e5396292bc950d",
     "list_goals": "7c89b4b6f166abe1", "add_goal": "0fa6b508eec37270",

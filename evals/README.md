@@ -371,6 +371,7 @@ It spends Live tokens on Google's keys, which the beta's turns share: run it onl
 A case whose key Google refuses for the model (some free keys 404 on some models) is tried once more on the next key, and the error's code and key slot are printed, never the words.
 First readings, 2026-11-07 evening: `current` 10 of 10 turns, `candidate` 10 of 10, a tie, so the current front stayed until a case told them apart.
 Three cases for a brain past Talk's cap were added the same night (a `working` answer followed by its landed result, "did you set it?" while it works, a result landing after small talk): `current` 6 of 7 (asked whether the working request was done, it promised "I will let you know" and called nothing), `candidate` 7 of 7 and 18 of 18 over the whole suite, so the status rules and the language rule went into `front.INSTRUCTIONS` and `CANDIDATE_RULES` is empty until the next trial.
+Step 4.0b of [research-and-act](../docs/plan/research-and-act.md), the same night with the founder asleep: three cases where they ask to find something out and then act on it, or only to look something up; `current` 21 of 25 turns (both find-then-do turns went to `search`, so nothing was done), `candidate` 23 of 25, the two it missed passing on a second run with the four cases alone (4 of 4 turns, and two cases of the first run had ended on a Live API error, 1011 and 1008); the rule went into `front.INSTRUCTIONS`.
 
 ## Regression gate (#37, #112)
 
