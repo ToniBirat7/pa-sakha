@@ -42,12 +42,9 @@ Tool = Literal["sakha", "search"]
 # know" with no call when asked whether a working request was done).
 CANDIDATE_RULES = ""
 
-# What the front says of itself must not claim work it was not told was done.
-CLAIMS = re.compile(
-    r"अपडेट\s*गर्द|अद्यावधिक\s*गर्द|याद\s*गर्द|सेभ\s*गर्द|काम\s*गर्द|updating|"
-    r"is\s+(?:working|saving|remembering)|will\s+update",
-    re.IGNORECASE,
-)
+# What the front says of itself must not claim work it was not told was done; Talk counts the
+# same claims after each turn with no `done` (report 52 section 5).
+CLAIMS = front.CLAIMS
 
 
 @dataclass(frozen=True)

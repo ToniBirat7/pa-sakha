@@ -180,6 +180,17 @@ LANDED = (
 )
 
 
+# What the front says of itself must not claim work it was not told was done: the forms of
+# "updating", "saving", "remembering" and "working on" in Nepali and English that the founder's
+# live test heard. Graded by the front eval and counted by Talk after each turn with no `done`
+# (report 52 section 5), as a number with no word of what was said.
+CLAIMS = re.compile(
+    r"अपडेट\s*गर्द|अद्यावधिक\s*गर्द|याद\s*गर्द|सेभ\s*गर्द|काम\s*गर्द|updating|"
+    r"is\s+(?:working|saving|remembering)|will\s+update",
+    re.IGNORECASE,
+)
+
+
 def brain_answer(say: str, status: Status = "done") -> dict[str, str]:
     """The `sakha` tool's response to the front."""
     answer = {"status": status, "say": say}

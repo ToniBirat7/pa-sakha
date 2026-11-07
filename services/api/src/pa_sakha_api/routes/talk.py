@@ -52,7 +52,16 @@ from pa_sakha_core.chat import (
     said_share,
 )
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.front import SEARCH, TOOL, brain_answer, card, devanagari_as, instruction, landed
+from pa_sakha_core.front import (
+    CLAIMS,
+    SEARCH,
+    TOOL,
+    brain_answer,
+    card,
+    devanagari_as,
+    instruction,
+    landed,
+)
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
 from pa_sakha_core.safety import is_crisis
@@ -171,6 +180,7 @@ class Turn:
     answered: bool = False  # the brain's answer went back to the front
     # The result of a turn that ran on past `BRAIN_WITHIN_S`, handed to the front to say.
     landed: bool = False
+    status: str | None = None  # what the brain's answer this turn was (`front.Status`)
     reply: str | None = None  # the brain's reply, as stored
     provider_data: bool = False
     searched: bool = False  # the front called `search` this turn
@@ -468,7 +478,7 @@ class Talk:
         if turn.brains or turn.heard or turn.audio or turn.spoken:
             return  # after this turn: `_finish` comes back here
         out = self._landed.pop(0)
-        turn.landed, turn.answered, turn.reply = True, True, out.reply
+        turn.landed, turn.answered, turn.reply, turn.status = True, True, out.reply, "done"
         try:
             await live.send_client_content(
                 turns=types.Content(role="user", parts=[types.Part(text=landed(out.reply))]),
@@ -499,6 +509,7 @@ class Talk:
                 ]
             )
         turn.answered = True
+        turn.status = str(response.get("status"))
         await self._read_if_unsaid(turn)
 
     async def _read_if_unsaid(self, turn: Turn) -> None:
@@ -655,6 +666,11 @@ class Talk:
                 else:
                     share = said_share(turn.reply, spoken)
                     log.info("talk: the front said %.2f of the reply", share)
+            if not turn.searched and turn.status != "done" and spoken and CLAIMS.search(spoken):
+                # The front said Sakha was updating, saving or working on something in a turn
+                # the brain had not said was done (report 52 section 5): a count with no word
+                # of it, beside the share above, so a week of the beta gives the claim rate.
+                log.info("talk: the front claimed work it was not told was done")
             text = turn.reply if turn.brains else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
                 self._late_read = True

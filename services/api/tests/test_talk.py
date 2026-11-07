@@ -354,11 +354,13 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
 @pytest.mark.parametrize("front_says_it", [True, False])
 async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
     sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch,
-    front_says_it: bool,
+    caplog: pytest.LogCaptureFixture, front_says_it: bool,
 ) -> None:  # fmt: skip
     """Report 52 option A: past the cap the front is handed `working` in the person's language
     and the talk goes on; the result lands as a message from sakha the front says word for
-    word, or, left unsaid, the device reads."""
+    word, or, left unsaid, the device reads. A front that claims the work was done meanwhile
+    is counted, with no word of what it said."""
+    caplog.set_level(logging.INFO, logger="pa_sakha_api.routes.talk")
     monkeypatch.setattr(talk, "BRAIN_WITHIN_S", 0.05)
     monkeypatch.setattr(talk, "SAID_WITHIN_S", 0.2)
 
@@ -399,8 +401,10 @@ async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
             working = live.answers[0]
             assert working["status"] == "working" and "note" in working
             assert working["say"] == IN_NEPALI[SAID_BY_TALK["working"]][1]
-            # The front says so and the turn ends; nothing of it is kept as an exchange.
-            live.says.put_nowait(said(VOICE, "Ma yasma lageko chu."))
+            # The front says so and the turn ends; nothing of it is kept as an exchange. One
+            # that claims the work is done instead is counted.
+            claim = "Sakha is saving it now." if front_says_it else "Hunchha."
+            live.says.put_nowait(said(VOICE, claim))
             live.says.put_nowait(ended())
             assert await until(socket, "done") == {"type": "done"}
             # The result lands: shown as a late turn, then handed to the front as a message.
@@ -426,6 +430,9 @@ async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
         ("user", "Bholi 7 baje samjhai deu."),
         ("assistant", "Reminder set."),
     ]
+    claims = [r for r in caplog.records if "claimed work" in r.getMessage()]
+    assert len(claims) == (1 if front_says_it else 0)
+    assert all("saving" not in r.getMessage() for r in caplog.records)
 
 
 async def test_the_times_the_person_spoke_over_sakha_reach_the_span_and_no_words_do(
