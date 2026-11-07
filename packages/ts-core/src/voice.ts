@@ -447,10 +447,11 @@ export async function sendVoice(
 export async function hearWords(
   api: ApiClient,
   audio: Blob | DeviceFile,
+  questionId?: string,
 ): Promise<{ data?: Schemas['WordsOut']; error?: unknown; response: Response }> {
   return api.POST('/v1/voice/words', {
     body: { audio: '' },
-    bodySerializer: () => voiceForm(audio, {}),
+    bodySerializer: () => voiceForm(audio, questionId ? { question_id: questionId } : {}),
   })
 }
 

@@ -69,7 +69,7 @@ export type ChatSession = Pick<
   | 'deleteFact'
 > & {
   cloudSpeech?: (text: string, signal?: AbortSignal, waiting?: boolean) => Promise<CloudSaid>
-  words?: (file: DeviceFile) => Promise<Schemas['WordsOut']>
+  words?: (file: DeviceFile, questionId?: string) => Promise<Schemas['WordsOut']>
   voice?: (file: DeviceFile, id?: string) => Promise<Schemas['VoiceOut']>
   timings?: (clock: VoiceClock) => void
   /** How much of a spoken reply was heard before it was talked over or stopped (V15). */
@@ -520,9 +520,10 @@ export function Chat({
    * option's own words): the option lights as a tap would and the answer goes after
    * `CHOICE_SHOWN_MS`, so the person sees what was heard; a tap on the card in that time
    * changes it. With no card or no match, nothing is done and the words take a chat turn. */
-  const chose = (words: string, timing: VoiceClock): boolean => {
+  const chose = (words: string, timing: VoiceClock, choice?: string | null): boolean => {
     const card = askedRef.current[0]
-    const option = card ? parseSpokenChoice(words, card.options) : null
+    // The server's reading of the words first (step 2.3), the device's when it gave none.
+    const option = card ? (choice ?? parseSpokenChoice(words, card.options)) : null
     if (!card || !option) return false
     session.timings?.(timing)
     setSpoken((now) => ({ card: card.id, option, n: (now?.n ?? 0) + 1 }))
@@ -578,15 +579,17 @@ export function Chat({
         }
       }
       let transcript = ''
+      let choice: string | null | undefined
       if (earlyPromise) {
         transcript = ((await earlyPromise) ?? '').trim()
       }
       if (!transcript && clip) {
         if (session.words) {
-          const res = await session.words(clip)
+          const res = await session.words(clip, askedRef.current[0]?.id)
           // A dump longer than one clip: the rest of it, in order.
           const after = await wordsOf(more, session.words)
           transcript = [res.transcript.trim(), after].filter(Boolean).join(' ')
+          if (!after) choice = res.choice
         } else if (session.voice) {
           const res = await session.voice(clip)
           transcript = res.transcript.trim()
@@ -594,7 +597,7 @@ export function Chat({
       }
       if (transcript) {
         timing.mark('heard_ms')
-        if (chose(transcript, timing)) return
+        if (chose(transcript, timing, choice)) return
         await send(transcript, timing, undefined, said?.id)
       } else {
         setLiveState(undefined)

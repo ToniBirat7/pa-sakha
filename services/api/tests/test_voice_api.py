@@ -17,6 +17,7 @@ from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
+from pa_sakha_core.questions import ask_tool
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import NotSaidError, Said
 from pa_sakha_core.speech import Heard, NotHeardError, attempted
@@ -144,7 +145,7 @@ async def test_words_alone_start_no_turn_and_are_metered(
         "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}
     )
     assert response.status_code == 200, response.text
-    assert response.json() == {"transcript": "the second one", "language": "nepali"}
+    assert response.json() == {"transcript": "the second one", "language": "nepali", "choice": None}
     assert given == [(CLIP, "audio/ogg")]
     assert (await api.client.get("/v1/chat", headers=headers)).json() == []
     identity = await find_identity(sessions, PROVIDER, "user_chooser")
@@ -152,6 +153,30 @@ async def test_words_alone_start_no_turn_and_are_metered(
     async with user_session(sessions, identity) as db:
         calls = (await db.scalars(select(ModelCall).where(ModelCall.tier == "stt"))).all()
     assert len(calls) == 1
+    # With the open card's id, the words are matched to its option on the server (2.3).
+    assert api.app is not None
+    tool = ask_tool(sessions, api.app.state.keyring, identity)
+    which = {"header": "Which", "question": "Which meeting?", "options": ["The dentist", "Prakash"]}
+    await tool.run(tool.args.model_validate(which))
+    (card,) = (await api.client.get("/v1/questions", headers=headers)).json()
+    chosen = await api.client.post(
+        "/v1/voice/words", headers=headers, data={"question_id": card["id"]},
+        files={"audio": ("said.ogg", CLIP, "audio/ogg")},
+    )  # fmt: skip
+    assert chosen.json()["choice"] == "Prakash"
+    said(api, "prakash ko")
+    chosen = await api.client.post(
+        "/v1/voice/words", headers=headers, data={"question_id": card["id"]},
+        files={"audio": ("said.ogg", CLIP, "audio/ogg")},
+    )  # fmt: skip
+    assert chosen.json()["choice"] == "Prakash"
+    said(api, "hmm")
+    none = await api.client.post(
+        "/v1/voice/words", headers=headers, data={"question_id": card["id"]},
+        files={"audio": ("said.ogg", CLIP, "audio/ogg")},
+    )  # fmt: skip
+    assert none.json()["choice"] is None
+    assert (await api.client.get("/v1/chat", headers=headers)).json() == []
     said(api, "")
     silent = await api.client.post(
         "/v1/voice/words", headers=headers, files={"audio": ("said.ogg", CLIP, "audio/ogg")}

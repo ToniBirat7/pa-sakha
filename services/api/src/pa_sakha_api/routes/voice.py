@@ -33,6 +33,7 @@ from pa_sakha_core.llm.runtime import (
     record_calls,
     spent_today,
 )
+from pa_sakha_core.questions import open_questions
 from pa_sakha_core.safety import visible
 from pa_sakha_core.speaking import (
     KIND,
@@ -52,6 +53,7 @@ from pa_sakha_core.speech import (
     keep_attempts,
     listen,
 )
+from pa_sakha_core.spoken import spoken_choice
 
 router = APIRouter(tags=["voice"])
 
@@ -67,6 +69,9 @@ REFUSALS: dict[int | str, dict[str, Any]] = {
 class WordsOut(BaseModel):
     transcript: str
     language: str | None
+    # With `question_id`: the option of that open card the words chose, matched on the server
+    # (`spoken.spoken_choice`), for the client to light before it is claimed; null when none.
+    choice: str | None = None
 
 
 class VoiceOut(WordsOut):
@@ -101,12 +106,23 @@ async def voice_words(
     audio: UploadFile,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
+    keyring: KeyringDep,
     runtime: RuntimeDep,
+    question_id: Annotated[UUID | None, Form(description="The open card being answered")] = None,
 ) -> WordsOut:
     """Only the words, no turn: the client answers an open question or approval card with them
-    (a spoken choice), or sends them on as a chat message when they choose nothing."""
+    (a spoken choice), or sends them on as a chat message when they choose nothing. With the
+    open card's id, the option the words chose is matched here, so every client reads "the
+    second one", "dosro" or "दोस्रो" the same way (report 53 section 4)."""
     heard = await _hear(request, audio, principal, sessions, runtime)
-    return WordsOut(transcript=heard.text, language=heard.language)
+    choice = None
+    if question_id is not None:
+        async with user_session(sessions, principal.user_id) as db:
+            cards = await open_questions(db, keyring, principal.user_id)
+        card = next((c for c in cards if c.id == question_id), None)
+        if card is not None:
+            choice = spoken_choice(heard.text, card.options)
+    return WordsOut(transcript=heard.text, language=heard.language, choice=choice)
 
 
 class SpeechIn(BaseModel):

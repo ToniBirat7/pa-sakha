@@ -398,11 +398,12 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
   /** Words said or typed: a choice on the open card, a yes to an approval (which only lights
    * the hold button, ADR 0010), or a new message. */
   const take = useCallback(
-    async (text: string, timing?: VoiceClock, source?: Source) => {
+    async (text: string, timing?: VoiceClock, source?: Source, choice?: string | null) => {
       setHeard(text)
       setNote('')
       const question = askedRef.current[0]
-      const option = question ? parseSpokenChoice(text, question.options) : null
+      // The server's reading of the words first (step 2.3), the browser's when it gave none.
+      const option = question ? (choice ?? parseSpokenChoice(text, question.options)) : null
       if (question && option) {
         timing?.send(api)
         choose(question, option)
@@ -460,9 +461,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         }
       }
       try {
-        const out = (await early) ?? (await must(hearWords(api, blob)))
+        const out = (await early) ?? (await must(hearWords(api, blob, askedRef.current[0]?.id)))
         timing.mark('heard_ms')
-        await take(out.transcript, timing)
+        await take(out.transcript, timing, undefined, out.choice)
       } catch (e) {
         trouble(errorText(e))
       }
@@ -502,7 +503,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         (clip) => void onClip(clip),
         (blob) => {
           if (said) return said.peek()
-          const heard = must(hearWords(api, blob)).catch(() => null)
+          const heard = must(hearWords(api, blob, askedRef.current[0]?.id)).catch(() => null)
           earlyWords.current = heard
           // Words that sound finished end the wait sooner, unless more was said meanwhile.
           void heard.then((out) => {

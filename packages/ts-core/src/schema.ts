@@ -1309,7 +1309,9 @@ export interface paths {
         /**
          * Voice Words
          * @description Only the words, no turn: the client answers an open question or approval card with them
-         *     (a spoken choice), or sends them on as a chat message when they choose nothing.
+         *     (a spoken choice), or sends them on as a chat message when they choose nothing. With the
+         *     open card's id, the option the words chose is matched here, so every client reads "the
+         *     second one", "dosro" or "दोस्रो" the same way (report 53 section 4).
          */
         post: operations["voice_words_v1_voice_words_post"];
         delete?: never;
@@ -1545,6 +1547,11 @@ export interface components {
         Body_voice_words_v1_voice_words_post: {
             /** Audio */
             audio: string;
+            /**
+             * Question Id
+             * @description The open card being answered
+             */
+            question_id?: string | null;
         };
         /** CalendarEventOut */
         CalendarEventOut: {
@@ -2548,6 +2555,8 @@ export interface components {
         };
         /** VoiceOut */
         VoiceOut: {
+            /** Choice */
+            choice?: string | null;
             /** Language */
             language: string | null;
             /** Transcript */
@@ -2575,6 +2584,8 @@ export interface components {
         };
         /** WordsOut */
         WordsOut: {
+            /** Choice */
+            choice?: string | null;
             /** Language */
             language: string | null;
             /** Transcript */

@@ -81,11 +81,13 @@ The founder, back after a day off: "We're not building ASS project, i want it to
 
 37. Step 0.3's other half, questions in prose (report 53 section 7, build 3): a reply keeps its first question in prose and loses the rest, and a question already put, in the assistant's last six messages or on a card settled in the last three days, is cut (`questions.one_question`, applied to the reply as it streams and as it is stored, so a sentence is only ever cut whole); the count of questions found is logged with no word of them. A trajectories case `interview-me` (clarify) holds the model's side, one card not a run of questions; its baseline run is owed with the next trials.
 
+38. Step 2.3's server half: `POST /v1/voice/words` takes the open card's id and answers with the option the words chose (`WordsOut.choice`), matched in code on the server (`pa_sakha_core.spoken.spoken_choice`: an option's own words, a position in English, romanised Nepali or Devanagari, a yes on a card with one option, then the words and an option alike across scripts by their phonetic keys, whole words only, and nothing when more than one fits), so every client reads "dosro" the same way; the phone and the web send the id with the clip and light the server's choice before claiming it, with their own device-side match as the fallback (item 28). Tests on the matcher and the route; the card suite's spoken cases wait on the suite (report 53 section 6).
+
 ### Where to resume
 
 - Phase 0 of the evening replan, what is left: "You choose" as a standing option (Q-81); the trajectories baseline with `interview-me` (one trial, when testers are idle); the supersede-in-chat and no-chatter suites of report 53 section 6, so the model's side of items 0.1 and 0.2 is measured and not only the code's.
 - Phase 1 is built but for 1.7's trial (`try/non-blocking-front`); the founder's phone on the new APK says whether the landed result is said as written and how the needs-your-yes line reads.
-- Step 2.3's second half: the spoken answer matched on the server with a phonetic key, through `voice/words`, for the card suite's spoken cases; the phone's device-side match (item 28) stays as the first try.
+- Report 53 section 6's suites (supersede-in-chat, no-chatter, card-driven with spoken cases through `voice/words`), run when testers are idle.
 - Groq's per-minute limit takes the second request of an 11,000-token turn: measure the fallback's prompt and whether one request can carry the reply.
 - The operator's name and contact in the privacy policy and terms, from the founder; then Funnel (`--public`) and the first five testers.
 - Owed: the free chain's trajectories run (stopped at 15:55 for the founder's test), only when testers are idle, and `try/vectors`' memory reading.

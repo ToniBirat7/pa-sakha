@@ -439,9 +439,10 @@ export class Session {
     return need(result)
   }
 
-  /** Only the words of one clip (`POST /v1/voice/words`), no turn: for answering an open card. */
-  async words(file: DeviceFile): Promise<Schemas['WordsOut']> {
-    const result = await this.authed(() => hearWords(this.api, this.sendable(file)))
+  /** Only the words of one clip (`POST /v1/voice/words`), no turn: for answering an open card,
+   * whose id has the server match the words to one of its options (`choice`). */
+  async words(file: DeviceFile, questionId?: string): Promise<Schemas['WordsOut']> {
+    const result = await this.authed(() => hearWords(this.api, this.sendable(file), questionId))
     refuseClip(result.response.status)
     return need(result)
   }

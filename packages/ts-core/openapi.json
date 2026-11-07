@@ -364,6 +364,19 @@
             "contentMediaType": "application/octet-stream",
             "title": "Audio",
             "type": "string"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The open card being answered",
+            "title": "Question Id"
           }
         },
         "required": [
@@ -2737,6 +2750,17 @@
       },
       "VoiceOut": {
         "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          },
           "language": {
             "anyOf": [
               {
@@ -2830,6 +2854,17 @@
       },
       "WordsOut": {
         "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          },
           "language": {
             "anyOf": [
               {
@@ -7291,7 +7326,7 @@
     },
     "/v1/voice/words": {
       "post": {
-        "description": "Only the words, no turn: the client answers an open question or approval card with them\n(a spoken choice), or sends them on as a chat message when they choose nothing.",
+        "description": "Only the words, no turn: the client answers an open question or approval card with them\n(a spoken choice), or sends them on as a chat message when they choose nothing. With the\nopen card's id, the option the words chose is matched here, so every client reads \"the\nsecond one\", \"dosro\" or \"दोस्रो\" the same way (report 53 section 4).",
         "operationId": "voice_words_v1_voice_words_post",
         "parameters": [
           {
