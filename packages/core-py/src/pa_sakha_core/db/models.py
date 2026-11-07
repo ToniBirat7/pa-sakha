@@ -912,6 +912,19 @@ class ReplyReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class TeamNote(Base):
+    """A note a person sends the team from Settings (ADR 0039), sealed with their key; the
+    founder opens it with `python -m pa_sakha_core.beta feedback`, which marks it read."""
+
+    __tablename__ = "team_notes"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 # Connectors (#33, ADR 0012). A connection is the token vault for one provider: the refresh
 # token, sync token and push-channel token are sealed with the user's key. Calendar events
 # keep their times in the clear for today's queries; titles and places are sealed.

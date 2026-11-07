@@ -31,6 +31,7 @@ We answer requests and complaints within [30] days, and never later than the law
 | Account | Your sign-in identity from our login provider (email address, and name if you give one), the date you confirmed you are 18 or older | To create your account, keep it secure, and meet our 18+ rule |
 | Devices | Device type (Android, iPhone, Windows, Mac, Linux, web) and when each device last used Sakha | To show your signed-in devices and let you sign them out |
 | Your content | Messages, voice recordings and transcripts, brain dumps, plans, tasks, and the memories Sakha builds from them, including notes about people you mention | To provide Sakha to you |
+| Notes and reports you send us | A note from Tell the team in settings, or a reply you report with your note; the time each was sent and read | To fix what you tell us about; a note is written for our staff, so they read it, and no AI model ever sees it |
 | Usage and cost | For each AI request: time, which model tier, number of words processed (tokens) and the cost; never the words themselves | To enforce fair-use limits and keep Sakha affordable |
 | Technical records | Request timings, errors and response codes, tied to a random identifier rather than your account | To keep Sakha working and find bugs |
 

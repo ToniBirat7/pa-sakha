@@ -97,6 +97,11 @@ export {
   rotationLine,
   securityEmpty,
   sharingIntro,
+  TEAM_NOTE_MAX,
+  teamIntro,
+  teamNotWatched,
+  teamRefused,
+  teamSent,
   trustWhen,
 } from './trust'
 export {

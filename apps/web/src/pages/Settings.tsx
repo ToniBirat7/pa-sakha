@@ -6,6 +6,7 @@ import { applyPalette, applyTheme, savedPalette, savedTheme, type ThemeChoice } 
 import { Connections } from './Connections'
 import { DebugSharing } from './DebugSharing'
 import { SecurityLog } from './SecurityLog'
+import { TellTheTeam } from './TellTheTeam'
 
 type Prefs = Schemas['SettingsIn']
 
@@ -239,6 +240,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
         ))}
       </Card>
       <Connections />
+      <TellTheTeam />
       <DebugSharing />
       <SecurityLog />
       <Card

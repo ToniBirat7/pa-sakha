@@ -1,4 +1,5 @@
-"""The signed-in user: status, 18+ confirmation, account deletion and debug sharing."""
+"""The signed-in user: status, 18+ confirmation, account deletion, debug sharing and notes
+for the team."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ from pa_sakha_api.deps import (
     PrincipalDep,
     SessionsDep,
 )
+from pa_sakha_core import feedback
 from pa_sakha_core.db import erasures
 from pa_sakha_core.db.accounts import NOTICE_VERSION, confirm_adult, identity_deletion_queued
 from pa_sakha_core.db.keyring import rotations
@@ -175,3 +177,22 @@ async def stop_sharing(principal: AdultPrincipalDep, sessions: SessionsDep) -> S
     async with user_session(sessions, principal.user_id) as db:
         await revoke(db, principal.user_id, datetime.now(UTC))
     return await _sharing(sessions, principal.user_id)
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=feedback.MAX_CHARS)
+
+
+@router.post("/feedback", status_code=status.HTTP_204_NO_CONTENT)
+async def tell_the_team(
+    body: NoteIn, principal: AdultPrincipalDep, sessions: SessionsDep, keyring: KeyringDep
+) -> None:
+    """A note for the people who run Sakha (ADR 0039): sealed with the person's key, never
+    put before a model, read by hand with `python -m pa_sakha_core.beta feedback`."""
+    async with user_session(sessions, principal.user_id) as db:
+        try:
+            await feedback.send(db, keyring, principal.user_id, body.text, datetime.now(UTC))
+        except feedback.TooManyNotesError:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_notes") from None
+        except ValueError:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty_note") from None

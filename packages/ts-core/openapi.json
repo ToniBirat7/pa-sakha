@@ -1527,6 +1527,21 @@
         "title": "MessageOut",
         "type": "object"
       },
+      "NoteIn": {
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "NoteIn",
+        "type": "object"
+      },
       "NudgeIn": {
         "properties": {
           "outcome": {
@@ -5313,6 +5328,59 @@
           }
         },
         "summary": "Share For Debugging",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/feedback": {
+      "post": {
+        "description": "A note for the people who run Sakha (ADR 0039): sealed with the person's key, never\nput before a model, read by hand with `python -m pa_sakha_core.beta feedback`.",
+        "operationId": "tell_the_team_v1_me_feedback_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tell The Team",
         "tags": [
           "me"
         ]

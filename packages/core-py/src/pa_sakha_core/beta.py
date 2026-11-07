@@ -6,6 +6,9 @@
     python -m pa_sakha_core.beta revoke <id>             sign every device of the account out
     python -m pa_sakha_core.beta people                  everyone, as the reporting role: devices,
                                                          the notice, last message, the week's use
+    python -m pa_sakha_core.beta feedback                notes sent with "Tell the team", each
+                                                         marked read as it is shown, and the
+                                                         reported replies, by id
 
 A code is printed once and works once, for seven days; send it to the person yourself. The
 API must run with PA_SAKHA_AUTH_MODE=invite for the code to mean anything.
@@ -20,6 +23,7 @@ from uuid import UUID, uuid7
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from pa_sakha_core import feedback
 from pa_sakha_core.db import sign_ins
 from pa_sakha_core.db.accounts import NOTICE_VERSION, account_for_identity
 from pa_sakha_core.db.keyring import Keyring
@@ -130,6 +134,24 @@ async def _cli(args: argparse.Namespace) -> None:
                     )
             finally:
                 await reporting.dispose()
+        elif args.command == "feedback":
+            reporting = reporting_engine(settings)
+            try:
+                keyring = Keyring(create_key_wrapper(settings))
+                notes = await feedback.unread(reporting, sessions, keyring)
+                reported = await feedback.reports(reporting)
+            finally:
+                await reporting.dispose()
+            for note in notes:
+                print(f"{note.at.isoformat(timespec='minutes')}  {note.user_id}\n{note.text}\n")
+            print(f"{len(notes)} new notes")
+            for report in reported:
+                print(f"report {report.id}  {report.reason}  {report.at.date()}")
+            if reported:
+                print(
+                    "read one, recorded for its person to see: python -m pa_sakha_core.debug "
+                    "read-report <id> --operator <name> --reason <why>"
+                )
         elif args.command == "signed-in":
             for row in await sign_ins.of_user(sessions, args.account):
                 state = (
@@ -148,6 +170,7 @@ def main() -> None:
     invite = commands.add_parser("invite", help="a one-time code for a new person or a device")
     invite.add_argument("--account", type=UUID, help="an account that exists (your own)")
     commands.add_parser("people", help="everyone, with no content")
+    commands.add_parser("feedback", help="new notes for the team, and the reported replies")
     for name, what in (("signed-in", "an account's devices"), ("revoke", "sign an account out")):
         commands.add_parser(name, help=what).add_argument("account", type=UUID)
     asyncio.run(_cli(parser.parse_args()))

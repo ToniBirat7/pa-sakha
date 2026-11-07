@@ -7,6 +7,11 @@ import {
   type Schemas,
   securityEmpty,
   sharingIntro,
+  TEAM_NOTE_MAX,
+  teamIntro,
+  teamNotWatched,
+  teamRefused,
+  teamSent,
   trustWhen,
 } from '@pa-sakha/ts-core'
 import { type PaletteName, paletteLabels } from '@pa-sakha/ui/tokens'
@@ -34,6 +39,7 @@ export type SettingsSession = Pick<
   | 'shareForDebugging'
   | 'stopDebugSharing'
   | 'withdrawReplyReport'
+  | 'tellTheTeam'
 > & {
   shareDownload?: (path: string, name: string, mime: string) => Promise<void>
 }
@@ -404,6 +410,83 @@ function DebugSharingCard({ session }: { session: SettingsSession }) {
             </Text>
           ))}
         </View>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
+          {error}
+        </Text>
+      ) : null}
+    </Card>
+  )
+}
+
+/** ADR 0039: a note for the people who make Sakha, sealed and read by hand; Sakha never
+ * sees it. */
+function TellTheTeamCard({ session }: { session: SettingsSession }) {
+  const { color, font, radius, space } = useTheme()
+  const [words, setWords] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState('')
+  const [error, setError] = useState('')
+
+  const send = async () => {
+    if (busy || !words.trim()) return
+    setBusy(true)
+    setDone('')
+    setError('')
+    try {
+      const status = await session.tellTheTeam(words)
+      if (status === 204) {
+        setWords('')
+        setDone(teamSent)
+      } else {
+        setError(teamRefused(status))
+      }
+    } catch {
+      setError(teamRefused(0))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Tell the team">
+      <Text style={{ color: color.textMuted, fontSize: font.size.md }}>{teamIntro}</Text>
+      <TextInput
+        accessibilityLabel="Your note for the team"
+        multiline
+        maxLength={TEAM_NOTE_MAX}
+        value={words}
+        onChangeText={(text) => {
+          setWords(text)
+          setDone('')
+        }}
+        placeholder="What happened?"
+        placeholderTextColor={color.textMuted}
+        style={{
+          minHeight: 96,
+          textAlignVertical: 'top',
+          color: color.text,
+          fontSize: font.size.md,
+          borderWidth: 1,
+          borderColor: color.border,
+          borderRadius: radius.md,
+          padding: space.md,
+        }}
+      />
+      <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>{teamNotWatched}</Text>
+      <Button
+        label="Send to the team"
+        disabled={busy || !words.trim()}
+        onPress={() => void send()}
+      />
+      {done ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: color.success, fontSize: font.size.md }}
+        >
+          {done}
+        </Text>
       ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={{ color: color.danger, fontSize: font.size.md }}>
@@ -892,6 +975,7 @@ export function Settings({
         </Card>
         <Readers />
         <SecurityLogCard session={session} />
+        <TellTheTeamCard session={session} />
         <DebugSharingCard session={session} />
         {session.shareDownload ? (
           <Card title="Export">

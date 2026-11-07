@@ -6,6 +6,7 @@
 #   tools/stack.sh start --public   the same behind Tailscale Funnel, open to the internet (ADR 0039)
 #   tools/stack.sh status   what is running, and /health on the laptop and through the tailnet
 #   tools/stack.sh backup   the database and the sealed files into pa-sakha-backups/<date>
+#   tools/stack.sh drill    the newest backup restored beside, checked, dropped
 #   tools/stack.sh stop     the API, `tailscale serve`, then Postgres
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -80,6 +81,28 @@ backup() {
   echo "backup in $into: $tables tables, $(du -sh "$into" | cut -f1)"
 }
 
+# A restore drill (docs/architecture/after-a-restore.md, "For a drill"): the newest backup
+# restored into a scratch database beside the one in service, brought to head, replayed and
+# opened throughout with the root key in service, then dropped. Counts and times only.
+drill() {
+  local from scratch=pasakha_drill started
+  from=$(find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort | tail -1)
+  [[ -f $from/pasakha.dump ]] || { echo "no backup in $BACKUPS"; return 1; }
+  tar -tzf "$from/blobs.tgz" >/dev/null
+  started=$SECONDS
+  "${compose[@]}" exec -T db dropdb -U pasakha --if-exists "$scratch"
+  "${compose[@]}" exec -T db createdb -U pasakha "$scratch"
+  if "${compose[@]}" exec -T db pg_restore -U pasakha -d "$scratch" --exit-on-error \
+    < "$from/pasakha.dump" && .venv/bin/python -m pa_sakha_core.db.drill "$scratch"; then
+    echo "drill passed on $(basename "$from") in $((SECONDS - started)) s"
+  else
+    echo "drill FAILED on $(basename "$from")"
+    "${compose[@]}" exec -T db dropdb -U pasakha --if-exists "$scratch"
+    return 1
+  fi
+  "${compose[@]}" exec -T db dropdb -U pasakha --if-exists "$scratch"
+}
+
 stop() {
   systemctl --user stop "$API" "$SERVE" 2>/dev/null || true
   "${compose[@]}" stop db
@@ -87,6 +110,6 @@ stop() {
 
 case "${1:-}" in
   start) start "${2:-}" ;;
-  status | backup | stop) "$1" ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  status | backup | drill | stop) "$1" ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

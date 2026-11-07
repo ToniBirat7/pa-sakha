@@ -779,6 +779,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell The Team
+         * @description A note for the people who run Sakha (ADR 0039): sealed with the person's key, never
+         *     put before a model, read by hand with `python -m pa_sakha_core.beta feedback`.
+         */
+        post: operations["tell_the_team_v1_me_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/security": {
         parameters: {
             query?: never;
@@ -1939,6 +1960,11 @@ export interface components {
             nudge_id: string | null;
             /** Role */
             role: string;
+            /** Text */
+            text: string;
+        };
+        /** NoteIn */
+        NoteIn: {
             /** Text */
             text: string;
         };
@@ -4078,6 +4104,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SharingOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tell_the_team_v1_me_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

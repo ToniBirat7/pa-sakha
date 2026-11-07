@@ -373,6 +373,12 @@ export class Session {
     if (!result.response.ok) throw new Error(failure(result.response))
   }
 
+  /** A note for the people who make Sakha (ADR 0039): the HTTP status, 204 when sent. */
+  async tellTheTeam(text: string): Promise<number> {
+    const result = await this.authed(() => this.api.POST('/v1/me/feedback', { body: { text } }))
+    return result.response.status
+  }
+
   /** How much of the spoken reply to the person's message `saidId` they heard before they
    * talked over it or stopped it: the reply's words as read aloud, up to there. Kept with the
    * reply; a reply not found, or words the server does not take for its own, are let go. */

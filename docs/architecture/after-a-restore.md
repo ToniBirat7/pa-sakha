@@ -83,3 +83,7 @@ Say so in the app, with the time, before anyone finds a task or a correction mis
 
 Sections 1 to 3 against a scratch instance, then delete the instance.
 Record the date, how long the restore took, and both counts from section 2 in the progress log.
+
+On the laptop host (ADR 0039) `tools/stack.sh drill` does all of it for the newest backup in `pa-sakha-backups`: it restores the dump into a scratch database `pasakha_drill` beside the one in service, brings it to head and runs `alembic check`, replays the deletions on record against the same blob store, opens every sealed row and file of every person with the key version its header names (`pa_sakha_core.db.drill`, which prints counts and times only), and drops the scratch database.
+That opening is a stronger section 3.3 than reading one fact: a wrapped key that no longer unwraps under the root key in service, or a row whose bytes its key does not open, stops the drill.
+The first run, on 2026-11-07's backup, passed in 6 seconds: 242 sealed rows of one person opened, 1,149 deletions on record and none of them held by the backup.

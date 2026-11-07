@@ -38,3 +38,20 @@ export const reportLine = (report: Schemas['ReplyReportOut']) =>
 
 export const reportReadLine = (read: Schemas['ReportReadOut']) =>
   `Report read by ${read.operator}: ${read.reason} - ${trustWhen(read.at)}`
+
+/** "Tell the team" (ADR 0039): a note for people, not for Sakha, so it says who reads it and
+ * that nobody watches it arrive. */
+export const TEAM_NOTE_MAX = 2000
+
+export const teamIntro =
+  'Something wrong, confusing or missing? Write to the people who make Sakha. Sakha never sees this. It is sealed with your key and read by hand, usually within a day.'
+
+export const teamNotWatched =
+  'Nobody watches these as they arrive. If you are in danger or thinking of harming yourself, call 1166 (free, 24 hours) or talk to Sakha.'
+
+export const teamSent = 'Sent to the team. Thank you.'
+
+export const teamRefused = (status: number) =>
+  status === 429
+    ? 'You have sent 10 notes today. Send more tomorrow.'
+    : 'That note could not be sent. Try again.'

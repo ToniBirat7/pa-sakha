@@ -35,9 +35,12 @@ If you would rather not, do not use Sakha for those things, or do not use it.
 - Sakha runs on the founder's own computer during the beta, so it is sometimes off, for example at night. If it cannot be reached, try again later; what you typed is kept on your phone and sent when it can be.
 - If a reply is wrong, rude or strange, tap it and choose Report. The founder sees the report.
 - Tell the founder what confused you, what you wished it did, and when you stopped using it. That is the most useful thing you can do.
+  Settings has a Tell the team box for this: Sakha never sees what you write there, and the founder reads it by hand, usually within a day.
+  Nobody watches it as it arrives, so if you are in danger call 1166.
 
 ## Your data
 
 - Settings shows what Sakha knows about you; you can correct or delete any of it.
 - Settings, Delete account removes everything Sakha holds about you at once.
 - What you tell Sakha is encrypted with a key of your own, and nobody reads it in normal operation. The founder can read a reply only when you report it or turn on debug sharing in Settings, and each such read is shown to you there.
+  A note you send with Tell the team is written for the founder to read, so it is read.

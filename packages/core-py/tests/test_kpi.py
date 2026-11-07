@@ -146,7 +146,7 @@ async def test_the_report_answers_the_launch_gate(db: Db, keyring: Keyring) -> N
 
 
 async def test_the_reporting_role_never_reads_content(db: Db) -> None:
-    for table in ("rituals", "messages", "events", "facts", "items", "reply_reports"):
+    for table in ("rituals", "messages", "events", "facts", "items", "reply_reports", "team_notes"):
         async with db.reporting.connect() as connection:
             with pytest.raises(ProgrammingError, match="permission denied"):
                 await connection.execute(text(f"SELECT content FROM {table} LIMIT 1"))
@@ -441,3 +441,73 @@ async def test_the_beta_roster_reads_devices_and_use_but_no_hash(db: Db, keyring
         async with db.reporting.connect() as connection:
             with pytest.raises(ProgrammingError, match="permission denied"):
                 await connection.execute(text(f"SELECT {column} FROM sign_ins LIMIT 1"))
+
+
+async def test_notes_for_the_team_open_once_and_only_by_hand(db: Db, keyring: Keyring) -> None:
+    """`beta feedback` (ADR 0039): a note is opened with its person's key and marked read, so
+    the next run shows only what is new; the reporting role never sees its words."""
+    from pa_sakha_core import feedback
+
+    user = await _user(db, keyring, None, NOW)
+    async with user_session(db.sessions, user) as session:
+        await feedback.send(session, keyring, user, "  The morning plan came twice  ", NOW)
+    async with db.reporting.connect() as connection:
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            await connection.execute(text("SELECT content FROM team_notes LIMIT 1"))
+
+    notes = [
+        n for n in await feedback.unread(db.reporting, db.sessions, keyring) if n.user_id == user
+    ]
+    assert [n.text for n in notes] == ["The morning plan came twice"]
+    again = await feedback.unread(db.reporting, db.sessions, keyring)
+    assert all(n.user_id != user for n in again)
+
+    async with user_session(db.sessions, user) as session:
+        for _ in range(feedback.PER_DAY - 1):
+            await feedback.send(session, keyring, user, "more", NOW)
+        with pytest.raises(feedback.TooManyNotesError):
+            await feedback.send(session, keyring, user, "one too many", NOW)
+        with pytest.raises(ValueError, match="needs words"):
+            await feedback.send(session, keyring, user, "   ", NOW + timedelta(days=2))
+
+    message_id, report_id = uuid7(), uuid7()
+    await _insert(
+        db, "messages", id=message_id, user_id=user, role="assistant", kind="chat",
+        content=b"sealed reply",
+    )  # fmt: skip
+    await _insert(
+        db, "reply_reports", id=report_id, user_id=user, message_id=message_id, reason="wrong",
+        content=b"sealed note",
+    )  # fmt: skip
+    assert report_id in {r.id for r in await feedback.reports(db.reporting)}
+
+
+async def test_a_restore_drill_opens_everything_and_finds_a_broken_row(
+    db: Db, keyring: Keyring, tmp_path: Path
+) -> None:
+    """`tools/stack.sh drill` (after-a-restore.md): every sealed row opens with the key
+    version its header names, and one that does not stops the drill."""
+    from pa_sakha_core.chat import MessageContent
+    from pa_sakha_core.crypto import DecryptionError
+    from pa_sakha_core.db.drill import open_everything
+    from pa_sakha_core.documents import LocalBlobStore
+    from pa_sakha_core.memory.store import Sealer
+
+    user = await _user(db, keyring, None, NOW)
+    message_id = uuid7()
+    async with user_session(db.sessions, user) as session:
+        sealed = await Sealer(session, keyring, user).seal(
+            "messages", message_id, MessageContent(text="hello")
+        )
+    await _insert(
+        db, "messages", id=message_id, user_id=user, role="user", kind="chat", content=sealed
+    )
+    blobs = LocalBlobStore(tmp_path)
+    opened = await open_everything([user], db.sessions, keyring, blobs)
+    assert (opened.people, opened.rows, opened.files) == (1, {"messages": 1}, 0)
+
+    await _insert(
+        db, "messages", id=uuid7(), user_id=user, role="user", kind="chat", content=sealed
+    )  # the same bytes under another row's id: bound to the first row, so it does not open
+    with pytest.raises(DecryptionError):
+        await open_everything([user], db.sessions, keyring, blobs)

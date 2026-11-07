@@ -163,6 +163,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       sharing = { ...sharing, reports: [...sharing.reports, report] }
       return Promise.resolve(report.id)
     }),
+    tellTheTeam: jest.fn((_text: string) => Promise.resolve(204)),
     withdrawReplyReport: jest.fn((messageId: string) => {
       sharing = {
         ...sharing,
@@ -1621,6 +1622,27 @@ describe('Settings', () => {
     expect(await screen.findByText('Read by Asha: Bad answer')).toBeOnTheScreen()
     expect(session.securityLog).toHaveBeenCalledTimes(1)
     expect(session.debugSharing).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends a note to the team and says who reads it', async () => {
+    const session = fakeSession(signedIn)
+    await openSettings(session)
+    expect(await screen.findByText(/Sakha never sees this/)).toBeOnTheScreen()
+    expect(screen.getByText(/call 1166/)).toBeOnTheScreen()
+    const send = screen.getByRole('button', { name: 'Send to the team' })
+    expect(send).toBeDisabled()
+    fireEvent.changeText(screen.getByLabelText('Your note for the team'), 'The plan came twice')
+    fireEvent.press(screen.getByRole('button', { name: 'Send to the team' }))
+    await waitFor(() => expect(session.tellTheTeam).toHaveBeenCalledWith('The plan came twice'))
+    expect(await screen.findByText('Sent to the team. Thank you.')).toBeOnTheScreen()
+    expect(screen.getByLabelText('Your note for the team').props.value).toBe('')
+
+    jest.mocked(session.tellTheTeam).mockResolvedValueOnce(429)
+    fireEvent.changeText(screen.getByLabelText('Your note for the team'), 'Again')
+    fireEvent.press(screen.getByRole('button', { name: 'Send to the team' }))
+    expect(
+      await screen.findByText('You have sent 10 notes today. Send more tomorrow.'),
+    ).toBeOnTheScreen()
   })
 
   it('shows the web security empty words', async () => {
