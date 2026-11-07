@@ -32,6 +32,9 @@ export type IconName =
   | 'flag'
   | 'check'
   | 'keyboard'
+  | 'pause'
+  | 'stop'
+  | 'refresh'
 
 type IconRenderer = (stroke: string, sw: number) => ReactElement
 
@@ -227,6 +230,21 @@ const ICONS: Record<IconName, IconRenderer> = {
       />
       <Path d="M19 10v2a7 7 0 0 1-14 0v-2" stroke={stroke} strokeWidth={sw} />
       <Line x1="12" y1="19" x2="12" y2="22" stroke={stroke} strokeWidth={sw} />
+    </>
+  ),
+  pause: (stroke, sw) => (
+    <>
+      <Rect x="6" y="4" width="4" height="16" rx="1" stroke={stroke} strokeWidth={sw} />
+      <Rect x="14" y="4" width="4" height="16" rx="1" stroke={stroke} strokeWidth={sw} />
+    </>
+  ),
+  stop: (stroke, sw) => (
+    <Rect x="5" y="5" width="14" height="14" rx="2" stroke={stroke} strokeWidth={sw} />
+  ),
+  refresh: (stroke, sw) => (
+    <>
+      <Path d="M21 12a9 9 0 1 1-2.64-6.36" stroke={stroke} strokeWidth={sw} />
+      <Path d="M21 3v6h-6" stroke={stroke} strokeWidth={sw} />
     </>
   ),
   'mic-off': (stroke, sw) => (

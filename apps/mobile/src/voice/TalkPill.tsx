@@ -1,11 +1,9 @@
 import { NO_FRONT, type TalkEvents, type TalkVoice } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native'
-import { Icon } from '../Icon'
-import { useTheme } from '../theme'
+import { Vibration } from 'react-native'
 import { type Microphone, openMicrophone } from './listen'
 import type { Speaking } from './speak'
-import { type LightState, Wave, type WaveHandle } from './Wave'
+import { type LightState, type VoiceAction, VoiceDock, type WaveHandle } from './Wave'
 
 let ExpoAudio: typeof import('expo-audio') | null = null
 try {
@@ -50,7 +48,11 @@ const OPEN_BUZZ_MS = 15
  * the pill would stay on speaking with the microphone silenced (the founder's first Talk on
  * the beta, 2026-11-07). */
 const STALL_MS = 250
-const STALL_TICKS = 4
+// A second and a half still: long enough for the stream's tail to arrive over a slow mobile
+// link. A player that never started (still at 0) is given six seconds before the turn is
+// taken as over, so a slow start is not cut.
+const STALL_TICKS = 6
+const NEVER_STARTED_TICKS = 24
 
 /**
  * Talk (A-99, docs/architecture/talk.md): the conversation through the Live front, hands-free.
@@ -83,7 +85,6 @@ export function TalkPill({
    * is said in the room as the app opens is never a turn. */
   waitForTap?: boolean
 }) {
-  const { color, radius, space, font } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
   const [phase, setPhase] = useState<Phase>(waitForTap ? 'waiting' : 'opening')
   const [caption, setCaption] = useState('')
@@ -192,7 +193,7 @@ export function TalkPill({
       const at = p.currentTime ?? 0
       still = !p.playing && at === last ? still + 1 : 0
       last = at
-      if (still >= STALL_TICKS) finished(p)
+      if (still >= (at > 0 ? STALL_TICKS : NEVER_STARTED_TICKS)) finished(p)
     }, STALL_MS)
   }, [finished, unwatch])
 
@@ -362,11 +363,11 @@ export function TalkPill({
 
   const line =
     phase === 'waiting'
-      ? 'Tap the wave to start talking.'
+      ? 'Tap Start talking when you are ready.'
       : phase === 'opening'
         ? 'Connecting…'
         : phase === 'listening'
-          ? 'Just talk. Sakha answers when you stop.'
+          ? 'Listening. Just talk; Sakha answers when you stop.'
           : phase === 'hearing'
             ? caption
             : phase === 'thinking'
@@ -374,108 +375,34 @@ export function TalkPill({
                 ? 'Looking it up on the web…'
                 : 'Sakha is working on it…'
               : phase === 'speaking'
-                ? 'Speaking. Tap the wave to stop.'
+                ? 'Sakha is speaking. Stop to talk over it.'
                 : phase === 'paused'
-                  ? 'Paused. Tap the wave to talk.'
+                  ? 'Paused. Sakha is not listening.'
                   : trouble
 
+  const action: VoiceAction | null =
+    phase === 'waiting'
+      ? { label: 'Start talking', icon: 'mic', onPress: tap, strong: true }
+      : phase === 'listening' || phase === 'hearing'
+        ? { label: 'Pause', icon: 'pause', onPress: tap }
+        : phase === 'speaking'
+          ? { label: 'Stop', icon: 'stop', onPress: tap }
+          : phase === 'paused'
+            ? { label: 'Resume', icon: 'mic', onPress: tap, strong: true }
+            : phase === 'trouble'
+              ? { label: 'Try again', icon: 'refresh', onPress: tap, strong: true }
+              : null
+
   return (
-    <View style={{ gap: space.xs }}>
-      <View
-        accessibilityLabel="Talk"
-        style={[
-          styles.pill,
-          {
-            backgroundColor: color.surface,
-            borderColor: color.border,
-            borderRadius: radius.pill,
-            paddingHorizontal: space.md,
-            paddingVertical: space.xs,
-            gap: space.sm,
-          },
-        ]}
-      >
-        <View style={styles.waveContainer}>
-          <Wave
-            ref={wave}
-            state={light}
-            label={
-              phase === 'waiting'
-                ? 'Tap to talk'
-                : phase === 'speaking'
-                  ? 'Stop'
-                  : phase === 'paused'
-                    ? 'Talk'
-                    : phase === 'trouble'
-                      ? 'Try again'
-                      : phase === 'listening' || phase === 'hearing'
-                        ? 'Pause'
-                        : 'Talk wave'
-            }
-            caption={
-              phase === 'waiting'
-                ? 'Talk'
-                : phase === 'speaking'
-                  ? 'Stop'
-                  : phase === 'paused'
-                    ? 'Paused'
-                    : phase === 'trouble'
-                      ? 'Try again'
-                      : undefined
-            }
-            style={[styles.waveButton, { borderRadius: radius.pill }]}
-            onPress={tap}
-          />
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="End Talk"
-          onPress={end}
-          style={[
-            styles.actionButton,
-            { backgroundColor: color.surfaceMuted, borderRadius: radius.pill },
-          ]}
-        >
-          <Icon name="x" size={20} color={color.text} />
-        </Pressable>
-      </View>
-      <Text
-        testID="talk-state"
-        accessibilityLiveRegion="polite"
-        numberOfLines={2}
-        style={{ color: color.textMuted, fontSize: font.size.sm, textAlign: 'center' }}
-      >
-        {phase === 'thinking' && caption ? `"${caption}"\n${line}` : line}
-      </Text>
-    </View>
+    <VoiceDock
+      ref={wave}
+      label="Talk"
+      state={light}
+      status={phase === 'thinking' && caption ? `"${caption}"\n${line}` : line}
+      statusTestID="talk-state"
+      action={action}
+      endLabel="End Talk"
+      onEnd={end}
+    />
   )
 }
-
-const styles = StyleSheet.create({
-  pill: {
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-  },
-  actionButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  waveContainer: {
-    flex: 1,
-    height: 44,
-    justifyContent: 'center',
-  },
-  waveButton: {
-    width: '100%',
-    height: 44,
-  },
-})

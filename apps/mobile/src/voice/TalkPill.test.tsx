@@ -101,7 +101,7 @@ describe('TalkPill', () => {
     expect(socket.frames.length).toBeGreaterThan(0)
     expect(zeros(socket.frames[0] as Uint8Array)).toBe(false)
     expect(screen.getByTestId('talk-state')).toHaveTextContent(
-      'Just talk. Sakha answers when you stop.',
+      'Listening. Just talk; Sakha answers when you stop.',
     )
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
     await act(async () => socket.answer({ type: 'hearing', text: 'Bholi Sita lai' }))
@@ -130,14 +130,16 @@ describe('TalkPill', () => {
       uri: 'https://api.test/v1/voice/talk/audio/abc',
       headers: { Authorization: 'Bearer t' },
     })
-    expect(screen.getByTestId('talk-state')).toHaveTextContent('Speaking. Tap the wave to stop.')
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Sakha is speaking. Stop to talk over it.',
+    )
     // Sakha's own voice is never sent as the person's.
     await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
     expect(socket.frames.length).toBeGreaterThan(0)
     expect(socket.frames.every(zeros)).toBe(true)
     fireEvent.press(screen.getByRole('button', { name: 'Stop' }))
     expect(socket.texts.at(-1)).toEqual({ type: 'stop' })
-    expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Just talk\./)
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Listening\./)
     await act(async () => socket.answer({ type: 'kept', said: 'Kasto chha?', reply: 'Ramro.' }))
     expect(changed).toHaveBeenCalledTimes(1)
   })
@@ -165,13 +167,17 @@ describe('TalkPill', () => {
         player.currentTime = at
         await act(async () => jest.advanceTimersByTime(250))
       }
-      expect(screen.getByTestId('talk-state')).toHaveTextContent('Speaking. Tap the wave to stop.')
+      expect(screen.getByTestId('talk-state')).toHaveTextContent(
+        'Sakha is speaking. Stop to talk over it.',
+      )
       expect(player.release).not.toHaveBeenCalled()
       // It reached the end and went still.
       player.playing = false
-      await act(async () => jest.advanceTimersByTime(1500))
+      await act(async () => jest.advanceTimersByTime(1250))
+      expect(player.release).not.toHaveBeenCalled() // a slow tail is waited for
+      await act(async () => jest.advanceTimersByTime(500))
       expect(player.release).toHaveBeenCalledTimes(1)
-      expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Just talk\./)
+      expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Listening\./)
       socket.frames.length = 0
       await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
       expect(socket.frames.length).toBeGreaterThan(0)
@@ -185,10 +191,10 @@ describe('TalkPill', () => {
   it('a tap while it listens pauses it, and nothing is sent until the next', async () => {
     const socket = await opened()
     fireEvent.press(screen.getByRole('button', { name: 'Pause' }))
-    expect(screen.getByTestId('talk-state')).toHaveTextContent('Paused. Tap the wave to talk.')
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Paused. Sakha is not listening.')
     await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
     expect(socket.frames).toHaveLength(0)
-    fireEvent.press(screen.getByRole('button', { name: 'Talk' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Resume' }))
     await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
     expect(socket.frames.length).toBeGreaterThan(0)
   })
@@ -235,8 +241,10 @@ describe('TalkPill', () => {
     await act(async () => {})
     expect(Socket.all).toHaveLength(0)
     expect(micStreams()).toHaveLength(0)
-    expect(screen.getByTestId('talk-state')).toHaveTextContent('Tap the wave to start talking.')
-    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Tap Start talking when you are ready.',
+    )
+    fireEvent.press(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => {})
     expect(Socket.all).toHaveLength(1)
     expect(micStreams()).toHaveLength(1)

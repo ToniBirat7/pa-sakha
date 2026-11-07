@@ -21,7 +21,7 @@ describe('LivePill', () => {
     render(pill({ waitForTap: true }))
     await act(async () => {})
     expect(recordSpy).not.toHaveBeenCalled()
-    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => {})
     expect(recordSpy).toHaveBeenCalledTimes(1)
   })
@@ -65,8 +65,10 @@ describe('LivePill', () => {
     }))
     const { rerender } = render(pill({ waitForTap: true }))
     await act(async () => {})
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Tap the wave to talk.')
-    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      'Tap Start talking when you are ready.',
+    )
+    fireEvent.press(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => {})
     expect(screen.getByTestId('live-state')).toHaveTextContent(
       "Listening. Speak when you're ready.",
@@ -74,9 +76,10 @@ describe('LivePill', () => {
     rerender(pill({ waitForTap: true, externalState: 'thinking' }))
     expect(screen.getByTestId('live-state')).toHaveTextContent('Thinking...')
     rerender(pill({ waitForTap: true }))
-    fireEvent(screen.getByRole('button', { name: 'Done talking' }), 'longPress')
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Muted. Hold the wave to unmute.')
-    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Muted')
+    await act(async () => {}) // the microphone open again
+    fireEvent(screen.getByRole('button', { name: 'Send' }), 'longPress')
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Muted. Sakha is not listening.')
+    expect(screen.getByRole('button', { name: 'Unmute' })).toBeOnTheScreen()
     fireEvent(screen.getByRole('button', { name: 'Unmute' }), 'longPress')
     await act(async () => {})
     expect(screen.getByTestId('live-state')).toHaveTextContent(
@@ -102,7 +105,7 @@ describe('LivePill', () => {
     render(pill({ onVoiceTurn: () => new Promise(() => {}) }))
     await act(async () => {})
     expect(screen.getByTestId('live-state')).toHaveTextContent('Opening the microphone...')
-    expect(screen.queryByTestId('wave-caption')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
     await act(async () => opened())
     expect(screen.getByTestId('live-state')).toHaveTextContent(
       "Listening. Speak when you're ready.",
@@ -126,7 +129,7 @@ describe('LivePill', () => {
     recordSpy.mockReset()
   })
 
-  it('the capsule says what a tap does, and stands in for the wave without the native view', async () => {
+  it('the dock labels what a tap does, and stands in for the wave without the native view', async () => {
     recordSpy.mockImplementation(async () => ({
       finish: () => {},
       cancel: () => {},
@@ -134,16 +137,16 @@ describe('LivePill', () => {
     }))
     const { rerender } = render(pill({ waitForTap: true }))
     await act(async () => {})
-    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Talk')
-    // One target: no mute button beside the wave.
+    // One action at a time beside End: no mute button.
     expect(screen.queryByRole('button', { name: 'Mute' })).toBeNull()
-    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Start talking' }))
     await act(async () => {})
-    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Send')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeOnTheScreen()
     rerender(pill({ waitForTap: true, externalState: 'thinking' }))
-    expect(screen.queryByTestId('wave-caption')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'End voice mode' })).toBeOnTheScreen()
     rerender(pill({ waitForTap: true, externalState: 'speaking', onInterrupt: () => {} }))
-    expect(screen.getByTestId('wave-caption')).toHaveTextContent('Stop')
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeOnTheScreen()
     recordSpy.mockReset()
   })
 
@@ -165,9 +168,7 @@ describe('LivePill', () => {
     recordSpy.mockRejectedValueOnce(new Error('no microphone'))
     render(pill())
     await act(async () => {})
-    expect(screen.getByTestId('live-state')).toHaveTextContent(
-      'Something went wrong. Tap the wave to try again.',
-    )
+    expect(screen.getByTestId('live-state')).toHaveTextContent('Something went wrong.')
     recordSpy.mockImplementation(async () => ({
       finish: () => {},
       cancel: () => {},
@@ -204,8 +205,10 @@ describe('LivePill', () => {
       } as never)
     })
     rerender(pill({ onVoiceTurn, onInterrupt, externalState: 'speaking' }))
-    expect(screen.getByTestId('live-state')).toHaveTextContent('Speaking. Tap the wave to talk.')
-    fireEvent.press(screen.getByRole('button', { name: 'Stop and talk' }))
+    expect(screen.getByTestId('live-state')).toHaveTextContent(
+      'Sakha is speaking. Stop to talk over it.',
+    )
+    fireEvent.press(screen.getByRole('button', { name: 'Stop' }))
     expect(onInterrupt).toHaveBeenCalledTimes(1)
     // The chat stops the voice and clears its state: the pill listens while the turn goes on.
     rerender(pill({ onVoiceTurn, onInterrupt, externalState: undefined }))
@@ -284,7 +287,7 @@ describe('LivePill', () => {
     expect(screen.queryByText(/Tap the wave when you're done/)).toBeNull()
     await act(async () => onLong())
     expect(screen.getByText("Take your time. Tap Send when you're done.")).toBeOnTheScreen()
-    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     expect(finish).toHaveBeenCalledTimes(1)
     recordSpy.mockReset()
   })

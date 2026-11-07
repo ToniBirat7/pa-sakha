@@ -2314,7 +2314,7 @@ describe('A29 Chat layout and shell', () => {
 
     expect(await screen.findByLabelText('Live voice mode')).toBeOnTheScreen()
     expect(recordSpy).not.toHaveBeenCalled()
-    fireEvent.press(screen.getByRole('button', { name: 'Tap to talk' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Start talking' }))
     await waitFor(() => {
       expect(recordSpy).toHaveBeenCalled()
     })
@@ -2387,7 +2387,7 @@ describe('A29 Chat layout and shell', () => {
         file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
       } as never)
     })
-    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(recordSpy).toHaveBeenCalledTimes(2))
     await act(async () => {
       onClip?.({
@@ -2431,7 +2431,7 @@ describe('A29 Chat layout and shell', () => {
         file: { uri: 'file:///a.ogg', name: 'a.ogg', type: 'audio/ogg' },
       } as never)
     })
-    fireEvent.press(await screen.findByRole('button', { name: 'Stop and talk' }))
+    fireEvent.press(await screen.findByRole('button', { name: 'Stop' }))
     // The device voice was on the first word; the reply is told as read aloud, without markup.
     const saidId = (session.say as jest.Mock).mock.calls[0]?.[2]
     await waitFor(() => expect(session.heard).toHaveBeenCalledWith(saidId, 'Pay'))
@@ -2464,7 +2464,7 @@ describe('A29 Chat layout and shell', () => {
     act(() => socket.accept())
     act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
     await act(() => new Promise<void>((done) => setTimeout(done, 100)))
-    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() =>
       expect(socket.messages().at(-1)).toEqual({ type: 'end', frames: 2, turn: true }),
     )
@@ -2528,7 +2528,7 @@ describe('A29 Chat layout and shell', () => {
     act(() => socket.accept())
     act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
     await act(() => new Promise<void>((done) => setTimeout(done, 100)))
-    fireEvent.press(screen.getByRole('button', { name: 'Done talking' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(socket.messages().at(-1)?.type).toBe('end'))
     const started = socket.messages().find((m) => m.type === 'start')?.id
     expect(started).toEqual(expect.any(String))

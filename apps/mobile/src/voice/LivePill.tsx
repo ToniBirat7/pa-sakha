@@ -1,16 +1,15 @@
 import { clientId, type DeviceFile, type LiveVoice, soundsFinished } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Animated, Pressable, StyleSheet, Text, Vibration, View } from 'react-native'
-import { Icon } from '../Icon'
+import { Animated, StyleSheet, Vibration } from 'react-native'
 import { useTheme } from '../theme'
 import { type Clip, type Recording, record, type Watcher, watchForSpeech } from './listen'
 import { type Streamed, streamed } from './live'
-import { type LightState, Wave, type WaveHandle } from './Wave'
+import { type LightState, type VoiceAction, VoiceDock, type WaveHandle } from './Wave'
 
 /**
  * Floating Live voice pill over the conversation (Report 39 Section 3.4, A29, A30).
- * One dark capsule holds the four-harmonic wave and is the one thing to tap (talk, send, stop),
- * with the word for what a tap does drawn inside it; a hold on it mutes; an end button closes.
+ * The voice dock (`VoiceDock`) holds the fluid wave, a line saying what is happening, a
+ * labelled button for what a tap does now (talk, send, stop; a hold mutes) and End.
  * With `waitForTap` (the app opened in voice mode, A-93) nothing is heard until the wave is
  * tapped; after that it listens hands-free between replies, a tap on the wave while listening
  * sends what was said at once, and it never listens while Sakha thinks or speaks, so its own
@@ -55,7 +54,7 @@ export function LivePill({
    * place of the state line until the next turn. */
   note?: string | undefined
 }) {
-  const { color, radius, space, font } = useTheme()
+  const { color } = useTheme()
   const [armed, setArmed] = useState(!waitForTap)
   const [internalLight, setInternalLight] = useState<LightState>(
     waitForTap ? 'resting' : 'listening',
@@ -293,9 +292,9 @@ export function LivePill({
 
   const listening = armed && !muted && !opening && light === 'listening'
   const shown = muted
-    ? 'Muted. Hold the wave to unmute.'
+    ? 'Muted. Sakha is not listening.'
     : !armed
-      ? 'Tap the wave to talk.'
+      ? 'Tap Start talking when you are ready.'
       : opening
         ? 'Opening the microphone...'
         : note
@@ -312,108 +311,72 @@ export function LivePill({
                 : 'Thinking...'
               : light === 'speaking'
                 ? onInterrupt
-                  ? 'Speaking. Tap the wave to talk.'
-                  : 'Speaking.'
+                  ? 'Sakha is speaking. Stop to talk over it.'
+                  : 'Sakha is speaking.'
                 : light === 'trouble'
-                  ? 'Something went wrong. Tap the wave to try again.'
-                  : 'Tap the wave to talk.'
+                  ? 'Something went wrong.'
+                  : 'Tap Talk when you are ready.'
+
+  // A hold on the button or the wave mutes or unmutes.
+  const action: VoiceAction | null = muted
+    ? { label: 'Unmute', icon: 'mic', onPress: toggleMute, onLongPress: toggleMute, strong: true }
+    : !armed
+      ? { label: 'Start talking', icon: 'mic', onPress: () => setArmed(true), strong: true }
+      : opening
+        ? null
+        : light === 'listening'
+          ? {
+              label: 'Send',
+              icon: 'send',
+              onPress: () => recording.current?.finish(),
+              onLongPress: toggleMute,
+            }
+          : light === 'speaking' && onInterrupt
+            ? { label: 'Stop', icon: 'stop', onPress: interrupt, onLongPress: toggleMute }
+            : light === 'trouble'
+              ? {
+                  label: 'Try again',
+                  icon: 'refresh',
+                  onPress: () => void startListening(),
+                  strong: true,
+                }
+              : light === 'resting'
+                ? {
+                    label: 'Talk',
+                    icon: 'mic',
+                    onPress: () => void startListening(),
+                    onLongPress: toggleMute,
+                    strong: true,
+                  }
+                : null
 
   return (
-    <View style={{ gap: space.xs }}>
-      <View
-        accessibilityLabel="Live voice mode"
-        style={[
-          styles.pill,
-          {
-            backgroundColor: color.surface,
-            borderColor: color.border,
-            borderRadius: radius.pill,
-            paddingHorizontal: space.md,
-            paddingVertical: space.xs,
-            gap: space.sm,
-          },
-        ]}
-      >
-        <View style={styles.waveContainer}>
-          <Wave
-            ref={wave}
-            state={light}
-            label={
-              muted
-                ? 'Unmute'
-                : !armed
-                  ? 'Tap to talk'
-                  : light === 'listening'
-                    ? 'Done talking'
-                    : light === 'speaking' && onInterrupt
-                      ? 'Stop and talk'
-                      : light === 'trouble'
-                        ? 'Try again'
-                        : 'Live wave'
-            }
-            caption={
-              muted
-                ? 'Muted'
-                : opening
-                  ? undefined
-                  : !armed || light === 'resting' || light === 'trouble'
-                    ? 'Talk'
-                    : light === 'listening'
-                      ? 'Send'
-                      : light === 'speaking' && onInterrupt
-                        ? 'Stop'
-                        : undefined
-            }
-            style={[styles.waveButton, { borderRadius: radius.pill }]}
-            onPress={() => {
-              if (muted) toggleMute()
-              else if (!armed) setArmed(true)
-              else if (light === 'listening') recording.current?.finish()
-              else if (light === 'speaking' && onInterrupt) interrupt()
-              else if (light === 'resting' || light === 'trouble') void startListening()
-            }}
-            onLongPress={toggleMute}
-          />
-          {listening && heard ? (
-            <Animated.View
-              pointerEvents="none"
-              testID="quiet-drain"
-              style={[
-                styles.drain,
-                {
-                  backgroundColor: color.accentFill,
-                  transform: [
-                    { scaleX: drain.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
-                  ],
-                },
-              ]}
-            />
-          ) : null}
-        </View>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="End voice mode"
-          onPress={end}
+    <VoiceDock
+      ref={wave}
+      label="Live voice mode"
+      state={light}
+      status={shown}
+      statusTestID="live-state"
+      action={action}
+      endLabel="End voice mode"
+      onEnd={end}
+    >
+      {listening && heard ? (
+        <Animated.View
+          pointerEvents="none"
+          testID="quiet-drain"
           style={[
-            styles.actionButton,
+            styles.drain,
             {
-              backgroundColor: color.surfaceMuted,
-              borderRadius: radius.pill,
+              backgroundColor: color.accentFill,
+              transform: [
+                { scaleX: drain.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
+              ],
             },
           ]}
-        >
-          <Icon name="x" size={20} color={color.text} />
-        </Pressable>
-      </View>
-      <Text
-        testID="live-state"
-        accessibilityLiveRegion="polite"
-        style={{ color: color.textMuted, fontSize: font.size.sm, textAlign: 'center' }}
-      >
-        {shown}
-      </Text>
-    </View>
+        />
+      ) : null}
+    </VoiceDock>
   )
 }
 
@@ -423,37 +386,11 @@ export const SENT_SHOWN_MS = 700
 const OPEN_BUZZ_MS = 15
 
 const styles = StyleSheet.create({
-  pill: {
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-  },
-  actionButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  waveContainer: {
-    flex: 1,
-    height: 44,
-    justifyContent: 'center',
-  },
-  waveButton: {
-    width: '100%',
-    height: 44,
-  },
   drain: {
     position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 4,
+    left: 24,
+    right: 24,
+    bottom: 6,
     height: 2,
     borderRadius: 1,
     transformOrigin: 'left',
