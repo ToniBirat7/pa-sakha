@@ -549,6 +549,30 @@ async def test_the_evening_s_facts_come_as_a_card_kept_with_a_tap(
     )  # fmt: skip
 
 
+async def test_the_evening_raises_no_second_card_for_facts_one_already_asks_about(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A dump's card (report 53 section 4) still waits at evening: the evening names the same
+    facts in its text and raises no card of its own; the one that waits is marked as a card
+    of facts, whatever raised it."""
+    from pa_sakha_core.memory.store import load_facts
+    from pa_sakha_core.questions import ask_after_stretch
+
+    user = await _user(sessions, keyring)
+    await _pending(sessions, keyring, user, "Kartik 4")
+    at = datetime.combine(DAY, time(21, 1), ZoneInfo(KTM)).astimezone(UTC)
+    async with user_session(sessions, user) as db:
+        left = await load_facts(Sealer(db, keyring, user), db, ("pending",))
+        assert await ask_after_stretch(db, keyring, user, left, now=at - timedelta(hours=3))
+    await run_ritual(
+        _runtime(sessions, Planner().model), sessions, keyring, user, "evening", DAY, at
+    )
+    async with user_session(sessions, user) as db:
+        (card,) = await open_questions(db, keyring, user, now=at)
+    assert (card.ritual, card.confirms) == (False, True)
+    assert card.options == ["Kartik 4: birthday Kartik 4"]
+
+
 async def test_a_fact_put_off_until_the_weekly_review_is_not_asked_before(
     sessions: Sessions, keyring: Keyring
 ) -> None:

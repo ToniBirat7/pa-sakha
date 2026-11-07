@@ -2056,6 +2056,11 @@ export interface components {
         /** QuestionCard */
         QuestionCard: {
             /**
+             * Confirms
+             * @default false
+             */
+            confirms?: boolean;
+            /**
              * Expires At
              * Format: date-time
              */

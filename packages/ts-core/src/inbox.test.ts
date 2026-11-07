@@ -61,7 +61,7 @@ describe('inboxEntries', () => {
     const waiting = {
       questions: [
         { id: 'q1', question: 'Which one?' },
-        { id: 'q2', question: 'Which of these are right?', ritual: true },
+        { id: 'q2', question: 'Is this right?', confirms: true },
       ],
       approvals: [{ id: 'a1', tool: 'send_message', names: {} }],
       to_confirm: [

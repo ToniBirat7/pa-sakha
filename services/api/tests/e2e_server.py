@@ -107,7 +107,9 @@ _model = {"thinks": 0.0}
 
 
 # A chat message containing UNCLEAR makes the fake model ask instead of answering (ADR 0028);
-# the answer picked on the card comes back as "Q: ...\nA: ..." and is echoed in the reply.
+# the answer picked on the card comes back as "Q: ...\nA: ..." and is echoed in the reply. The
+# question names what was said, as a model's would: one settled is not asked again for three
+# days (`questions.ask_tool`), and each request here is its own question.
 UNCLEAR = "Move my meeting"
 ASKS: dict[str, Any] = {
     "header": "Which meeting",
@@ -172,12 +174,12 @@ def answer(messages: list[ModelMessage], info: AgentInfo) -> dict[str, Any]:
         return {"priorities": [{"item_id": i, "title": t, "why": "on your list"} for i, t in found]}
     if "reply" in fields:
         said = prompt.rsplit("The user says:\n", 1)[-1]
+        if said.startswith("Q: "):
+            return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if UNCLEAR in said:
             return {"reply": ASKS["question"]}
         if APPROVAL in said:
             return {"reply": "I have asked for your approval to forget that."}
-        if said.startswith("Q: "):
-            return {"reply": "Done: " + said.split("\nA: ", 1)[1].split("\n", 1)[0] + "."}
         if ALOUD in said:
             return {"reply": ALOUD_REPLY}
         if IN_THE_CLOUD in said:
@@ -198,8 +200,11 @@ def build(endpoint: Endpoint) -> Model:
         returned = any(
             isinstance(p, ToolReturnPart) for m in messages for p in getattr(m, "parts", ())
         )
-        if UNCLEAR in said and info.function_tools and not returned:
-            return ModelResponse(parts=[ToolCallPart("ask_user", ASKS)], model_name=endpoint.model)
+        answering = said.startswith("Q: ")
+        if UNCLEAR in said and info.function_tools and not returned and not answering:
+            line = said.strip().splitlines()[0]
+            asks = {**ASKS, "question": f"{ASKS['question']} You said: {line}"}
+            return ModelResponse(parts=[ToolCallPart("ask_user", asks)], model_name=endpoint.model)
         if APPROVAL in said and info.function_tools and not returned:
             return ModelResponse(
                 parts=[ToolCallPart("forget_fact", {"fact_id": "r1"})],

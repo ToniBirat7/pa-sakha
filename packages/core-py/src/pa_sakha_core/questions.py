@@ -76,6 +76,7 @@ class OpenQuestion:
     tainted: bool
     expires_at: datetime
     ritual: bool = False  # raised by a ritual: not one of the three that may wait (A-39)
+    confirms: bool = False  # asks whether facts are right: the ones tapped are kept as true
 
 
 @dataclass(frozen=True)
@@ -428,9 +429,29 @@ async def open_questions(
                 row.tainted,
                 row.expires_at,
                 row.ritual,
+                bool(c.facts),
             )
         )
     return cards
+
+
+async def _on_open_cards(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, now: datetime
+) -> set[UUID]:
+    """The facts an open card already asks about."""
+    sealer = Sealer(db, keyring, user_id)
+    rows = (
+        await db.execute(
+            select(Question.id, Question.content)
+            .where(Question.user_id == user_id)
+            .where(Question.status == "open", Question.expires_at > now)
+        )
+    ).all()
+    asked: set[UUID] = set()
+    for row in rows:
+        content = await sealer.open(QuestionContent, "questions", row.id, row.content)
+        asked.update(content.facts)
+    return asked
 
 
 async def settled_lately(
@@ -565,15 +586,19 @@ async def ask_to_confirm(
     choose are confirmed by code when they answer, the rest stay as they are. A fact that
     needs a second step is left out (A-61). Raised by a ritual it is not one of the three
     questions that may wait (A-39); raised after a stretch it is. `language` is how the person
-    wrote (`chat.language_of`). Inside `user_session`; None when no fact is left to ask."""
+    wrote (`chat.language_of`). Inside `user_session`; None when no fact is left to ask: a
+    fact an open card already asks about is never on a second one (the evening after a dump
+    whose card still waits)."""
+    now = now or datetime.now(UTC)
+    on_cards = await _on_open_cards(db, keyring, user_id, now)
     by_label: dict[str, UUID] = {}
     for f in facts:
         label = f"{f.content.subject}: {f.content.predicate} {f.content.value}"
-        if not f.content.needs_second_step and len(by_label) < 4:
-            by_label.setdefault(label, f.row.id)  # the answers offered must differ
+        if f.row.id in on_cards or f.content.needs_second_step or len(by_label) >= 4:
+            continue
+        by_label.setdefault(label, f.row.id)  # the answers offered must differ
     if not by_label:
         return None
-    now = now or datetime.now(UTC)
     question_id = uuid7()
     header, question = CONFIRM_CARDS.get(language) or CONFIRM_CARDS["English"]
     content = QuestionContent(

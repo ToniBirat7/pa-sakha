@@ -77,7 +77,7 @@ export function inboxEntries(inbox: Schemas['InboxOut']): InboxEntry[] {
       kind: 'question' as const,
       id: q.id,
       text: q.question,
-      outcome: q.ritual ? TAPPED : ASKED,
+      outcome: q.confirms ? TAPPED : ASKED,
       where: 'chat' as const,
     })),
     ...inbox.approvals.map((a) => {

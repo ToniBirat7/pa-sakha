@@ -1,7 +1,8 @@
 import { expect, go, newUser, test } from './helpers'
 
 // The evening's "Did I get these right?" comes with a card of the same facts (#121): a tap
-// keeps the chosen ones as true, with no turn, and the rest wait in Memory as before.
+// keeps the chosen ones as true, with no turn, and the rest wait in Memory as before. The
+// dump already raised that card (report 53 section 4); the evening raises no second one.
 test('a fact tapped on the evening card is kept, the other still waits', async ({ page }) => {
   const email = await newUser(page)
   await page
@@ -16,7 +17,8 @@ test('a fact tapped on the evening card is kept, the other still waits', async (
 
   await page.reload()
   const needs = page.getByRole('region', { name: 'Needs you' })
-  await expect(needs.getByText('Which of these are right?')).toBeVisible()
+  await expect(needs.getByText(/1 question\./)).toBeVisible()
+  await expect(needs.getByText(/^I caught these from what you said\./)).toBeVisible()
   await expect(needs.getByText(/^The ones you choose are kept as true\./)).toBeVisible()
 
   await go(page, 'Chat')

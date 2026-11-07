@@ -1664,6 +1664,11 @@
       },
       "QuestionCard": {
         "properties": {
+          "confirms": {
+            "default": false,
+            "title": "Confirms",
+            "type": "boolean"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
