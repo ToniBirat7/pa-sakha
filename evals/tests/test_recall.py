@@ -22,6 +22,9 @@ FLOOR = {
     "sensitive": (1.0, 1.0),
     "meaning": (0.0, 0.0),  # m1 to m10, added 2026-11-04 for I14: every one missed
     "when": (0.0, 0.0),  # n1 to n10, added 2026-11-04 for M6: every one missed
+    # o1 to o4, added 2026-11-07 with the person's own names (report 53 section 2.3): o3
+    # missed, "काम" meets no English word and the name alone finds every fact about her.
+    "own_name": (0.75, 0.75),
 }
 
 

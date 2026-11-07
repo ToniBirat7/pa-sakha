@@ -46,7 +46,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Entity, Fact, IndexSegment, User
 from pa_sakha_core.memory import gate, text
 from pa_sakha_core.memory.gate import FactContent
-from pa_sakha_core.memory.store import Sealer, load_entities, load_facts
+from pa_sakha_core.memory.store import Sealer, load_entities, load_facts, own_names
 from pa_sakha_core.memory.text import (
     STOPWORDS,
     fold,
@@ -202,13 +202,27 @@ class Snapshot:
     idf: dict[str, float] = field(default_factory=dict[str, float])
     own: dict[int, frozenset[str]] = field(default_factory=dict[int, frozenset[str]])
     sounds: Sounds = field(default_factory=Sounds)
+    about_self: list[int] = field(default_factory=list[int])  # the facts about the person
     size: int = 0  # bytes held, estimated (`BYTES_A_FACT`)
 
     def __post_init__(self) -> None:
         live = self.live
         self.idf = {t: math.log(1 + live / len(p)) for t, p in self.columns.postings.items()}
-        self.sounds = by_sound(self.names)
+        # The person's own names, from their live name facts, under `SELF` beside the entity
+        # ids (report 53 section 2.3): a question that says one then finds the facts about
+        # them, which link no entity, as it finds anyone else's by name.
         columns = self.columns
+        self.about_self = [i for i, c in enumerate(columns.contents) if c[_SUBJECT] == gate.SELF]
+        named: list[str] = []
+        for i in self.about_self:
+            content = columns.contents[i]
+            if i in self.dead or columns.pending[i]:
+                continue
+            if gate.names_the_person(gate.SELF, str(content[_PREDICATE])):
+                named.extend(n for n in own_names(str(content[_VALUE])) if n not in named)
+        if named:
+            self.names = {**self.names, gate.SELF: named}
+        self.sounds = by_sound(self.names)
         words = sum(len(field or "") for row in columns.contents for field in row)
         postings = sum(len(p) for p in columns.postings.values())
         self.size = BYTES_A_FACT * len(columns.ids) + 2 * words + BYTES_A_POSTING * postings
@@ -571,6 +585,10 @@ async def retrieve(
     asked = with_relations(query_tokens)  # "dai" asks about a fact stored as "brother"
     padded_query = f" {fold(query)} "
     mentioned = _named(memory.names, query, memory.sounds)
+    if gate.SELF in mentioned:
+        # Their own name says who is asked about, as an entity's name does: scored as a word
+        # too, it put the fact that holds the name above the one asked for.
+        asked -= set(tokens(" ".join(memory.names[gate.SELF])))
     lexical: dict[int, float] = {}
     matched_by_token: dict[int, set[str]] = {}
     for token in asked:
@@ -634,6 +652,8 @@ async def retrieve(
             if not facts.entities[i] or any(entity in mentioned for entity in facts.entities[i])
         }
     linked = {i for e in mentioned for i in facts.by_entity.get(e, ())}
+    if gate.SELF in mentioned:  # the person by one of their own names
+        linked.update(memory.about_self)
 
     at = now.timestamp()
     ranked: list[tuple[float, str, int]] = []

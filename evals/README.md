@@ -242,7 +242,7 @@ On 2026-11-04 it read p50 101 ms and p95 151 ms, and 51 ms and 58 ms with the na
 
 ## Retrieval recall (report 45, I12 to I15)
 
-Which facts retrieval finds, with no model: one synthetic person's 44 facts are written straight into memory (no extraction), and each of 53 questions names the facts a right answer needs.
+Which facts retrieval finds, with no model: one synthetic person's 49 facts are written straight into memory (no extraction), and each of 67 questions names the facts a right answer needs.
 `retrieve` is called as a chat turn calls it (eight facts, pending ones too, nothing highly sensitive for a draft to someone else) and scored by recall at eight and MRR by kind of question: direct, kin, another script, a follow-up that names nobody, a change of topic, other words for the same thing, earlier values, and highly sensitive facts asked about or near.
 The memory readings score a model's answers after extraction, so they cannot tell a retrieval change from the models' spread; this can.
 
@@ -256,6 +256,8 @@ The misses: "study" against "studies", since the stemmer makes only the second "
 `evals/tests/test_recall.py` holds these figures as a floor.
 Four more questions in other words than their facts' (p7 to p10) were added on 2026-11-04, after p1 to p6 had shaped a table of words for the same thing and before it was built, so they say how far such a table reaches past the questions it was written for; of them only "Mero ghar kaha ho?" for "lives in" missed on main.
 Ten more (m1 to m10, kind `meaning`) were written the same night before any embedding model was tried: about the person or her family, naming nobody, in words their facts do not use ("When do I exercise?" for "walks in Jawalakhel at 6", "Mero bihe kosanga bhayo?" for her husband); all ten miss, which is the gap a vector index (I14) would have to close.
+Four more (o1 to o4, kind `own_name`) were added on 2026-11-07 with the person's own names (report 53 section 2.3): the person asked about by their name or nickname, in both scripts, as a card's answer or a dump names them; `SELF` has no entity row, so before this nothing of theirs was found that way.
+Three of four are found first; "निर्मला कहाँ काम गर्छिन्?" misses, because "काम" meets no English word and the name alone puts every fact about her level.
 
 With `--noise N` the same questions are asked around N facts about up to 300 other people (none about the person, none with a first name the questions use), written straight into the table as the latency suite writes them, as recent and as sure as the person's own.
 At 2,000 (2026-11-04 at c3f94b1) no answer found alone was lost and nothing was shown that must not be, and `test_recall.py` holds that; kin MRR fell from 0.79 to 0.57, because the relation fact (SELF, "brother", "Hari") came first and the answer second, and earlier values from 0.50 to 0.38.

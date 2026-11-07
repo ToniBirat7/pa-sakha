@@ -39,6 +39,14 @@ PREFERENCE_KINDS: frozenset[str] = frozenset(
 USER_ONLY_KINDS: frozenset[str] = frozenset({"rule", "boundary"})
 AUTO_ACTIVE_CONFIDENCE = 0.9
 SELF = "me"  # subject of facts about the user themselves; no entity row
+# The predicates under which a fact about the person holds their own name: onboarding writes
+# ("me", "name", the answer), a dump or a chat turn a nickname or the full name. Their values
+# are the person's names (report 53 section 2.3): a question that says one finds facts about
+# `SELF`, and a fact told about one is filed under `SELF`, never under a second person.
+NAME_PREDICATES: frozenset[str] = frozenset(
+    {"name", "full name", "first name", "nickname", "nick name", "called", "goes by",
+     "known as", "naam", "नाम"}
+)  # fmt: skip
 
 # Imperatives aimed at the assistant, in English, Nepali and Hindi (both scripts).
 _INSTRUCTION = re.compile(
@@ -114,6 +122,11 @@ class GateResult:
 
 def looks_like_instruction(text: str) -> bool:
     return _INSTRUCTION.search(text) is not None
+
+
+def names_the_person(subject: str, predicate: str) -> bool:
+    """Whether a fact's value is one of the person's own names."""
+    return subject == SELF and " ".join(predicate.casefold().split()) in NAME_PREDICATES
 
 
 # The conversation itself, read as a fact: "User chose home as the topic" was stored after a

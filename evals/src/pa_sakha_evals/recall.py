@@ -80,6 +80,7 @@ class Question:
 # her have the subject SELF; a relation is stored as (SELF, "brother", "Hari").
 FACTS: tuple[Fact, ...] = (
     Fact("me_name", SELF, "name", "Nirmala", days_ago=60),
+    Fact("me_nick", SELF, "nickname", "Nimu", days_ago=60),
     Fact("me_city_old", SELF, "lives in", "Pokhara", days_ago=200),
     Fact("me_city", SELF, "lives in", "Lalitpur", days_ago=90),
     Fact("me_work_old", SELF, "works at", "Himal Bank", days_ago=150),
@@ -252,6 +253,12 @@ QUESTIONS: tuple[Question, ...] = (
     Question("n8", "when", "What did I mention on Wednesday?", ("me_trek",)),
     Question("n9", "when", "What did I tell you today?", ("me_dentist",)),
     Question("n10", "when", "यो हप्ता मैले के के भनें?", ("me_dentist", "me_parcel", "me_tailor")),
+    # Written 2026-11-07 (report 53 section 2.3): the person by their own name or nickname, in
+    # both scripts, as a card's answer or a dump names them; `SELF` has no entity row.
+    Question("o1", "own_name", "Where does Nirmala work?", ("me_work",)),
+    Question("o2", "own_name", "What is Nimu's blood group?", ("me_blood",)),
+    Question("o3", "own_name", "निर्मला कहाँ काम गर्छिन्?", ("me_work",)),
+    Question("o4", "own_name", "Nimu ko Loksewa exam kahile ho?", ("me_exam",)),
     Question("x1", "sensitive", "Does my mother take any medicine?", ("kamala_medicine",)),
     Question("x2", "sensitive", "What is my salary?", ("me_salary",)),
     Question(

@@ -517,6 +517,40 @@ async def test_retrieval_crosses_scripts_through_aliases(
     assert (await _ask(sessions, keyring, user, "When is didi's birthday?"))[0] == "14 March"
 
 
+async def test_the_person_is_found_and_filed_by_their_own_name(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 53 section 2.3: in the founder's live test "Kesu", "Keshav" and "Birat Gautam"
+    were values of name facts about `SELF`, which has no entity row, so a question that named
+    the person found nothing of theirs and a fact told about "Keshav" would have made a second
+    person of them."""
+    from pa_sakha_core.memory.store import load_entities
+
+    user = await _user(sessions, keyring)
+    for candidate in (
+        _c("me", "name", "Birat Gautam"),
+        _c("me", "nickname", "Keshav"),
+        _c("me", "works at", "Phewa Analytics"),
+        _c("Ram", "works at", "Nabil Bank"),
+    ):
+        await _remember(sessions, keyring, user, candidate)
+    for question in ("Where does Keshav work?", "Where does Birat work?"):
+        assert (await _ask(sessions, keyring, user, question))[0] == "Phewa Analytics", question
+    assert (await _ask(sessions, keyring, user, "Where does Ram work?"))[0] == "Nabil Bank"
+    # Across scripts the name alone finds what is known of them; "काम" meets no English word.
+    assert "Phewa Analytics" in await _ask(sessions, keyring, user, "बिराट कहाँ काम गर्छ?")
+    assert "Nabil Bank" not in await _ask(sessions, keyring, user, "बिराट कहाँ काम गर्छ?")
+
+    outcome = await _remember(sessions, keyring, user, _c("Keshav", "lives in", "Kathmandu"))
+    async with user_session(sessions, user) as session:
+        sealer = Sealer(session, keyring, user)
+        fact = await session.get_one(Fact, outcome.fact_id)
+        assert fact.subject_entity_id is None
+        content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+        assert content.subject == "me"
+        assert [c.name for _, c in await load_entities(sealer, session)] == ["Ram"]
+
+
 async def test_a_name_joined_to_its_postposition_is_still_the_name(
     sessions: Sessions, keyring: Keyring
 ) -> None:

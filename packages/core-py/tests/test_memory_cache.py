@@ -313,6 +313,7 @@ def test_the_cache_holds_no_more_than_its_bytes_and_keeps_the_newest() -> None:
         columns = Columns()
         for i in range(facts):
             columns.ids.append(str(i))
+            columns.pending.append(False)
             columns.contents.append(["me", "likes", "momo"])
         return Snapshot(1, columns, {})
 

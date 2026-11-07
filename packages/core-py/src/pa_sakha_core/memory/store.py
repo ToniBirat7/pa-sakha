@@ -10,6 +10,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from dataclasses import replace as with_fields
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal, cast
@@ -38,9 +39,10 @@ from pa_sakha_core.memory.gate import (
     Candidate,
     FactContent,
     gate,
+    names_the_person,
     status_for,
 )
-from pa_sakha_core.memory.text import across_scripts, normalize, phonetic_key
+from pa_sakha_core.memory.text import across_scripts, fold, normalize, phonetic_key
 
 Action = Literal["added", "reinforced", "superseded", "conflict", "rejected"]
 LIVE: tuple[FactStatus, ...] = ("active", "pending", "conflict")
@@ -216,6 +218,23 @@ def _names(content: EntityContent) -> set[str]:
     return {normalize(n) for n in (content.name, *content.aliases)}
 
 
+def own_names(value: str) -> list[str]:
+    """A name fact's value as the names it gives the person: the whole, folded, and the first
+    word, which is what people are called ("Birat" for "Birat Gautam"); report 53 section 2.3."""
+    whole = fold(value)
+    return list(dict.fromkeys(n for n in (whole, whole.partition(" ")[0]) if n))
+
+
+async def load_own_names(sealer: Sealer, session: AsyncSession) -> set[str]:
+    """The person's own names from their confirmed name facts, folded."""
+    return {
+        n
+        for f in await load_facts(sealer, session, ("active",), about=None)
+        if names_the_person(f.content.subject, f.content.predicate)
+        for n in own_names(f.content.value)
+    }
+
+
 async def resolve_entity(
     sealer: Sealer,
     session: AsyncSession,
@@ -264,6 +283,11 @@ async def resolve_entity(
         return entity.id
     if matches:  # the aliases point at several people and the name at none: keep them apart
         aliases = ()
+    # The person themselves by one of their own names ("Keshav" when memory holds it as their
+    # nickname), before a second person is made of them; only here, so a write about someone
+    # already known opens none of the person's own facts.
+    if fold(name) in await load_own_names(sealer, session):
+        return None
     entity_id = uuid7()
     content = EntityContent(name=name, aliases=list(aliases))
     session.add(
@@ -357,6 +381,9 @@ async def remember(
     subject_id = await resolve_entity(
         sealer, session, c.subject, candidate.subject_type, candidate.subject_aliases
     )
+    if subject_id is None and c.subject != SELF:  # told by one of their own names
+        c = c.model_copy(update={"subject": SELF})
+        candidate = with_fields(candidate, content=c, subject_aliases=())
     object_id = (
         await resolve_entity(sealer, session, c.object, candidate.object_type) if c.object else None
     )
