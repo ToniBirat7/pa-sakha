@@ -77,6 +77,18 @@ async def test_a_question_card_is_answered_into_the_conversation(
     again = await send(headers, [{"id": move["id"], "chosen": [OPTIONS[0]]}])
     assert again.json() == {"turn": None}  # answered once
 
+    # A tapped answer is the conversation, not something to read into memory (the founder's
+    # live test of 2026-11-07 stored "chose home as the topic"); written words are read.
+    await _ask(sessions, keyring, user, "And which one should I keep?")
+    (keep,) = (await api.client.get("/v1/questions", headers=headers)).json()
+    written = await send(headers, [{"id": keep["id"], "other": "Neither, the call with Aama"}])
+    assert written.status_code == 200, written.text
+    async with user_session(sessions, user) as db:
+        unread = (await db.execute(
+            sql("SELECT to_read FROM messages WHERE role = 'user' ORDER BY id")
+        )).scalars().all()  # fmt: skip
+    assert unread == [False, True]
+
 
 async def test_answers_are_validated(api: Api) -> None:
     headers = await api.adult("user_asked_badly")

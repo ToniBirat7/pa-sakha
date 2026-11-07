@@ -326,6 +326,14 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
             read = await until(socket, "read")
             assert read == {"type": "read", "text": "Start with the report.", "cloud": True}
             assert await until(socket, "done") == {"type": "done"}
+            if spoken == "Start":
+                # A front that begins to say the reply after the device read it (report 55,
+                # 5.1): its voice is dropped and no second `done` comes, so the phone's
+                # reading is not cut and the reply is not heard twice.
+                live.says.put_nowait(said(b"\x00" * 20_000, "Start with the report."))
+                live.says.put_nowait(ended())
+                live.says.put_nowait(heard("And then?"))
+                assert await got(socket) == {"type": "hearing", "text": "And then?"}
             await socket.close()
         messages = (await c.get("/v1/chat", headers=headers)).json()
     # How much of the reply the front said is logged as a share, with no word of it.

@@ -52,6 +52,7 @@ from pa_sakha_core.memory.store import (
     forget,
     load_facts,
     remember,
+    replace,
     resolve_entity,
 )
 from pa_sakha_core.memory.text import fold, normalize
@@ -203,6 +204,12 @@ class RememberFact(BaseModel):
     )
     sensitivity: Sensitivity = Field(
         default="low", description="high for health, money, family conflict"
+    )
+    replaces: UUID | None = Field(
+        default=None,
+        description="The fact you were shown that this one replaces, when the user says it "
+        "changed or corrects it: that fact is superseded by this one. Empty when nothing "
+        "known is replaced",
     )
     conflicts_with: list[str] = Field(
         default_factory=list, description=CONFLICTS, json_schema_extra=REFS
@@ -441,6 +448,14 @@ def user_tools(
         return declared(args) or await replaced(args.title)
 
     async def fact_holds(args: RememberFact) -> str | None:
+        # The founder's live test of 2026-11-07: the model named the fact the user corrected
+        # in conflicts_with, so the correction never ran. The two fields are two cases.
+        if args.replaces is not None and args.conflicts_with:
+            return (
+                "replaces and conflicts_with are two cases: when the user says it changed or "
+                "corrects it, fill replaces alone; when they contradict memory without saying "
+                "so, fill conflicts_with alone"
+            )
         return declared(args)
 
     async def add_item(args: AddItem) -> str:
@@ -547,7 +562,12 @@ def user_tools(
             subject_aliases=() if subject == SELF else tuple(args.subject_aliases),
         )  # fmt: skip
         async with user_session(sessions, user_id) as db:
-            outcome = await remember(db, keyring, user_id, candidate, actor="user")
+            if args.replaces is not None:
+                outcome = await replace(db, keyring, user_id, args.replaces, candidate)
+            else:
+                outcome = await remember(db, keyring, user_id, candidate, actor="user")
+        if outcome.fact_id is None:
+            return f"Not remembered: {outcome.reason}."
         return f"{outcome.action} [fact {outcome.fact_id}]."
 
     async def confirm_fact(args: ConfirmFact) -> str:
@@ -657,7 +677,9 @@ def user_tools(
              "suggest", frozenset({"user_data"}), SuggestStep, suggest_step, check=step_fits),
         Tool("complete_item", "Mark one of the user's items done.", "write_own",
              frozenset({"user_data"}), CompleteItem, complete_item),
-        Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember.",
+        Tool("remember_fact", "Remember something the user explicitly asked Sakha to remember; "
+             "when they correct or change a fact you were shown, name it in replaces (never "
+             "forget_fact for a correction).",
              "write_own", frozenset({"user_data"}), RememberFact, remember_fact,
              check=fact_holds),
         Tool("confirm_fact", "Mark an unconfirmed fact right, only after the user says it is.",

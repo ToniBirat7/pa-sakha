@@ -116,8 +116,33 @@ def looks_like_instruction(text: str) -> bool:
     return _INSTRUCTION.search(text) is not None
 
 
+# The conversation itself, read as a fact: "User chose home as the topic" was stored after a
+# card's answer in the founder's live test of 2026-11-07 (report 53 section 1). A choice on a
+# card, a topic to talk about or a request to Sakha is never a fact about the person.
+_CHATTER_PREDICATE = re.compile(
+    r"\b(topic|chose|chosen|choice|choos\w*|pick(ed|s)? (the|a|an)? ?(topic|option|card)|"
+    r"selected|wants? to (talk|discuss|chat|start|begin)|asked (sakha|me|for|to)|"
+    r"request(ed|s)?|interview\w*|conversation|answered|option)\b",
+    re.IGNORECASE,
+)
+_CHATTER_VALUE = re.compile(
+    r"\b(as (the|a) topic|to (talk|discuss|chat) about|interview (me|them|him|her)|"
+    r"on the card|the (first|second|third|fourth) option)\b",
+    re.IGNORECASE,
+)
+
+
+def is_chatter(predicate: str, value: str) -> bool:
+    """Whether a fact is the conversation with Sakha rather than something about the person."""
+    return (
+        _CHATTER_PREDICATE.search(predicate) is not None or _CHATTER_VALUE.search(value) is not None
+    )
+
+
 def gate(candidate: Candidate) -> GateResult:
     c = candidate.content
+    if is_chatter(c.predicate, c.value):
+        return GateResult(None, "the conversation with Sakha, not a fact about the person")
     if candidate.kind in USER_ONLY_KINDS and candidate.trust not in USER_TRUST:
         return GateResult(None, "rules and boundaries come only from the user")
     if candidate.trust in UNTRUSTED:

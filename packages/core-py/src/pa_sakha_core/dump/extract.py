@@ -57,6 +57,7 @@ from pa_sakha_core.memory.gate import (
     Candidate,
     FactContent,
     Sensitivity,
+    is_chatter,
 )
 from pa_sakha_core.memory.retrieve import known_slots
 from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
@@ -715,6 +716,7 @@ def sort_output(
     for fact in out.facts:
         if (
             not supported(fact.quote, text, untrusted)
+            or is_chatter(fact.predicate, fact.value)
             or (fact.person and not said(fact.person))
             or (
                 fact.kind in PREFERENCE_KINDS

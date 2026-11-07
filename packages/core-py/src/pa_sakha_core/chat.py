@@ -1149,10 +1149,12 @@ async def take_turn(
     turn_id: UUID | None = None,
     say: Say | None = None,
     spoken: bool = False,
+    read: bool = True,
 ) -> TurnResult:
     """One chat turn (`_turn`), known for its length as the one answering `client_id` in
     this process, so the same id arriving again can tell a turn that is running from one
-    that ended without a reply."""
+    that ended without a reply. `read` false keeps the message out of the stretch read into
+    memory (a card's tapped answer, `questions.Said.own_words`)."""
     alone = client_id is not None and client_id not in _in_hand
     if alone and client_id is not None:
         _in_hand.add(client_id)
@@ -1161,7 +1163,7 @@ async def take_turn(
         return await _turn(
             runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
             late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
-            spoken=spoken,
+            spoken=spoken, read=read,
         )  # fmt: skip
     except Exception:
         if alone and client_id is not None:
@@ -1210,6 +1212,7 @@ async def _turn(
     turn_id: UUID | None = None,
     say: Say | None = None,
     spoken: bool = False,
+    read: bool = True,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
@@ -1237,7 +1240,7 @@ async def _turn(
             if not late and left is None:
                 # The person's own words wait to be read with the rest of what they say in
                 # this sitting, as one capture (replan 2.1), not a message at a time.
-                stretch = read_in_stretch(text, forwarded, tainted)
+                stretch = read and read_in_stretch(text, forwarded, tainted)
                 turn_id = await _store(
                     db,
                     keyring,

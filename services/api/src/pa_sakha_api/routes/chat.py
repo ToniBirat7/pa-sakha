@@ -181,11 +181,14 @@ async def run_turn(
     client_id: UUID | None = None,
     say: Say | None = None,
     spoken: bool = False,
+    read: bool = True,
 ) -> TurnOut:
-    """One turn from something the person said, typed or picked on a question card."""
+    """One turn from something the person said, typed or picked on a question card; `read`
+    false keeps a tapped answer out of the stretch read into memory."""
     result = await take_turn(
         runtime, sessions, keyring, principal.user_id, text, timezone,
         forwarded=forwarded, tainted=tainted, client_id=client_id, say=say, spoken=spoken,
+        read=read,
     )  # fmt: skip
     if result.to_read is not None and workflows.running():
         try:

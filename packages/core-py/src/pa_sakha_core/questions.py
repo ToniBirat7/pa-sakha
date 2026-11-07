@@ -93,6 +93,10 @@ class Said:
     text: str
     # One of the questions was asked after someone else's words entered the turn (ADR 0010).
     tainted: bool
+    # The person wrote an answer in their own words ("something else"): only then is what
+    # they said read into memory with the rest of the sitting; a tapped option is the
+    # conversation, not a fact (the founder's live test of 2026-11-07, report 53).
+    own_words: bool = False
 
 
 class AnswerError(ValueError):
@@ -125,8 +129,17 @@ def ask_tool(
             return "the answers offered must differ"
         async with user_session(sessions, user_id) as db:
             waiting = await open_questions(db, keyring, user_id, now=now)
-        if any(normalize(q.question) == normalize(args.question) for q in waiting):
+            settled = await settled_lately(db, keyring, user_id, now=now)
+        wanted = normalize(args.question)
+        if any(normalize(q.question) == wanted for q in waiting):
             return "that question is already waiting for the user"
+        # The founder's live test of 2026-11-07: "which topic" was asked three times, each
+        # time after an answer. A question settled in the last three days is not asked again.
+        for question, status in settled:
+            if normalize(question) == wanted:
+                if status == "answered":
+                    return "the user already answered that question: use the answer"
+                return "the user skipped that question: go on with what you have"
         if len([q for q in waiting if not q.ritual]) >= MAX_OPEN:
             return f"{MAX_OPEN} questions already wait for the user: ask no more for now"
         return None
@@ -420,6 +433,25 @@ async def open_questions(
     return cards
 
 
+async def settled_lately(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, *, now: datetime | None = None
+) -> list[tuple[str, str]]:
+    """The questions answered or skipped in the last `QUESTION_TTL`, as (question, status),
+    newest first: one of them is not asked again."""
+    since = (now or datetime.now(UTC)) - QUESTION_TTL
+    sealer = Sealer(db, keyring, user_id)
+    rows = await db.scalars(
+        select(Question)
+        .where(Question.status.in_(("answered", "skipped")), Question.answered_at > since)
+        .order_by(Question.answered_at.desc())
+    )
+    settled: list[tuple[str, str]] = []
+    for row in rows:
+        c = await sealer.open(QuestionContent, "questions", row.id, row.content)
+        settled.append((c.question, row.status))
+    return settled
+
+
 def _fits(content: QuestionContent, answer: Answer) -> tuple[list[str], str | None]:
     other = (answer.other or "").strip() or None
     chosen = list(dict.fromkeys(answer.chosen))
@@ -447,7 +479,7 @@ async def settle(
     now = now or datetime.now(UTC)
     sealer = Sealer(db, keyring, user_id)
     said: list[str] = []
-    tainted = False
+    tainted = own_words = False
     fitted: list[tuple[Question, QuestionContent, Answer]] = []
     for answer in answers:
         row = await db.get(Question, answer.question_id)
@@ -474,11 +506,13 @@ async def settle(
             await _confirm_chosen(db, keyring, user_id, sealer, content)
             if content.other:  # what else they wrote is theirs to say, as for any card
                 said.append(f"Q: {content.question}\nA: {content.other}")
+                own_words = True
             continue
         given = ", ".join([*content.chosen, *([content.other] if content.other else [])])
         said.append(f"Q: {content.question}\nA: {given}")
         tainted = tainted or row.tainted
-    return Said("\n\n".join(said), tainted) if said else None
+        own_words = own_words or bool(content.other)
+    return Said("\n\n".join(said), tainted, own_words) if said else None
 
 
 async def _confirm_chosen(

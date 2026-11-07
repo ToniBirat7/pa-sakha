@@ -100,6 +100,21 @@ def test_gate_refuses_instructions_and_preferences_from_untrusted_sources(
     assert gate(candidate).status is None
 
 
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        # The founder's live test of 2026-11-07: "User chose home as the topic" was stored.
+        _c("me", "chose topic", "home"),
+        _c("me", "wants to talk about", "home"),
+        _c("me", "asked Sakha to", "interview me", kind="stated_pref"),
+        _c("me", "current focus", "home as the topic", kind="stated_pref"),
+    ],
+)
+def test_gate_refuses_the_conversation_as_a_fact(candidate: Candidate) -> None:
+    assert gate(candidate).reason == "the conversation with Sakha, not a fact about the person"
+    assert gate(_c("me", "lives in", "home with my parents")).status == "active"
+
+
 # Store: reconcile, versions, forget, sealing, isolation
 
 
@@ -268,6 +283,45 @@ async def test_correct_replaces_the_value_at_user_trust(
     assert await _facts(sessions, keyring, user) == {
         "14 March": ("superseded", "inferred"), "15 March": ("active", "user_direct"),
     }  # fmt: skip
+
+
+async def test_replace_supersedes_the_named_fact_whatever_its_predicate(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # The founder's live test of 2026-11-07: onboarding stored the name as "Kesu"; the
+    # correction by voice went through a forget card and a second remember, since the chat
+    # model used another predicate and nothing joined the two.
+    user = await _user(sessions, keyring)
+    old = await _remember(sessions, keyring, user, _c("me", "name", "Kesu"))
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, "Asia/Kathmandu")}
+    remember_tool = tools["remember_fact"]
+    both = remember_tool.args(**
+        {"subject": "me", "predicate": "full name", "value": "Birat Gautam",
+         "replaces": str(old.fact_id), "conflicts_with": [str(old.fact_id)]}
+    )  # fmt: skip
+    assert remember_tool.check is not None
+    assert (await remember_tool.check(both) or "").startswith("replaces and conflicts_with")
+    fixed = remember_tool.args(**
+        {"subject": "me", "predicate": "full name", "value": "Birat Gautam",
+         "replaces": str(old.fact_id)}
+    )  # fmt: skip
+    assert await remember_tool.check(fixed) is None
+    told = await remember_tool.run(fixed)
+    assert told.startswith("superseded [fact ")
+    assert await _facts(sessions, keyring, user) == {
+        "Kesu": ("superseded", "user_direct"), "Birat Gautam": ("active", "user_direct"),
+    }  # fmt: skip
+    async with user_session(sessions, user) as session:
+        rows = (await session.scalars(select(Fact).order_by(Fact.id))).all()
+        assert rows[0].superseded_by == rows[1].id
+        changes = await session.scalars(
+            select(FactVersion.change).where(FactVersion.fact_id == rows[0].id)
+        )
+    assert "supersede" in changes.all()
+    missing = remember_tool.args(
+        **{"subject": "me", "predicate": "name", "value": "x", "replaces": str(uuid7())}
+    )
+    assert await remember_tool.run(missing) == "Not remembered: no such fact."
 
 
 async def test_refused_candidates_store_nothing(

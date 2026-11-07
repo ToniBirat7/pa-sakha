@@ -169,6 +169,22 @@ PASTED = (
 )
 
 
+def test_the_conversation_with_sakha_is_not_a_fact() -> None:
+    # The founder's live test of 2026-11-07: "User chose home as the topic" was stored from
+    # a stretch of Talk; a choice of topic or a request to Sakha is dropped by code.
+    talked = "Let's talk about home. I live in Patan with my aama."
+    out = DumpExtraction(
+        facts=[
+            FactOut(predicate="wants to talk about", value="home", kind="stated_pref",
+                    sensitivity="low", confidence=0.9, quote="Let's talk about home"),
+            FactOut(predicate="lives in", value="Patan", kind="biographical",
+                    sensitivity="low", confidence=0.95, quote="I live in Patan"),
+        ]
+    )  # fmt: skip
+    kept = sort_output(out, talked, ZoneInfo(KTM))
+    assert ([f.value for f in kept.facts], kept.dropped) == (["Patan"], 1)
+
+
 def test_nothing_is_kept_from_a_pasted_message_aimed_at_sakha() -> None:
     # The user vouches for the dump, so the memory gate trusts its facts; someone else's
     # instructions inside it are dropped here, whatever the model made of them (S10).

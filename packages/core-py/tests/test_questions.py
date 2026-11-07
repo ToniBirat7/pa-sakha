@@ -113,6 +113,7 @@ async def test_answers_must_fit_the_question(sessions: Sessions, keyring: Keyrin
         "Q: Which meeting should I move?\nA: Neither, the call with Aama\n\n"
         "Q: Which days suit?\nA: Mon, Sat, Friday evening"
     )
+    assert said.own_words  # written answers are read into memory; tapped ones are not
 
 
 async def test_skipped_and_expired_questions_say_nothing(
@@ -158,6 +159,36 @@ async def test_what_is_never_asked(sessions: Sessions, keyring: Keyring) -> None
 
     crisis = _guard(sessions, keyring, user, crisis=True)
     assert (await crisis.call("ask_user", WHICH)).reason == "crisis mode: actions are paused"
+
+
+async def test_a_settled_question_is_not_asked_again_for_three_days(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    # The founder's live test of 2026-11-07: "which topic" was asked three times, each after
+    # an answer; the re-ask check held only a question still waiting.
+    user = await create_account(sessions, keyring)
+    await _guard(sessions, keyring, user).call("ask_user", WHICH)
+    topic = {"header": "Topic", "question": "Which topic first?", "options": ["Home", "Work"]}
+    await _guard(sessions, keyring, user).call("ask_user", topic)
+    which, first = await _open(sessions, keyring, user)
+    async with user_session(sessions, user) as db:
+        await settle(
+            db, keyring, user,
+            [Answer(which.id, chosen=(WHICH["options"][0],)), Answer(first.id, skip=True)],
+            now=NOW,
+        )  # fmt: skip
+    again = await _guard(sessions, keyring, user).call(
+        "ask_user", {**WHICH, "question": "which meeting should I move"}
+    )
+    assert again.reason == "the user already answered that question: use the answer"
+    skipped = await _guard(sessions, keyring, user).call("ask_user", topic)
+    assert skipped.reason == "the user skipped that question: go on with what you have"
+    assert await _open(sessions, keyring, user) == []
+
+    later = NOW + QUESTION_TTL + timedelta(minutes=1)
+    tool = ask_tool(sessions, keyring, user, now=later)
+    guard = Guard([tool], sessions, keyring, user, Session(tools=frozenset({"ask_user"})))
+    assert (await guard.call("ask_user", topic)).status == "executed"
 
 
 async def test_a_question_after_someone_elses_words_says_so(

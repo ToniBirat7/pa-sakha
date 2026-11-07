@@ -185,6 +185,10 @@ class Talk:
         self._name, self._front, self._keys = name, front, keys
         self._sending = asyncio.Lock()
         self._turn = Turn()
+        # The device was told to read a reply the front had left unsaid for SAID_WITHIN_S: a
+        # front that begins to say it after that is dropped until the person speaks again,
+        # or the phone cut the device's voice and heard the reply twice (report 55, 5.1).
+        self._late_read = False
         self._live: Any = None
         self._tokens_in = self._tokens_out = 0
         self._calls: list[MeteredCall] = []  # searches since the last meter
@@ -460,6 +464,7 @@ class Talk:
         turn = self._turn
         if (heard := getattr(content, "input_transcription", None)) and heard.text:
             turn.heard.append(heard.text)
+            self._late_read = False  # the person speaks: a real turn
             words = turn.words()
             await self._send({"type": "hearing", "text": words})
             if not turn.crisis and is_crisis(words):
@@ -477,7 +482,7 @@ class Talk:
                 data = inline.data
                 pcm = data if isinstance(data, bytes) else base64.b64decode(data)
                 turn.audio += len(pcm)
-                if turn.crisis or turn.stopped:
+                if turn.crisis or turn.stopped or (self._late_read and not turn.heard):
                     continue
                 if turn.pipe is None:
                     turn.pipe = self._pipe()
@@ -487,7 +492,8 @@ class Talk:
                 turn.pipe.put(pcm)
                 await self._level(turn, pcm)
         if (out := getattr(content, "output_transcription", None)) and out.text:
-            turn.spoken.append(out.text)
+            if not (self._late_read and not turn.heard):
+                turn.spoken.append(out.text)
         if getattr(content, "interrupted", False):
             # The person spoke over Sakha: what is left is not played, and the turn ends here
             # (what was said of it is kept), so their new words start the next.
@@ -514,6 +520,12 @@ class Talk:
 
     async def _turn_complete(self) -> None:
         turn = self._turn
+        if self._late_read and not turn.heard and turn.asking is None:
+            # The late front finished saying what the device already read: no second `done`.
+            self._late_read = False
+            self._end_turn()
+            await self._meter()
+            return
         if turn.asking is not None and not turn.crisis:
             if not turn.answered:
                 # 3.8 ends the turn that called the tool before the answer (report 48 section
@@ -551,6 +563,7 @@ class Talk:
                     log.info("talk: the front said %.2f of the reply", share)
             text = turn.reply if turn.asking is not None else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
+                self._late_read = True
                 await self._send({"type": "read", "text": text, "cloud": True})
         await self._send({"type": "done"})
         await self._meter()

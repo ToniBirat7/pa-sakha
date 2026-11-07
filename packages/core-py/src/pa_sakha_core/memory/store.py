@@ -471,8 +471,7 @@ async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_i
 async def correct(
     session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, value: str
 ) -> Outcome:
-    """The user fixes a fact: the corrected value supersedes it at user trust."""
-    await one_writer(session, user_id)
+    """The user fixes a fact's value: the corrected value supersedes it at user trust."""
     sealer = Sealer(session, keyring, user_id)
     fact = await session.get(Fact, fact_id)
     if fact is None:
@@ -485,9 +484,32 @@ async def correct(
         confidence=1.0,
         single_valued=True,
     )
-    if fact.status != "active":
-        fact.status = "superseded"  # a corrected pending or conflicting fact is settled too
-    return await remember(session, keyring, user_id, fixed, actor="user")
+    return await replace(session, keyring, user_id, fact_id, fixed)
+
+
+async def replace(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, fact_id: UUID, candidate: Candidate
+) -> Outcome:
+    """The user says a fact changed or was wrong: `candidate` is remembered and the named fact
+    is superseded by it whatever its predicate, in one write under the person's row lock. The
+    founder's live test of 2026-11-07 corrected a name through a forget card and a second
+    remember, because the chat model used another predicate and nothing joined the two."""
+    await one_writer(session, user_id)
+    sealer = Sealer(session, keyring, user_id)
+    fact = await session.get(Fact, fact_id)
+    if fact is None:
+        return Outcome("rejected", None, None, "no such fact")
+    content = await sealer.open(FactContent, "facts", fact.id, fact.content)
+    outcome = await remember(session, keyring, user_id, candidate, actor="user")
+    if outcome.fact_id is None or outcome.fact_id == fact.id or fact.status == "superseded":
+        return outcome
+    now = datetime.now(UTC)
+    fact.status, fact.superseded_by = "superseded", outcome.fact_id
+    fact.valid_to = candidate.valid_from or now
+    fact.version += 1
+    fact.updated_at = now
+    await history(sealer, session, fact, content, "user", "supersede", "replaced by the user")
+    return Outcome("superseded", outcome.fact_id, outcome.status)
 
 
 async def relabel(
