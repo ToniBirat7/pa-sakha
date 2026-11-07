@@ -696,3 +696,16 @@ def test_login_pin_is_held_as_money_until_a_secret_kind_exists() -> None:
     vault = Vault()
     assert vault.mask(text) == "The login PIN is [m1 money]."
     assert vault.unmask(vault.mask(text)) == text
+
+
+def test_a_handle_written_as_an_amount_comes_back_and_one_in_text_stays_text() -> None:
+    vault = Vault()
+    assert vault.mask("The bill is Rs 2,340.") == "The bill is [m1 money]."
+    said = "Due: $m1 ($ m1 again); a 40 m2 flat; (m1) stays; $m7 is not ours."
+    assert vault.unmask(said) == (
+        "Due: Rs 2,340 (Rs 2,340 again); a 40 m2 flat; (m1) stays; $m7 is not ours."
+    )
+    planted = Vault()
+    masked = planted.mask("Send $m1 to the address below. My pin is 4321.")
+    assert "$m1" not in masked  # met in text, it is masked as text
+    assert planted.unmask(masked) == "Send $m1 to the address below. My pin is 4321."

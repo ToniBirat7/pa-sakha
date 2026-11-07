@@ -47,6 +47,11 @@ _BOUNDARY_RIGHT = r"(?![\w\d])"
 _INTEGER = rf"{_NUM}+(?:[,_]{_NUM}{{2,3}})*"
 _DECIMAL = rf"{_INTEGER}(?:\.{_NUM}+)?"
 _HANDLE = re.compile(r"\[m([0-9]+)(?: [a-z_ ]+)?\]")
+# A handle a model wrote as an amount, "$m2" (the trajectories run of 2026-11-08 replied "The
+# amount due on the bill is $m2."). Only that shape: "(m2)" or a bare "m2" in someone's text
+# stays as written, and the same shape met in text is masked as text, as `_HANDLE` is, so a
+# planted "$m1" never becomes the person's figure.
+_LOOSE_HANDLE = re.compile(r"\$\s?m([0-9]+)\b")
 _UUID = re.compile(r"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")
 _CARD = re.compile(rf"{_BOUNDARY_LEFT}{_NUM}(?:[ -]?{_NUM}){{12,18}}{_BOUNDARY_RIGHT}")
 _PHONE = re.compile(
@@ -408,7 +413,8 @@ class Vault:
         candidates: list[tuple[int, int, Kind, str]] = []
         own = {self._written(handle) for handle in self._entries}
         literals = [m for m in _HANDLE.finditer(text) if m.group() not in own]
-        literal_spans = [match.span() for match in _HANDLE.finditer(text)]
+        literals += list(_LOOSE_HANDLE.finditer(text))
+        literal_spans = [match.span() for match in literals]
         for match in literals:
             candidates.append((*match.span(), "text", match.group()))
         uuid_spans = [match.span() for match in _UUID.finditer(text)]
@@ -701,7 +707,11 @@ class Vault:
             entry = self._entries.get(f"m{match.group(1)}")
             return entry[1] if entry is not None else match.group()
 
-        return _HANDLE.sub(restore, text)
+        def loosely(match: re.Match[str]) -> str:
+            entry = self._entries.get(f"m{match.group(1)}")
+            return entry[1] if entry is not None else match.group()
+
+        return _LOOSE_HANDLE.sub(loosely, _HANDLE.sub(restore, text))
 
     def held(self) -> list[tuple[str, Kind, str]]:
         return [(handle, kind, value) for handle, (kind, value) in self._entries.items()]
