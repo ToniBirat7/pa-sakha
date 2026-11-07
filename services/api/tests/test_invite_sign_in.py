@@ -215,3 +215,9 @@ async def test_the_page_answers_only_in_invite_mode_and_for_our_apps(
 def test_dev_sign_in_is_refused_when_public() -> None:
     with pytest.raises(ValidationError, match="PA_SAKHA_PUBLIC"):
         Settings(_env_file=None, environment="local", auth_mode="dev", public=True)  # pyright: ignore[reportCallIssue]
+
+
+async def test_a_public_api_shows_strangers_no_docs_or_schema(invited: httpx2.AsyncClient) -> None:
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert (await invited.get(path)).status_code == 404
+    assert (await invited.get("/health")).status_code == 200

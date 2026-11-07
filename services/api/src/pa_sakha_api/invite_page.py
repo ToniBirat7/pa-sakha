@@ -63,7 +63,7 @@ input {{
 input:focus {{ outline: 3px solid var(--accent); outline-offset: 2px; }}
 button {{
   width: 100%; min-height: 52px; border: 0; border-radius: 999px; cursor: pointer;
-  font: 600 17px/1 inherit; color: var(--on-fill);
+  font-family: inherit; font-size: 17px; font-weight: 600; color: var(--on-fill);
   background: linear-gradient(90deg, var(--fill), var(--fill-end));
 }}
 button:focus-visible {{ outline: 3px solid var(--accent); outline-offset: 3px; }}

@@ -180,7 +180,17 @@ def create_app(
             if tracer_provider is not None:
                 tracer_provider.shutdown()  # flush the last spans
 
-    app = FastAPI(title="pa-sakha API", version="0.0.0", lifespan=lifespan)
+    # Reachable from the internet (ADR 0039): no interactive docs or schema for strangers;
+    # `pnpm generate:api` reads the schema from the app object, not over HTTP.
+    shown = not settings.public
+    app = FastAPI(
+        title="pa-sakha API",
+        version="0.0.0",
+        lifespan=lifespan,
+        docs_url="/docs" if shown else None,
+        redoc_url="/redoc" if shown else None,
+        openapi_url="/openapi.json" if shown else None,
+    )
     app.add_middleware(
         TurnAwayWhenBusy,
         most=settings.database_pool_size + settings.database_pool_overflow,
