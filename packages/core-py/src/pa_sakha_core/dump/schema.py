@@ -118,6 +118,17 @@ class FactOut(BaseModel):
     sensitivity: Sensitivity = Field(description="high for health, money, family conflict")
     confidence: float = Field(ge=0, le=1, description="How clearly the dump states it")
     quote: str = Field(description="The exact words from the dump")
+    # Report 53 section 3.3: a change is said in one call, mapped by code to the old fact.
+    replaces: str | None = Field(
+        default=None,
+        description="When the dump says this changed: the predicate in <known> it replaces "
+        "for this person, as written there; empty when the fact is new or many",
+    )
+    said_on: str | None = Field(
+        default=None,
+        description='Local ISO date it holds from, when the dump says ("since March", '
+        '"last month"); empty when it is simply true now',
+    )
 
 
 class EpisodeOut(BaseModel):
@@ -194,8 +205,9 @@ def build_prompt(
         f"Open tasks, promises and notes:\n<open>\n{listed}\n</open>\n\n"
         "What memory already holds about the people here, as predicates (you: the user). "
         "Use the same predicate for the same kind of fact. When the dump says one of these "
-        "changed (a new job, a new city), give the new value so it replaces the old one; when "
-        "it adds one more of something a person has several of (likes, friends), set many.\n"
+        "changed (a new job, a new city), give the new value and name the predicate it "
+        "replaces, as written here, so the old value ends; when it adds one more of something "
+        "a person has several of (likes, friends), set many.\n"
         f"<known>\n{held}\n</known>\n\n"
         f"Brain dump:\n<dump>\n{text}\n</dump>"
     )

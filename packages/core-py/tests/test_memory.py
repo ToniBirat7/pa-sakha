@@ -202,6 +202,42 @@ async def test_a_new_value_supersedes_and_closes_the_old_window(
     )
 
 
+async def test_a_fact_that_names_the_slot_it_replaces_ends_it_whatever_the_predicate(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 53 section 3.3: the extractor's fact names the predicate it was shown, so the old
+    value ends although the model worded the new one another way; the trust rule holds, so a
+    confirmed fact is a conflict, not superseded, and a slot that is not there changes
+    nothing."""
+    user = await _user(sessions, keyring)
+    old = await _remember(
+        sessions, keyring, user, _c("me", "works at", "Himal Bank", trust="inferred")
+    )
+    new = await _remember(
+        sessions, keyring, user,
+        _c("me", "employer", "Daraz", trust="inferred", replaces_predicate="works at"),
+    )  # fmt: skip
+    assert new.action == "superseded"
+    facts = await _facts(sessions, keyring, user)
+    assert (facts["Himal Bank"][0], facts["Daraz"][0]) == ("superseded", "active")
+    async with user_session(sessions, user) as session:
+        previous = await session.get(Fact, old.fact_id)
+    assert previous is not None and previous.superseded_by == new.fact_id
+
+    confirmed = await _remember(sessions, keyring, user, _c("me", "lives in", "Pokhara"))
+    assert confirmed.action == "added"
+    rival = await _remember(
+        sessions, keyring, user,
+        _c("me", "city", "Butwal", trust="inferred", replaces_predicate="lives in"),
+    )  # fmt: skip
+    assert rival.action == "conflict"
+    nothing = await _remember(
+        sessions, keyring, user,
+        _c("me", "gym time", "7 pm", trust="inferred", replaces_predicate="goes to the gym at"),
+    )  # fmt: skip
+    assert nothing.action == "added"
+
+
 async def test_search_memory_shows_what_a_fact_replaced_and_until_when(
     sessions: Sessions, keyring: Keyring
 ) -> None:

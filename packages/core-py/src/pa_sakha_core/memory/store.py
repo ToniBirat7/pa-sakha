@@ -391,6 +391,11 @@ async def remember(
     for existing in same_slot:
         if normalize(existing.content.value) == normalize(c.value):
             return await _reinforce(sealer, session, existing, candidate, actor, now)
+    replaced = candidate.replaces_predicate
+    if replaced and normalize(replaced) != normalize(c.predicate):
+        # The slot the candidate says it replaces, worded another way (report 53 section
+        # 3.3): its value ends as one under the same predicate would, with the same trust rule.
+        same_slot += await load_facts(sealer, session, about=subject_id, predicate=replaced)
     current = [f for f in same_slot if f.row.status == "active"]
     if candidate.single_valued and current:
         old = max(current, key=lambda f: f.row.recorded_at)

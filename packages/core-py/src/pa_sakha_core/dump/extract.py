@@ -795,10 +795,21 @@ def _episode(
     )
 
 
+def _day_said(said_on: str | None) -> datetime | None:
+    """A local ISO date the model wrote, as the start of that day; anything else is nothing."""
+    if not said_on:
+        return None
+    try:
+        return datetime.combine(date.fromisoformat(said_on.strip()), time(), tzinfo=UTC)
+    except ValueError:
+        return None
+
+
 def fact_candidate(
     fact: FactOut, event_id: UUID | None = None, aliases: tuple[str, ...] = ()
 ) -> Candidate:
-    """What the warm path asks the memory write gate to store for one extracted fact."""
+    """What the warm path asks the memory write gate to store for one extracted fact: with
+    `replaces` the slot it ends, and with `said_on` (a local date) the day it holds from."""
     return Candidate(
         kind=fact.kind,
         content=FactContent(
@@ -811,6 +822,8 @@ def fact_candidate(
         trust="inferred",  # a model's reading of what the user said, not the user's words
         confidence=fact.confidence,
         single_valued=not fact.many,
+        valid_from=_day_said(fact.said_on),
+        replaces_predicate=fact.replaces or None,
         evidence_event_ids=(event_id,) if event_id else (),
         subject_aliases=aliases,
     )

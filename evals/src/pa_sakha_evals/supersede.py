@@ -275,6 +275,8 @@ def oracle(case: Case, *, drift: bool) -> Callable[[Endpoint], Model]:
             "sensitivity": "low",
             "confidence": 0.95,
             "quote": case.after if second else case.before,
+            # Worded another way, the second names the slot it replaces (step 2.1).
+            "replaces": case.predicate if second and drift and not case.both else None,
         }
         name = info.output_tools[0].name
         return ModelResponse([ToolCallPart(name, {"facts": [fact]})], model_name="oracle")

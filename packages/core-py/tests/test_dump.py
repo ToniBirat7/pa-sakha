@@ -32,6 +32,7 @@ from pa_sakha_core.dump.extract import (
     Replayable,
     due_for_replay,
     extract_event,
+    fact_candidate,
     load_items,
     local_due,
     planted,
@@ -1155,6 +1156,20 @@ async def test_a_fact_replaced_by_a_later_dump_ends_on_the_day_that_dump_was_sai
         rows = {f.status: f for f in await session.scalars(select(Fact))}
     assert set(rows) == {"active", "superseded"}
     assert rows["superseded"].valid_to == march
+
+
+def test_a_facts_day_and_the_slot_it_replaces_reach_its_candidate() -> None:
+    """Step 2.1: `said_on` is the day the fact holds from, as a local ISO date and nothing
+    else, and `replaces` names the slot the store ends."""
+    fact = FactOut.model_validate({
+        "predicate": "employer", "value": "Daraz", "kind": "biographical", "sensitivity": "low",
+        "confidence": 0.9, "quote": "joined Daraz", "replaces": "works at", "said_on": "2026-10-01",
+    })  # fmt: skip
+    candidate = fact_candidate(fact)
+    assert candidate.replaces_predicate == "works at"
+    assert candidate.valid_from == datetime(2026, 10, 1, tzinfo=UTC)
+    loose = fact_candidate(fact.model_copy(update={"said_on": "last month", "replaces": ""}))
+    assert (loose.valid_from, loose.replaces_predicate) == (None, None)
 
 
 DAY = "Went to Bandipur with Sita didi yesterday, felt really happy. Need to buy eggs. So tired."

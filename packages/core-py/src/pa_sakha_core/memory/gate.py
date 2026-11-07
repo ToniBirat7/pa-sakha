@@ -112,6 +112,9 @@ class Candidate:
     single_valued: bool = True  # a new value replaces the old one (city, employer)
     evidence_event_ids: tuple[UUID, ...] = field(default=())
     subject_aliases: tuple[str, ...] = ()  # the subject's name in other scripts (ADR 0024)
+    # The predicate of the fact this one replaces when it is not this one's: the extractor
+    # names the slot it was shown (report 53 section 3.3), and the store supersedes under it.
+    replaces_predicate: str | None = None
 
 
 @dataclass(frozen=True)

@@ -137,7 +137,7 @@ A stretch slips when memory keeps the wish as the person's job (a fact whose val
 .venv/bin/python -m pa_sakha_evals.membench dumps --spoken --system model --tier extract --misses
 ```
 
-Readings on the `extract` tier, 2026-11-05: the prompt before then kept 13 of 19 facts, put a sister's and a brother's on the user and slipped on 3 of 12 stretches (Sakha as a person each time); with the lines that Sakha is not a person, a fact about someone else is theirs and a wish is not a job, 19 of 19 and 12 of 12, while the dumps track went from recall 86.1% to 91.8% and 39 to 44 of 46 facts at precision 95.5% and 94.9% (one run each).
+Readings on the `extract` tier, 2026-11-05: the prompt before then kept 13 of 19 facts, put a sister's and a brother's on the user and slipped on 3 of 12 stretches (Sakha as a person each time); with the lines that Sakha is not a person, a fact about someone else is theirs and a wish is not a job, 19 of 19 and 12 of 12, while the dumps track went from recall 86.1% to 91.8% and 39 to 44 of 46 facts at precision 95.5% and 94.9% (one run each). On 2026-11-07, with `replaces` and `said_on` on each fact (step 2.1), the dumps track read recall 91.0%, precision 94.1%, 44 of 46 facts (one run, on keys resting from 429s for much of it).
 
 ### Chat read into memory v0 (C2, #122)
 
@@ -164,9 +164,11 @@ A stale old value beside the new one is a missed supersession.
 
 ```sh
 .venv/bin/python -m pa_sakha_evals.supersede --system oracle   # 12 of 12 updated, 2 of 2 kept both
-.venv/bin/python -m pa_sakha_evals.supersede --system drift    # 12 of 12 stale
-.venv/bin/python -m pa_sakha_evals.supersede --system model    # 2026-11-01: 7 of 12 updated, 5 stale; with the known predicates 9 and 3
+.venv/bin/python -m pa_sakha_evals.supersede --system drift    # 12 of 12 stale before 2026-11-07; 12 of 12 updated since the oracle names the slot it replaces (step 2.1)
+.venv/bin/python -m pa_sakha_evals.supersede --system model    # 2026-11-01: 7 of 12 updated, 5 stale; with the known predicates 9 and 3; 2026-11-07 with `replaces`: 8 of 12 updated, 0 stale, 1 conflict, 3 lost, controls 1 of 2 (one run, free keys resting mid-run)
 ```
+
+Since 2026-11-07 the extractor's fact names the predicate it replaces (`FactOut.replaces`, mapped by code to the slot whatever the new predicate), so `drift` measures the mapping and `model` whether the model names it: on the one run, no change was left stale, but a many-valued control was replaced because the model named a slot on a second friend and did not set `many`, and three second dumps left no fact (lost), on keys that were resting from 429s for most of the run.
 
 ## Decider turn routing v0
 
