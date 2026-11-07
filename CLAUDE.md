@@ -1,6 +1,6 @@
 # pa-sakha
 
-Phase B (the brain, #112 to #120 under M2) is the build queue since the 2026-09-29 replan: every capability ships behind an eval bar (ADR 0027); surface work (M3, M4) is paused until the brain gate. Unfinished Android widget work is on branch park/41-widget-and-tile-keyboard.
+The build queue since 2026-11-07 is a closed beta for real users (A-104, docs/plan/replan-2026-11-07.md, ADR 0039): invite sign-in, consent before anything is collected, the laptop's stack behind Tailscale Funnel, the APK sent by hand; the brain's work (Phase B, the 2026-11-04 replan) goes on beside it, every model-backed capability behind an eval bar (ADR 0027). Unfinished Android widget work is on branch park/41-widget-and-tile-keyboard.
 
 ## Commands
 

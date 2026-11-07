@@ -45,3 +45,4 @@ No stack choice is final until it has an Accepted ADR.
 | [0036](0036-local-embeddings-for-other-words.md) | Local embeddings for other words: one small model in the process, filling what the words leave empty (refines 0026) | Accepted |
 | [0037](0037-voice-over-our-own-websocket.md) | Voice over our own WebSocket through the API, not LiveKit (amends 0007's transport) | Accepted |
 | [0038](0038-live-front-and-background-brain.md) | A Live front that speaks only what the brain wrote, and a brain that reads the conversation in the background (amends 0007 and 0037's "behind a flag"; refines 0027, 0030, 0035) | Accepted |
+| [0039](0039-a-closed-beta-on-one-host-and-paid-routes.md) | A closed beta from the founder's laptop: invite sign-in, the free keys for everyone with their consent, the APK by hand (refines 0016, 0022, 0010) | Accepted |
