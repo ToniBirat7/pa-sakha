@@ -18,7 +18,14 @@ from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, S
 from pa_sakha_api.routes.approvals import ActionCard
 from pa_sakha_api.turns import TooManyTurnsError, Turns, watch
 from pa_sakha_core.agent.guard import pending_actions
-from pa_sakha_core.chat import DISCLOSURE, citations_of, history, keep_heard, take_turn
+from pa_sakha_core.chat import (
+    DISCLOSURE,
+    TurnResult,
+    citations_of,
+    history,
+    keep_heard,
+    take_turn,
+)
 from pa_sakha_core.db.models import ReportReason
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import AlreadyReportedError, report_reply, withdraw_report
@@ -204,13 +211,16 @@ async def run_turn(
             await workflows.enqueue_warm(principal.user_id, client_id or uuid7())
         except Exception as exc:
             log.warning("warming after a turn was not queued: %s", type(exc).__name__)
-    async with user_session(sessions, principal.user_id) as db:
-        await mark_engaged(db, principal.user_id, datetime.now(UTC))
-        cards = [
-            c
-            for c in await pending_actions(db, keyring, principal.user_id)
-            if c.id in result.approvals
-        ]
+    return await turn_out(sessions, keyring, principal.user_id, result)
+
+
+async def turn_out(
+    sessions: SessionsDep, keyring: KeyringDep, user_id: UUID, result: TurnResult
+) -> TurnOut:
+    """A turn's result as the API answers it, with the approval cards it raised."""
+    async with user_session(sessions, user_id) as db:
+        await mark_engaged(db, user_id, datetime.now(UTC))
+        cards = [c for c in await pending_actions(db, keyring, user_id) if c.id in result.approvals]
     return TurnOut(
         reply=result.reply,
         disclosure=result.disclosure,

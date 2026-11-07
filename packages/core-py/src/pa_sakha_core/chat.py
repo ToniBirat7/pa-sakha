@@ -374,6 +374,7 @@ class ChatMessage:
     content: MessageContent
     disclosed: bool
     crisis: bool
+    turn_id: UUID | None = None  # of a reply, the person's message it answers
 
 
 def window(earlier: int) -> int:
@@ -404,6 +405,7 @@ async def history(
             await sealer.open(MessageContent, "messages", m.id, m.content),
             m.disclosed,
             m.crisis,
+            m.turn_id,
         )
         for m in reversed(rows)
     ]
@@ -462,9 +464,13 @@ async def _store(
     kind: str = "chat",
     client_id: UUID | None = None,
     to_read: bool = False,
+    turn_id: UUID | None = None,
 ) -> UUID:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
+    # A reply names the message it answers by the column's default (`turn.current`); a
+    # task's reply, stored outside the turn, is told which.
+    named = {"turn_id": turn_id} if turn_id is not None else {}
     db.add(
         Message(
             id=message_id,
@@ -477,10 +483,63 @@ async def _store(
             content=sealed,
             client_id=client_id,
             to_read=to_read,
+            **named,
         )
     )
     await db.flush()
     return message_id
+
+
+async def keep_said(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    text: str,
+    *,
+    tainted: bool = False,
+    now: datetime | None = None,
+) -> UUID:
+    """The person's message, stored to be answered by a task later (`pa_sakha_core.tasks`):
+    its id. It waits to be read into memory with the rest of its stretch, as a spoken message
+    does, and the sweeps find it as any message with no reply (ADR 0030)."""
+    text, _ = visible(text)
+    async with user_session(sessions, user_id) as db:
+        return await _store(
+            db, keyring, user_id, "user", MessageContent(text=text, tainted=tainted),
+            at=now or datetime.now(UTC), to_read=read_in_stretch(text, None, tainted),
+        )  # fmt: skip
+
+
+async def said_text(
+    sessions: async_sessionmaker[AsyncSession], keyring: Keyring, user_id: UUID, message_id: UUID
+) -> MessageContent | None:
+    """What one of the person's messages says, for the task that answers it."""
+    async with user_session(sessions, user_id) as db:
+        row = await db.get(Message, message_id)
+        if row is None or row.user_id != user_id:
+            return None
+        return await Sealer(db, keyring, user_id).open(
+            MessageContent, "messages", row.id, row.content
+        )
+
+
+async def message_of(db: AsyncSession, user_id: UUID, client_id: UUID) -> UUID | None:
+    """The person's message stored for `client_id`, once its turn has stored it."""
+    return await db.scalar(
+        select(Message.id).where(Message.user_id == user_id, Message.client_id == client_id)
+    )
+
+
+async def reply_to(db: AsyncSession, user_id: UUID, message_id: UUID) -> UUID | None:
+    """The reply that names `message_id` as the message it answers, if one is stored."""
+    return await db.scalar(
+        select(Message.id)
+        .where(
+            Message.user_id == user_id, Message.role == "assistant", Message.turn_id == message_id
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    )
 
 
 STILL_ANSWERING = "Sakha is still answering this. The reply will appear in the conversation."
@@ -525,8 +584,14 @@ async def _reply_to(db: AsyncSession, user_id: UUID, sent: Message) -> Message |
     for row in after:
         if row.role == "user":
             break
-        if row.kind in REPLIES:
+        if row.kind in REPLIES and (row.kind != "chat:task" or row.turn_id == sent.id):
             reply = row
+    if reply is None:  # a task's reply can land after the person's next message
+        reply = await db.scalar(
+            select(Message).where(
+                Message.user_id == user_id, Message.kind == "chat:task", Message.turn_id == sent.id
+            )
+        )
     return reply
 
 
@@ -999,18 +1064,23 @@ async def done_before(
 
 # What answers a message (a reply Talk's front gave too, migration 0064); a nudge or a plan
 # does not.
-REPLIES = ("chat", "held", "chat:late", "chat:live")
+# The kinds of reply a message of the person's gets. A task's (`chat:task`) names the message
+# it answers (`turn_id`), since it can land after they have said more, and counts only for it.
+REPLIES = ("chat", "held", "chat:late", "chat:live", "chat:task")
 WAITING_SPAN = 8  # messages looked back over for the one that waits (nudges may follow it)
 # No turn runs longer than this: past it the turn is held, like one that found every model
 # busy. The sweep for unanswered messages waits longer, so it never answers a live turn.
 TURN_DEADLINE = timedelta(seconds=180)
 
 
-def _before(past: list[ChatMessage], late: bool) -> list[ChatMessage]:
+def _before(past: list[ChatMessage], late: bool, turn_id: UUID | None = None) -> list[ChatMessage]:
     """The conversation a turn reads: without the message it answers, which is the person's
-    last, and, when it is answered late, without the hold that followed it. What came after
-    (a reminder, the morning plan) stays."""
-    said = max((i for i, m in enumerate(past) if m.role == "user"), default=None)
+    last (or the one `turn_id` names, for a task answering an earlier one), and, when it is
+    answered late, without the hold that followed it. What came after (a reminder, the morning
+    plan) stays."""
+    said = next((i for i, m in enumerate(past) if m.id == turn_id), None)
+    if said is None:
+        said = max((i for i, m in enumerate(past) if m.role == "user"), default=None)
     if said is None:
         return past
     return [
@@ -1169,11 +1239,13 @@ async def take_turn(
     say: Say | None = None,
     spoken: bool = False,
     read: bool = True,
+    task: bool = False,
 ) -> TurnResult:
     """One chat turn (`_turn`), known for its length as the one answering `client_id` in
     this process, so the same id arriving again can tell a turn that is running from one
     that ended without a reply. `read` false keeps the message out of the stretch read into
-    memory (a card's tapped answer, `questions.Said.own_words`)."""
+    memory (a card's tapped answer, `questions.Said.own_words`). `task`: a late turn run by
+    a task on the message `turn_id` names, whose reply lands whatever was said since."""
     alone = client_id is not None and client_id not in _in_hand
     if alone and client_id is not None:
         _in_hand.add(client_id)
@@ -1182,7 +1254,7 @@ async def take_turn(
         return await _turn(
             runtime, sessions, keyring, user_id, text, timezone, forwarded=forwarded, now=now,
             late=late, tainted=tainted, client_id=client_id, turn_id=turn_id, say=say,
-            spoken=spoken, read=read,
+            spoken=spoken, read=read, task=task,
         )  # fmt: skip
     except Exception:
         if alone and client_id is not None:
@@ -1232,6 +1304,7 @@ async def _turn(
     say: Say | None = None,
     spoken: bool = False,
     read: bool = True,
+    task: bool = False,
 ) -> TurnResult:
     """One chat turn. `late` answers the user's last message again after it was held
     (answer_held): nothing new is stored unless a real reply comes. `tainted` marks a message
@@ -1284,13 +1357,25 @@ async def _turn(
         reply = in_their_way(reply, text)  # a sentence code wrote; a model's reply passes
         if late and flags.get("held"):
             return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
-        kind = "chat:late" if late else "held" if flags.get("retry") else "chat"
+        kind = (
+            "chat:task"
+            if task
+            else "chat:late"
+            if late
+            else "held"
+            if flags.get("retry")
+            else "chat"
+        )
         async with user_session(sessions, user_id) as db:
             if late:
                 await _one_late_reply_at_a_time(db, user_id)
-                waiting = await _waiting(db, keyring, user_id)
-                if waiting is None or waiting[0].id != turn_id:
-                    return TurnResult(reply, disclosure, **flags)  # answered meanwhile
+                if task:
+                    if turn_id and await reply_to(db, user_id, turn_id):
+                        return TurnResult(reply, disclosure, **flags)  # answered meanwhile
+                else:
+                    waiting = await _waiting(db, keyring, user_id)
+                    if waiting is None or waiting[0].id != turn_id:
+                        return TurnResult(reply, disclosure, **flags)  # answered meanwhile
             content = MessageContent(
                 text=reply,
                 cited=[c.fact_id for c in flags.get("citations", [])],
@@ -1307,6 +1392,7 @@ async def _turn(
                 disclosed=disclose,
                 crisis=flags.get("crisis", False),
                 kind=kind,
+                turn_id=turn_id if task else None,
             )
         return TurnResult(reply, disclosure, to_read=unread, **flags)
 
@@ -1410,7 +1496,7 @@ async def _turn(
             tools=_agent_tools(guard, tools, quarantine, approvals, refs, ran),
         )
         goal_lines = "\n".join(goals.splitlines()[:GOAL_LINES])
-        earlier = _before(past, late)
+        earlier = _before(past, late, turn_id if task else None)
         complete = len(listed) == len(open_items) and len(goals.splitlines()) <= GOAL_LINES
         gaps = not_told(areas, complete)
         prompt = refs.shorten(
@@ -1576,7 +1662,11 @@ async def _waiting(
     said = max((i for i, m in enumerate(last) if m.role == "user"), default=None)
     if said is None:
         return None
-    replies = [m.kind for m in last[said + 1 :] if m.kind in REPLIES]
+    replies = [
+        m.kind
+        for m in last[said + 1 :]
+        if m.kind in REPLIES and (m.kind != "chat:task" or m.turn_id == last[said].id)
+    ]
     if any(kind != "held" for kind in replies):
         return None
     return last[said], bool(replies)

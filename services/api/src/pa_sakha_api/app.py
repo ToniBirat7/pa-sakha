@@ -36,6 +36,7 @@ from pa_sakha_api.routes import (
     questions,
     rituals,
     talk,
+    tasks,
     voice,
     webhooks,
 )
@@ -45,6 +46,7 @@ from pa_sakha_api.web_session import CSRF_HEADER, CookieSealer
 from pa_sakha_core import front, links, search
 from pa_sakha_core.alerting import Alerts, ErrorsToAlerts, create_alerts
 from pa_sakha_core.blobs import create_blob_store
+from pa_sakha_core.chat import TurnResult
 from pa_sakha_core.connectors.google import GoogleCalendar, HttpGoogleCalendar
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.keyring import Keyring
@@ -158,6 +160,12 @@ def create_app(
         app.state.talking = {}  # each person's open Talk sessions (`talk.tell_talks`)
         app.state.front_rests = {}  # key: when it may be tried again (routes/talk.py)
         if run_workflows:
+
+            async def land(user_id: UUID, result: TurnResult, said: str) -> None:
+                # A queued task's result reaches the person's open Talk sessions here.
+                out = await chat.turn_out(app.state.sessions, app.state.keyring, user_id, result)
+                await talk.land_in_talks(app.state, user_id, out, said)
+
             deps = workflows.Deps(
                 llm,
                 app.state.sessions,
@@ -167,6 +175,7 @@ def create_app(
                 settings.google_calendar_webhook,
                 app.state.blobs,
                 app.state.alerts,
+                land,
             )
             await workflows.start(settings, deps)
         try:
@@ -253,4 +262,5 @@ def create_app(
     app.include_router(voice.router)
     app.include_router(live.router)
     app.include_router(talk.router)
+    app.include_router(tasks.router)
     return app

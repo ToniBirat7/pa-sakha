@@ -22,7 +22,7 @@ from api_harness import Api
 from fastapi import FastAPI
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic_ai import Agent
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from sqlalchemy import select
@@ -36,6 +36,7 @@ from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes import talk
 from pa_sakha_api.routes.talk import NOT_SENT, loudness, tell_talks
+from pa_sakha_api.turns import Turns
 from pa_sakha_core.chat import IN_NEPALI, LOOKED_UP, SAID_BY_TALK, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -433,6 +434,80 @@ async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
     claims = [r for r in caplog.records if "claimed work" in r.getMessage()]
     assert len(claims) == (1 if front_says_it else 0)
     assert all("saving" not in r.getMessage() for r in caplog.records)
+
+
+async def test_a_turn_past_the_limit_is_queued_as_a_task_and_its_result_lands(
+    database_url: str, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Report 52 section 4: past the process's limit on turns at once the person's words are
+    stored and queued as a task, the front is handed `working`, and the task's reply (kind
+    `chat:task`, naming the message) lands in the open Talk and is listed at `/v1/tasks`.
+    The workflows run on the test database: with the default one, the founder's running
+    API dequeued the test's workflow and failed on a function it did not have."""
+    monkeypatch.setattr(talk, "SAID_WITHIN_S", 0.2)
+
+    def model(endpoint: Endpoint) -> Model:
+        # A task's turn has no listener to stream into: it makes a plain request.
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            del messages
+            reply = {"risk": "none", "reply": "Reminder set."}
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, reply)], model_name=endpoint.model
+            )
+
+        return FunctionModel(respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test", database_url=database_url)  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    workos = FakeWorkos()
+    app = create_app(
+        settings, sessions=sessions, keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        provider=workos, runtime=runtime,
+    )  # fmt: skip
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as c,
+    ):
+        app.state.turns = Turns(most=0)  # every turn is one too many for this process
+        headers = await Api(c, workos, app).adult("user_talk_queued")
+        sessions_opened = fronted(app)
+        async with serving(app) as port:
+            socket = await opened(port, headers)
+            live = sessions_opened[0]
+            live.says.put_nowait(heard("Bholi 7 baje samjhai deu."))
+            await until(socket, "hearing")
+            live.says.put_nowait(calls("remind"))
+            live.says.put_nowait(ended())
+            await until(socket, "thinking")
+            queued = await got(socket)
+            assert queued == {
+                "type": "working",
+                "heard": "Bholi 7 baje samjhai deu.",
+                "queued": True,
+            }
+            await asyncio.wait_for(live.answered.wait(), 10)
+            assert live.answers[0]["status"] == "working"
+            live.says.put_nowait(said(VOICE, "Hunchha."))
+            live.says.put_nowait(ended())
+            assert await until(socket, "done") == {"type": "done"}
+            late = await until(socket, "turn")
+            assert late["late"] is True and late["turn"]["reply"] == "Reminder set."
+            for _ in range(200):
+                if live.told:
+                    break
+                await asyncio.sleep(0.02)
+            assert live.told == [landed("Reminder set.")]
+            await socket.close()
+        listed = (await c.get("/v1/tasks", headers=headers)).json()
+        messages = (await c.get("/v1/chat", headers=headers)).json()
+    assert [(m["role"], m["kind"], m["text"]) for m in messages] == [
+        ("user", "chat", "Bholi 7 baje samjhai deu."),
+        ("assistant", "chat:task", "Reminder set."),
+    ]
+    assert [(t["kind"], t["status"], t["source"], t["title"], t["say"]) for t in listed] == [
+        ("turn", "done", "talk", "Bholi 7 baje samjhai deu.", "Reminder set.")
+    ]
+    assert listed[0]["reply_id"] == messages[1]["id"] and listed[0]["turn_id"] == messages[0]["id"]
 
 
 async def test_the_times_the_person_spoke_over_sakha_reach_the_span_and_no_words_do(

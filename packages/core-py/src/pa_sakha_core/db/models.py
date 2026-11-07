@@ -703,6 +703,46 @@ class Message(Base):
     # Words said in Talk not yet read into memory with the rest of their stretch
     # (`chat.keep_spoken`, migration 0063).
     to_read: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Of a reply, the person's message it answers (migration 0071): a task's reply can land
+    # after they have said more, and the lookups count it only for that message.
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
+
+
+# Work the brain does beside the conversation (report 52 section 4, migration 0071).
+TaskKind = Literal["turn", "plan", "search", "read"]
+TASK_KINDS: tuple[str, ...] = get_args(TaskKind)
+TaskStatus = Literal["queued", "running", "done", "held", "needs_approval", "failed"]
+TASK_STATUSES: tuple[str, ...] = get_args(TaskStatus)
+TaskSource = Literal["talk", "chat"]
+TASK_SOURCES: tuple[str, ...] = get_args(TaskSource)
+
+
+class Task(Base):
+    """A turn Talk's front was told is under way: queued past the process's limit on turns at
+    once and run by a workflow, or run on past Talk's cap. What it is about and what it said
+    are sealed; `turn_id` is the person's message it answers and `reply_id` the message that
+    carries its result."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (
+        _check("kind", TASK_KINDS),
+        _check("status", TASK_STATUSES),
+        _check("source", TASK_SOURCES),
+        Index("ix_tasks_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="queued")
+    source: Mapped[str] = mapped_column(Text)
+    tainted: Mapped[bool] = mapped_column()
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
+    workflow_id: Mapped[str | None] = mapped_column(Text)
+    reply_id: Mapped[UUID | None] = mapped_column()
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # Rituals and nudges (#29). Times are local to the user's time zone.

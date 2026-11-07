@@ -43,6 +43,7 @@ SEALED = (
     Sealed("reply_reports"),
     Sealed("rituals"),
     Sealed("speech_tickets"),
+    Sealed("tasks"),
     Sealed("team_notes"),
 )
 

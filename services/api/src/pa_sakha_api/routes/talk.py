@@ -43,12 +43,16 @@ from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
+from pa_sakha_core import tasks
 from pa_sakha_core.chat import (
     SAID_BY_TALK,
     in_their_way,
     keep_exchange,
+    keep_said,
     keep_spoken,
     language_of,
+    message_of,
+    reply_to,
     said_share,
 )
 from pa_sakha_core.db.session import user_session
@@ -416,11 +420,15 @@ class Talk:
         person's language, with a status that says what it is (`front.brain_answer`)."""
 
         await self._send({"type": "thinking", "heard": said})
+        client_id = uuid7()
         try:
-            task = self._start_turn(said, tainted)
+            task = self._start_turn(said, tainted, client_id)
         except TooManyTurnsError:
-            turn.reply = in_their_way(BUSY, said)
-            await self._answer(live, turn, fc, brain_answer(turn.reply, "held"))
+            # Past the process's limit on turns at once: queued as a task and run when its
+            # place comes (report 52 section 4), or held when nothing can queue it.
+            status = "working" if await self._queue_turn(said, tainted) else "held"
+            turn.reply = in_their_way(WORKING if status == "working" else BUSY, said)
+            await self._answer(live, turn, fc, brain_answer(turn.reply, status))
             return
         try:
             # A crisis turn is waited for whole: the device reads the brain's answer.
@@ -428,7 +436,7 @@ class Talk:
             out = await asyncio.wait_for(asyncio.shield(task), within)
         except TimeoutError:
             turn.reply = in_their_way(WORKING, said)
-            waiting = asyncio.create_task(self._land(task, said))
+            waiting = asyncio.create_task(self._land(task, said, client_id, tainted))
             self._working.add(waiting)
             waiting.add_done_callback(self._working.discard)
             await self._send({"type": "working", "heard": said})
@@ -448,16 +456,81 @@ class Talk:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
         await self._answer(live, turn, fc, brain_answer(say, "held" if out.held else "done"))
 
-    async def _land(self, task: asyncio.Task[TurnOut], said: str) -> None:
+    async def _queue_turn(self, said: str, tainted: bool) -> bool:
+        """The person's words stored and a task queued to answer them: True when it was; False
+        when nothing can queue it (no workflows, five waiting already), so the front says
+        Sakha is busy instead."""
+        if not workflows.running():
+            return False
+        state, user_id = self._state, self._principal.user_id
+        try:
+            message_id = await keep_said(
+                state.sessions, state.keyring, user_id, said, tainted=tainted
+            )
+            async with user_session(state.sessions, user_id) as db:
+                task_id = await tasks.open_task(
+                    db, state.keyring, user_id, kind="turn", source="talk", title=said,
+                    tainted=tainted, turn_id=message_id,
+                )  # fmt: skip
+            workflow_id = await workflows.enqueue_task(user_id, task_id, message_id, self._timezone)
+            async with user_session(state.sessions, user_id) as db:
+                await tasks.mark(db, user_id, task_id, "queued", workflow_id=workflow_id)
+        except tasks.TooManyTasksError:
+            return False
+        except Exception:
+            # The message is stored: the sweep answers it as any unanswered one (ADR 0030).
+            log.exception("a talk turn could not be queued")
+            return False
+        await self._send({"type": "working", "heard": said, "queued": True})
+        return True
+
+    async def _listed(self, said: str, client_id: UUID, tainted: bool) -> UUID | None:
+        """A turn run on past the cap, listed as a running task while it goes on."""
+        state, user_id = self._state, self._principal.user_id
+        try:
+            async with user_session(state.sessions, user_id) as db:
+                message_id = await message_of(db, user_id, client_id)
+                return await tasks.open_task(
+                    db, state.keyring, user_id, kind="turn", source="talk", title=said,
+                    tainted=tainted, turn_id=message_id, status="running",
+                )  # fmt: skip
+        except Exception:
+            log.exception("a talk turn past the cap could not be listed")
+            return None
+
+    async def _land(
+        self, task: asyncio.Task[TurnOut], said: str, client_id: UUID, tainted: bool
+    ) -> None:
         """A turn that ran on past the cap: its result is shown as it lands and handed to the
         front at the next quiet moment (`_flush`). One that failed is said sorry for by the
         device; its message waits for the sweep's answer as any unanswered one (ADR 0030)."""
+        listed = await self._listed(said, client_id, tainted)
+        state, user_id = self._state, self._principal.user_id
         try:
             out = await asyncio.shield(task)
         except Exception:
             log.exception("a talk turn past the cap could not be answered")
+            if listed is not None:
+                with suppress(Exception):
+                    async with user_session(state.sessions, user_id) as db:
+                        await tasks.finish(db, state.keyring, user_id, listed, "failed")
             await self.say(in_their_way(SORRY, said), cloud=True)
             return
+        if listed is not None:
+            with suppress(Exception):
+                async with user_session(state.sessions, user_id) as db:
+                    message_id = await message_of(db, user_id, client_id)
+                    reply = await reply_to(db, user_id, message_id) if message_id else None
+                    status = "needs_approval" if out.approvals else "done"
+                    await tasks.finish(
+                        db, state.keyring, user_id, listed, status, reply_id=reply, say=out.reply
+                    )
+        await self.land(out, said)
+
+    async def land(self, out: TurnOut, said: str) -> None:
+        """A result that comes after the front was told Sakha is on it: shown as a late turn,
+        then handed to the front at the next quiet moment, or read by the device when it holds
+        a provider's data (report 47)."""
         await self._send(
             {"type": "turn", "said": said, "turn": out.model_dump(mode="json"), "late": True}
         )
@@ -550,14 +623,17 @@ class Talk:
             response = {"status": "ok", "found": found.text, "sources": found.sources}
         await self._answer(live, turn, fc, response)
 
-    def _start_turn(self, said: str, tainted: bool = False) -> asyncio.Task[TurnOut]:
+    def _start_turn(
+        self, said: str, tainted: bool = False, client_id: UUID | None = None
+    ) -> asyncio.Task[TurnOut]:
         state = self._state
         turns: Turns = state.turns
         _, task = turns.start(
             self._principal.user_id,
             lambda say: run_turn(
                 self._principal, state.sessions, state.keyring, state.runtime, said,
-                self._timezone, tainted=tainted, client_id=uuid7(), say=say, spoken=True,
+                self._timezone, tainted=tainted, client_id=client_id or uuid7(), say=say,
+                spoken=True,
             ),
         )  # fmt: skip
         return task
@@ -792,6 +868,16 @@ async def tell_talks(state: Any, user_id: UUID, text: str, *, cloud: bool) -> in
     sessions = list(talking.get(user_id, ()))
     for session in sessions:
         await session.say(text, cloud=cloud)
+    return len(sessions)
+
+
+async def land_in_talks(state: Any, user_id: UUID, out: TurnOut, said: str) -> int:
+    """A queued task's result (`workflows.run_task`) lands in the person's open Talk sessions
+    as a turn past the cap does (`Talk.land`). Returns how many were told."""
+    talking: dict[UUID, set[Talk]] = state.talking
+    sessions = list(talking.get(user_id, ()))
+    for session in sessions:
+        await session.land(out, said)
     return len(sessions)
 
 

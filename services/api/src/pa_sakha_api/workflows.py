@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import logging
 import math
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -29,9 +30,20 @@ from workos import WorkOSError
 
 from pa_sakha_api.alive import Alive
 from pa_sakha_api.auth import AuthProvider
+from pa_sakha_core import tasks
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.blob_sweep import sweep as sweep_blobs
-from pa_sakha_core.chat import answer_held, cut_off, keep_spoken, say_lost, unanswered
+from pa_sakha_core.chat import (
+    TurnResult,
+    answer_held,
+    cut_off,
+    keep_spoken,
+    reply_to,
+    said_text,
+    say_lost,
+    take_turn,
+    unanswered,
+)
 from pa_sakha_core.connectors.calendar import due_sync
 from pa_sakha_core.connectors.calendar import roster as calendar_roster
 from pa_sakha_core.connectors.calendar import sync as calendar_sync
@@ -93,6 +105,9 @@ QUIET_QUEUE = "quiet"
 # One wait a stretch was tried and undone the same night: a wait that failed kept its name, so
 # the rest of that sitting was never read, and its clock was the database's against the app's.
 STRETCH_QUEUE = "stretches"
+# Turns run as tasks (report 52 section 4): two at a time for a person, so one person's
+# queue never crowds the others.
+TASK_QUEUE = "tasks"
 REPLAY_EVERY = "0 */10 * * * *"  # cron with seconds: every 10 minutes
 RITUALS_EVERY = "30 */5 * * * *"  # every 5 minutes, off the minute
 NIGHTS_EVERY = "45 */15 * * * *"  # every 15 minutes
@@ -125,6 +140,9 @@ class Deps:
     calendar_webhook: str | None = None  # push channels only when a public URL is set
     blobs: BlobStore | None = None  # where uploaded files are kept; None: pictures stay unread
     alerts: Alerts | None = None  # None: an alert is its log line
+    # A task's result, handed to the person's open Talk sessions in this process (user id,
+    # the turn's result, what they had said); None: the chat screens' poll shows it.
+    land: Callable[[UUID, TurnResult, str], Awaitable[None]] | None = None
 
 
 _deps: Deps | None = None
@@ -894,6 +912,93 @@ async def finish_cut_off(user_id: str, message_id: str, timezone: str) -> str:
     return outcome
 
 
+@DBOS.step()
+async def try_task(user_id: str, task_id: str, timezone: str) -> str:
+    """The task's turn on the message it answers: "answered", "waiting" (every model busy)
+    or "gone" (the task or its message is no longer there). The reply is a `chat:task`
+    message naming that message, and it lands in the person's open Talk sessions here."""
+    deps = _get()
+    who, which = UUID(user_id), UUID(task_id)
+    async with user_session(deps.sessions, who) as db:
+        task = await tasks.task_of(db, deps.keyring, who, which)
+        if task is None or task.status not in ("queued", "running") or task.turn_id is None:
+            return "gone"
+        await tasks.mark(db, who, which, "running")
+    said = await said_text(deps.sessions, deps.keyring, who, task.turn_id)
+    if said is None:
+        async with user_session(deps.sessions, who) as db:
+            await tasks.finish(db, deps.keyring, who, which, "failed")
+        return "gone"
+    try:
+        result = await take_turn(
+            deps.runtime, deps.sessions, deps.keyring, who, said.text, timezone,
+            late=True, tainted=task.tainted or said.tainted, turn_id=task.turn_id,
+            spoken=task.source == "talk", task=True,
+        )  # fmt: skip
+    except Exception as exc:
+        log.error("a task's turn failed: %s", type(exc).__name__)
+        async with user_session(deps.sessions, who) as db:
+            await tasks.finish(db, deps.keyring, who, which, "failed")
+        raise StepError(type(exc).__name__) from None
+    if result.held:
+        return "waiting"
+    async with user_session(deps.sessions, who) as db:
+        reply = await reply_to(db, who, task.turn_id)
+        status = "needs_approval" if result.approvals else "done"
+        await tasks.finish(db, deps.keyring, who, which, status, reply_id=reply, say=result.reply)
+    if deps.land is not None:
+        try:
+            await deps.land(who, result, said.text)
+        except Exception as exc:
+            log.warning("a task's result did not reach Talk: %s", type(exc).__name__)
+    return "answered"
+
+
+@DBOS.step()
+async def give_up_task(user_id: str, task_id: str) -> None:
+    async with user_session(_get().sessions, UUID(user_id)) as db:
+        await tasks.finish(db, _get().keyring, UUID(user_id), UUID(task_id), "held")
+
+
+@DBOS.workflow()
+async def run_task(user_id: str, task_id: str, timezone: str) -> str:
+    """A turn queued as a task (`tasks.open_task`): run when its place in the person's queue
+    comes, tried again as a held message is when every model is busy, and marked held when
+    none came free. The workflow's id is the message's (`turn-<message id>`), so the sweep
+    for unanswered messages, which queues a late answer under the same id, starts no second
+    answer to it."""
+    outcome = "waiting"
+    try:
+        outcome = await try_task(user_id, task_id, timezone)
+        for _ in range(LATE_TRIES):
+            if outcome != "waiting":
+                break
+            await DBOS.sleep_async(LATE_EVERY)
+            outcome = await try_task(user_id, task_id, timezone)
+    except Exception:
+        outcome = "failed"
+    if outcome == "waiting":
+        await give_up_task(user_id, task_id)
+    if outcome in ("waiting", "failed"):
+        await tell_lost(user_id)
+    return outcome
+
+
+async def enqueue_task(user_id: UUID, task_id: UUID, message_id: UUID, timezone: str) -> str:
+    """A task queued once for its message, in the person's partition of `TASK_QUEUE`: the
+    workflow's id."""
+    workflow_id = f"turn-{message_id}"
+    with (
+        SetWorkflowID(workflow_id),
+        SetEnqueueOptions(queue_partition_key=str(user_id)),
+        _theirs(user_id),
+    ):
+        await DBOS.enqueue_workflow_async(
+            TASK_QUEUE, run_task, str(user_id), str(task_id), timezone
+        )
+    return workflow_id
+
+
 async def answer_cut_off(alive: Alive) -> int:
     """At each look for a dead process's work: the messages one took and never answered
     are queued for their answer, once each; how many were found."""
@@ -1091,6 +1196,12 @@ async def start(settings: Settings, deps: Deps, *, polling_interval_sec: float =
         MEMORY_QUEUE,
         worker_concurrency=8,
         partition_concurrency=1,
+        polling_interval_sec=polling_interval_sec,
+    )
+    await DBOS.register_queue_async(
+        TASK_QUEUE,
+        worker_concurrency=8,
+        partition_concurrency=2,
         polling_interval_sec=polling_interval_sec,
     )
     await DBOS.apply_schedules_async(
