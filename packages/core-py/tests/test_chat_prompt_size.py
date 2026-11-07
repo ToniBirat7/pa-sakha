@@ -30,7 +30,8 @@ Sessions = async_sessionmaker[AsyncSession]
 # schema: 15,791 for 17 tools on 2026-11-03 (report 45 counted 17,236 as serialised on the wire).
 # Raise it only with the reason, in the change that needs it. 2026-11-07: the `read_page` tool
 # (step 2.4 of the evening replan), its schema naming the seven areas: 16,550 for 18 tools.
-FIXED_CHARS = 16_600
+# The same day, `research` (step 4.0) and its instruction paragraph: 17,340 for 19 tools.
+FIXED_CHARS = 17_400
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(

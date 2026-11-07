@@ -75,6 +75,7 @@ The pasted blueprint of the same evening was checked against the reports before 
 
 | # | Step | Proven by |
 |---|---|---|
+| 4.0 | The brain's `research` tool, before the sandbox: the founder's test of 2026-11-07 hit "find out, then do" first ([research-and-act](research-and-act.md): 4.0a the tool and its eval group, 4.0b the front rule, 4.0c `read_link`, 4.0d research in the background) | the `research` trajectories group; the front eval's candidate |
 | 4.1 | `pa_sakha_core.sandbox`: bubblewrap with every namespace unshared, no environment, a read-only separate small Python, a tmpfs work directory, the readers' rlimits plus a process limit, 20 s of wall clock; an ADR for bubblewrap as an exec-only LGPL binary | a test that the child cannot read `.env`, reach Postgres, see a key, or outlive 20 s |
 | 4.2 | The `run_code` tool: tier `read` in effect, sinks none, output untrusted when any input was, three runs a turn, CPU seconds in the ledger, output through `refs.shorten` | the pinned hashes; ten injection cases in the eval suite |
 | 4.3 | Files in and out: a document by ref copied in, an output file kept sealed and marked as someone else's words when any input was | a documents test |

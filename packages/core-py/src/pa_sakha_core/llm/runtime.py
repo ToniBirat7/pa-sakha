@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid7
 
 from opentelemetry import trace
@@ -162,6 +162,10 @@ async def record_calls(
     await session.flush()
 
 
+if TYPE_CHECKING:
+    from pa_sakha_core.search import Researcher
+
+
 class LlmRuntime:
     """Runs agents on a tier within the user's budget and meters every model request."""
 
@@ -172,8 +176,12 @@ class LlmRuntime:
         tracer_provider: TracerProvider | None = None,
         keyring: Keyring | None = None,
         masking: bool = True,
+        research: Researcher | None = None,
     ) -> None:
         self.router = router
+        # The brain's web search (`agent.tools` research), None where no search is wired:
+        # the tool then says so. Set by the app at startup and by the harness per case.
+        self.research = research
         # Exact figures as handles in every request (ADR 0034). Off only for a reading of the
         # same cases without it: a person cannot turn it off.
         self._masking = masking

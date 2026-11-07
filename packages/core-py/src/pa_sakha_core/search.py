@@ -181,3 +181,16 @@ def _metered(name: str, searcher: Searcher, got: Any) -> MeteredCall:
         cost_usd=searcher.cost(tokens_in, tokens_out).quantize(Decimal("0.00000001")),
         fallback=False, zdr=searcher.zdr,
     )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Researcher:
+    """The brain's way to the web (the evening replan's step 4.0, 2026-11-07): the registry's
+    searchers and the search itself, which tests and the e2e server replace with a fake. A
+    chain with no key answers `SearchError`, as a search that found nothing does."""
+
+    chain: Chain
+    look_up: LookUp = search
+
+    async def __call__(self, query: str, language: str, now: datetime) -> Found:
+        return await self.look_up(self.chain, query, language, now)

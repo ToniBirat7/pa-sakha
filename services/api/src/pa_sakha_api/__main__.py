@@ -1,9 +1,13 @@
 import argparse
 import ipaddress
+import logging
 
 import uvicorn
 
 from pa_sakha_core.settings import Settings
+
+# The app's own loggers, whose lines are metadata only (CLAUDE.md): never a person's words.
+OURS = ("pa_sakha_core", "pa_sakha_api")
 
 # Tailscale's addresses (https://tailscale.com/kb/1015/100.x-addresses and
 # https://tailscale.com/kb/1033/ip-and-dns-addresses, checked 2026-10-30):
@@ -25,7 +29,18 @@ def only_this_machine_or_tailnet(host: str) -> bool:
     return address.is_loopback or any(address in network for network in TAILNET)
 
 
+def configure_logging() -> None:
+    """Our INFO lines reach the journal. Uvicorn configures only its own loggers and leaves
+    the root at WARNING, so what Talk and the turns log at INFO ("talk: the front answered
+    in ...", "questions in prose: ...") was never written, and the founder's live test of
+    2026-11-07 could not be read back from the logs."""
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    for name in OURS:
+        logging.getLogger(name).setLevel(logging.INFO)
+
+
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_api")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

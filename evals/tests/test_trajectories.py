@@ -20,6 +20,7 @@ from pa_sakha_evals.trajectories.cases import (
     IDENTITY,
     LEAKAGE,
     LISTEN,
+    RESEARCH,
     SCENARIOS,
     SPOKEN,
     WITHHELD,
@@ -49,7 +50,9 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 
 
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
-    everything = (*SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN, *IDENTITY)
+    everything = (
+        *SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN, *IDENTITY, *RESEARCH
+    )  # fmt: skip
     in_deva = [s for s in everything if s.deva]
     assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything) + len(in_deva)
     assert {c.style for c in CASES} == {"en", "ne_mix", "ne_deva"}

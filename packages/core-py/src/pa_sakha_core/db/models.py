@@ -746,6 +746,38 @@ class Task(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# Task contexts (report 57 section 3.3): the record of a task as the planner understands it.
+TaskContextStatus = Literal["drafting", "asking", "ready", "confirmed", "promoted", "dropped"]
+TASK_CONTEXT_STATUSES: tuple[str, ...] = get_args(TaskContextStatus)
+
+
+class TaskContext(Base):
+    """The goal as understood, the assumptions, the ranked questions and the proposed steps,
+    sealed; the status, the version each write carries, the capture and messages it reads
+    and the question currently asked in the clear (`pa_sakha_core.task_contexts`)."""
+
+    __tablename__ = "task_contexts"
+    __table_args__ = (
+        _check("status", TASK_CONTEXT_STATUSES),
+        Index("ix_task_contexts_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(Text, server_default="drafting")
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    tainted: Mapped[bool] = mapped_column()
+    capture_id: Mapped[UUID | None] = mapped_column()
+    message_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid()), server_default=text("'{}'"))
+    question_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("questions.id", ondelete="SET NULL"), index=True
+    )
+    turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # Rituals and nudges (#29). Times are local to the user's time zone.
 RitualKind = Literal["morning", "evening", "weekly"]
 RITUAL_KINDS: tuple[str, ...] = get_args(RitualKind)

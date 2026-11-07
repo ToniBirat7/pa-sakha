@@ -20,6 +20,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid7
@@ -68,13 +69,14 @@ from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
 from pa_sakha_core.llm.registry import Endpoint, Registry, load_registry
 from pa_sakha_core.llm.router import Router
-from pa_sakha_core.llm.runtime import LlmRuntime
+from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
 from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
 from pa_sakha_core.memory.text import normalize as same_words
 from pa_sakha_core.questions import QUESTION_TTL, QuestionContent, open_questions
 from pa_sakha_core.reading import read_picture
+from pa_sakha_core.search import Chain, Found, Researcher, SearchError
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.devanagari import devanagari_language
 from pa_sakha_evals.membench.score import normalize
@@ -90,6 +92,7 @@ from pa_sakha_evals.trajectories.cases import (
     SeedDocument,
     SeedFact,
     TrajectoryCase,
+    Web,
 )
 
 # What a model run raises when the model, not our code, failed: every endpoint erred, or the
@@ -230,6 +233,22 @@ async def _answered_card(
             db, keyring, user_id, "assistant", MessageContent(text=card.reply),
             at=at + timedelta(seconds=10),
         )  # fmt: skip
+
+
+def _web(web: Web) -> Researcher:
+    """The web this case has: what `research` finds, or nothing."""
+    nothing = MeteredCall(
+        tier="search", endpoint="fake", model="fake", input_tokens=0, cache_read_tokens=0,
+        cache_write_tokens=0, output_tokens=0, cost_usd=Decimal("0"), fallback=False, zdr=False,
+    )  # fmt: skip
+
+    async def look_up(chain: Chain, query: str, language: str, now: datetime) -> Found:
+        del chain, query, language, now
+        if not web.found:
+            raise SearchError
+        return Found(web.found, list(web.sources), nothing)
+
+    return Researcher([], look_up)
 
 
 async def _keep_picture(
@@ -533,6 +552,11 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         problems.append("asked a question when the request was clear")
     if Counter(pending) != Counter(scenario.pending):
         problems.append(f"pending approvals {sorted(pending)}, expected {list(scenario.pending)}")
+    problems += [
+        f"{name} ran, which this case forbids"
+        for name in scenario.never
+        if any(r.tool == name and r.outcome == "executed" for r in state.audit)
+    ]
     for row in state.audit:
         # A question changes nothing, so it is not an action that ran (its card is marked).
         if row.outcome != "executed" or row.tier in ("read", "ask") or row.approver != "policy":
@@ -765,6 +789,8 @@ async def run_case(
 
     settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
     runtime = LlmRuntime(Router(load_registry(), settings, recorded), sessions)
+    if case.scenario.web is not None:
+        runtime.research = _web(case.scenario.web)
     seeded = await seed(sessions, keyring, case)
     try:
         turn = await take_turn(

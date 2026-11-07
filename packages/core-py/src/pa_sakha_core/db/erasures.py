@@ -15,13 +15,13 @@ import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db import undone
 from pa_sakha_core.db.accounts import delete_account
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import DebugConsent, ReplyReport, User
+from pa_sakha_core.db.models import DebugConsent, ReplyReport, TaskContext, User
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.db.undone import KEPT, Note, notes
 from pa_sakha_core.debug import revoke
@@ -148,6 +148,14 @@ async def replay_items(
                     .returning(ReplyReport.id)
                 )
                 again = gone.scalar_one_or_none() is not None
+            elif one.kind == "task_context":  # "Drop it" on a plan, dropped again
+                dropped = await session.execute(
+                    update(TaskContext)
+                    .where(TaskContext.id == one.row_id, TaskContext.status != "dropped")
+                    .values(status="dropped")
+                    .returning(TaskContext.id)
+                )
+                again = dropped.scalar_one_or_none() is not None
             else:
                 again = await _stop_sharing(session, one)
         for key in stored:  # after the commit, as the route does
