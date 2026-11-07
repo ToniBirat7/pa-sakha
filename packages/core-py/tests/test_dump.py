@@ -642,6 +642,45 @@ async def test_sensitive_or_unsure_facts_wait_for_the_user(
     assert fact.status == "pending"
 
 
+async def test_a_stretch_that_left_an_unsure_fact_asks_about_it_on_one_card(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 53 section 4 (A-107): what a stretch left pending is asked about on one card in
+    the person's language, and kept with a tap; a health fact is never offered by tap (A-61);
+    while a card waits, no second one is raised."""
+    from pa_sakha_core.questions import CONFIRM_CARDS, open_questions
+
+    said = "हरि दाइ अहिले दुबईमा बस्नुहुन्छ जस्तो लाग्छ। आमाको घुँडा दुख्छ।"
+    user, event = await _dump(sessions, keyring, said)
+    output = {
+        "facts": [
+            {"person": "हरि दाइ", "predicate": "lives in", "value": "Dubai",
+             "kind": "biographical", "sensitivity": "low", "confidence": 0.6,
+             "quote": "हरि दाइ अहिले दुबईमा बस्नुहुन्छ"},
+            {"person": "आमा", "predicate": "knee", "value": "hurts",
+             "kind": "biographical", "sensitivity": "high", "confidence": 0.95,
+             "quote": "आमाको घुँडा दुख्छ"},
+        ],
+    }  # fmt: skip
+    runtime = _runtime(sessions, Fake(output))
+    await extract_event(runtime, sessions, keyring, user, event, KTM)
+    async with user_session(sessions, user) as session:
+        (card,) = await open_questions(session, keyring, user)
+        statuses = sorted((await session.scalars(select(Fact.status))).all())
+    header, question = CONFIRM_CARDS["Devanagari"]
+    assert (card.header, card.question) == (header, question)
+    assert card.options == ["हरि दाइ: lives in Dubai"] and card.multi and not card.ritual
+    assert statuses == ["pending", "pending"]
+    # Another stretch while the card waits leaves its fact for a later card.
+    async with user_session(sessions, user) as session:
+        again = await append_event(
+            session, keyring, user, source="app", trust="user_direct", text="Sita studies nursing"
+        )
+    await extract_event(runtime, sessions, keyring, user, again, KTM)
+    async with user_session(sessions, user) as session:
+        assert len(await open_questions(session, keyring, user)) == 1
+
+
 async def test_running_twice_calls_the_model_once(sessions: Sessions, keyring: Keyring) -> None:
     user, event = await _dump(sessions, keyring)
     fake = Fake(FULL)

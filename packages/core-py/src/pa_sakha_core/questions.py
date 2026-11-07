@@ -530,7 +530,25 @@ async def _confirm_chosen(
             await confirm(db, keyring, user_id, fact.id)
 
 
-EVENING_HEADER, EVENING_QUESTION = "Is this right?", "Which of these are right?"
+# What a card that asks whether facts are right says, written three ways as the area cards
+# are (`chat.Language`) and never by a model: the evening check-in's card, and the one raised
+# after a stretch that left facts unconfirmed (report 53 section 4, A-107).
+CONFIRM_CARDS: dict[str, tuple[str, str]] = {
+    "English": (
+        "Is this right?",
+        "I caught these from what you said. Tap the ones that are right; fix the rest.",
+    ),
+    "Devanagari": (
+        "यो ठिक हो?",
+        "तपाईँले भनेकोबाट मैले यी कुरा टिपेँ। ठिक भएका छान्नुहोस्; बाँकी सच्याउनुहोस्।",
+    ),
+    "romanised": (
+        "Yo thik ho?",
+        "Tapaile bhaneko bata maile yi kura tipe. Thik bhayeka chhannuhos; baki sachyaunuhos.",
+    ),
+}
+EVENING_HEADER, EVENING_QUESTION = CONFIRM_CARDS["English"]
+CONFIRM_A_DAY = 3  # cards asking whether facts are right, in a day, outside chat (A-39)
 
 
 async def ask_to_confirm(
@@ -539,12 +557,15 @@ async def ask_to_confirm(
     user_id: UUID,
     facts: list[StoredFact],
     *,
+    language: str = "English",
+    ritual: bool = True,
     now: datetime | None = None,
 ) -> UUID | None:
-    """A ritual's card of facts read from what the person said, to keep with a tap: the ones
-    they choose are confirmed by code when they answer, the rest stay as they are. A fact that
-    needs a second step is left out (A-61). Raised by a ritual, so it is not one of the three
-    questions that may wait (A-39). Inside `user_session`; None when no fact is left to ask."""
+    """A card of facts read from what the person said, to keep with a tap: the ones they
+    choose are confirmed by code when they answer, the rest stay as they are. A fact that
+    needs a second step is left out (A-61). Raised by a ritual it is not one of the three
+    questions that may wait (A-39); raised after a stretch it is. `language` is how the person
+    wrote (`chat.language_of`). Inside `user_session`; None when no fact is left to ask."""
     by_label: dict[str, UUID] = {}
     for f in facts:
         label = f"{f.content.subject}: {f.content.predicate} {f.content.value}"
@@ -554,9 +575,10 @@ async def ask_to_confirm(
         return None
     now = now or datetime.now(UTC)
     question_id = uuid7()
+    header, question = CONFIRM_CARDS.get(language) or CONFIRM_CARDS["English"]
     content = QuestionContent(
-        header=EVENING_HEADER,
-        question=EVENING_QUESTION,
+        header=header,
+        question=question,
         options=list(by_label),
         multi=True,
         facts=list(by_label.values()),
@@ -568,9 +590,47 @@ async def ask_to_confirm(
             tainted=False,
             created_at=now,
             expires_at=now + QUESTION_TTL,
-            ritual=True,
+            ritual=ritual,
             content=await Sealer(db, keyring, user_id).seal("questions", question_id, content),
         )
     )
     await db.flush()
     return question_id
+
+
+async def ask_after_stretch(
+    db: AsyncSession,
+    keyring: Keyring,
+    user_id: UUID,
+    facts: list[StoredFact],
+    *,
+    language: str = "English",
+    now: datetime | None = None,
+) -> UUID | None:
+    """After a stretch (a dump, or chat or Talk read into memory) left facts pending or in
+    conflict: one card to keep them with a tap, in the person's language (report 53 section 4,
+    A-107). None while such a card still waits (its facts wait for the next card, or for the
+    evening check-in), past `CONFIRM_A_DAY` in a day, or when no fact may be asked about by
+    tap. Inside `user_session`."""
+    now = now or datetime.now(UTC)
+    sealer = Sealer(db, keyring, user_id)
+    rows = (
+        await db.execute(
+            select(Question.id, Question.content, Question.status, Question.expires_at)
+            .where(Question.user_id == user_id)
+            .where((Question.status == "open") | (Question.created_at > now - timedelta(days=1)))
+        )
+    ).all()
+    today = 0
+    for row in rows:
+        content = await sealer.open(QuestionContent, "questions", row.id, row.content)
+        if not content.facts:
+            continue
+        if row.status == "open" and row.expires_at > now:
+            return None
+        today += 1
+    if today >= CONFIRM_A_DAY:
+        return None
+    return await ask_to_confirm(
+        db, keyring, user_id, facts, language=language, ritual=False, now=now
+    )

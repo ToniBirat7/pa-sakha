@@ -57,6 +57,7 @@ Not decided here, and left for the founder ([open questions](../plan/open-questi
 Migration 0025, `pa_sakha_core.questions`, the `ask` tier in the policy engine, `GET /v1/questions` and `POST /v1/questions/answers`, the card on the web and Android chat screens, and three clarify scenarios in the trajectories suite.
 Since then: `GET /v1/inbox` and the "Needs you" strip on the web and Android Today screens.
 Since 2026-10-08: a consequence line per answer, "Not now" (A-60), the evening's facts as one card kept with a tap, and the card in the desktop pill (keys 1 to 4, o for other words, Enter to answer, Escape for "Not now").
+Since 2026-11-07 (A-107, [report 53](../research/53-zero-miss-extraction.md) section 4): a stretch read into memory (a dump, chat or Talk) that left facts pending or in conflict raises the same card at once, in the language the stretch was said in (`questions.CONFIRM_CARDS`, three ways, written in code), one at a time and at most three a day (`questions.ask_after_stretch`); a health or money fact is never offered by tap (A-61), and an unchosen fact stays pending for the evening's card.
 Not built yet: push.
 Since 2026-10-05 one kind of question is raised by code and not by a model: the life-area card that comes with the morning plan ([ADR 0029](0029-context-sources-and-coverage-map.md)).
 The language of a reply to a card's answer is read from the answer alone, not from Sakha's own question.

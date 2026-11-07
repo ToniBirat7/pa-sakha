@@ -60,7 +60,14 @@ from pa_sakha_core.memory.gate import (
     is_chatter,
 )
 from pa_sakha_core.memory.retrieve import known_slots
-from pa_sakha_core.memory.store import Sealer, current_writer, remember, resolve_entity, written_by
+from pa_sakha_core.memory.store import (
+    Sealer,
+    current_writer,
+    load_facts,
+    remember,
+    resolve_entity,
+    written_by,
+)
 from pa_sakha_core.memory.text import normalize, tokens
 from pa_sakha_core.safety import is_crisis, is_personal, is_sensitive
 
@@ -874,6 +881,7 @@ async def _apply(
             .returning(Item.id)
         )
         counts["moved"] += changed is not None
+    unsure: list[UUID] = []  # facts this stretch left for the person to confirm
     for fact in sorted_out.facts:
         candidate = fact_candidate(fact, event_id, aliases(fact.person))
         outcome = await remember(
@@ -881,6 +889,8 @@ async def _apply(
         )
         if outcome.action != "rejected":
             counts["facts"] += 1
+            if outcome.fact_id is not None and outcome.status in ("pending", "conflict"):
+                unsure.append(outcome.fact_id)
     for episode in sorted_out.episodes:
         episode_id = uuid7()
         registry_version, prompt = current_writer()
@@ -901,6 +911,18 @@ async def _apply(
         )
         counts["episodes"] += 1
     await session.flush()
+    if unsure:
+        # What the stretch left unconfirmed is asked about on one card, in the language it was
+        # said in, under the day's budget (report 53 section 4, A-107): the person keeps what
+        # is right with a tap, and fixes the rest in words.
+        from pa_sakha_core.chat import language_of  # chat imports this module
+        from pa_sakha_core.questions import ask_after_stretch
+
+        left = await load_facts(sealer, session, ("pending", "conflict"))
+        await ask_after_stretch(
+            session, keyring, user_id, [f for f in left if f.row.id in unsure],
+            language=language_of(text), now=spoken_at,
+        )  # fmt: skip
     return counts, sorted_out.goals
 
 
