@@ -17,6 +17,7 @@ from pa_sakha_core.agent.tools import (
     NOT_SEARCHED,
     NOTHING_FOUND,
     TOO_MANY_LINKS,
+    TOO_MANY_SEARCHES,
     user_tools,
 )
 from pa_sakha_core.db.accounts import create_account
@@ -110,6 +111,14 @@ async def test_no_search_after_a_calendar_read_and_none_without_a_web(
     }["research"]
     assert after.check is not None
     assert await after.check(after.args(query="weather in Kathmandu")) == AFTER_PROVIDER
+    third = {
+        t.name: t
+        for t in user_tools(
+            sessions, keyring, user, KTM, research=_found("x"), ran=["research"] * 3
+        )
+    }["research"]
+    assert third.check is not None
+    assert await third.check(third.args(query="weather in Kathmandu")) == TOO_MANY_SEARCHES
     none = {t.name: t for t in user_tools(sessions, keyring, user, KTM)}["research"]
     assert none.check is not None
     assert await none.check(none.args(query="weather in Kathmandu")) == NO_WEB

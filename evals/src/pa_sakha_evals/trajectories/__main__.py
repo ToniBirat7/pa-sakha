@@ -57,6 +57,7 @@ def main() -> None:
             "listen",
             "spoken",
             "identity",
+            "research",
         ],
     )
     args = parser.parse_args()

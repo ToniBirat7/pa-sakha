@@ -272,6 +272,8 @@ NO_LINKS = "Sakha cannot read web pages right now: say so."
 NOT_GIVEN = "Not read: only an address the user wrote in this message is read, as written."
 _ADDRESS = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 LINKS_A_TURN = 2
+SEARCHES_A_TURN = 3  # each search spends a searcher's daily requests, shared by all
+TOO_MANY_SEARCHES = "Not searched: three searches a turn. Answer from what was found."
 TOO_MANY_LINKS = "Not read: two links a turn. Answer from what was read."
 LINK_CHARS = 4_000  # of a page's text shown to the model; the rest is cut
 NOTHING_FOUND = "The search found nothing current: say so, and never invent an answer."
@@ -714,6 +716,8 @@ def user_tools(
             return NOT_SEARCHED[why]
         if PROVIDER_TOOLS.intersection(ran):
             return AFTER_PROVIDER
+        if list(ran).count("research") >= SEARCHES_A_TURN:
+            return TOO_MANY_SEARCHES
         return None
 
     async def do_research(args: Research) -> str:
