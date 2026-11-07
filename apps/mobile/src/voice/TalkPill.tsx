@@ -94,6 +94,8 @@ export function TalkPill({
   // Requests the brain is still at past Talk's cap: the front said so and the talk went on;
   // each result comes as a late turn, said by the front or read by the device.
   const [pending, setPending] = useState(0)
+  // One of them waits in line behind the person's other turns (a task, report 52 section 4).
+  const [inLine, setInLine] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const voice = useRef<TalkVoice | null>(null)
   const mic = useRef<Microphone | null>(null)
@@ -237,8 +239,9 @@ export function TalkPill({
         if (heard) setCaption(heard)
         show('thinking')
       },
-      working: (heard) => {
+      working: (heard, queued) => {
         setPending((n) => n + 1)
+        if (queued) setInLine(true)
         if (heard) setCaption(heard)
       },
       searching: () => {
@@ -250,7 +253,11 @@ export function TalkPill({
       level: (v, at) => levels.current.push({ at, v }),
       read: (text, cloud) => read(text, cloud),
       turn: (_said, _turn, late) => {
-        if (late) setPending((n) => Math.max(0, n - 1))
+        if (late)
+          setPending((n) => {
+            if (n <= 1) setInLine(false)
+            return Math.max(0, n - 1)
+          })
         given.current.onChanged()
       },
       kept: () => given.current.onChanged(),
@@ -395,9 +402,11 @@ export function TalkPill({
       : phase === 'opening'
         ? 'Connecting…'
         : phase === 'listening'
-          ? pending > 0
-            ? 'Listening. Sakha is still on your request and will say when it is done.'
-            : 'Listening. Just talk; Sakha answers when you stop.'
+          ? inLine
+            ? 'Listening. Your request is in line; Sakha will say when it is done.'
+            : pending > 0
+              ? 'Listening. Sakha is still on your request and will say when it is done.'
+              : 'Listening. Just talk; Sakha answers when you stop.'
           : phase === 'hearing'
             ? caption
             : phase === 'thinking'

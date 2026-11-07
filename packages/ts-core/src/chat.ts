@@ -8,6 +8,28 @@ export const STILL_COMING = 'Sakha has not answered this yet. The answer will ap
 /** Said in its place once the screen has stopped looking: the API stopped trying before. */
 export const NOT_COMING = 'Sakha did not answer this. Send it again when you are ready.'
 
+/** Said in its place while a task is on the message (report 52 section 4): queued behind
+ * the person's other turns, or running on past Talk's cap. */
+export const ON_IT = 'Sakha is on it and will answer here.'
+
+type TaskLike = Pick<Schemas['TaskOut'], 'status' | 'turn_id'>
+
+/** The task answering the message `id`, if one is listed. */
+export function taskFor<T extends TaskLike>(
+  tasks: readonly T[],
+  id: string | undefined,
+): T | undefined {
+  return id === undefined ? undefined : tasks.find((t) => t.turn_id === id)
+}
+
+/** The line under the person's last message while no reply has come: what its task is
+ * doing, or that the screen is still looking, or that it has stopped. */
+export function waitingLine(task: TaskLike | undefined, gaveUp: boolean): string {
+  if (task?.status === 'queued' || task?.status === 'running') return ON_IT
+  if (task?.status === 'held' || task?.status === 'failed') return NOT_COMING
+  return gaveUp ? NOT_COMING : STILL_COMING
+}
+
 // Made once: a formatter is slow to build (on Hermes most of all), and these run for every
 // message on every render.
 const SENT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })

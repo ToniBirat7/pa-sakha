@@ -2,6 +2,7 @@ import {
   type DeviceFile,
   LOOK_FIRST_MS,
   NOT_COMING,
+  ON_IT,
   type Schemas,
   STILL_COMING,
   sentAt,
@@ -389,6 +390,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       } as Schemas['TurnOut'])
     }),
     questions: jest.fn(() => Promise.resolve(asked)),
+    tasks: jest.fn(() => Promise.resolve([] as Schemas['TaskOut'][])),
     inbox: jest.fn(() =>
       Promise.resolve({
         questions: asked.filter((q) => !putOff.has(q.id)),
@@ -993,6 +995,30 @@ describe('Chat', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it('says Sakha is on a message that a task answers, until the task lands', async () => {
+    const session = fakeSession(signedIn)
+    jest
+      .mocked(session.conversation)
+      .mockResolvedValue([message('u1', 'user', 'chat', 'The rent?')])
+    const task = {
+      id: 't1',
+      kind: 'turn',
+      status: 'queued',
+      source: 'talk',
+      title: 'The rent?',
+      say: null,
+      tainted: false,
+      created_at: '2026-09-30T10:00:00Z',
+      finished_at: null,
+      reply_id: null,
+      turn_id: 'u1',
+    } as Schemas['TaskOut']
+    jest.mocked(session.tasks).mockResolvedValue([task])
+    render(<Home session={session} />)
+    expect(await screen.findByText(ON_IT)).toBeOnTheScreen()
+    expect(screen.queryByText(STILL_COMING)).toBeNull()
   })
 
   it('says a message will not be answered once it has stopped looking', async () => {

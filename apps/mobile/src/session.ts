@@ -537,6 +537,12 @@ export class Session {
     return need(await this.authed(() => this.api.GET('/v1/questions')))
   }
 
+  /** The work Sakha does beside the conversation (report 52 section 4): a turn queued behind
+   * the person's others or run on past Talk's cap, and what it said once done. */
+  async tasks(): Promise<Schemas['TaskOut'][]> {
+    return need(await this.authed(() => this.api.GET('/v1/tasks')))
+  }
+
   /** Answers or skips one question. What the person picked is their next message, so
    * Sakha's reply comes back with it; null when the card was skipped or already closed. */
   async answer(

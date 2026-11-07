@@ -18,8 +18,11 @@ export {
   LOOK_FIRST_MS,
   lookAgainIn,
   NOT_COMING,
+  ON_IT,
   STILL_COMING,
   sentAt,
+  taskFor,
+  waitingLine,
   withEarlier,
 } from './chat'
 export {

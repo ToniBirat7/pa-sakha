@@ -11,7 +11,6 @@ import {
   LiveError,
   type LiveVoice,
   type LiveWords,
-  NOT_COMING,
   parseSpokenChoice,
   plainText,
   readAlong,
@@ -19,9 +18,10 @@ import {
   reportConsent,
   reportReasons,
   type Schemas,
-  STILL_COMING,
+  taskFor,
   type VoiceClock,
   voiceClock,
+  waitingLine,
   withEarlier,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -59,6 +59,7 @@ export type ChatSession = Pick<
   | 'approvals'
   | 'decide'
   | 'questions'
+  | 'tasks'
   | 'answer'
   | 'debugSharing'
   | 'reportReply'
@@ -144,6 +145,8 @@ export function Chat({
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
   const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
+  // The work Sakha does beside the conversation, for the line under a message a task answers.
+  const [tasks, setTasks] = useState<Schemas['TaskOut'][]>([])
   // What Live hears is matched against the card open when the words come, not when the
   // listening began.
   const askedRef = useRef(asked)
@@ -279,16 +282,18 @@ export function Chat({
     async (drawn?: () => void) => {
       void loadToday()
       try {
-        const [log, pending, questions] = await Promise.all([
+        const [log, pending, questions, listed] = await Promise.all([
           session.conversation(),
           session.approvals(),
           session.questions(),
+          session.tasks(),
         ])
         // A look that finds nothing new changes nothing, so the screen is not drawn again.
         setMessages((held) => same(held, withEarlier(held, log)))
         setMore((known) => known ?? log.length >= CHAT_PAGE)
         setCards((held) => same(held, pending))
         setAsked((held) => same(held, questions))
+        setTasks((held) => same(held, listed))
         setLoaded(true)
         drawn?.()
       } catch (e) {
@@ -1034,7 +1039,7 @@ export function Chat({
 
         {waiting && last?.role === 'user' ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
-            {gaveUp ? NOT_COMING : STILL_COMING}
+            {waitingLine(taskFor(tasks, last.id), gaveUp)}
           </Text>
         ) : null}
 

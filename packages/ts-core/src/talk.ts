@@ -8,9 +8,10 @@ export type TalkEvents = {
   hearing?: (text: string) => void
   /** Sakha's brain is working on what was heard. */
   thinking?: (heard: string) => void
-  /** The brain is still at it past Talk's cap: the front says so and the talk goes on; the
-   * result comes as a later `turn` with `late` true (docs/architecture/talk.md). */
-  working?: (heard: string) => void
+  /** The brain is still at it past Talk's cap, or (`queued`) the turn waits in the person's
+   * task queue: the front says so and the talk goes on; the result comes as a later `turn`
+   * with `late` true (docs/architecture/talk.md). */
+  working?: (heard: string, queued: boolean) => void
   /** Sakha is looking something up on the web for this turn. */
   searching?: (query: string) => void
   /** One turn's voice, streamed at this path of the API (opened once, with the sign-in). */
@@ -130,7 +131,7 @@ export class TalkVoice {
         e.thinking?.(String(message.heard ?? ''))
         break
       case 'working':
-        e.working?.(String(message.heard ?? ''))
+        e.working?.(String(message.heard ?? ''), message.queued === true)
         break
       case 'searching':
         e.searching?.(String(message.query ?? ''))

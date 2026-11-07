@@ -4,13 +4,13 @@ import {
   dayDivider,
   decisionText,
   keepLooking,
-  NOT_COMING,
   plainText,
   readReply,
   reportConsent,
   reportReasons,
-  STILL_COMING,
   sentAt,
+  taskFor,
+  waitingLine,
   watchTurn,
   withEarlier,
 } from '@pa-sakha/ts-core'
@@ -54,6 +54,8 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
   const [more, setMore] = useState<boolean | null>(null)
   const [pending, setPending] = useState<Card[]>([])
   const [asked, setAsked] = useState<Asked[]>([])
+  // The work Sakha does beside the conversation, for the line under a message a task answers.
+  const [tasks, setTasks] = useState<Schemas['TaskOut'][]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   // The message on its way and the reply as far as it has been written: shown until the
@@ -84,11 +86,13 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
 
   const load = useCallback(async () => {
     try {
-      const [log, cards, questions] = await Promise.all([
+      const [log, cards, questions, listed] = await Promise.all([
         must(api.GET('/v1/chat')),
         must(api.GET('/v1/approvals')),
         must(api.GET('/v1/questions')),
+        must(api.GET('/v1/tasks')),
       ])
+      setTasks(listed)
       // What was already there when the page opened is not news to a screen reader.
       if (heard.current === null) heard.current = log.at(-1)?.id ?? ''
       setMessages((held) => withEarlier(held, log))
@@ -516,7 +520,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
         </div>
       ) : null}
       {waiting && last?.role === 'user' ? (
-        <p className="ps-muted ps-small">{gaveUp ? NOT_COMING : STILL_COMING}</p>
+        <p className="ps-muted ps-small">{waitingLine(taskFor(tasks, last.id), gaveUp)}</p>
       ) : null}
       {asked.map((card) => (
         <QuestionCard

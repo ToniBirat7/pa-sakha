@@ -5,11 +5,34 @@ import {
   keepLooking,
   LOOK_FOR_MS,
   lookAgainIn,
+  NOT_COMING,
+  ON_IT,
+  STILL_COMING,
   sentAt,
+  taskFor,
+  waitingLine,
   withEarlier,
 } from './chat'
 
 const said = (role: 'user' | 'assistant', kind = 'chat') => ({ role, kind })
+
+describe('waitingLine', () => {
+  const tasks = [
+    { status: 'done', turn_id: 'm1' },
+    { status: 'queued', turn_id: 'm2' },
+    { status: 'failed', turn_id: 'm3' },
+  ]
+  it('names the task on the message, and otherwise whether the screen still looks', () => {
+    expect(taskFor(tasks, 'm2')?.status).toBe('queued')
+    expect(taskFor(tasks, undefined)).toBeUndefined()
+    expect(waitingLine(taskFor(tasks, 'm2'), false)).toBe(ON_IT)
+    expect(waitingLine({ status: 'running', turn_id: 'm9' }, true)).toBe(ON_IT)
+    expect(waitingLine(taskFor(tasks, 'm3'), false)).toBe(NOT_COMING)
+    expect(waitingLine(taskFor(tasks, 'm1'), false)).toBe(STILL_COMING)
+    expect(waitingLine(undefined, false)).toBe(STILL_COMING)
+    expect(waitingLine(undefined, true)).toBe(NOT_COMING)
+  })
+})
 
 describe('awaitsReply', () => {
   it('is false for an empty or an answered conversation', () => {

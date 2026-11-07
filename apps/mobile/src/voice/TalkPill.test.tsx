@@ -249,6 +249,21 @@ describe('TalkPill', () => {
     expect(changed).toHaveBeenCalledTimes(2)
   })
 
+  it('says a request is in line when its turn was queued as a task', async () => {
+    const socket = await opened({ onChanged: jest.fn() })
+    await act(async () => socket.answer({ type: 'working', heard: 'And the rent', queued: true }))
+    await act(async () => socket.answer({ type: 'done' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Your request is in line; Sakha will say when it is done.',
+    )
+    await act(async () =>
+      socket.answer({ type: 'turn', said: 'And the rent', turn: { reply: 'Paid.' }, late: true }),
+    )
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Just talk; Sakha answers when you stop.',
+    )
+  })
+
   it('waits for a tap when the app opened in voice mode: nothing is heard before', async () => {
     micStreams().length = 0
     render(
