@@ -28,6 +28,7 @@ from pa_sakha_api.routes import (
     dumps,
     events,
     inbox,
+    legal,
     live,
     me,
     memory,
@@ -233,6 +234,7 @@ def create_app(
         )
     app.include_router(auth.router)
     app.include_router(me.router)
+    app.include_router(legal.router)
     app.include_router(events.router)
     app.include_router(dumps.router)
     app.include_router(memory.router)

@@ -272,6 +272,17 @@ html:has(.chat-dock) {
   text-decoration: none;
 }
 
+.app-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ps-space-xs) var(--ps-space-lg);
+}
+
+.app-legal a {
+  color: var(--ps-accent);
+  text-underline-offset: 3px;
+}
+
 .app-field {
   display: flex;
   flex-direction: column;

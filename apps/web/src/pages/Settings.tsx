@@ -5,6 +5,7 @@ import { api, errorText, must, type Schemas } from '../api'
 import { applyPalette, applyTheme, savedPalette, savedTheme, type ThemeChoice } from '../theme'
 import { Connections } from './Connections'
 import { DebugSharing } from './DebugSharing'
+import { LegalLinks } from './LegalLinks'
 import { SecurityLog } from './SecurityLog'
 import { TellTheTeam } from './TellTheTeam'
 
@@ -238,6 +239,7 @@ export function Settings({ onLeave }: { onLeave: (message: string) => void }) {
         {READERS.map((line) => (
           <p key={line}>{line}</p>
         ))}
+        <LegalLinks />
       </Card>
       <Connections />
       <TellTheTeam />

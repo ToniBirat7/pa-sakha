@@ -26,7 +26,10 @@ export type SessionLike = TodaySession &
   OnboardingSession &
   SettingsSession &
   VoiceSession &
-  Pick<Session, 'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut'>
+  Pick<
+    Session,
+    'restore' | 'signIn' | 'confirmAdult' | 'signOut' | 'deleteAccount' | 'onSignedOut' | 'legalUrl'
+  >
 
 /** Text shared to Sakha or a tap on the quick settings tile (src/incoming.ts). */
 export type Inbox = {
@@ -309,7 +312,7 @@ export function Home({
           <>
             {/* Told before anything is collected, and accepted with the 18+ (ADR 0039). */}
             <View style={{ alignSelf: 'stretch' }}>
-              <Readers />
+              <Readers pageUrl={(name) => session.legalUrl(name)} />
             </View>
             <View style={styles.row}>
               <Switch

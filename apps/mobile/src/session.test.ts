@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Schemas } from '@pa-sakha/ts-core'
+import { NOTICE_VERSION, type Schemas } from '@pa-sakha/ts-core'
 import {
   BARGE_KEY,
   base64url,
@@ -302,7 +302,7 @@ function fakeApi() {
       case '/v1/me/adult-confirmation':
         if (!bearer) return json(401, {})
         // The notice of who reads what goes with the 18+ (ADR 0039).
-        if (body?.notice_version !== 1) return json(422, {})
+        if (body?.notice_version !== NOTICE_VERSION) return json(422, {})
         state.adult = true
         return new Response(null, { status: 204 })
       case '/v1/dumps':

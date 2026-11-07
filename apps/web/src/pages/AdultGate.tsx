@@ -2,6 +2,7 @@ import { NOTICE_VERSION, READERS, READERS_TITLE } from '@pa-sakha/ts-core'
 import { Button, Card } from '@pa-sakha/ui'
 import { useState } from 'react'
 import { api, errorText, must } from '../api'
+import { LegalLinks } from './LegalLinks'
 
 /** 18+ and the notice of who reads what, accepted together before anything is collected
  * (ADR 0011, ADR 0039). */
@@ -31,6 +32,7 @@ export function AdultGate({ onDone }: { onDone: () => Promise<void> }) {
         {READERS.map((line) => (
           <p key={line}>{line}</p>
         ))}
+        <LegalLinks />
       </Card>
       <Card
         title="Before we start"

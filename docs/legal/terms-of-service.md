@@ -31,17 +31,20 @@ If you are in danger or thinking about harming yourself or someone else, contact
 
 ## 4. Who can use Sakha
 
+During the closed beta Sakha is open only to people the founder invites.
+The founder runs it alone, on the founder's own computer, so it may be unavailable at times, and it may lose what you did since the last backup; we will tell you if that happens.
+
 You must be at least 18 years old.
 When you sign up you confirm that you are 18 or older.
-If we have reason to believe an account belongs to someone under 18, we will restrict the account and may ask you to confirm your age, and we will delete the account if you do not.
+If we have reason to believe an account belongs to someone under 18, we restrict the account until you confirm again that you are 18 or older.
 Sakha is for personal use; you may not use it on behalf of an organization without a separate written agreement with us.
 
 ## 5. Your account
 
-You sign in through our login provider.
-Keep your sign-in methods and devices secure; you are responsible for activity on your account.
-Tell us at [SECURITY CONTACT] if you think someone else has access to your account.
-You can sign out of any device and delete your account at any time in the app.
+During the closed beta you sign in with a one-time invitation code from the founder, which works once and for seven days; do not share it.
+Keep your devices secure; you are responsible for activity on your account.
+Tell us with Tell the team in settings, or at [SECURITY CONTACT], if you think someone else has access to your account, and we will sign all your devices out.
+You can sign out of the device you are using and delete your account at any time in the app.
 
 ## 6. Your content
 
@@ -49,6 +52,7 @@ You can sign out of any device and delete your account at any time in the app.
 You keep all rights you have in your content.
 You give us a limited licence to store, process and transmit your content only to provide Sakha to you, as described in the [Privacy Policy](privacy-policy.md).
 We do not sell your content, use it for advertising, or use it to train AI models.
+During the beta Sakha uses Google's free Gemini service, which may use what it receives to improve Google's products ([Privacy Policy](privacy-policy.md) section 6).
 You are responsible for having the right to share any information you give Sakha about other people, and for sharing only what you need.
 
 ## 7. Actions Sakha takes for you
@@ -80,8 +84,9 @@ We may limit, suspend or close an account that breaks these rules, and we will t
 
 ## 10. Plans, payments and limits
 
-Sakha has a free plan and may offer paid plans.
-Each plan has usage limits, including a daily limit on AI use; when you reach it, Sakha may switch to a lighter model or pause until the next day.
+During the closed beta Sakha is free, and there are no payments.
+It has a daily limit on AI use; when you reach it, Sakha may switch to a lighter model or pause until the limit resets, at 05:45 Nepal time.
+Later, Sakha may offer paid plans.
 Prices, billing, renewals, cancellation and refunds for paid plans are shown before you buy and are handled by [APP STORE OR MERCHANT OF RECORD] under their terms (#2).
 We will tell you in advance before a price change applies to you.
 
@@ -112,7 +117,7 @@ Nothing in these terms limits liability that cannot be limited by law, including
 
 [COUNSEL: governing law, venue, and whether any arbitration clause is enforceable against consumers in each launch market (07 section 11, question 7).]
 
-Please contact us first at [SUPPORT CONTACT] so we can try to resolve a problem informally.
+Please contact us first with Tell the team in settings, or at [SUPPORT CONTACT], so we can try to resolve a problem informally.
 
 ## 15. Contact
 

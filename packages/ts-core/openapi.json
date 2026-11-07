@@ -4979,6 +4979,48 @@
         ]
       }
     },
+    "/v1/legal/{name}": {
+      "get": {
+        "operationId": "legal_v1_legal__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Legal",
+        "tags": [
+          "legal"
+        ]
+      }
+    },
     "/v1/links": {
       "post": {
         "description": "Fetches the page once and keeps a snapshot of what a visitor reads. Nothing of the\nuser's goes with the request, and the page is never sorted into items: it is someone\nelse's words (ADR 0025).",

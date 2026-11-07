@@ -12,7 +12,7 @@ import {
 } from '@pa-sakha/ts-core'
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native'
-import { AppState, type AppStateStatus, RefreshControl } from 'react-native'
+import { AppState, type AppStateStatus, Linking, RefreshControl } from 'react-native'
 import { Home, type Inbox, type SessionLike } from './Home'
 import type { Incoming } from './incoming'
 import { devicePlatform } from './platform'
@@ -164,6 +164,7 @@ function fakeSession(start: Status, overrides: Partial<SessionLike> = {}) {
       return Promise.resolve(report.id)
     }),
     tellTheTeam: jest.fn((_text: string) => Promise.resolve(204)),
+    legalUrl: jest.fn((name: string) => `https://api.test/v1/legal/${name}`),
     withdrawReplyReport: jest.fn((messageId: string) => {
       sharing = {
         ...sharing,
@@ -557,6 +558,10 @@ describe('Home', () => {
     fireEvent(screen.getByLabelText('I am 18 or older'), 'valueChange', true)
     expect(next).toBeDisabled()
     expect(screen.getByText('Who reads what you tell Sakha')).toBeOnTheScreen()
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    fireEvent.press(screen.getByRole('link', { name: 'Privacy policy' }))
+    expect(open).toHaveBeenCalledWith('https://api.test/v1/legal/privacy')
+    open.mockRestore()
     fireEvent(screen.getByLabelText(NOTICE), 'valueChange', true)
     fireEvent.press(next)
     fireEvent.press(await screen.findByRole('button', { name: "Today's plan" }))

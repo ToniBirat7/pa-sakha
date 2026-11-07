@@ -8,7 +8,9 @@ import {
   type DeviceFile,
   hearWords,
   keepLink,
+  type LegalPage,
   LiveVoice,
+  legalPath,
   NOTICE_VERSION,
   type Schemas,
   sendVoice,
@@ -132,6 +134,11 @@ export class Session {
       token: () => this.access ?? undefined,
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     })
+  }
+
+  /** The address of a page the API serves to anyone, such as the privacy policy. */
+  legalUrl(name: LegalPage): string {
+    return `${this.baseUrl}${legalPath(name)}`
   }
 
   status(): Status {

@@ -40,6 +40,7 @@ export type SettingsSession = Pick<
   | 'stopDebugSharing'
   | 'withdrawReplyReport'
   | 'tellTheTeam'
+  | 'legalUrl'
 > & {
   shareDownload?: (path: string, name: string, mime: string) => Promise<void>
 }
@@ -973,7 +974,7 @@ export function Settings({
             })}
           </View>
         </Card>
-        <Readers />
+        <Readers pageUrl={(name) => session.legalUrl(name)} />
         <SecurityLogCard session={session} />
         <TellTheTeamCard session={session} />
         <DebugSharingCard session={session} />

@@ -56,7 +56,8 @@ async fn sign_in_confirm_and_capture_against_the_api() {
     let code = waiting.await.unwrap().unwrap();
     let tokens = api.token(&code, &pkce.verifier, None).await.unwrap();
     assert!(tokens.device_id.is_some());
-    api.confirm_adult(&tokens.access_token, 1).await.unwrap();
+    // ts-core's NOTICE_VERSION, which the server asks for (pa_sakha_core.db.accounts).
+    api.confirm_adult(&tokens.access_token, 2).await.unwrap();
     assert!(api.adult(&tokens.access_token).await.unwrap());
     let id = auth::client_id();
     let dump = api

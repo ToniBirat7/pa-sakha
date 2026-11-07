@@ -22,6 +22,12 @@ Every external fact these drafts rely on is sourced in [research report 12](../r
 - Drafting notes are removed before publishing; the English text is the master, and Nepali and Hindi versions are translations of the reviewed English.
 - A change in a vendor's retention terms or a crisis line updates report 12 first, then these drafts.
 
+## Served to the closed beta
+
+The API serves the privacy policy, terms, AI disclosure and crisis protocol at `/v1/legal/privacy`, `/terms`, `/ai` and `/crisis` (ADR 0039, `pa_sakha_api.legal_page`), and the notice a person accepts in the apps links to the first two.
+A page is this text cut before its drafting notes, without the note to reviewers at the top, and opens with its own line that it is the beta's text and a lawyer has not reviewed it yet.
+So an edit here reaches testers with the next start of the API: keep every claim true for the beta as it runs.
+
 ## Before anything is published
 
 1. Nepal counsel answers the [counsel brief](counsel-brief-nepal.md), especially Privacy Act s.23(1) (whether a private company needs authorization to process personal data).

@@ -79,6 +79,25 @@ backup() {
   local tables
   tables=$("${compose[@]}" exec -T db pg_restore -l < "$into/pasakha.dump" | grep -c "TABLE DATA")
   echo "backup in $into: $tables tables, $(du -sh "$into" | cut -f1)"
+  prune_backups
+}
+
+# Backups older than KEEP_DAYS are deleted: a deletion is on record for 35 days
+# (pa_sakha_core.db.undone.KEPT), so an older backup would bring a deleted account back with
+# nothing left to delete it again, and the privacy policy promises the last copies are gone
+# within 30 days. Only folders named as `backup` names them are touched.
+KEEP_DAYS=30
+prune_backups() {
+  local cutoff folder name
+  cutoff=$(date -d "$KEEP_DAYS days ago" +%F)
+  for folder in "${BACKUPS:?}"/20[0-9][0-9]-[0-1][0-9]-[0-3][0-9]; do
+    [[ -d $folder ]] || continue
+    name=$(basename "$folder")
+    if [[ $name < $cutoff ]]; then
+      rm -rf -- "${BACKUPS:?}/${name:?}"
+      echo "deleted the backup of $name (older than $KEEP_DAYS days)"
+    fi
+  done
 }
 
 # A restore drill (docs/architecture/after-a-restore.md, "For a drill"): the newest backup
