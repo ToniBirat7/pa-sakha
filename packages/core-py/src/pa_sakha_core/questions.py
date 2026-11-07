@@ -107,15 +107,24 @@ class AnswerError(ValueError):
 # A question put in the reply's prose, not as a card (report 53 section 7, build 3): the
 # one-question rule held only cards, and "which topic" was asked three times in prose in the
 # founder's live test of 2026-11-07. A sentence ends at a full stop, a danda, a question or
-# exclamation mark, or a line break.
-_SENTENCES = re.compile(r"\n+|[^.!?।\n]*[.!?।]+|[^.!?।\n]+")
+# exclamation mark, or a line break. A list's number at the start of a line is part of its
+# sentence: taken alone, "2." stayed behind when the question after it was cut (clarify,
+# interview-me, 2026-11-08).
+_SENTENCES = re.compile(
+    r"\n+|(?:(?<![^\n])[ \t]*[0-9\u0966-\u096f]{1,2}[.)][ \t]+)?[^.!?।\n]*[.!?।]+|[^.!?।\n]+"
+)
+_NUMBER = re.compile(r"[ \t]*[0-9\u0966-\u096f]{1,2}[.)][ \t]*")
 _MARKS = (".", "!", "?", "।")
 PROSE_QUESTIONS_KEPT = 6  # of the assistant's earlier messages read for questions already put
 
 
 def questions_in(text: str) -> list[str]:
     """The questions a reply puts in prose, as written, in order."""
-    return [s.strip() for s in _SENTENCES.findall(text) if s.strip().endswith("?")]
+    return [
+        _NUMBER.sub("", s, count=1).strip() if _NUMBER.match(s) else s.strip()
+        for s in _SENTENCES.findall(text)
+        if s.strip().endswith("?")
+    ]
 
 
 def one_question(text: str, asked: Collection[str], *, streaming: bool = False) -> tuple[str, int]:
@@ -131,13 +140,19 @@ def one_question(text: str, asked: Collection[str], *, streaming: bool = False) 
     one = False
     for sentence in _SENTENCES.findall(text):
         said = sentence.strip()
+        if one and _NUMBER.fullmatch(said):
+            # A list's next number, its question not come yet or cut: held back or dropped.
+            if streaming:
+                break
+            continue
         if not said.endswith("?"):
             if streaming and one and not (said.endswith(_MARKS) or sentence.startswith("\n")):
                 break  # held back until its mark comes
             kept.append(sentence)
             continue
         found += 1
-        if normalize(said) in wanted or one:
+        bare = _NUMBER.sub("", said, count=1) if _NUMBER.match(said) else said
+        if normalize(bare) in wanted or one:
             continue
         one = True
         kept.append(sentence)

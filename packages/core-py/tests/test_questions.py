@@ -319,3 +319,29 @@ async def test_a_life_area_card_is_in_the_way_the_person_writes(
     assert (work.header, work.question) == ("तपाईँको काम", "अहिले तपाईँको काम कस्तो छ?")
     assert (home.header, home.options[0]) == ("Tapaiko basai", "Eklai")
     assert people.header == "Your people" and people.multi  # an unknown way: English
+
+
+def test_a_numbered_list_of_questions_keeps_the_first_and_leaves_no_number_behind() -> None:
+    reply = (
+        "Let's start with these:\n\n1. What kind of work do you do?\n2. Who do you work with?"
+        "\n3. What takes most of your week?"
+    )
+    kept, found = one_question(reply, ())
+    assert found == 3
+    assert kept.rstrip() == "Let's start with these:\n\n1. What kind of work do you do?"
+    assert questions_in(reply) == [
+        "What kind of work do you do?",
+        "Who do you work with?",
+        "What takes most of your week?",
+    ]
+    # Streamed, a number whose question has not come yet is held back, so nothing shown is cut.
+    partial = "1. What kind of work do you do?\n2."
+    shown, _ = one_question(partial, (), streaming=True)
+    assert shown == "1. What kind of work do you do?\n"
+    # A question already put is still found behind its number.
+    again, _ = one_question(
+        "1. What kind of work do you do?\nTell me more.", ["What kind of work do you do?"]
+    )
+    assert again == "Tell me more."
+    deva, _ = one_question("मेरो प्रश्न:\n१. तपाईं के काम गर्नुहुन्छ?\n२. कहाँ?", ())
+    assert deva.rstrip() == "मेरो प्रश्न:\n१. तपाईं के काम गर्नुहुन्छ?"
