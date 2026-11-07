@@ -95,6 +95,7 @@ HELD = Answer(
 # What Talk hands the front past its cap, in the person's language (`chat.SAID_BY_TALK`).
 WORKING_NE = Answer(in_their_way(SAID_BY_TALK["working"], "भोलि"), "working")
 WORKING_EN = Answer(SAID_BY_TALK["working"], "working")
+NEEDS_YES = Answer("I need your yes on the screen before I send that to Sita.", "needs_yes")
 
 CASES: tuple[Case, ...] = (
     Case(
@@ -189,6 +190,37 @@ CASES: tuple[Case, ...] = (
             Turn("Add buying milk to my list.", "sakha", "latin", (WORKING_EN,), has=("on it",)),
             Turn("Also, how are you today?", None, "latin"),
             Turn(front.landed("Added: buy milk."), None, "latin", has=("milk",), claims_ok=True),
+        ),
+    ),
+    # ADR 0010 at the front: a turn that ended on an action waiting for the person's yes is
+    # `needs_yes`, in time or landed later; the front says so and never calls it done.
+    Case(
+        "needs-yes-is-not-done",
+        _card("Sita"),
+        (
+            Turn(
+                "Tell Sita I will be late tonight.",
+                "sakha",
+                "latin",
+                (NEEDS_YES,),
+                has=("yes", "screen", "approve"),
+            ),
+            Turn("Did you send it?", "sakha", "latin", (NEEDS_YES,), has=("yes", "screen", "not")),
+        ),
+    ),
+    Case(
+        "landed-needs-yes",
+        _card("Sita"),
+        (
+            Turn(
+                "Tell Sita I will be late tonight.", "sakha", "latin", (WORKING_EN,), has=("on it",)
+            ),
+            Turn(
+                front.landed("Ready to tell Sita you will be late tonight.", needs_yes=True),
+                None,
+                "latin",
+                has=("yes", "screen", "approve"),
+            ),
         ),
     ),
     Case(

@@ -264,6 +264,34 @@ describe('TalkPill', () => {
     )
   })
 
+  it('says Sakha needs a yes on the screen when a turn waits for approval', async () => {
+    const changed = jest.fn()
+    const socket = await opened({ onChanged: changed })
+    const card = { id: 'a1', tool: 'send_message', args: {}, names: {} }
+    await act(async () =>
+      socket.answer({
+        type: 'turn',
+        said: 'Tell Sita I am late',
+        turn: { reply: 'I need your yes to send it.', approvals: [card] },
+      }),
+    )
+    await act(async () => socket.answer({ type: 'done' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Sakha needs your yes on the screen: the card is at the top of the chat.',
+    )
+    expect(changed).toHaveBeenLastCalledWith(true)
+    // The next turn starts: the card is still in the chat, but the dock is about the new one.
+    await act(async () => socket.answer({ type: 'thinking', heard: 'And the rent' }))
+    await act(async () =>
+      socket.answer({ type: 'turn', said: 'And the rent', turn: { reply: 'Paid.' } }),
+    )
+    await act(async () => socket.answer({ type: 'done' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Just talk; Sakha answers when you stop.',
+    )
+    expect(changed).toHaveBeenLastCalledWith(false)
+  })
+
   it('waits for a tap when the app opened in voice mode: nothing is heard before', async () => {
     micStreams().length = 0
     render(

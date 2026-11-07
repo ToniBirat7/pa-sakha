@@ -76,8 +76,9 @@ export function TalkPill({
   session: TalkSession
   /** Says `text` with the device's voices (`cloud` false: a voice on the device only). */
   speakText: (text: string, cloud: boolean, onEnd: () => void) => Speaking | null
-  /** A turn was stored: the chat reads the conversation again. */
-  onChanged: () => void
+  /** A turn was stored: the chat reads the conversation again; `needsYes` when it ended on an
+   * action waiting for approval, so the chat brings its card into view. */
+  onChanged: (needsYes?: boolean) => void
   /** The server has no front: the chat shows the Live pill instead. */
   onUnavailable: () => void
   onEnd: () => void
@@ -96,6 +97,9 @@ export function TalkPill({
   const [pending, setPending] = useState(0)
   // One of them waits in line behind the person's other turns (a task, report 52 section 4).
   const [inLine, setInLine] = useState(false)
+  // The last turn ended on an action that waits for the person's yes on the screen (ADR
+  // 0010): the card is in the chat, and the dock says so until the next turn.
+  const [needsYes, setNeedsYes] = useState(false)
   const wave = useRef<WaveHandle>(null)
   const voice = useRef<TalkVoice | null>(null)
   const mic = useRef<Microphone | null>(null)
@@ -236,6 +240,7 @@ export function TalkPill({
       },
       thinking: (heard) => {
         turnDone.current = false
+        setNeedsYes(false)
         if (heard) setCaption(heard)
         show('thinking')
       },
@@ -252,13 +257,15 @@ export function TalkPill({
       audio: (path) => play(path),
       level: (v, at) => levels.current.push({ at, v }),
       read: (text, cloud) => read(text, cloud),
-      turn: (_said, _turn, late) => {
+      turn: (_said, turn, late) => {
         if (late)
           setPending((n) => {
             if (n <= 1) setInLine(false)
             return Math.max(0, n - 1)
           })
-        given.current.onChanged()
+        const yes = (turn.approvals?.length ?? 0) > 0
+        setNeedsYes(yes)
+        given.current.onChanged(yes)
       },
       kept: () => given.current.onChanged(),
       interrupted: () => {
@@ -402,11 +409,13 @@ export function TalkPill({
       : phase === 'opening'
         ? 'Connecting…'
         : phase === 'listening'
-          ? inLine
-            ? 'Listening. Your request is in line; Sakha will say when it is done.'
-            : pending > 0
-              ? 'Listening. Sakha is still on your request and will say when it is done.'
-              : 'Listening. Just talk; Sakha answers when you stop.'
+          ? needsYes
+            ? 'Listening. Sakha needs your yes on the screen: the card is at the top of the chat.'
+            : inLine
+              ? 'Listening. Your request is in line; Sakha will say when it is done.'
+              : pending > 0
+                ? 'Listening. Sakha is still on your request and will say when it is done.'
+                : 'Listening. Just talk; Sakha answers when you stop.'
           : phase === 'hearing'
             ? caption
             : phase === 'thinking'

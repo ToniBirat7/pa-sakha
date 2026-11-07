@@ -8,10 +8,15 @@ from pa_sakha_core.chat import said_share
 from pa_sakha_core.front import (
     INSTRUCTIONS,
     KEPT_BACK,
+    LANDED,
+    LANDED_YES,
+    brain_answer,
     devanagari_as,
     kept_back,
+    landed,
     no_ids,
     open_session,
+    turn_status,
 )
 from pa_sakha_core.search import withheld
 
@@ -61,6 +66,21 @@ def test_the_card_holds_no_figure_and_no_row_id() -> None:
 
 def test_the_front_is_told_what_a_kept_back_figure_means() -> None:
     assert KEPT_BACK in INSTRUCTIONS
+
+
+def test_a_turn_that_waits_for_a_yes_is_never_called_done() -> None:
+    """ADR 0010 at the front: a turn that ended on an action waiting for approval answers
+    `needs_yes` with its note, in time or landed later, and the front is told how to read it."""
+    assert turn_status(held=False, needs_yes=True) == "needs_yes"
+    assert turn_status(held=True, needs_yes=True) == "needs_yes"
+    assert turn_status(held=True, needs_yes=False) == "held"
+    assert turn_status(held=False, needs_yes=False) == "done"
+    answer = brain_answer("I need your yes to send it.", "needs_yes")
+    assert answer["status"] == "needs_yes" and "Never say it was done" in answer["note"]
+    assert "note" not in brain_answer("Sent.")
+    assert landed("Ready to send.", needs_yes=True) == f"{LANDED_YES}Ready to send.]"
+    assert landed("Sent.") == f"{LANDED}Sent.]"
+    assert "needs_yes:" in INSTRUCTIONS
 
 
 def test_the_share_of_a_reply_said_as_written() -> None:

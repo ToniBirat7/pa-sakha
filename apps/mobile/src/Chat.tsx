@@ -276,6 +276,14 @@ export function Chat({
     }
   }, [session])
 
+  /** A Talk turn ended on an action that waits for the person's yes (ADR 0010): the
+   * approval cards sit at the top of the conversation, so the chat goes there, and the
+   * reply that comes with it does not pull the view back to the foot. */
+  const toCards = useCallback(() => {
+    reading.current = true
+    scroll.current?.scrollTo({ y: 0, animated: true })
+  }, [])
+
   /** `drawn` runs in the same render as the stored messages: the reply being written goes
    * as its stored copy comes, never both at once. */
   const load = useCallback(
@@ -1279,7 +1287,7 @@ export function Chat({
           <TalkPill
             session={talkSession}
             speakText={speakTalk}
-            onChanged={() => void load()}
+            onChanged={(needsYes) => void load(needsYes ? toCards : undefined)}
             onUnavailable={() => setTalkOff(true)}
             onEnd={() => setLive(false)}
             waitForTap={initialLive && liveWaitsForTap}

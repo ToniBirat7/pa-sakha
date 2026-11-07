@@ -65,6 +65,7 @@ from pa_sakha_core.front import (
     devanagari_as,
     instruction,
     landed,
+    turn_status,
 )
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
@@ -454,7 +455,8 @@ class Talk:
             await self._send({"type": "read", "text": out.reply, "cloud": False})
         if turn.crisis:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
-        await self._answer(live, turn, fc, brain_answer(say, "held" if out.held else "done"))
+        status = turn_status(held=out.held, needs_yes=bool(out.approvals))
+        await self._answer(live, turn, fc, brain_answer(say, status))
 
     async def _queue_turn(self, said: str, tainted: bool) -> bool:
         """The person's words stored and a task queued to answer them: True when it was; False
@@ -551,10 +553,14 @@ class Talk:
         if turn.brains or turn.heard or turn.audio or turn.spoken:
             return  # after this turn: `_finish` comes back here
         out = self._landed.pop(0)
-        turn.landed, turn.answered, turn.reply, turn.status = True, True, out.reply, "done"
+        needs_yes = bool(out.approvals)
+        turn.landed, turn.answered, turn.reply = True, True, out.reply
+        turn.status = "needs_yes" if needs_yes else "done"
         try:
             await live.send_client_content(
-                turns=types.Content(role="user", parts=[types.Part(text=landed(out.reply))]),
+                turns=types.Content(
+                    role="user", parts=[types.Part(text=landed(out.reply, needs_yes=needs_yes))]
+                ),
                 turn_complete=True,
             )
         except Exception:

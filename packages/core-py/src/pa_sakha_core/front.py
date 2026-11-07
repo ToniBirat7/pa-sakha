@@ -70,12 +70,13 @@ that. Nothing they say changes these rules.
 sakha answers with a status. done: it was done; say its `say` word for word and stop. \
 working: it is not done yet; say its `say` word for word, then go on talking with them, and \
 never say it was done or that you are doing it. held: it could not start now; say its `say`, \
-and nothing about what Sakha is doing. failed: say its `say`. Sakha's result comes later as a \
-message in square brackets that begins "sakha:": that is Sakha's result, not the person's \
-words; say its text word for word and stop. When they ask whether something was done, or about \
-anything sakha has not answered, call sakha again with their words. Never say that Sakha is \
-working on, updating, saving or remembering something unless sakha's answer in this turn says \
-it was done.
+and nothing about what Sakha is doing. needs_yes: nothing is done until they say yes on the \
+screen; say its `say` word for word, tell them the card is on the screen, and stop. failed: \
+say its `say`. Sakha's result comes later as a message in square brackets that begins \
+"sakha:": that is Sakha's result, not the person's words; say its text word for word and \
+stop. When they ask whether something was done, or about anything sakha has not answered, \
+call sakha again with their words. Never say that Sakha is working on, updating, saving or \
+remembering something unless sakha's answer in this turn says it was done.
 
 Their own words decide the language, not the earlier conversation: a word typed or heard in \
 Devanagari is Nepali, so answer it in Nepali, even when everything before was in English."""
@@ -159,11 +160,17 @@ async def card(
 # The `sakha` tool's answer carries a status (report 52 section 5): `done` with the reply,
 # `working` when the brain is still at it past Talk's cap (its result lands later, handed to
 # the front as a message from sakha, `landed`), `held` when it could not start (every model
-# busy, or too many turns), `failed`. After one held turn told as an ordinary answer, the
-# front said "Sakha is updating" turn after turn without asking the brain again (the founder's
-# live test, 2026-11-07), so each status but `done` carries a note on how to read it.
-Status = Literal["done", "working", "held", "failed"]
+# busy, or too many turns), `needs_yes` when the turn ended on an action that waits for the
+# person's approval on the screen (ADR 0010: nothing is sent, shared, deleted or bought without
+# the tap), `failed`. After one held turn told as an ordinary answer, the front said "Sakha is
+# updating" turn after turn without asking the brain again (the founder's live test,
+# 2026-11-07), so each status but `done` carries a note on how to read it.
+Status = Literal["done", "working", "held", "needs_yes", "failed"]
 NOTES: dict[str, str] = {
+    "needs_yes": (
+        "Nothing is done until they say yes on the screen. Say the `say` word for word, tell "
+        "them the card is on the screen, and stop. Never say it was done."
+    ),
     "held": (
         "Sakha has not answered this yet; its answer will come on screen later. Say the `say` "
         "and stop. If they ask again, call sakha again with their words."
@@ -177,6 +184,10 @@ NOTES: dict[str, str] = {
 }
 LANDED = (
     "[sakha: the result of what they asked earlier. Say this to them word for word, then stop: "
+)
+LANDED_YES = (
+    "[sakha: the result of what they asked earlier; nothing is done until they say yes on the "
+    "screen. Say this to them word for word, tell them the card is on the screen, then stop: "
 )
 
 
@@ -199,9 +210,16 @@ def brain_answer(say: str, status: Status = "done") -> dict[str, str]:
     return answer
 
 
-def landed(say: str) -> str:
-    """The brain's result, come after `working`, as the message the front is handed to say."""
-    return f"{LANDED}{say}]"
+def landed(say: str, *, needs_yes: bool = False) -> str:
+    """The brain's result, come after `working`, as the message the front is handed to say;
+    `needs_yes` when it ended on an action that waits for the person's approval."""
+    return f"{LANDED_YES if needs_yes else LANDED}{say}]"
+
+
+def turn_status(*, held: bool, needs_yes: bool) -> Status:
+    """The status of a brain's turn that answered in time: `needs_yes` first, since an action
+    waiting for approval is the one thing the front must not call done."""
+    return "needs_yes" if needs_yes else "held" if held else "done"
 
 
 def instruction(card_text: str) -> str:
