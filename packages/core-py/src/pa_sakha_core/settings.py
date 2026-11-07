@@ -41,8 +41,14 @@ class Settings(BaseSettings):
     kms_old_key_ids: Annotated[list[str], NoDecode] = []
 
     # Sign-in (ADR 0016). "dev" trusts `dev:<subject>` bearer tokens and is refused outside
-    # local and test; "workos" verifies AuthKit JWTs.
-    auth_mode: Literal["dev", "workos"] = "dev"
+    # local and test, and whenever the API is public; "workos" verifies AuthKit JWTs; "invite"
+    # signs in only with a code the founder made (ADR 0039, `python -m pa_sakha_core.beta`).
+    auth_mode: Literal["dev", "workos", "invite"] = "dev"
+    # Reachable from the internet (Tailscale Funnel, ADR 0039): `dev` would make anyone who
+    # reaches it the founder, so it is refused.
+    public: bool = False
+    # The address people reach the API at; the invitation page's links are built from it.
+    public_url: str = "http://127.0.0.1:8000"
     workos_api_key: SecretStr | None = None
     workos_client_id: str | None = None
     workos_issuer: str = "https://api.workos.com/"
@@ -141,6 +147,8 @@ class Settings(BaseSettings):
     def _auth_mode_fits_environment(self) -> Self:
         if self.auth_mode == "dev" and self.environment not in ("local", "test"):
             raise ValueError(f"PA_SAKHA_AUTH_MODE=dev is not allowed in {self.environment}")
+        if self.auth_mode == "dev" and self.public:
+            raise ValueError("PA_SAKHA_AUTH_MODE=dev is not allowed when PA_SAKHA_PUBLIC is set")
         if self.cookie_secret is None and self.environment not in ("local", "test"):
             raise ValueError(f"PA_SAKHA_COOKIE_SECRET is required in {self.environment}")
         if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):

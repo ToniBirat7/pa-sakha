@@ -79,6 +79,29 @@ class Identity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SignIn(Base):
+    """One device signed in by invitation (migration 0066, ADR 0039): a code's hash, then a
+    grant bound to a PKCE challenge, then token hashes. Never a code or a token itself."""
+
+    __tablename__ = "sign_ins"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    code_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    grant_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    grant_challenge: Mapped[str | None] = mapped_column(Text)
+    grant_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refresh_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signed_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class IdentityDeletionOwed(Base):
     """The deletion of a deleted person's user at the sign-in provider, not queued yet
     (migration 0041): written with the account's deletion, removed once queued."""

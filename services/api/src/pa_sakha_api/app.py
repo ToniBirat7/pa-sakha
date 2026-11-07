@@ -111,7 +111,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.settings = settings
-        app.state.provider = provider or create_provider(settings)
         app.state.keyring = keyring or Keyring(create_key_wrapper(settings))
         app.state.cookies = CookieSealer(settings)
         app.state.blobs = blobs or create_blob_store(settings)
@@ -133,6 +132,7 @@ def create_app(
         else:
             engine = None
             app.state.sessions = sessions
+        app.state.provider = provider or create_provider(settings, app.state.sessions)
         llm = runtime
         if llm is None:
             registry = load_registry(settings.model_registry)

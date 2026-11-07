@@ -46,6 +46,8 @@ PUBLIC = {
     ("POST", "/v1/auth/native/authorize"),
     ("POST", "/v1/auth/native/token"),
     ("POST", "/v1/auth/native/refresh"),
+    ("GET", "/v1/auth/invite"),  # the invitation page (ADR 0039)
+    ("POST", "/v1/auth/invite"),
     ("POST", "/v1/auth/logout"),  # signing out with no session is not an error
     ("POST", "/v1/webhooks/workos"),  # signed by WorkOS, checked in the route
     ("POST", "/v1/webhooks/google-calendar"),  # carries a channel token, checked in the route

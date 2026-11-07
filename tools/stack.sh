@@ -3,6 +3,7 @@
 # or login: the API and `tailscale serve` run as transient user units that end with the session.
 #
 #   tools/stack.sh start    Postgres, the schema at head, the API on :8000, `tailscale serve 8000`
+#   tools/stack.sh start --public   the same behind Tailscale Funnel, open to the internet (ADR 0039)
 #   tools/stack.sh status   what is running, and /health on the laptop and through the tailnet
 #   tools/stack.sh backup   the database and the sealed files into pa-sakha-backups/<date>
 #   tools/stack.sh stop     the API, `tailscale serve`, then Postgres
@@ -20,13 +21,30 @@ healthy() {  # healthy <url>: answers within 5 seconds
   curl -fsS --max-time 5 "$1/health" >/dev/null 2>&1
 }
 
+tailnet_name() {
+  tailscale status --json 2>/dev/null | python3 -c \
+    'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true
+}
+
+# Sign-in by invitation whatever the reach (ADR 0039): `dev` makes whoever reaches the API the
+# founder, and the API refuses it when PA_SAKHA_PUBLIC is set. Codes: python -m pa_sakha_core.beta
 start() {
+  local public=0 name url
+  [[ ${1:-} == --public ]] && public=1
+  name=$(tailnet_name)
+  url=${name:+https://$name}
   "${compose[@]}" up -d --wait db
   .venv/bin/alembic -c packages/core-py/alembic.ini upgrade head
   running "$API" || systemd-run --user --quiet --unit "$API" --working-directory "$PWD" \
+    --setenv=PA_SAKHA_AUTH_MODE=invite --setenv=PA_SAKHA_PUBLIC="$public" \
+    --setenv=PA_SAKHA_PUBLIC_URL="${url:-http://127.0.0.1:8000}" \
     .venv/bin/python -m pa_sakha_api
   if command -v tailscale >/dev/null && ! running "$SERVE"; then
-    systemd-run --user --quiet --unit "$SERVE" tailscale serve 8000
+    if ((public)); then
+      systemd-run --user --quiet --unit "$SERVE" tailscale funnel 8000
+    else
+      systemd-run --user --quiet --unit "$SERVE" tailscale serve 8000
+    fi
   fi
   for _ in $(seq 30); do healthy http://127.0.0.1:8000 && break; sleep 1; done
   status
@@ -40,8 +58,7 @@ status() {
   printf '%-18s %s\n' postgres "$("${compose[@]}" ps --format '{{.State}}' db 2>/dev/null || true)"
   if healthy http://127.0.0.1:8000; then echo "api                ok"; else echo "api                down"; fi
   local name
-  name=$(tailscale status --json 2>/dev/null | python3 -c \
-    'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
+  name=$(tailnet_name)
   if [[ -n $name ]]; then
     if healthy "https://$name"; then echo "tailnet            ok ($name)"
     else echo "tailnet            down ($name)"; fi
@@ -69,6 +86,7 @@ stop() {
 }
 
 case "${1:-}" in
-  start | status | backup | stop) "$1" ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  start) start "${2:-}" ;;
+  status | backup | stop) "$1" ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

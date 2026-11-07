@@ -11,11 +11,14 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 
 import jwt
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import AsyncWorkOSClient, AuthenticationError, BadRequestError, NotFoundError
 
+from pa_sakha_core.db import sign_ins
 from pa_sakha_core.settings import Settings
 
 PROVIDER = "workos"
@@ -232,5 +235,64 @@ class DevProvider:
         return Tokens(f"dev:{claims.subject}", f"refresh:dev:{claims.subject}", claims)
 
 
-def create_provider(settings: Settings) -> AuthProvider:
-    return WorkosProvider(settings) if settings.auth_mode == "workos" else DevProvider()
+class InviteProvider:
+    """Sign-in by a code the founder made (ADR 0039, `pa_sakha_core.db.sign_ins`). The page the
+    apps open asks for the code and sends the browser back with a grant in place of an OAuth
+    code; the exchange checks the PKCE verifier against the challenge the grant was bound to.
+    Identities keep the provider label `workos` (PROVIDER), as dev sign-ins do, so an account
+    made in one mode is the same account in another."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], public_url: str) -> None:
+        self._sessions = sessions
+        self._page = public_url.rstrip("/") + INVITE_PAGE
+
+    def authorization_url(self, *, redirect_uri: str, code_challenge: str, state: str) -> str:
+        query = urlencode(
+            {"redirect_uri": redirect_uri, "code_challenge": code_challenge, "state": state}
+        )
+        return f"{self._page}?{query}"
+
+    async def exchange_code(self, *, code: str, code_verifier: str) -> Tokens:
+        issued = await sign_ins.redeem(self._sessions, code, code_verifier)
+        if issued is None:
+            raise GrantError("invitation grant rejected")
+        return self._tokens(issued)
+
+    async def refresh(self, refresh_token: str) -> Tokens:
+        issued = await sign_ins.rotate(self._sessions, refresh_token)
+        if issued is None:
+            raise GrantError("refresh token rejected")
+        return self._tokens(issued)
+
+    async def verify(self, access_token: str) -> Claims:
+        found = await sign_ins.session_of(self._sessions, access_token)
+        if found is None:
+            raise TokenError("unknown or expired token")
+        return Claims(found.subject, str(found.id), found.expires_at)
+
+    async def revoke(self, session_id: str) -> None:
+        try:
+            sign_in = UUID(session_id)
+        except ValueError:
+            return
+        await sign_ins.revoke(self._sessions, sign_in)
+
+    async def delete_user(self, subject: str) -> None:
+        del subject  # the account's sign-ins went with it (ON DELETE CASCADE)
+
+    @staticmethod
+    def _tokens(issued: sign_ins.Issued) -> Tokens:
+        session = issued.session
+        claims = Claims(session.subject, str(session.id), session.expires_at)
+        return Tokens(issued.access_token, issued.refresh_token, claims)
+
+
+INVITE_PAGE = "/v1/auth/invite"
+
+
+def create_provider(settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> AuthProvider:
+    if settings.auth_mode == "workos":
+        return WorkosProvider(settings)
+    if settings.auth_mode == "invite":
+        return InviteProvider(sessions, settings.public_url)
+    return DevProvider()

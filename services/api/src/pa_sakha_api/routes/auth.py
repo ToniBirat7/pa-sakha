@@ -3,13 +3,16 @@
 import hmac
 import secrets
 from datetime import datetime
+from urllib.parse import parse_qs, urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from pa_sakha_api import invite_page
 from pa_sakha_api.auth import (
+    INVITE_PAGE,
     PROVIDER,
     GrantError,
     NativePlatform,
@@ -34,6 +37,7 @@ from pa_sakha_api.web_session import (
     pkce_pair,
     safe_next,
 )
+from pa_sakha_core.db import sign_ins
 from pa_sakha_core.db.accounts import account_for_identity, find_identity
 from pa_sakha_core.db.devices import touch_device
 from pa_sakha_core.db.models import User
@@ -185,3 +189,82 @@ def _session(tokens: Tokens) -> SessionOut:
         refresh_token=tokens.refresh_token,
         expires_at=tokens.claims.expires_at,
     )
+
+
+# Sign-in by invitation (ADR 0039): the page the apps open in place of AuthKit's.
+_FORM_BYTES = 2048
+
+
+def _invite_flow(settings: SettingsDep, redirect_uri: str, code_challenge: str, state: str) -> None:
+    """404 outside invite mode; 400 unless the flow is one an app of ours started."""
+    if settings.auth_mode != "invite":
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    allowed = redirect_uri == settings.web_redirect_uri
+    for platform in ("android", "windows"):
+        try:
+            check_redirect_uri(platform, redirect_uri, settings)
+            allowed = True
+        except RedirectError:
+            pass
+    try:
+        check_pkce_request(code_challenge, state)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if not allowed:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "redirect_uri is not registered")
+
+
+def _page(html: str, code: int = status.HTTP_200_OK) -> HTMLResponse:
+    headers = {
+        "Content-Security-Policy": invite_page.CSP,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
+    return HTMLResponse(html, status_code=code, headers=headers)
+
+
+@router.get("/invite", response_class=HTMLResponse)
+def invite_form(
+    settings: SettingsDep, redirect_uri: str = "", code_challenge: str = "", state: str = ""
+) -> HTMLResponse:
+    _invite_flow(settings, redirect_uri, code_challenge, state)
+    return _page(
+        invite_page.render(
+            action=INVITE_PAGE,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            state=state,
+        )
+    )
+
+
+@router.post("/invite", response_model=None)
+async def invite_submit(
+    request: Request, settings: SettingsDep, sessions: SessionsDep
+) -> HTMLResponse | RedirectResponse:
+    """A right code sends the browser on to the app with a grant bound to its challenge; a
+    wrong one shows the page again. The code itself is spent only by the token exchange."""
+    body = await request.body()
+    if len(body) > _FORM_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE)
+    form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
+    redirect_uri = form.get("redirect_uri", "")
+    challenge = form.get("code_challenge", "")
+    state = form.get("state", "")
+    _invite_flow(settings, redirect_uri, challenge, state)
+    typed = form.get("code", "")
+    grant = await sign_ins.grant(sessions, typed, challenge)
+    if grant is None:
+        html = invite_page.render(
+            action=INVITE_PAGE,
+            redirect_uri=redirect_uri,
+            code_challenge=challenge,
+            state=state,
+            typed=typed,
+            wrong=True,
+        )
+        return _page(html, status.HTTP_400_BAD_REQUEST)
+    joiner = "&" if "?" in redirect_uri else "?"
+    target = f"{redirect_uri}{joiner}{urlencode({'code': grant, 'state': state})}"
+    return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
