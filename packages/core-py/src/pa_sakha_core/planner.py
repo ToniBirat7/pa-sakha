@@ -44,6 +44,7 @@ from pa_sakha_core.life import outline
 from pa_sakha_core.llm.registry import prompt_hash, schema_words
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.masking import Vault
+from pa_sakha_core.memory.pages import core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import Sealer
 from pa_sakha_core.memory.text import normalize
@@ -106,13 +107,19 @@ You plan one task for the person Sakha works for, in the background, from what t
 and what memory holds. You write a plan for them to check; nothing you write is done or \
 stored as true until they say so.
 
-Write the goal as you understand it in one line, in the language and script they wrote in. \
+Write everything, the goal, assumptions, questions, answers and steps, in the language and \
+script they wrote in: romanised Nepali stays romanised, Devanagari stays Devanagari. Write the \
+goal as you understand it in one line. \
 List the assumptions you make, each a short sentence, citing in rests_on the refs of the \
 facts it rests on; an assumption with no fact behind it is still listed, with rests_on empty. \
 Then the questions worth asking: only a question whose answer would change the plan, never \
-one memory already answers, never about their health, money or faith, never for a password \
-or a code. Mark gating the ones without whose answer no step can be planned. Each question \
-has two to four short answers they might give. Ask the most important first; three at most. \
+about their health, money or faith, never for a password or a code. Before you keep a \
+question, look for its answer under Memory and in what they said: when it is there, it is an \
+assumption, not a question. When the task needs a day or a date and none is given or held, \
+ask it. Ask at least one question when any step depends on something \
+you were not told; ask none only when every step can be planned from what is given. Mark \
+gating the ones without whose answer no step can be planned. Each question has two to four \
+short answers they might give. Ask the most important first; three at most. \
 Then up to five steps, each a short title in their language, naming in goal the ref of the \
 goal or project it serves from the outline when one fits, and in by a local ISO date only \
 when they gave or memory holds one. In wont, say in a sentence anything they asked that \
@@ -229,6 +236,9 @@ async def gather(
             mark_used=False,
         ):  # fmt: skip
             hits.setdefault(hit.fact_id, hit)
+    # core.md as every chat prompt has it: retrieval per aspect misses a fact written in
+    # another script (the drafts' first reading: a Devanagari task, its facts in English).
+    core = await core_page(db, keyring, user_id)
     open_outline = await outline(db, keyring, user_id, ZoneInfo(timezone))
     goals = await db.scalars(
         select(Item.id).where(Item.kind.in_(("goal", "project")), Item.status == "open")
@@ -243,6 +253,7 @@ async def gather(
         f"Today: {now.astimezone(ZoneInfo(timezone)):%Y-%m-%d (%A)}.\n\n"
         f"The task as first heard: {context.content.goal}\n\n"
         "What they said about it:\n" + ("\n".join(f"- {s}" for s in said) or "(nothing yet)")
+        + "\n\nWho they are (core.md):\n" + (core.text if core else "(nothing yet)")
         + "\n\nMemory:\n" + ("\n".join(_fact_line(h) for h in hits.values()) or "(nothing)")
         + "\n\nOpen goals, projects and items:\n" + (open_outline or "(none)")
         + "\n\nWhat Sakha has seen of their life:\n" + seen_map
@@ -250,10 +261,19 @@ async def gather(
     )  # fmt: skip
     intimate = any(
         is_personal(t)
-        for t in (context.content.goal, *said, *(_fact_line(h) for h in hits.values()))
+        for t in (
+            context.content.goal,
+            *said,
+            *(_fact_line(h) for h in hits.values()),
+            core.text if core else "",
+        )
     )
     return Read(
-        prompt, refs, frozenset(str(g) for g in goals), frozenset(str(f) for f in hits), intimate
+        prompt,
+        refs,
+        frozenset(str(g) for g in goals),
+        frozenset(str(f) for f in (*hits, *(core.facts if core else ()))),
+        intimate,
     )
 
 

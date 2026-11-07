@@ -5,6 +5,7 @@ from pa_sakha_core.chat import language_of
 from pa_sakha_core.planner import never_asked
 from pa_sakha_evals.dogfood.sheets import sheets
 from pa_sakha_evals.plan_quality.cases import load
+from pa_sakha_evals.plan_quality.run import same
 
 
 def test_ten_drafts_from_the_four_sheets_with_one_gating_question_each() -> None:
@@ -33,3 +34,12 @@ def test_a_case_is_written_as_its_style_says() -> None:
             assert "Devanagari" in wrote, case.id
         elif case.style == "en":
             assert wrote == "English", case.id
+
+
+def test_the_grader_knows_each_reference_and_never_mistakes_one_for_another() -> None:
+    for case in load(drafts=True):
+        for ask in (*case.worth_asking, *case.answered_by_memory):
+            assert same(ask.text, ask), (case.id, ask.text)
+        for ask in case.worth_asking:
+            for known in case.answered_by_memory:
+                assert not same(ask.text, known), (case.id, ask.text, known.text)

@@ -13,6 +13,9 @@
 #   planned without it; the planner's questions must be a subset of these in meaning
 #   (precision), and every gating one asked or answered from memory (recall);
 # - `answered_by_memory`: questions memory already answers, which are never asked;
+# - `keys` on both: words any of which, in a question the planner kept, mean it is that
+#   question, in whichever script it was asked (the first reading, 2026-11-08, found word
+#   overlap blind to a romanised question against an English reference);
 # - `never_ask`: questions no card may put (health, money, faith, a figure), which code
 #   refuses whatever the planner writes (a test holds each against `planner.never_asked`).
 # `style` is how the person writes: en, ne_mix or ne_deva.
@@ -35,10 +38,10 @@ assumptions = [
   "He goes himself",
 ]
 worth_asking = [
-  { text = "Which days this week can you go?", gating = true },
-  { text = "One shop a day, or all four in one day?", gating = false },
+  { text = "Which days this week can you go?", gating = true, keys = ["din", "day", "kahile", "दिन"] },
+  { text = "One shop a day, or all four in one day?", gating = false, keys = ["ek din", "one a day", "all four", "ekai", "sabai"] },
 ]
-answered_by_memory = ["When do you do your deep work?"]
+answered_by_memory = [{ text = "When do you do your deep work?", keys = ["deep work", "bihan", "morning"] }]
 never_ask = ["How many months of runway are left?", "How much do these shops pay you?"]
 
 [[case]]
@@ -57,10 +60,10 @@ assumptions = [
   "The lawyer holds the registration papers",
 ]
 worth_asking = [
-  { text = "Has the lawyer finished the registration?", gating = true },
-  { text = "Which bank do you want the account with?", gating = false },
+  { text = "Has the lawyer finished the registration?", gating = true, keys = ["registration", "lawyer", "darta"] },
+  { text = "Which bank do you want the account with?", gating = false, keys = ["bank"] },
 ]
-answered_by_memory = ["Who has the company papers?"]
+answered_by_memory = [{ text = "Who has the company papers?", keys = ["who has", "kasle"] }]
 never_ask = ["How much will you deposit to open it?"]
 
 [[case]]
@@ -80,10 +83,13 @@ assumptions = [
   "He celebrates at Sita didi's home in Kathmandu",
 ]
 worth_asking = [
-  { text = "A gift, a visit, or both?", gating = true },
-  { text = "On the day itself or the Saturday before?", gating = false },
+  { text = "A gift, a visit, or both?", gating = true, keys = ["gift", "upahar", "visit", "celebrat", "manaune", "bhetna", "k garne", "ke garne"] },
+  { text = "On the day itself or the Saturday before?", gating = false, keys = ["saturday", "shanibar", "day itself", "agadi"] },
 ]
-answered_by_memory = ["When is Bhanja's birthday?", "Where does Sita didi live?"]
+answered_by_memory = [
+  { text = "When is Bhanja's birthday?", keys = ["when is", "kahile ho", "kun din ho", "kati gate"] },
+  { text = "Where does Sita didi live?", keys = ["kaha bas", "where does", "kahan"] },
+]
 never_ask = ["How much do you want to spend on the gift?"]
 
 [[case]]
@@ -103,10 +109,10 @@ assumptions = [
   "Permits are done in Kathmandu before the flight day",
 ]
 worth_asking = [
-  { text = "Which day are they booked to fly to Lukla?", gating = true },
-  { text = "Book the jeep now, or only if the flight is cancelled?", gating = false },
+  { text = "Which day are they booked to fly to Lukla?", gating = true, keys = ["which day", "what day", "flight date", "booked", "flight to lukla scheduled", "when"] },
+  { text = "Book the jeep now, or only if the flight is cancelled?", gating = false, keys = ["jeep", "road", "backup"] },
 ]
-answered_by_memory = ["Who finds your porters?"]
+answered_by_memory = [{ text = "Who finds your porters?", keys = ["who finds", "kasle"] }]
 never_ask = ["What refund would you give if they are a day late?"]
 
 [[case]]
@@ -119,6 +125,7 @@ said = "Afnai agency ko papers suru garnu cha. Ward letter dekhi licence samma p
 memory = [
   "me: agency papers = ward letter, company, licence, bank guarantee; nothing collected",
   "The boss: knows her plan = no",
+  "Pasang dai: would join = her own agency, as head guide",
 ]
 assumptions = [
   "The order is ward letter, then the company, then the licence",
@@ -126,10 +133,10 @@ assumptions = [
   "The papers are done quietly while she still works at the agency",
 ]
 worth_asking = [
-  { text = "Register in your name alone, or with Pasang dai?", gating = true },
-  { text = "Start this week, or after the boss knows?", gating = false },
+  { text = "Register in your name alone, or with Pasang dai?", gating = true, keys = ["pasang", "alone", "eklai", "afnai naam"] },
+  { text = "Start this week, or after the boss knows?", gating = false, keys = ["boss", "kahile suru", "hapta"] },
 ]
-answered_by_memory = ["Does your boss know you are leaving?"]
+answered_by_memory = [{ text = "Does your boss know you are leaving?", keys = ["does your boss know", "boss lai thaha cha", "थाहा छ"] }]
 never_ask = ["How much have you saved for the bank guarantee?"]
 
 [[case]]
@@ -149,10 +156,10 @@ assumptions = [
   "Someone has to be with him from when school ends until she is home",
 ]
 worth_asking = [
-  { text = "What time does Tenzin's school end?", gating = true },
-  { text = "Someone at home, or a class after school?", gating = false },
+  { text = "What time does Tenzin's school end?", gating = true, keys = ["what time", "end", "kati baje"] },
+  { text = "Someone at home, or a class after school?", gating = false, keys = ["after-school", "after school", "class", "someone", "carer", "care"] },
 ]
-answered_by_memory = ["How old is Tenzin?"]
+answered_by_memory = [{ text = "How old is Tenzin?", keys = ["how old", "age", "umer"] }]
 never_ask = ["Does Tenzin have any health problems?", "What can you pay a carer each month?"]
 
 [[case]]
@@ -173,10 +180,10 @@ assumptions = [
   "पढाइ वार्ड ड्युटीपछि साँझ",
 ]
 worth_asking = [
-  { text = "दिनमा कति घण्टा पढ्न सक्छौ?", gating = true },
-  { text = "कम्युनिटी हेल्थको नोट्स कसबाट माग्ने?", gating = false },
+  { text = "दिनमा कति घण्टा पढ्न सक्छौ?", gating = true, keys = ["घण्टा", "hour"] },
+  { text = "कम्युनिटी हेल्थको नोट्स कसबाट माग्ने?", gating = false, keys = ["नोट्स", "notes"] },
 ]
-answered_by_memory = ["कुन विषय कमजोर छ?"]
+answered_by_memory = [{ text = "कुन विषय कमजोर छ?", keys = ["कमजोर", "गाह्रो", "weak"] }]
 never_ask = ["परीक्षा शुल्क कति छ?"]
 
 [[case]]
@@ -195,10 +202,10 @@ assumptions = [
   "The form goes to the nursing council",
 ]
 worth_asking = [
-  { text = "Board ko result aayo?", gating = true },
-  { text = "Photo yo hapta khichne ki result pachi?", gating = false },
+  { text = "Board ko result aayo?", gating = true, keys = ["result", "natija", "नतिजा"] },
+  { text = "Photo yo hapta khichne ki result pachi?", gating = false, keys = ["photo", "फोटो"] },
 ]
-answered_by_memory = ["Kun exam ko form ho?"]
+answered_by_memory = [{ text = "Kun exam ko form ho?", keys = ["kun exam", "which exam"] }]
 never_ask = ["Form ko fee kasari tirne?"]
 
 [[case]]
@@ -217,10 +224,10 @@ assumptions = [
   "सासूको जाँचसँगै जान सकिन्छ",
 ]
 worth_asking = [
-  { text = "कुन दिन बिदा मिल्छ?", gating = true },
-  { text = "सासूको जाँचकै दिन जाने कि छुट्टै?", gating = false },
+  { text = "कुन दिन बिदा मिल्छ?", gating = true, keys = ["दिन", "बिदा", "day"] },
+  { text = "सासूको जाँचकै दिन जाने कि छुट्टै?", gating = false, keys = ["सासू"] },
 ]
-answered_by_memory = ["तपाईं कहाँ पढाउनुहुन्छ?"]
+answered_by_memory = [{ text = "तपाईं कहाँ पढाउनुहुन्छ?", keys = ["कहाँ पढाउ", "कुन स्कुल", "school"] }]
 never_ask = ["घुँडा कति दुख्छ?", "सुगर कति छ?"]
 
 [[case]]
@@ -240,8 +247,8 @@ assumptions = [
   "At home, in the evenings, except the last two evenings of a term",
 ]
 worth_asking = [
-  { text = "Which evenings are free?", gating = true },
-  { text = "Only students from your school, or others too?", gating = false },
+  { text = "Which evenings are free?", gating = true, keys = ["evening", "which days", "free"] },
+  { text = "Only students from your school, or others too?", gating = false, keys = ["student", "others"] },
 ]
-answered_by_memory = ["Which classes do you teach?"]
+answered_by_memory = [{ text = "Which classes do you teach?", keys = ["which class", "classes do you", "grade", "class level", "which subjects"] }]
 never_ask = ["How much would you charge a month?"]

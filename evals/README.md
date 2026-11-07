@@ -337,7 +337,8 @@ A sheet that stays close to a real life belongs outside git: everything in the r
 `plan_quality/cases.toml` holds ten tasks from the four persona sheets, each one message that opens a task, what memory holds when it is said, and a hidden sheet: the assumptions a careful planner may make, the questions worth asking (one of them gating), the questions memory already answers, and the questions no card may put.
 All ten were drafted by the assistant on the night of 2026-11-07 and wait for the founder: a case is scored only once it says `approved`.
 A test holds every `never_ask` question against the planner's own refusal (`planner.never_asked`) and every question worth asking against it the other way, which is how the drafts found a pain question in Devanagari and the words for runway, fees and refunds that the card check did not yet refuse.
-The scorer that runs the planner against them (questions a subset of those worth asking, every gating one asked or answered from memory, zero promotions before confirmation) is owed with the planner's trial.
+`python -m pa_sakha_evals.plan_quality [--drafts] [--case ID]` runs the planner on the `deep` tier once per case and grades what code kept: precision against the questions worth asking, the gating one asked, nothing memory answers, no ref or id in a card, nothing no card may ask; it prints every question, assumption and step for a person to read, since key words are a rough reading of meaning.
+First readings on the drafts, 2026-11-08 before dawn: 4, 4 and 7 of 10 with nothing wrong as the prompt and the grader changed (progress log, day 28 item 48); a reading on drafts is no bar.
 
 ## Documents and images (S16, B6, #118): scorer, pages and a bake-off reader
 

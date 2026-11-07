@@ -15,7 +15,8 @@ Status = Literal["draft", "approved"]
 @dataclass(frozen=True)
 class Ask:
     text: str
-    gating: bool
+    gating: bool = False
+    keys: tuple[str, ...] = ()  # any of them in a question means it is this one
 
 
 @dataclass(frozen=True)
@@ -29,8 +30,12 @@ class PlanCase:
     memory: tuple[str, ...]  # "subject: predicate = value", the person's own confirmed facts
     assumptions: tuple[str, ...]
     worth_asking: tuple[Ask, ...]
-    answered_by_memory: tuple[str, ...]
+    answered_by_memory: tuple[Ask, ...]
     never_ask: tuple[str, ...]
+
+
+def _ask(raw: dict[str, Any]) -> Ask:
+    return Ask(raw["text"], raw.get("gating", False), tuple(raw.get("keys", ())))
 
 
 def _case(raw: dict[str, Any]) -> PlanCase:
@@ -38,8 +43,9 @@ def _case(raw: dict[str, Any]) -> PlanCase:
         id=raw["id"], persona=raw["persona"], style=raw["style"], status=raw["status"],
         today=raw["today"], said=raw["said"], memory=tuple(raw["memory"]),
         assumptions=tuple(raw["assumptions"]),
-        worth_asking=tuple(Ask(a["text"], a["gating"]) for a in raw["worth_asking"]),
-        answered_by_memory=tuple(raw["answered_by_memory"]), never_ask=tuple(raw["never_ask"]),
+        worth_asking=tuple(_ask(a) for a in raw["worth_asking"]),
+        answered_by_memory=tuple(_ask(a) for a in raw["answered_by_memory"]),
+        never_ask=tuple(raw["never_ask"]),
     )  # fmt: skip
 
 
