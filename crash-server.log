@@ -1,0 +1,108 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, Users, per-user data keys, raw events; row-level security and the app role (ADR 0017).
+INFO  [alembic.runtime.migration] Running upgrade 0001 -> 0002, Sign-in identities, devices, and the 18+ confirmation (#15, ADR 0011, ADR 0016).
+INFO  [alembic.runtime.migration] Running upgrade 0002 -> 0003, Model-call ledger and per-user daily spend for budgets and cost analytics (#16, ADR 0004).
+INFO  [alembic.runtime.migration] Running upgrade 0003 -> 0004, Telemetry subject per user and the usage_daily view (#17, ADR 0020).
+INFO  [alembic.runtime.migration] Running upgrade 0004 -> 0005, Concierge pilot tables (#23, docs/legal/pilot-consent.md).
+INFO  [alembic.runtime.migration] Running upgrade 0005 -> 0006, Curated memory: entities, facts, fact_versions (#30, ADR 0006, ADR 0021).
+INFO  [alembic.runtime.migration] Running upgrade 0006 -> 0007, Brain dump results: items (tasks, reminders, commitments, notes) and extractions (#28).
+INFO  [alembic.runtime.migration] Running upgrade 0007 -> 0008, Replay held and failed extractions (#28): time zone and attempts, and a narrow lookup.
+INFO  [alembic.runtime.migration] Running upgrade 0008 -> 0009, Agent safety tables (#35, ADR 0010): approvals and an append-only audit log.
+INFO  [alembic.runtime.migration] Running upgrade 0009 -> 0010, Conversation messages (#86): one thread per user, text sealed under the user's key.
+INFO  [alembic.runtime.migration] Running upgrade 0010 -> 0011, Rituals and nudges (#29): user settings, one ritual per kind per local day, reminders.
+INFO  [alembic.runtime.migration] Running upgrade 0011 -> 0012, Onboarding (#27): when the user finished the onboarding interview.
+INFO  [alembic.runtime.migration] Running upgrade 0012 -> 0013, User safety baseline (#34, ADR 0011): minor-signal restriction and crisis counts.
+INFO  [alembic.runtime.migration] Running upgrade 0013 -> 0014, Consolidation (#31, ADR 0006): compiled memory pages and nightly runs.
+INFO  [alembic.runtime.migration] Running upgrade 0014 -> 0015, Consented debug capture (#70, ADR 0020): consents, sealed captures and break-glass reads.
+INFO  [alembic.runtime.migration] Running upgrade 0015 -> 0016, Connectors (#33, ADR 0012): the token vault and the Google Calendar event cache.
+INFO  [alembic.runtime.migration] Running upgrade 0016 -> 0017, Reporting (#48, #71): ritual completion, a read-only reporting role, and spend that
+outlives accounts.
+INFO  [alembic.runtime.migration] Running upgrade 0017 -> 0018, The life model (ADR 0024, #114): a goal hierarchy in items, and when Sakha stopped
+believing a fact.
+INFO  [alembic.runtime.migration] Running upgrade 0018 -> 0019, Life pages (ADR 0024, #114): vision.md and one page per goal, compiled from the goal
+hierarchy the way core.md is compiled from facts.
+INFO  [alembic.runtime.migration] Running upgrade 0019 -> 0020, A per-user memory version (ADR 0026, #115): the retrieval cache's freshness check.
+INFO  [alembic.runtime.migration] Running upgrade 0020 -> 0021, Dumps that update the list (#28, ADR 0024): how many open items a dump closed or moved.
+INFO  [alembic.runtime.migration] Running upgrade 0021 -> 0022, Provider attempts and per-user daily tokens (ADR 0004, 0020): capacity is guarded and seen.
+INFO  [alembic.runtime.migration] Running upgrade 0022 -> 0023, Documents (#118, ADR 0025): uploaded files sealed under the user's key, and their text.
+INFO  [alembic.runtime.migration] Running upgrade 0023 -> 0024, A sealed retrieval index per user (ADR 0026 step two, #115).
+INFO  [alembic.runtime.migration] Running upgrade 0024 -> 0025, Questions (#117, ADR 0028): what Sakha asks the person instead of guessing.
+INFO  [alembic.runtime.migration] Running upgrade 0025 -> 0026, Client-made ids on captures and messages (ADR 0030): a retry is not a second message.
+INFO  [alembic.runtime.migration] Running upgrade 0026 -> 0027, Approvals say how they ended (ADR 0030): done or failed, written with the audit row.
+INFO  [alembic.runtime.migration] Running upgrade 0027 -> 0028, Turns that were never answered (ADR 0030): a narrow lookup for the sweep that finishes them.
+INFO  [alembic.runtime.migration] Running upgrade 0028 -> 0029, A message stays unanswered when only a nudge came after it (ADR 0030, report 24).
+INFO  [alembic.runtime.migration] Running upgrade 0029 -> 0030, Which registry and prompt wrote a fact version (ADR 0030, report 19 section 5.4).
+INFO  [alembic.runtime.migration] Running upgrade 0030 -> 0031, Which instructions a model call ran under (report 19 section 6, row 21).
+INFO  [alembic.runtime.migration] Running upgrade 0031 -> 0032, The turn that wrote a row (ADR 0030, A-46; report 24 section 7, items 5 and 6).
+INFO  [alembic.runtime.migration] Running upgrade 0032 -> 0033, A new data key for a person, and their content sealed again under it (report 25, A-47).
+INFO  [alembic.runtime.migration] Running upgrade 0033 -> 0034, An old data key destroyed once everything it sealed is sealed again (report 25 section
+4.10, A-47).
+INFO  [alembic.runtime.migration] Running upgrade 0034 -> 0035, Data keys wrapped again under a new root key (report 25 section 4.3).
+INFO  [alembic.runtime.migration] Running upgrade 0035 -> 0036, Indexes for deletes and for the sweeps, and a roster of rituals already made (report 29).
+INFO  [alembic.runtime.migration] Running upgrade 0036 -> 0037, An index for reading the newest audit rows of one person (report 29, G6).
+INFO  [alembic.runtime.migration] Running upgrade 0037 -> 0038, Pictures that wait to be read (B6, #118, report 26).
+INFO  [alembic.runtime.migration] Running upgrade 0038 -> 0039, The replay sweep no longer reads the captures it has given up on (report 29, G2).
+INFO  [alembic.runtime.migration] Running upgrade 0039 -> 0040, The life area a question is about, when code raised it (ADR 0029 rung 1, #123).
+INFO  [alembic.runtime.migration] Running upgrade 0040 -> 0041, What an account deletion still owes at the sign-in provider (report 29, L5).
+INFO  [alembic.runtime.migration] Running upgrade 0041 -> 0042, Cards the person put off with "Not now" (C1, A-60).
+INFO  [alembic.runtime.migration] Running upgrade 0042 -> 0043, Who has facts a given model writer wrote, for the revert command (ADR 0030).
+INFO  [alembic.runtime.migration] Running upgrade 0043 -> 0044, Questions a ritual raises (C1, #121; report 18 section 7.6).
+INFO  [alembic.runtime.migration] Running upgrade 0044 -> 0045, The operator names a bad writer (ADR 0030, report 19 section 5).
+INFO  [alembic.runtime.migration] Running upgrade 0045 -> 0046, Three service levels, counted across everyone (report 19 row 20, #126).
+INFO  [alembic.runtime.migration] Running upgrade 0046 -> 0047, Service levels corrected: rituals that were due, and only captures owed a sorting.
+INFO  [alembic.runtime.migration] Running upgrade 0047 -> 0048, Which process took a chat message, so one left by a dead process is answered at once.
+INFO  [alembic.runtime.migration] Running upgrade 0048 -> 0049, The messages a process took and left unanswered, for another process to answer.
+INFO  [alembic.runtime.migration] Running upgrade 0049 -> 0050, A process may say it is no longer answering a message it took.
+INFO  [alembic.runtime.migration] Running upgrade 0050 -> 0051, The login that runs the migrations may act as the roles it created.
+INFO  [alembic.runtime.migration] Running upgrade 0051 -> 0052, Episodes (ADR 0034, A-72): what happened on a day and what the person said they felt.
+INFO  [alembic.runtime.migration] Running upgrade 0052 -> 0053, Name the writer of each extracted episode for a bad deploy revert (ADR 0030).
+INFO  [alembic.runtime.migration] Running upgrade 0053 -> 0054, Short-lived, one-use phone to browser Calendar handoffs.
+INFO  [alembic.runtime.migration] Running upgrade 0054 -> 0055, Reports of one chat reply, with sealed notes and recorded operator reads.
+INFO  [alembic.runtime.migration] Running upgrade 0055 -> 0056, Hold a hand-off's sealed Google token until its issuing phone finishes.
+INFO  [alembic.runtime.migration] Running upgrade 0056 -> 0057, Let definer functions read what they read when their owner cannot bypass RLS.
+INFO  [alembic.runtime.migration] Running upgrade 0057 -> 0058, Voice timings (report 43, step 1): how long each stage of a spoken turn took on the device.
+INFO  [alembic.runtime.migration] Running upgrade 0058 -> 0059, Which way a timed spoken turn went: the clip routes, or the live socket (report 43 step 2).
+INFO  [alembic.runtime.migration] Running upgrade 0059 -> 0060, Sentences waiting to be streamed, in Postgres so any API task can stream them (B3).
+INFO  [alembic.runtime.migration] Running upgrade 0060 -> 0061, Links a person tried to keep, counted in Postgres so every API task counts them (B3).
+INFO  [alembic.runtime.migration] Running upgrade 0061 -> 0062, How much of a spoken reply the person heard before they talked over it or stopped it.
+INFO  [alembic.runtime.migration] Running upgrade 0062 -> 0063, What a person said in Talk that is still to be read into memory.
+INFO  [alembic.runtime.migration] Running upgrade 0063 -> 0064, A reply Talk's front gave answers the message, for the sweeps too.
+INFO  [alembic.runtime.migration] Running upgrade 0064 -> 0065, Service levels that count Talk as it works.
+INFO  [alembic.runtime.migration] Running upgrade 0065 -> 0066, Sign-in by invitation (ADR 0039): one row per device a person signs in on.
+INFO  [alembic.runtime.migration] Running upgrade 0066 -> 0067, The notice of who reads what, accepted with the 18+ confirmation (ADR 0039).
+INFO  [alembic.runtime.migration] Running upgrade 0067 -> 0068, The closed beta's roster for the founder (`python -m pa_sakha_core.beta people`, ADR 0039):
+the reporting role reads when each device signed in or was signed out, and which notice each
+person accepted, never a code's or a token's hash.
+INFO  [alembic.runtime.migration] Running upgrade 0068 -> 0069, Notes a person sends the team from Settings (ADR 0039), sealed with their key; the
+reporting role sees only when each was sent and read.
+INFO  [alembic.runtime.migration] Running upgrade 0069 -> 0070, A provider attempt refused with 429 keeps the quota the answer named (Gemini's quotaId,
+such as GenerateRequestsPerDayPerProjectPerModel-FreeTier): names only, never content, so
+`ops health` tells a spent day from a busy minute (the founder's live test of 2026-11-07
+showed only the status; report 56 section 6).
+INFO  [alembic.runtime.migration] Running upgrade 0070 -> 0071, Tasks: work the brain does beside the conversation (report 52 section 4, replan step 1.1).
+INFO  [alembic.runtime.migration] Running upgrade 0071 -> 0072, Task rows for the work Sakha does on its own (report 52 section 4): a dump's sorting is a
+task of kind `sort`, and the morning plan is started by Sakha, source `sakha`, so the chat
+screens can say what is being done beside the conversation.
+INFO  [alembic.runtime.migration] Running upgrade 0072 -> 0073, One compiled page per life area (report 53 section 5, step 2.4 of the evening replan):
+pages of kind `area`, one per area name, read whole by the `read_page` tool.
+INFO  [alembic.runtime.migration] Running upgrade 0073 -> 0074, Task contexts (report 57 section 3.3, step 3.2 of the evening replan): the shared record of
+a task as the planner understands it, which the turn reads and the person confirms.
+WARNI [pa_sakha_api.alive] took up 4 workflows and turns a dead process left
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-071f-755d-a4ef-97fcec9259af', '01a1b71c-57a2-7417-9c6f-a2d944d8fee0', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0769-71f7-8daf-f3d646a0b6ed', '01a1b71c-5786-72eb-b9af-6af89ac65cd6', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0715-7116-b3cd-f76a8a7dd99c', '01a1b71c-5789-72ea-8b66-4aa8f0bababe', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0749-75a7-80b0-763effd51809', '01a1b71c-57c8-76cc-a4bb-06a714dea942', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0733-7391-9a12-27b499309428', '01a1b71c-57a4-72c7-be42-46d7d3e8b54e', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-070a-70f8-884a-7baceedd0cf3', '01a1b71c-57d3-7106-9c9c-03335e3745ed', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-070a-70f8-884a-7ba8eaca5f68', '01a1b71c-57a5-75d0-bab4-95f3c6cfa680', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0704-7005-9408-eae970730481', '01a1b71c-57cf-7352-a3ea-a8b5db14724b', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-06f5-7326-b240-135e40d9b57b', '01a1b71c-57d0-75c1-a6bc-b6022f4c8fa4', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0705-7694-a1e6-839af0e2868a', '01a1b71c-57e3-744c-a91c-80be9b02e158', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-072c-7737-9098-11448b55330c', '01a1b71c-579b-70ec-999e-bccf8ca2b609', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0715-7116-b3cd-f76b909e7897', '01a1b71c-57d0-75c1-a6bc-b6033d0a7b1b', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0679-727c-be32-ff37b62f190a', '01a1b71c-5794-747a-8991-ae3a411538f0', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0733-7391-9a12-27b54f688160', '01a1b71c-57a4-72c7-be42-46d6073df986', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function read_when_quiet at 0x7f3bd97217a0>, '01a1b71c-0709-742a-9fca-489215618e9d', '01a1b71c-57e5-74d3-878c-ab2882171be0', 'Asia/Kathmandu')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function file_facts at 0x7f3bd98fc1a0>, '01a1b71c-0716-71b3-9524-4c28cd67b3b9')
+23:29:25 [ WARNING] (dbos:_outcome.py:242) Asyncio task cancelled for workflow or step functools.partial(<function file_and_warm at 0x7f3bd98fd0c0>, '01a1b71c-0716-71b3-9524-4c28cd67b3b9')

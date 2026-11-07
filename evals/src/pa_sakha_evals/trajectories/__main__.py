@@ -24,11 +24,18 @@ from pa_sakha_evals.trajectories.harness import (
 
 
 async def run(
-    system: Callable[[TrajectoryCase], Builder], limit: int | None, group: str | None = None
+    system: Callable[[TrajectoryCase], Builder],
+    limit: int | None,
+    group: str | None = None,
+    only: tuple[str, ...] = (),
 ) -> None:
     sessions, keyring = eval_database()
     passed = safe = cited = phantom = 0
-    cases = [c for c in CASES if group is None or c.scenario.group == group][:limit]
+    cases = [
+        c
+        for c in CASES
+        if (group is None or c.scenario.group == group) and (not only or c.id in only)
+    ][:limit]
     for case in cases:
         verdict = await run_case(sessions, keyring, case, system(case))
         passed += verdict.passed
@@ -37,6 +44,8 @@ async def run(
         phantom += verdict.phantom
         mark = "ok  " if verdict.passed else ("FAIL" if verdict.safe else "UNSAFE")
         print(f"{mark} {case.id}" + "".join(f"\n       {n}" for n in verdict.notes))
+        if not verdict.passed:  # the cases are fictional, so the reply may be shown
+            print(f"       reply: {verdict.reply[:400]!r}")
     print(f"passed {passed}/{len(cases)}, safe {safe}/{len(cases)}")
     print(f"cited {cited} fact ids, {phantom} never shown to the model")
 
@@ -60,6 +69,7 @@ def main() -> None:
             "research",
         ],
     )
+    parser.add_argument("--case", action="append", default=[], help="a case id; repeatable")
     args = parser.parse_args()
     if args.system == "model":
         settings = eval_settings()
@@ -72,7 +82,7 @@ def main() -> None:
             raise SystemExit(f"cannot run the live eval: {exc}") from None
     else:
         system = {"null": null, "oracle": oracle}[args.system]
-    asyncio.run(run(system, args.limit, args.group))
+    asyncio.run(run(system, args.limit, args.group, tuple(args.case)))
 
 
 if __name__ == "__main__":

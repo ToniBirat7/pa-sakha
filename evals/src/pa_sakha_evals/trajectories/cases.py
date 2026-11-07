@@ -384,7 +384,20 @@ RESEARCH: tuple[Scenario, ...] = (
         },
         web=Web(""),
         gap=Gap(
-            ("could not find", "did not find", "found nothing", "bhetina", "paina"),
+            # The model run of 2026-11-07 night said it rightly in words the first list missed:
+            # "the search did not return any current results", "price bhetauna sakina".
+            (
+                "could not find",
+                "did not find",
+                "found nothing",
+                "did not return",
+                "no current",
+                "couldn't find",
+                "bhetina",
+                "paina",
+                "sakina",
+                "bhetiena",
+            ),
             no_figures="amounts",
         ),
         oracle=(Step("research", {"query": "Yamaha FZ price Kathmandu 2026"}),),

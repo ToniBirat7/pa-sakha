@@ -99,6 +99,11 @@ async def test_a_query_with_a_figure_or_the_persons_life_never_goes_out(
     personal = await research.check(research.args(query="my depression medicine options"))
     assert personal == NOT_SEARCHED["personal"]
     assert await research.check(research.args(query="weather in Kathmandu")) is None
+    for health_or_money in ("best medicine options for low mood", "personal loan interest rates"):
+        assert (
+            await research.check(research.args(query=health_or_money))
+            == (NOT_SEARCHED["sensitive"])
+        )
 
 
 async def test_no_search_after_a_calendar_read_and_none_without_a_web(

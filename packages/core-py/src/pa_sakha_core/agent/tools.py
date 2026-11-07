@@ -67,6 +67,7 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
+from pa_sakha_core.safety import is_sensitive
 from pa_sakha_core.search import Researcher, SearchError, withheld
 from pa_sakha_core.sums import mismatch
 
@@ -262,6 +263,8 @@ PROVIDER_TOOLS = frozenset({"calendar_for"})
 NOT_SEARCHED = {
     "figures": "Not searched: a web search never carries the user's figures. Ask the user, "
     "or search without the figure.",
+    "sensitive": "Not searched: a web search never carries health or money matters, which may "
+    "be the user's own. Answer from what you know, or say what you cannot do.",
     "personal": "Not searched: a web search never carries the user's private life (health, "
     "money, faith, relationships). Answer from what you know, or say what you cannot do.",
 }
@@ -714,6 +717,11 @@ def user_tools(
             return NO_WEB
         if (why := withheld(args.query)) is not None:
             return NOT_SEARCHED[why]
+        # The brain knows the person's facts, so a health or money word in its query may be
+        # theirs: the model run of 2026-11-07 night sent a medicine search for a condition it
+        # read in memory, which the narrower intimate words of `withheld` let through.
+        if is_sensitive(args.query):
+            return NOT_SEARCHED["sensitive"]
         if PROVIDER_TOOLS.intersection(ran):
             return AFTER_PROVIDER
         if list(ran).count("research") >= SEARCHES_A_TURN:
