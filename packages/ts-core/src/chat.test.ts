@@ -10,11 +10,41 @@ import {
   STILL_COMING,
   sentAt,
   taskFor,
+  WORK_SHOWN_MS,
   waitingLine,
   withEarlier,
+  workLine,
 } from './chat'
 
 const said = (role: 'user' | 'assistant', kind = 'chat') => ({ role, kind })
+
+describe('workLine', () => {
+  const at = Date.parse('2026-11-07T15:00:00Z')
+  const ago = (ms: number) => new Date(at - ms).toISOString()
+  it('says what Sakha is doing beside the conversation, newest first, and for a while after', () => {
+    expect(workLine([], at)).toBeNull()
+    expect(workLine([{ kind: 'turn', status: 'running', finished_at: null }], at)).toBeNull()
+    expect(workLine([{ kind: 'sort', status: 'running', finished_at: null }], at)).toBe(
+      'Sakha is reading what you said into memory.',
+    )
+    expect(
+      workLine(
+        [
+          { kind: 'sort', status: 'running', finished_at: null },
+          { kind: 'plan', status: 'done', finished_at: ago(10_000) },
+        ],
+        at,
+      ),
+    ).toBe('Your morning plan is ready in Today.')
+    expect(
+      workLine([{ kind: 'read', status: 'done', finished_at: ago(WORK_SHOWN_MS + 1) }], at),
+    ).toBeNull()
+    expect(workLine([{ kind: 'read', status: 'failed', finished_at: ago(1_000) }], at)).toBe(
+      'Sakha could not read the picture you sent. It will try again.',
+    )
+    expect(workLine([{ kind: 'sort', status: 'held', finished_at: ago(1_000) }], at)).toBeNull()
+  })
+})
 
 describe('waitingLine', () => {
   const tasks = [

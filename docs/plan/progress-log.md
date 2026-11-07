@@ -75,10 +75,14 @@ The founder, back after a day off: "We're not building ASS project, i want it to
 
 34. The rest of step 1.4, "needs your yes": a brain turn that ended on an action waiting for approval (ADR 0010) answers the front `needs_yes` with a note never to call it done, in time (`front.turn_status`) or landed later (`front.LANDED_YES`); the socket's `turn` already carried the card, so the phone's dock now says Sakha needs a yes on the screen until the next turn, and the chat scrolls to the cards at its top without the reply pulling it back to the foot. Two front eval cases (`needs-yes-is-not-done`, `landed-needs-yes`) hold the front's side: run on `current` with the founder idle (about 20:20), 4 of 4 turns passed, the front saying it needs the yes on the screen both times and, asked whether it was sent, calling sakha again.
 
+35. The last of Phase 1's rows (report 52's table): the work Sakha does on its own is a task row while it runs (`tasks.work`, migration 0072): a dump's sorting (`sort`, titled by the person's words), a picture's reading (`read`) and the morning plan (`plan`, source `sakha`), finished done, held (nothing to read, already made) or failed. Both chat screens say so in a line above the composer (`workLine`: reading what you said into memory, the plan ready in Today, could not and will try again) for two minutes after it ends; nothing is spoken into an open Talk for them, since a read ending mid-talk would interrupt it, and such rows never count against the five turns that may wait. Tests on the row's life, the dump's row through the API, and the line.
+
+36. The APK with the needs-your-yes line in the dock (51c1265) is on the founder's phone, installed with the app closed at 20:11; the API runs 51c1265 (restarted with the founder idle 236 minutes).
+
 ### Where to resume
 
 - Phase 0 of the evening replan, what is left: questions in prose counted per turn, "You choose" as a standing option (Q-81); the supersede-in-chat and no-chatter suites of report 53 section 6, so the model's side of items 0.1 and 0.2 is measured and not only the code's.
-- Phase 1 after 1.1 to 1.6: a `tasks` row for the morning plan, a dump's sorting and a document's reading, so they can be announced (report 52's table); the founder's phone on the new APK says whether the landed result is said as written.
+- Phase 1 is built but for 1.7's trial (`try/non-blocking-front`); the founder's phone on the new APK says whether the landed result is said as written and how the needs-your-yes line reads.
 - Step 2.3's second half: the spoken answer matched on the server with a phonetic key, through `voice/words`, for the card suite's spoken cases; the phone's device-side match (item 28) stays as the first try.
 - Groq's per-minute limit takes the second request of an 11,000-token turn: measure the fallback's prompt and whether one request can carry the reply.
 - The operator's name and contact in the privacy policy and terms, from the founder; then Funnel (`--public`) and the first five testers.

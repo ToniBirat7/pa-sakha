@@ -8,20 +8,30 @@ on in the process that took it. What the task is about (`title`, the person's wo
 it said (`say`) are sealed; the kind, status, source and times are in the clear. The reply
 that carries a task's result is a message of kind `chat:task` naming the task's `turn_id`
 (the person's message), stored by `chat.take_turn(task=True)`.
+
+The work Sakha does on its own beside the conversation is a task row too (`work`): a dump's
+sorting (`sort`), a picture's reading (`read`) and the morning plan (`plan`, source `sakha`),
+opened `running` as the work starts and finished as it ends, so the chat screens can say what
+is being done (`workLine` in ts-core) with no word of it sent anywhere.
 """
 
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Task
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.store import Sealer
 
+log = logging.getLogger(__name__)
 # Tasks one person may have waiting to run at once: a sixth is refused in words, since a
 # model that calls twice is a documented chance (report 52 section 2).
 MOST_QUEUED = 5
@@ -63,11 +73,13 @@ def title_of(said: str) -> str:
 
 
 async def waiting(db: AsyncSession, user_id: UUID) -> int:
-    """How many of the person's tasks are queued or running."""
+    """How many of the person's turns are queued or running as tasks; the work Sakha does on
+    its own (`work`) is not counted against them."""
     count = await db.scalar(
         select(func.count())
         .select_from(Task)
-        .where(Task.user_id == user_id, Task.status.in_(("queued", "running")))
+        .where(Task.user_id == user_id, Task.kind == "turn")
+        .where(Task.status.in_(("queued", "running")))
     )
     return int(count or 0)
 
@@ -106,6 +118,52 @@ async def open_task(
     )
     await db.flush()
     return task_id
+
+
+class Work:
+    """Background work under way: its task row, and the status it ends with (`done` unless
+    the work sets another, `failed` when it raises)."""
+
+    def __init__(self, task_id: UUID | None) -> None:
+        self.task_id = task_id  # None when no row could be opened
+        self.status = "done"
+
+
+@asynccontextmanager
+async def work(
+    sessions: async_sessionmaker[AsyncSession],
+    keyring: Keyring,
+    user_id: UUID,
+    *,
+    kind: str,
+    source: str,
+    title: str,
+) -> AsyncGenerator[Work]:
+    """A task row for work Sakha does on its own: `running` while the block runs, finished
+    with the block's status after. An error in the block is the caller's; the row says
+    `failed`. The row is a courtesy to the screens: one that cannot be opened or finished
+    (the account's keys gone) is logged by its kind and the work runs all the same."""
+    task_id: UUID | None = None
+    try:
+        async with user_session(sessions, user_id) as db:
+            task_id = await open_task(
+                db, keyring, user_id,
+                kind=kind, source=source, title=title, tainted=False, turn_id=None,
+                status="running",
+            )  # fmt: skip
+    except Exception as exc:
+        log.warning("no task row for %s: %s", kind, type(exc).__name__)
+    job = Work(task_id)
+    try:
+        yield job
+    except BaseException:
+        job.status = "failed"
+        raise
+    finally:
+        if task_id is not None:
+            with suppress(Exception):
+                async with user_session(sessions, user_id) as db:
+                    await finish(db, keyring, user_id, task_id, job.status)
 
 
 async def mark(

@@ -708,12 +708,13 @@ class Message(Base):
     turn_id: Mapped[UUID | None] = mapped_column(default=turn.current)
 
 
-# Work the brain does beside the conversation (report 52 section 4, migration 0071).
-TaskKind = Literal["turn", "plan", "search", "read"]
+# Work the brain does beside the conversation (report 52 section 4, migrations 0071 and 0072):
+# a turn, the morning plan, a web search, a picture's reading, a dump's sorting.
+TaskKind = Literal["turn", "plan", "search", "read", "sort"]
 TASK_KINDS: tuple[str, ...] = get_args(TaskKind)
 TaskStatus = Literal["queued", "running", "done", "held", "needs_approval", "failed"]
 TASK_STATUSES: tuple[str, ...] = get_args(TaskStatus)
-TaskSource = Literal["talk", "chat"]
+TaskSource = Literal["talk", "chat", "sakha"]  # sakha: work it starts itself (the plan)
 TASK_SOURCES: tuple[str, ...] = get_args(TaskSource)
 
 

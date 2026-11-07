@@ -24,6 +24,7 @@ from pa_sakha_core.tasks import (
     task_of,
     title_of,
     waiting,
+    work,
 )
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -90,6 +91,35 @@ async def test_at_most_five_tasks_wait_and_a_list_since_one_keeps_the_unfinished
     # still waiting (the third is).
     assert [t.title for t in since] == ["task 2", "task 3", "task 4", "slow"]
     assert found is not None and found.status == "running" and found.source == "talk"
+
+
+async def test_background_work_is_a_task_row_while_it_runs_and_after(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 52 section 4: a dump's sorting, a picture's reading or the morning plan is a
+    `running` row while it runs, finished with the status the work set, `failed` when it
+    raised, and never one of the five that may wait."""
+    user = await create_account(sessions, keyring)
+    said = "Call Sita didi tomorrow at 9."
+    async with work(sessions, keyring, user, kind="sort", source="chat", title=said) as job:
+        async with user_session(sessions, user) as db:
+            (running,) = await list_tasks(db, keyring, user)
+            assert (running.status, running.kind, running.title) == ("running", "sort", said)
+            assert await waiting(db, user) == 0
+    with pytest.raises(RuntimeError):
+        async with work(
+            sessions, keyring, user, kind="plan", source="sakha", title="Your morning plan"
+        ):
+            raise RuntimeError("the model is gone")
+    async with work(sessions, keyring, user, kind="read", source="chat", title="Picture") as held:
+        held.status = "held"
+    async with user_session(sessions, user) as db:
+        listed = await list_tasks(db, keyring, user)
+    assert [(t.kind, t.status) for t in listed] == [
+        ("sort", "done"), ("plan", "failed"), ("read", "held"),
+    ]  # fmt: skip
+    assert (listed[0].id, listed[2].id) == (job.task_id, held.task_id)
+    assert all(t.finished_at is not None and t.turn_id is None for t in listed)
 
 
 def test_a_title_is_the_persons_words_cut_short() -> None:

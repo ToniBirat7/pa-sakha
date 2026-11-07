@@ -13,6 +13,46 @@ export const NOT_COMING = 'Sakha did not answer this. Send it again when you are
 export const ON_IT = 'Sakha is on it and will answer here.'
 
 type TaskLike = Pick<Schemas['TaskOut'], 'status' | 'turn_id'>
+type WorkLike = Pick<Schemas['TaskOut'], 'kind' | 'status' | 'finished_at'>
+
+/** How long a finished piece of background work stays on the screen. */
+export const WORK_SHOWN_MS = 2 * 60_000
+
+// The work Sakha does on its own beside the conversation (report 52 section 4), as the chat
+// screens say it: a dump's sorting, a picture's reading, the morning plan. Written here, never
+// by a model; `held` (nothing to do, or waiting for a route) says nothing.
+const WORK_LINES: Record<string, Partial<Record<string, string>>> = {
+  sort: {
+    running: 'Sakha is reading what you said into memory.',
+    done: 'Sakha has read what you said into memory.',
+    failed: 'Sakha could not read what you said into memory. It will try again.',
+  },
+  read: {
+    running: 'Sakha is reading the picture you sent.',
+    done: 'Sakha has read the picture you sent.',
+    failed: 'Sakha could not read the picture you sent. It will try again.',
+  },
+  plan: {
+    running: 'Sakha is writing your morning plan.',
+    done: 'Your morning plan is ready in Today.',
+    failed: 'Sakha could not write your morning plan.',
+  },
+}
+
+/** What Sakha is doing beside the conversation, or has just done: the newest such task that
+ * is running, or finished within `WORK_SHOWN_MS`; null when there is nothing to say. */
+export function workLine(tasks: readonly WorkLike[], now = Date.now()): string | null {
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    const task = tasks[i]
+    if (!task) continue
+    const line = WORK_LINES[task.kind]?.[task.status]
+    if (!line) continue
+    if (task.status === 'running') return line
+    const finished = Date.parse(task.finished_at ?? '')
+    if (!Number.isNaN(finished) && now - finished <= WORK_SHOWN_MS) return line
+  }
+  return null
+}
 
 /** The task answering the message `id`, if one is listed. */
 export function taskFor<T extends TaskLike>(

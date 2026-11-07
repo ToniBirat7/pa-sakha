@@ -13,6 +13,7 @@ import {
   waitingLine,
   watchTurn,
   withEarlier,
+  workLine,
 } from '@pa-sakha/ts-core'
 import { ApprovalCard, Button, QuestionCard, sends } from '@pa-sakha/ui'
 import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
@@ -147,6 +148,7 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
   // is answered later (a `chat:late` message); the API keeps trying for half an hour, so the
   // page looks again until then, less often as time passes and not at all while hidden.
   const waiting = !busy && awaitsReply(messages)
+  const work = workLine(tasks)
   // What the last reply cited and the AI notice, as the conversation read back has them: the
   // turn's own answer carries them only until the screen is loaded again.
   const lastMessage = messages.at(-1)
@@ -518,6 +520,11 @@ export function Chat({ onLive }: { onLive?: () => void } = {}) {
             </div>
           </section>
         </div>
+      ) : null}
+      {work ? (
+        <p className="ps-muted ps-small" aria-live="polite">
+          {work}
+        </p>
       ) : null}
       {waiting && last?.role === 'user' ? (
         <p className="ps-muted ps-small">{waitingLine(taskFor(tasks, last.id), gaveUp)}</p>

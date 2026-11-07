@@ -53,6 +53,7 @@ from pa_sakha_core.consolidate import roster as night_roster
 from pa_sakha_core.crypto import DecryptionError, KeyShreddedError
 from pa_sakha_core.db import erasures, undone
 from pa_sakha_core.db.accounts import identity_deletion_queued, owed_identity_deletions
+from pa_sakha_core.db.events import read_event_text
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Message, RitualKind, User
 from pa_sakha_core.db.session import user_session
@@ -158,10 +159,19 @@ def _get() -> Deps:
 @DBOS.step(retries_allowed=True, max_attempts=3, interval_seconds=2.0)
 async def sort_event(user_id: str, event_id: str, timezone: str) -> str:
     deps = _get()
+    who = UUID(user_id)
     try:
-        result = await extract_event(
-            deps.runtime, deps.sessions, deps.keyring, UUID(user_id), UUID(event_id), timezone
-        )
+        # A task row while it runs (report 52 section 4), titled by the person's own words.
+        async with user_session(deps.sessions, who) as db:
+            title = await read_event_text(db, deps.keyring, UUID(event_id)) or "What you said"
+        async with tasks.work(
+            deps.sessions, deps.keyring, who, kind="sort", source="chat", title=title
+        ) as job:
+            result = await extract_event(
+                deps.runtime, deps.sessions, deps.keyring, who, UUID(event_id), timezone
+            )
+            if result.status != "done":
+                job.status = "held"  # skipped, paused or waiting: nothing was read in
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return result.status
@@ -372,19 +382,32 @@ async def find_due() -> tuple[list[tuple[str, str, str]], list[tuple[str, str, s
 async def make_ritual(user_id: str, kind: str, day: str) -> bool:
     deps = _get()
     try:
-        made = await run_ritual(
-            deps.runtime,
-            deps.sessions,
-            deps.keyring,
-            UUID(user_id),
-            cast(RitualKind, kind),
-            date.fromisoformat(day),
-        )
+        if kind == "morning":  # a task row while the plan is written (report 52 section 4)
+            async with tasks.work(
+                deps.sessions, deps.keyring, UUID(user_id),
+                kind="plan", source="sakha", title="Your morning plan",
+            ) as job:  # fmt: skip
+                made = await _ritual(deps, user_id, kind, day)
+                if made is None:
+                    job.status = "held"  # already made today
+        else:
+            made = await _ritual(deps, user_id, kind, day)
     except PERMANENT:
         return False  # the account's keys are gone: retrying only holds a worker
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
     return made is not None
+
+
+async def _ritual(deps: Deps, user_id: str, kind: str, day: str) -> UUID | None:
+    return await run_ritual(
+        deps.runtime,
+        deps.sessions,
+        deps.keyring,
+        UUID(user_id),
+        cast(RitualKind, kind),
+        date.fromisoformat(day),
+    )
 
 
 @DBOS.workflow()
@@ -634,12 +657,19 @@ async def read_kept_picture(user_id: str, attachment_id: str) -> str:
     if deps.blobs is None or not _can_route(True, READ_TIER):
         return "waiting"
     try:
-        return await read_picture(
-            deps.runtime, deps.sessions, deps.keyring, deps.blobs,
-            UUID(user_id), UUID(attachment_id),
-        )  # fmt: skip
+        async with tasks.work(
+            deps.sessions, deps.keyring, UUID(user_id),
+            kind="read", source="chat", title="The picture you sent",
+        ) as job:  # fmt: skip
+            outcome = await read_picture(
+                deps.runtime, deps.sessions, deps.keyring, deps.blobs,
+                UUID(user_id), UUID(attachment_id),
+            )  # fmt: skip
+            if outcome == "skipped":  # gone, or read before
+                job.status = "held"
     except Exception as exc:
         raise StepError(type(exc).__name__) from None
+    return outcome
 
 
 @DBOS.workflow()

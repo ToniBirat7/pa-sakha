@@ -23,6 +23,7 @@ import {
   voiceClock,
   waitingLine,
   withEarlier,
+  workLine,
 } from '@pa-sakha/ts-core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -344,6 +345,7 @@ export function Chat({
   }, [session])
 
   const waiting = !busy && awaitsReply(messages)
+  const work = workLine(tasks)
   const lastMessage = messages.at(-1)
   const readBack = lastMessage?.citations ?? []
   const shownCitations = readBack.length ? readBack : citations
@@ -1045,6 +1047,14 @@ export function Chat({
           </View>
         ) : null}
 
+        {work ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: color.textMuted, fontSize: font.size.sm }}
+          >
+            {work}
+          </Text>
+        ) : null}
         {waiting && last?.role === 'user' ? (
           <Text style={{ color: color.textMuted, fontSize: font.size.sm }}>
             {waitingLine(taskFor(tasks, last.id), gaveUp)}

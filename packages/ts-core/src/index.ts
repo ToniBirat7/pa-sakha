@@ -22,8 +22,10 @@ export {
   STILL_COMING,
   sentAt,
   taskFor,
+  WORK_SHOWN_MS,
   waitingLine,
   withEarlier,
+  workLine,
 } from './chat'
 export {
   type DeviceFile,

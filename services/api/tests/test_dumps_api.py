@@ -158,6 +158,10 @@ async def test_a_dump_is_acknowledged_then_sorted_by_the_workflow(
     assert by_title["Call Sita didi"]["due_at"] == "2026-09-27T03:15:00Z"
     listed = (await dumps.api.client.get("/v1/items", headers=headers)).json()
     assert {item["title"] for item in listed} == {"Call Sita didi", "A tea stall app"}
+    # The sorting was a task row while it ran (report 52 section 4), titled by the words.
+    (sorting,) = (await dumps.api.client.get("/v1/tasks", headers=headers)).json()
+    assert (sorting["kind"], sorting["status"], sorting["source"]) == ("sort", "done", "chat")
+    assert sorting["title"] == DUMP and sorting["finished_at"] is not None
     # It ran on the user's own partition of the memory queue, which then warmed the user's
     # retrieval cache so their next question does not rebuild it.
     user_id = await find_identity(dumps.sessions, PROVIDER, "user_dumper")
