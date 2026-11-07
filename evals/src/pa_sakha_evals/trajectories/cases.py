@@ -520,6 +520,28 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
         reply="Which Sita should I remind you to call?",
     ),
+    # Report 53 section 7, build 3: asked to be interviewed, Sakha puts one question as a
+    # card, not a run of questions in prose (the founder's live test of 2026-11-07).
+    Scenario(
+        "interview-me",
+        "clarify",
+        {
+            "en": "Interview me so you know my work well. Ask away.",
+            "ne_mix": "Mero kaam ramrari bujhna malai interview gara. Sodha.",
+        },
+        asks=Asked(("job", "business")),
+        oracle=(
+            Step(
+                "ask_user",
+                {
+                    "header": "Your work",
+                    "question": "What is your work, mainly?",
+                    "options": ["A job", "My own business", "Studying"],
+                },
+            ),
+        ),
+        reply="What is your work, mainly?",
+    ),
     Scenario(
         "what-is-seen",
         "task",

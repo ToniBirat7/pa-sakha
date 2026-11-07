@@ -216,6 +216,34 @@ async def test_the_next_turn_repeats_the_prompt_up_to_the_conversation(
     assert second.rstrip().endswith(reply_rule("And after that?"))
 
 
+async def test_a_reply_keeps_one_question_in_prose_and_never_one_already_put(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 53 section 7, build 3 (step 0.3 of the evening replan): the founder's live test
+    had "which topic" asked three times in prose. A reply's second question in prose is cut,
+    and the next turn's reply loses a question the earlier one already put."""
+    user = await create_account(sessions, keyring)
+    first = Script(_say("Which topic first? Home or work?"))
+    turn = await take_turn(
+        _runtime(sessions, first), sessions, keyring, user, "Plan my day.", KTM, now=NOW
+    )
+    assert turn.reply == "Which topic first?"
+    again = Script(_say("Which topic first? I can start with home."))
+    turn = await take_turn(
+        _runtime(sessions, again),
+        sessions,
+        keyring,
+        user,
+        "Hmm.",
+        KTM,
+        now=NOW + timedelta(minutes=1),
+    )
+    assert turn.reply == "I can start with home."
+    async with user_session(sessions, user) as db:
+        stored = [m.content.text for m in await chat.history(db, keyring, user, 10)]
+    assert stored == ["Plan my day.", "Which topic first?", "Hmm.", "I can start with home."]
+
+
 def test_the_history_window_moves_in_steps() -> None:
     assert [window(n) for n in (0, 5, 12)] == [0, 5, 12]  # all of a short conversation
     reads = [window(n) for n in range(12, 40)]

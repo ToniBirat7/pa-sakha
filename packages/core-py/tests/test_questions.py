@@ -23,7 +23,9 @@ from pa_sakha_core.questions import (
     ask_about_area,
     ask_tool,
     asks_for_a_secret,
+    one_question,
     open_questions,
+    questions_in,
     settle,
 )
 
@@ -159,6 +161,34 @@ async def test_what_is_never_asked(sessions: Sessions, keyring: Keyring) -> None
 
     crisis = _guard(sessions, keyring, user, crisis=True)
     assert (await crisis.call("ask_user", WHICH)).reason == "crisis mode: actions are paused"
+
+
+def test_a_reply_puts_one_question_in_prose_and_none_already_put() -> None:
+    """Report 53 section 7, build 3: the one-question rule held only cards, so "which topic"
+    was asked three times in prose. A reply keeps its first question in prose and loses the
+    rest, and a question already put (in earlier prose, or a card since settled) is cut; the
+    count is of what was found. Applied to a streamed prefix it is a prefix of the whole."""
+    reply = "Okay. Which topic first? And when do you want it?\nAlso, what about rent?"
+    assert questions_in(reply) == [
+        "Which topic first?", "And when do you want it?", "Also, what about rent?",
+    ]  # fmt: skip
+    assert one_question(reply, []) == ("Okay. Which topic first?\n", 3)
+    assert one_question(reply, ["which topic first"]) == ("Okay. And when do you want it?\n", 3)
+    assert one_question("कुन विषय पहिले? घर कि काम?", []) == ("कुन विषय पहिले?", 2)
+    assert one_question("Done. Anything else", []) == ("Done. Anything else", 0)
+    put = ["Which topic first?"]
+    assert one_question("Which topic first?\n\nTell me and I will plan.", put) == (
+        "Tell me and I will plan.", 1,
+    )  # fmt: skip
+    whole = "Okay. Which topic first? Home or work? Tell me and I plan"
+    final, _ = one_question(whole, [])
+    assert final == "Okay. Which topic first? Tell me and I plan"
+    shown = ""
+    for n in range(len(whole) + 1):
+        now, _ = one_question(whole[:n], [], streaming=True)
+        assert final.startswith(now) and now.startswith(shown)  # only ever grows
+        shown = now
+    assert shown == "Okay. Which topic first?"  # the unfinished sentence waits for its mark
 
 
 async def test_a_settled_question_is_not_asked_again_for_three_days(

@@ -79,9 +79,11 @@ The founder, back after a day off: "We're not building ASS project, i want it to
 
 36. The APK with the needs-your-yes line in the dock (51c1265) is on the founder's phone, installed with the app closed at 20:11; the API runs 51c1265 (restarted with the founder idle 236 minutes).
 
+37. Step 0.3's other half, questions in prose (report 53 section 7, build 3): a reply keeps its first question in prose and loses the rest, and a question already put, in the assistant's last six messages or on a card settled in the last three days, is cut (`questions.one_question`, applied to the reply as it streams and as it is stored, so a sentence is only ever cut whole); the count of questions found is logged with no word of them. A trajectories case `interview-me` (clarify) holds the model's side, one card not a run of questions; its baseline run is owed with the next trials.
+
 ### Where to resume
 
-- Phase 0 of the evening replan, what is left: questions in prose counted per turn, "You choose" as a standing option (Q-81); the supersede-in-chat and no-chatter suites of report 53 section 6, so the model's side of items 0.1 and 0.2 is measured and not only the code's.
+- Phase 0 of the evening replan, what is left: "You choose" as a standing option (Q-81); the trajectories baseline with `interview-me` (one trial, when testers are idle); the supersede-in-chat and no-chatter suites of report 53 section 6, so the model's side of items 0.1 and 0.2 is measured and not only the code's.
 - Phase 1 is built but for 1.7's trial (`try/non-blocking-front`); the founder's phone on the new APK says whether the landed result is said as written and how the needs-your-yes line reads.
 - Step 2.3's second half: the spoken answer matched on the server with a phonetic key, through `voice/words`, for the card suite's spoken cases; the phone's device-side match (item 28) stays as the first try.
 - Groq's per-minute limit takes the second request of an 11,000-token turn: measure the fallback's prompt and whether one request can carry the reply.

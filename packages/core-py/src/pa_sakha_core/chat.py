@@ -9,6 +9,7 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 """
 
 import asyncio
+import logging
 import re
 from collections.abc import Sequence
 from contextlib import suppress
@@ -69,7 +70,14 @@ from pa_sakha_core.memory.gate import AREAS, FactContent
 from pa_sakha_core.memory.pages import MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer, written_by
-from pa_sakha_core.questions import QuestionContent, ask_tool
+from pa_sakha_core.questions import (
+    PROSE_QUESTIONS_KEPT,
+    QuestionContent,
+    ask_tool,
+    one_question,
+    questions_in,
+    settled_lately,
+)
 from pa_sakha_core.safety import (
     crisis_message,
     is_crisis,
@@ -112,6 +120,8 @@ NAMES_A_PROVIDER = re.compile(
     r"|(?:\bma\s+(?:euta\s+)?(?:gemini|chatgpt|claude|google\s*ko|openai\s*ko)\b)",
     re.IGNORECASE,
 )
+
+log = logging.getLogger(__name__)
 
 
 def names_a_provider(reply: str) -> bool:
@@ -1437,6 +1447,12 @@ async def _turn(
             reach = HISTORY + WAITING_SPAN if late else window((said or 1) - 1) + 1
             past = await history(db, keyring, user_id, reach)
             areas = await told(db, keyring, user_id, now=now)
+            # Questions already put, in prose or as a card now settled: not again (0.3).
+            put_before = [
+                q
+                for m in [m for m in past if m.role == "assistant"][-PROSE_QUESTIONS_KEPT:]
+                for q in questions_in(later_text(m.content))
+            ] + [q for q, _ in await settled_lately(db, keyring, user_id, now=now)]
             done = (
                 await done_before(db, keyring, user_id, turn_id, tainted)
                 if late and turn_id
@@ -1487,7 +1503,7 @@ async def _turn(
         refs = Refs()
 
         def shown_text(text: str) -> str:  # a reply as the person reads it, also while it streams
-            return unshown(quarantine.render(text))
+            return one_question(unshown(quarantine.render(text)), put_before, streaming=True)[0]
 
         agent = Agent(
             deps_type=type(None),
@@ -1564,7 +1580,9 @@ async def _turn(
         )
         if i in known
     ]
-    reply = unshown(quarantine.render(run.output.reply))
+    reply, put = one_question(unshown(quarantine.render(run.output.reply)), put_before)
+    if put:  # a count, no word of it (report 53 section 7)
+        log.info("questions in prose: %d, kept: %d", put, len(questions_in(reply)))
     if names_a_provider(reply):  # it is Sakha, whatever model answered (report 48 D13)
         reply = in_their_way(IDENTITY, text)
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card

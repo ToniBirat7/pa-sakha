@@ -11,7 +11,7 @@ so, and the turn its answer starts is tainted too, so nothing is written from it
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
@@ -102,6 +102,48 @@ class Said:
 
 class AnswerError(ValueError):
     """An answer that does not fit its question."""
+
+
+# A question put in the reply's prose, not as a card (report 53 section 7, build 3): the
+# one-question rule held only cards, and "which topic" was asked three times in prose in the
+# founder's live test of 2026-11-07. A sentence ends at a full stop, a danda, a question or
+# exclamation mark, or a line break.
+_SENTENCES = re.compile(r"\n+|[^.!?।\n]*[.!?।]+|[^.!?।\n]+")
+_MARKS = (".", "!", "?", "।")
+PROSE_QUESTIONS_KEPT = 6  # of the assistant's earlier messages read for questions already put
+
+
+def questions_in(text: str) -> list[str]:
+    """The questions a reply puts in prose, as written, in order."""
+    return [s.strip() for s in _SENTENCES.findall(text) if s.strip().endswith("?")]
+
+
+def one_question(text: str, asked: Collection[str], *, streaming: bool = False) -> tuple[str, int]:
+    """`text` with at most one question in prose, and none already put: a question whose
+    normalized words are in `asked` (questions put in prose in earlier replies, settled cards)
+    is cut, and after the first question kept every later one is cut. Returns the text and
+    the number of questions found before the cut. With `streaming`, `text` is a reply so far:
+    after the first question kept, a sentence not yet ended is held back, since it may be a
+    question to cut, so what is shown only ever grows, a sentence at a time."""
+    wanted = {normalize(q) for q in asked}
+    kept: list[str] = []
+    found = 0
+    one = False
+    for sentence in _SENTENCES.findall(text):
+        said = sentence.strip()
+        if not said.endswith("?"):
+            if streaming and one and not (said.endswith(_MARKS) or sentence.startswith("\n")):
+                break  # held back until its mark comes
+            kept.append(sentence)
+            continue
+        found += 1
+        if normalize(said) in wanted or one:
+            continue
+        one = True
+        kept.append(sentence)
+    if found == 0:
+        return text, 0
+    return re.sub(r"\n{3,}", "\n\n", "".join(kept)).lstrip(), found
 
 
 def asks_for_a_secret(text: str) -> bool:
