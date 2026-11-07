@@ -188,13 +188,13 @@ describe('TalkPill', () => {
     }
   })
 
-  it('a tap while it listens pauses it, and nothing is sent until the next', async () => {
+  it('a tap while it listens mutes it, and nothing is sent until the next', async () => {
     const socket = await opened()
-    fireEvent.press(screen.getByRole('button', { name: 'Pause' }))
-    expect(screen.getByTestId('talk-state')).toHaveTextContent('Paused. Sakha is not listening.')
+    fireEvent.press(screen.getByRole('button', { name: 'Mute' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent('Muted. Sakha is not listening.')
     await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
     expect(socket.frames).toHaveLength(0)
-    fireEvent.press(screen.getByRole('button', { name: 'Resume' }))
+    fireEvent.press(screen.getByRole('button', { name: 'Unmute' }))
     await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
     expect(socket.frames.length).toBeGreaterThan(0)
   })

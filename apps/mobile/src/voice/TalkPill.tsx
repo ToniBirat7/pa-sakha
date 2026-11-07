@@ -395,18 +395,20 @@ export function TalkPill({
               : phase === 'speaking'
                 ? 'Sakha is speaking. Stop to talk over it.'
                 : phase === 'paused'
-                  ? 'Paused. Sakha is not listening.'
+                  ? 'Muted. Sakha is not listening.'
                   : trouble
 
   const action: VoiceAction | null =
     phase === 'waiting'
       ? { label: 'Start talking', icon: 'mic', onPress: tap, strong: true }
       : phase === 'listening' || phase === 'hearing'
-        ? { label: 'Pause', icon: 'pause', onPress: tap }
+        ? // Mute and Unmute, the one microphone toggle the voice apps people know (report 55
+          // section 4): nothing is sent while muted, and Sakha may finish speaking.
+          { label: 'Mute', icon: 'mic-off', onPress: tap }
         : phase === 'speaking'
           ? { label: 'Stop', icon: 'stop', onPress: tap }
           : phase === 'paused'
-            ? { label: 'Resume', icon: 'mic', onPress: tap, strong: true }
+            ? { label: 'Unmute', icon: 'mic', onPress: tap, strong: true }
             : phase === 'trouble'
               ? { label: 'Try again', icon: 'refresh', onPress: tap, strong: true }
               : null
