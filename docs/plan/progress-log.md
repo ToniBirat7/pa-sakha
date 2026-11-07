@@ -28,12 +28,23 @@ The founder, back after a day off: "We're not building ASS project, i want it to
     - The notice is version 2 (Talk, search, the conversation going along, pictures, the founder's reads, the laptop and its backups), so everyone accepts it again, the founder included.
     - Still placeholders: the operator's name, address and contact, which only the founder can give.
 
+12. The founder's clean start: they deleted their old account in the app (on record as erased), signed in with a new code and onboarded; past chats had come back because history lives on the laptop, not the phone.
+13. The founder's live test of Talk, watched as they asked ("you see everything okay on what chat what it does"):
+    - Every other reply was silent (8fa5010). The phone's player never said a streamed reply had ended (a WAV with no length), so the pill stayed on speaking and sent silence for the microphone; the founder's tap then reached the server after that turn and stopped the next one, which was kept but never played. The server now takes a stop only while a turn's voice is being sent, and the phone takes the end state, or a player that stopped moving after the server's `done` (1.5 s, 6 s if it never started), as the end.
+    - The voice dock was confusing and the wave spiky (11f060e): what a tap did was 11px text over a 44dp strip of abs(sin) harmonics. The wave is now three ribbons of light in the wave colours, Gaussian lobes born and dying on their own clocks, added where they cross; Talk and Live share one dark dock with a status line and two labelled buttons (Start talking, Pause, Resume, Stop, Send, Try again; End).
+    - The name came back as "Kesu" because onboarding stored it so; the correction met every flash-lite key answering 429 while the free chain's eval (started 13:52, two hours with no output) shared the keys, and the turn was held. The eval was stopped and Gemini answered again within three minutes; a 429 now logs the quota it names (886b30d).
+    - On Groq's qwen, the fallback, the turn confirmed the old fact, raised a second card to forget it, and its second request met Groq's per-minute limit (two 11,000-token requests a turn). A card still waiting is now reused by a later turn's same call (886b30d).
+    - After that held turn the front said "Sakha is updating" three turns running without calling the brain, and the late answer said a "Keshav" record was removed while the forget still waited. Talk's first two Nepali turns were answered in English on a card whose conversation was English.
+    - Asked to interview them, the brain asked "which topic" three times before a card, answered in English after a Nepali choice, and stored "User chose home as the topic" as a fact; on Gemini again it kept the address and the moving date and asked which of two dates was right, as it should.
+14. `pa_sakha_evals.front` (886b30d): seven typed conversations to the real Live front with a scripted brain, graded on the tool called, the answer's script and claims of work not done. Its candidate (a held status from `front.brain_answer`, `CANDIDATE_RULES`) goes to Talk only once it beats the current front; it has not run, since it spends the keys the beta uses.
+
 ### Where to resume
 
-- The founder's phone: reachable by adb at 14:50, with no Sakha installed; the release APK 0.1.0 (versionCode 2, notice version 2) was installed at 15:00 and not opened, and the API restarted on the new code (invite mode, tailnet only). Next: the founder signs in with the code for their own account and accepts the new notice; then `tools/stack.sh start --public` after stopping the API and `tailscale serve` units (Funnel), leaving Postgres up while an eval uses it.
-- The operator's name and contact in the privacy policy and terms (section 2 and 13 of the policy, 1 and 15 of the terms), from the founder.
-- Then the first five testers: `beta invite`, the APK and [testers.md](../product/testers.md); `beta people`, `beta feedback`, `ops levels` and `ops health` each day in this log.
-- Owed: the free chain's trajectories run (started 13:52 in `pa-sakha-free-chain`) compared with DeepSeek's, and `try/vectors`' memory reading.
+- Run `python -m pa_sakha_evals.front --variant current` and `--variant candidate` when no tester is talking; take the candidate into `talk.py` and `front.INSTRUCTIONS` only if it wins.
+- Owed evals for the brain's turns seen today: a correction stored in one call (not `conflicts_with` on the user's own change), no claim of a removal still waiting, the reply's language after a card answer, and no conversational chatter stored as a fact.
+- Groq's per-minute limit takes the second request of an 11,000-token turn: measure the fallback's prompt and whether one request can carry the reply.
+- The operator's name and contact in the privacy policy and terms, from the founder; then Funnel (`--public`) and the first five testers.
+- Owed: the free chain's trajectories run (stopped at 15:55 for the founder's test), only when testers are idle, and `try/vectors`' memory reading.
 
 ## 2026-11-05 - Day 27: overnight down report 49's list, the extractor trialled, Talk's words safe from a restart
 
