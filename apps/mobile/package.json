@@ -15,7 +15,8 @@
     ],
     "testMatch": [
       "<rootDir>/src/**/*.test.ts?(x)",
-      "<rootDir>/app/**/*.test.ts?(x)"
+      "<rootDir>/app/**/*.test.ts?(x)",
+      "<rootDir>/plugins/**/*.test.js"
     ],
     "setupFilesAfterEnv": [
       "<rootDir>/jest.setup.ts"

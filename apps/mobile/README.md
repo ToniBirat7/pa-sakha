@@ -34,12 +34,16 @@ From `apps/mobile`, build and install the APK with the Android toolchain named a
 ```sh
 source /run/media/tonibirat/EA1AD7931AD75AE1/pa-sakha-android/env.sh
 export EXPO_PUBLIC_PA_SAKHA_API='https://<machine>.<tailnet>.ts.net'
+source ~/.config/pa-sakha/upload-signing.env
 CI=1 pnpm exec expo prebuild --platform android --no-install
 (cd android && ./gradlew assembleRelease)
 adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
 The release bundle requires an HTTPS API URL and includes its JavaScript, so Metro and `adb reverse` are not needed for daily use away from the laptop.
+A release build is signed with Sakha's own upload key (`plugins/withReleaseSigning.js`, ADR 0039), never the debug key, whose password is public: the keystore and its passwords live in `~/.config/pa-sakha` (mode 600, made once on 2026-11-07), and Gradle fails a release build that cannot read them.
+Keep a copy of both files off the laptop: an APK signed with another key cannot install over one already on a phone, so a lost key means every tester uninstalls and starts again.
+The first build signed this way does not install over a debug-signed one either; that phone uninstalls Sakha once (its account and memory are on the server and come back at sign-in).
 For #111, measure 20 cold starts with Today holding items: before each launch run `adb shell am force-stop app.pasakha` and `adb logcat -c`, then run `adb shell am start -W -n app.pasakha/.MainActivity`.
 Record `TotalTime` in milliseconds (or its absence) and whether the app crashed for each launch; `adb shell pidof app.pasakha` checks whether it is still running, and `adb logcat -d -s AndroidRuntime:E libc:F` shows crash evidence from that launch.
 Report the crash count out of 20 and the recorded launch times to the writer.

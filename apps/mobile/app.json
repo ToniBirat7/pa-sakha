@@ -3,12 +3,13 @@
     "name": "Sakha",
     "slug": "pa-sakha",
     "scheme": "app.pasakha",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "app.pasakha",
-      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
+      "versionCode": 2
     },
     "plugins": [
       "expo-router",
@@ -16,7 +17,8 @@
       "expo-web-browser",
       ["expo-notifications", {}],
       "expo-audio",
-      "./plugins/withVoiceAssistant"
+      "./plugins/withVoiceAssistant",
+      "./plugins/withReleaseSigning"
     ]
   }
 }
