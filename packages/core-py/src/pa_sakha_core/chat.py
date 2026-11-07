@@ -1486,7 +1486,9 @@ async def _turn(
         tools = user_tools(
             sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded,
             research=runtime.research, ran=ran, registry_version=runtime.registry.version,
-            given=text,  # the user's own words; forwarded content is apart
+            # The user's own words: forwarded content is apart, and a card's answer is the
+            # question and options a model wrote ("Q: ...\nA: ..."), so it gives no address.
+            given="" if text.startswith("Q: ") else text,
         )  # fmt: skip
         # Someone else's words are never a rant of the person's own; an answer to a question
         # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day

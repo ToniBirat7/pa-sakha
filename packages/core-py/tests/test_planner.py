@@ -29,8 +29,15 @@ from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, remember
-from pa_sakha_core.planner import PlannedQuestion, PlanQuestion, kept_questions, never_asked, plan
-from pa_sakha_core.questions import QuestionContent
+from pa_sakha_core.planner import (
+    PlannedQuestion,
+    PlanQuestion,
+    kept_questions,
+    never_asked,
+    plan,
+    raise_card,
+)
+from pa_sakha_core.questions import MAX_OPEN, QuestionContent
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.task_contexts import (
     TaskContextContent,
@@ -247,3 +254,25 @@ async def test_no_question_left_means_ready_and_a_dropped_record_is_not_planned(
         assert await drop_context(db, user, record_id)
     assert await plan(runtime, sessions, keyring, user, record_id, KTM, now=NOW) == "gone"
     assert len(quiet.prompts) == 1
+
+
+async def test_with_every_card_place_taken_the_record_keeps_its_question_open(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user, record_id, _ = await _task(sessions, keyring, said="Help me plan the trek.")
+    async with user_session(sessions, user) as db:
+        for n in range(MAX_OPEN):
+            await raise_card(
+                db, keyring, user, PlannedQuestion(text=f"Card {n}?", options=["A", "B"]),
+                tainted=False, now=NOW,
+            )  # fmt: skip
+    planner = Planner(_plan)
+    outcome = await plan(
+        _runtime(sessions, planner), sessions, keyring, user, record_id, KTM, now=NOW
+    )
+    assert outcome == "planned"
+    async with user_session(sessions, user) as db:
+        record = await read_context(db, keyring, user, record_id)
+        assert record is not None and record.status == "drafting"
+        assert record.question_id is None
+        assert [q.status for q in record.content.questions] == ["open", "open"]

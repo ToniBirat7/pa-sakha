@@ -176,7 +176,13 @@ async def write_context(
         values["message_ids"] = list(message_ids)
     moved = await db.scalar(
         update(TaskContext)
-        .where(TaskContext.id == context_id, TaskContext.version == read_version)
+        # The status read too: a drop moves no version, and a write that read the row
+        # before it must not bring a dropped record back.
+        .where(
+            TaskContext.id == context_id,
+            TaskContext.version == read_version,
+            TaskContext.status == row.status,
+        )
         .values(**values)
         .returning(TaskContext.id)
     )

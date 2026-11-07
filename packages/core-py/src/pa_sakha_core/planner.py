@@ -55,7 +55,7 @@ from pa_sakha_core.questions import (
     asks_for_a_secret,
     settled_lately,
 )
-from pa_sakha_core.safety import is_personal, is_sensitive
+from pa_sakha_core.safety import is_sensitive
 from pa_sakha_core.task_contexts import (
     Assumption,
     Context,
@@ -259,8 +259,10 @@ async def gather(
         + "\n\nWhat Sakha has seen of their life:\n" + seen_map
         + ("\n\nAsked before, with the answers:\n" + earlier if earlier else "")
     )  # fmt: skip
+    # Health and money as well as the intimate words (`is_sensitive` holds both): what the
+    # planner reads goes only to an endpoint that keeps nothing when any of it is either.
     intimate = any(
-        is_personal(t)
+        is_sensitive(t)
         for t in (
             context.content.goal,
             *said,
@@ -336,6 +338,8 @@ async def raise_card(
         .select_from(Question)
         .where(Question.status == "open", Question.expires_at > now, Question.ritual.is_(False))
     )
+    # Two runs on two of one person's records at once may both count one place left and
+    # both raise a card: one over `MAX_OPEN` at most, which the next count corrects.
     if (waiting or 0) >= MAX_OPEN:
         return None
     question_id = uuid7()
@@ -387,7 +391,6 @@ async def plan(
         }
     )
     first = next((q for q in content.questions if q.status == "open"), None)
-    status = "asking" if first or any(q.status == "asked" for q in content.questions) else "ready"
     async with user_session(sessions, user_id) as db:
         question_id = None
         if first is not None:
@@ -396,6 +399,10 @@ async def plan(
             )
             if question_id is not None:
                 first.status, first.question_id = "asked", question_id
+        # From what was raised, not what was wanted: with every card place taken, the record
+        # keeps its status and its questions open, and the next run raises the first.
+        asked = any(q.status == "asked" for q in content.questions)
+        status = "asking" if asked else (None if first is not None else "ready")
         try:
             await write_context(
                 db, keyring, user_id, context_id, context.version, content, status=status,
@@ -404,4 +411,4 @@ async def plan(
         except StaleContextError:
             await db.rollback()  # the card goes with the write
             return "stale"
-    return "asking" if status == "asking" else "planned"
+    return "asking" if asked else "planned"

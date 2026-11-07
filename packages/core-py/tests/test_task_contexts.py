@@ -87,3 +87,18 @@ async def test_a_dropped_record_is_noted_and_dropped_again_after_a_restore(
             assert await db.scalar(select(TaskContext.status)) == "dropped"
     finally:
         undone.keep_in(before)
+
+
+async def test_a_write_that_read_before_a_drop_does_not_bring_it_back(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    user = await create_account(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        opened = await open_context(db, keyring, user, PLAN)
+    async with user_session(sessions, user) as db:
+        assert await drop_context(db, user, opened.id)
+    async with user_session(sessions, user) as db:  # a planner that read version 1 before
+        with pytest.raises(StaleContextError):
+            await write_context(db, keyring, user, opened.id, 1, PLAN, status="ready")
+        again = await read_context(db, keyring, user, opened.id)
+        assert again is not None and again.status == "dropped"

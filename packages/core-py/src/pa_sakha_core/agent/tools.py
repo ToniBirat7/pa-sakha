@@ -340,6 +340,8 @@ def user_tools(
     `registry_version` is what a search's metered call is recorded under; `given` is the
     user's own words this turn, the only place `read_link` takes an address from."""
     zone = ZoneInfo(timezone)
+    # Web calls this turn has let through, counting what ran before it was built.
+    allowed = {name: list(ran).count(name) for name in ("research", "read_link")}
 
     async def search_memory(args: SearchMemory) -> str:
         async with user_session(sessions, user_id) as db:
@@ -724,8 +726,11 @@ def user_tools(
             return NOT_SEARCHED["sensitive"]
         if PROVIDER_TOOLS.intersection(ran):
             return AFTER_PROVIDER
-        if list(ran).count("research") >= SEARCHES_A_TURN:
+        # Counted here, where nothing awaits between the count and the claim: one response
+        # may hold many calls, which run at once, and `ran` hears of each only after it ran.
+        if allowed["research"] >= SEARCHES_A_TURN:
             return TOO_MANY_SEARCHES
+        allowed["research"] += 1
         return None
 
     async def do_research(args: Research) -> str:
@@ -750,8 +755,9 @@ def user_tools(
             return NO_LINKS
         if args.url not in addresses(given):
             return NOT_GIVEN
-        if list(ran).count("read_link") >= LINKS_A_TURN:
+        if allowed["read_link"] >= LINKS_A_TURN:  # as `research_check` counts
             return TOO_MANY_LINKS
+        allowed["read_link"] += 1
         return None
 
     async def do_read_link(args: ReadLink) -> str:

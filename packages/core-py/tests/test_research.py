@@ -200,3 +200,21 @@ async def test_a_link_is_read_only_as_the_user_wrote_it_and_two_a_turn(
         }["read_link"]
         assert link.check is not None
         assert await link.check(link.args(url=url)) == why, url
+
+
+async def test_the_caps_hold_for_calls_that_run_at_once(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """One response may hold many calls, run together: each check claims its place."""
+    user = await create_account(sessions, keyring)
+    given = "Read https://a.example/x please"
+    tools = {
+        t.name: t
+        for t in user_tools(sessions, keyring, user, KTM, research=_page("p"), given=given)
+    }
+    search, link = tools["research"], tools["read_link"]
+    assert search.check is not None and link.check is not None
+    said = [await search.check(search.args(query=f"weather day {n}")) for n in range(4)]
+    assert said == [None, None, None, TOO_MANY_SEARCHES]
+    read = [await link.check(link.args(url="https://a.example/x")) for _ in range(3)]
+    assert read == [None, None, TOO_MANY_LINKS]
