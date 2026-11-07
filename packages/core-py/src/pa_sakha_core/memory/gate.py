@@ -120,9 +120,10 @@ def looks_like_instruction(text: str) -> bool:
 # card's answer in the founder's live test of 2026-11-07 (report 53 section 1). A choice on a
 # card, a topic to talk about or a request to Sakha is never a fact about the person.
 _CHATTER_PREDICATE = re.compile(
-    r"\b(topic|chose|chosen|choice|choos\w*|pick(ed|s)? (the|a|an)? ?(topic|option|card)|"
-    r"selected|wants? to (talk|discuss|chat|start|begin)|asked (sakha|me|for|to)|"
-    r"request(ed|s)?|interview\w*|conversation|answered|option)\b",
+    r"\b(chose|chosen|choice|choos\w*|pick(ed|s)? (the|a|an)? ?(topic|option|card)|"
+    r"selected|(topic|option) (chosen|picked|selected|to (talk|discuss))|"
+    r"wants? to (talk|discuss|chat) about|asked (sakha|me)|request(ed|s)? (to|that) sakha|"
+    r"interview\w*)\b",
     re.IGNORECASE,
 )
 _CHATTER_VALUE = re.compile(
