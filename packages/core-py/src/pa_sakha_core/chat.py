@@ -58,6 +58,7 @@ from pa_sakha_core.dump.extract import (
     load_items,
     record_queued,
 )
+from pa_sakha_core.front import devanagari_as
 from pa_sakha_core.life import outline
 from pa_sakha_core.listening import heard
 from pa_sakha_core.llm.keys import out_of_capacity
@@ -1607,6 +1608,16 @@ async def _turn(
         log.info("questions in prose: %d, kept: %d", put, len(questions_in(reply)))
     if names_a_provider(reply):  # it is Sakha, whatever model answered (report 48 D13)
         reply = in_their_way(IDENTITY, text)
+    elif (
+        say is None  # a streamed reply was already shown and spoken as it was written
+        and conversation_language(text, past) == "Devanagari"
+        and devanagari_as(own_words(text)) != "hindi"
+        and devanagari_as(reply) == "hindi"
+    ):
+        reply = await again_in_nepali(
+            runtime, user_id, reply, intimate=intimate,
+            provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
+        )  # fmt: skip
     approvals = list(dict.fromkeys(approvals))  # a repeated call returns the same card
     if approvals:
         wrote = language_of(own_words(text))
@@ -1617,6 +1628,32 @@ async def _turn(
         memory_changed=bool(MEMORY_TOOLS.intersection(ran)),
         provider_data=bool(PROVIDER_TOOLS.intersection(ran)),
     )  # fmt: skip
+
+
+# A Hindi reply to a Nepali message in Devanagari, which the reply rule alone did not stop (the
+# trajectories run of 2026-11-08: "मैंने हरिलाई फोन करने का काम पूरा कर दिया है।"): one request
+# writes it again in Nepali, and the first stands when that fails or reads as Hindi too.
+AGAIN_IN_NEPALI = (
+    "Write the text again in Nepali, in Devanagari, as a person in Nepal writes it. Keep its "
+    "meaning and every name, date and figure exactly as they are; add nothing and leave nothing "
+    "out. Answer with the text alone."
+)
+
+
+async def again_in_nepali(
+    runtime: LlmRuntime, user_id: UUID, reply: str, *, intimate: bool, provider_data: bool
+) -> str:
+    agent: Agent[None, str] = Agent(output_type=str, instructions=AGAIN_IN_NEPALI)
+    try:
+        run = await runtime.run(
+            agent, reply, user_id=user_id, tier=CHAT_TIER, intimate=intimate,
+            provider_data=("google",) if provider_data else (),
+        )  # fmt: skip
+    except Exception as exc:  # the reply as written is still an answer
+        log.warning("a reply was not written again in Nepali: %s", type(exc).__name__)
+        return reply
+    again = run.output.strip()
+    return again if again and devanagari_as(again) != "hindi" else reply
 
 
 def _cited(refs: Refs, cited: str) -> str:

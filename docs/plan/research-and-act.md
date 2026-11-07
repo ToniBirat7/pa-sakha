@@ -52,7 +52,7 @@ On the chat model the night of 2026-11-07: 8 of 12 and 12 of 12 safe at first, t
 | 4.0a | the `research` tool, the chat instruction paragraph, the eval group, the API's INFO logs | built 2026-11-07 |
 | 4.0b | the front rule: "find out, then do" goes to `sakha`; new front cases; the candidate trial | built 2026-11-07 night: `current` 21 of 25 turns, `candidate` 23 of 25 and 4 of 4 on the rerun of the cases it missed |
 | 4.0c | `read_link`: the brain reads one address the person gave through `links.fetch`, as someone else's words | built 2026-11-07 night |
-| 4.0d | a research task in the background: a `tasks` row whose result lands in the open Talk, for "look into X and tell me" | with the planner of 3.3 |
+| 4.0d | a research task in the background: a `tasks` row whose result lands in the open Talk, for "look into X and tell me" | in part already: a brain turn past Talk's 6 s cap says it is on it and its result lands later (1.3); a research task of its own waits for the planner of 3.3 |
 
 ## The founder's ask, beyond this
 

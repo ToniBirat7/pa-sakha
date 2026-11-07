@@ -232,7 +232,12 @@ type Opener = Callable[..., Any]  # (key, model, voice, system, handle=None)
 
 # Words written one way in Hindi and another in Nepali; the front wrote Hindi where the person
 # spoke Nepali in the founder's first session (report 49 section 5.7).
-_HINDI = frozenset("है हैं में नहीं क्या मैं था थी थे रहा रही रहे आप हम यह वह".split())
+# Words only Hindi writes; Nepali's are मैले, दियो, गर्यो, गयो, गर्ने. The danda is no
+# letter: with it inside the pattern a sentence's last "है।" counted as neither language (the
+# trajectories run of 2026-11-08 read a Hindi reply as Nepali that way).
+_HINDI = frozenset(
+    "है हैं में नहीं क्या मैं था थी थे रहा रही रहे आप हम यह वह मैंने दिया किया गया करने करना हूँ हूं".split()
+)
 _NEPALI = frozenset("छ छु छन् छौं छैन हो होइन थियो भयो तपाईं तपाईंलाई पनि म हामी यो त्यो".split())
 
 
@@ -240,7 +245,7 @@ def devanagari_as(text: str) -> Literal["hindi", "nepali"] | None:
     """Whether Devanagari text reads as Hindi or as Nepali, by the words only one of them
     writes; None when it tells neither (or is not Devanagari). A count for the log, with no
     word of the text."""
-    words = re.findall(r"[\u0900-\u097f]+", text)
+    words = re.findall(r"[\u0900-\u0963\u0966-\u097f]+", text)
     hindi = sum(w in _HINDI for w in words)
     nepali = sum(w in _NEPALI for w in words)
     if hindi >= 2 and hindi > nepali:

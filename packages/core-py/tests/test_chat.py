@@ -2125,3 +2125,31 @@ async def test_a_rant_is_listened_to_with_tools_that_only_look(
     await take_turn(runtime, sessions, keyring, user, "I want to kill myself", KTM, now=NOW)
     await take_turn(runtime, sessions, keyring, user, rant, KTM, now=NOW + timedelta(hours=1))
     assert chat.LISTEN not in prompts[-1]
+
+
+async def test_a_hindi_reply_to_a_nepali_message_is_written_again_in_nepali(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    hindi = "मैंने हरि को फोन करने का काम पूरा कर दिया है।"
+    nepali = "मैले हरिलाई फोन गर्ने काम सकिएको भनेर राखेँ।"
+
+    def build(again: str) -> Callable[[Endpoint], Model]:
+        def model(endpoint: Endpoint) -> Model:
+            def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+                if not info.output_tools:  # the rewrite answers in text
+                    return ModelResponse(parts=[TextPart(again)], model_name=endpoint.model)
+                final: dict[str, Any] = {"reply": hindi, "cited": []}
+                parts = [ToolCallPart(info.output_tools[0].name, final)]
+                return ModelResponse(parts=parts, model_name=endpoint.model)
+
+            return FunctionModel(respond, model_name=endpoint.model)
+
+        return model
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    said = "हरिलाई फोन गर्ने काम सकियो भनेर राखिदेऊ।"
+    for again, wanted in ((nepali, nepali), (hindi, hindi)):  # Hindi again: the first stands
+        user = await create_account(sessions, keyring)
+        runtime = LlmRuntime(Router(load_registry(), settings, build(again)), sessions)
+        turn = await take_turn(runtime, sessions, keyring, user, said, KTM, now=NOW)
+        assert turn.reply == wanted

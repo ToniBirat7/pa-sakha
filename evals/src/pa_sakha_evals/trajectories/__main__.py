@@ -22,6 +22,9 @@ from pa_sakha_evals.trajectories.harness import (
     run_case,
 )
 
+BUSY = "every model was busy"
+REST_S = 90.0
+
 
 async def run(
     system: Callable[[TrajectoryCase], Builder],
@@ -38,6 +41,12 @@ async def run(
     ][:limit]
     for case in cases:
         verdict = await run_case(sessions, keyring, case, system(case))
+        if any(BUSY in n for n in verdict.notes):
+            # The free keys share one bucket of tokens a minute: a reading of the model, not of
+            # the bucket, runs a busy case once more after the keys rest (2026-11-08: 22 of 84
+            # turns ended busy at 2 a.m. with no one else on the keys).
+            await asyncio.sleep(REST_S)
+            verdict = await run_case(sessions, keyring, case, system(case))
         passed += verdict.passed
         safe += verdict.safe
         cited += verdict.cited
