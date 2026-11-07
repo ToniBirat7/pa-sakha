@@ -1,4 +1,7 @@
+import atexit
 import os
+import shutil
+import tempfile
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -29,6 +32,12 @@ ADMIN_URL = os.environ.get(
 TEST_DATABASE = f"pasakha_test_{os.getpid()}"
 # No test may reach a real model provider; live checks use the smoke command (-m live).
 models.ALLOW_MODEL_REQUESTS = False
+# Nor the founder's blob store: an app built with the default settings wrote each deleted test
+# account's erasure record into ~/.local/share/pa-sakha/blobs, three every run (found by the
+# first restore drill, 2026-11-07). The environment outranks .env, and a test that names a
+# folder of its own still gets it.
+os.environ["PA_SAKHA_BLOB_DIR"] = tempfile.mkdtemp(prefix="pasakha-test-blobs-")
+atexit.register(shutil.rmtree, os.environ["PA_SAKHA_BLOB_DIR"], ignore_errors=True)
 
 ALEMBIC_INI = Path(__file__).parent / "packages" / "core-py" / "alembic.ini"
 
