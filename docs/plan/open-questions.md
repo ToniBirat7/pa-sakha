@@ -37,7 +37,7 @@ Answered questions move to the bottom with the answer and date.
 | Q-81 | "You choose" on a question card: may it settle a question about the person's own goal (which step first), or only a preference (which of two times)? A delegated choice writes no preference either way ([report 57](../research/57-discover-plan-act.md) section 3.1) | Founder | The planner, [replan evening](replan-2026-11-07-evening.md) 0.6 and Phase 3 | Proposed: preferences only, a goal question stays a card |
 | Q-82 | The plan card: may one tap confirm several assumptions at once, which A-39 declined for steps? ([report 57](../research/57-discover-plan-act.md) section 4) | Founder | Phase 3.5 | Proposed: one chip a tap, health and money chips open the composer |
 | Q-83 | May the planner run on a dump while the person is still in the sitting, or only after the ten quiet minutes the stretch reader waits? ([report 57](../research/57-discover-plan-act.md) section 3.2) | Founder | Phase 3.3 | Proposed: after the quiet minutes, and at once after an answered card |
-| Q-84 | bubblewrap for `run_code`: an LGPL-2.1 binary the API execs and never links, allowed by an ADR line like ADR 0018's for psycopg ([report 54](../research/54-sandboxed-execution-and-dynamic-tools.md) section 3.1) | Founder | Phase 4.1 | Proposed: yes; gVisor under the API container in production |
+| Q-84 | bubblewrap for `run_code`: an LGPL-2.1 binary the API execs and never links ([report 54](../research/54-sandboxed-execution-and-dynamic-tools.md) section 3.1) | Founder | Phase 4.1 | Proposed in [ADR 0040](../adr/0040-bubblewrap-as-an-exec-only-sandbox.md): yes; gVisor under the API container in production |
 
 ## Answered
 
