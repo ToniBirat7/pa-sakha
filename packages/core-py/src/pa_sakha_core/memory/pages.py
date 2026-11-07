@@ -25,7 +25,7 @@ import difflib
 import re
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid7
 from zoneinfo import ZoneInfo
@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import (
     ACTIONABLE_KINDS,
+    PAGE_AREAS,
     ConsolidationRun,
     Entity,
     Episode,
@@ -66,6 +67,17 @@ FOLDERS = {
     "organization": "organizations",
     "thing": "things",
 }
+# One compiled page per life area (report 53 section 5, layer 2): what memory holds filed
+# under it, about the person and about others, read whole by the `read_page` tool when a turn
+# is about that area. Health and money have no page (A-39: never a tap, never a whole page);
+# "other" is the extractor's own area for what fits none, and a fact filed under no area
+# (`general`, the default) is on no page but core.md. The pages table keeps one page per kind
+# and area (`pages.area`, migration 0073).
+AREA_PAGES = PAGE_AREAS
+AREA_TITLES = {
+    "work": "Work", "learning": "Learning", "home": "Home", "relationships": "Relationships",
+    "community": "Community", "interests": "Interests", "other": "Other areas",
+}  # fmt: skip
 CORE_SECTIONS = (
     ("Who you are", frozenset({"biographical", "belief"})),
     ("Goals", frozenset({"goal_context"})),
@@ -141,6 +153,7 @@ class Draft:
     cites: tuple[UUID, ...]
     line_ids: tuple[UUID | None, ...] = ()
     goal_id: UUID | None = None
+    area: str | None = None
 
 
 @dataclass(frozen=True)
@@ -239,6 +252,17 @@ def draft_pages(
             path = path.removesuffix(".md") + f"-{str(entity_id)[-6:]}.md"
         taken.add(path)
         drafts.append(_render("entity", entity_id, path, name, [section]))
+    by_area: dict[str, _Section] = defaultdict(lambda: _Section(""))
+    for fact in usable:
+        if fact.content.domain not in AREA_PAGES:
+            continue
+        subject = fact.row.subject_entity_id
+        who = f"{entities[subject][1]}: " if subject is not None and subject in entities else ""
+        by_area[fact.content.domain].lines.append((f"- {who}{_line(fact)[2:]}", fact.row.id))
+    for area in AREA_PAGES:
+        if area in by_area:
+            drawn = _render("area", None, f"areas/{area}.md", AREA_TITLES[area], [by_area[area]])
+            drafts.append(replace(drawn, area=area))
     if drafts:
         lines = [
             f"- {d.path}: {len(d.cites)} {'fact' if len(d.cites) == 1 else 'facts'}" for d in drafts
@@ -463,12 +487,12 @@ async def compile_pages(
     )
     drafts += draft_life_pages(await _life_items(sealer, session), ZoneInfo(zone or "UTC"))
     stored = {
-        (p.kind, p.anchor, p.goal_id): p
+        (p.kind, p.anchor, p.goal_id, p.area): p
         for p in await session.scalars(select(Page).where(Page.user_id == user_id))
     }
     changed = lines = 0
     for draft in drafts:
-        page = stored.pop((draft.kind, draft.anchor, draft.goal_id), None)
+        page = stored.pop((draft.kind, draft.anchor, draft.goal_id, draft.area), None)
         content = PageContent(
             path=draft.path, markdown=draft.markdown, line_ids=list(draft.line_ids)
         )
@@ -481,6 +505,7 @@ async def compile_pages(
                     kind=draft.kind,
                     anchor=draft.anchor,
                     goal_id=draft.goal_id,
+                    area=draft.area,
                     cites=list(draft.cites),
                     compiled_at=now,
                     content=await sealer.seal("pages", page_id, content),
@@ -570,6 +595,27 @@ async def read_pages(
 class CorePage:
     text: str  # core.md with the id of the fact behind each line
     facts: dict[UUID, FactContent]  # the facts it cites, so a citation can be shown
+
+
+async def area_page(
+    session: AsyncSession, keyring: Keyring, user_id: UUID, area: str
+) -> str | None:
+    """One life area's page for a model, whole, with the fact behind each line (`read_page`),
+    compiled if a change dropped it; None when the area has no page. Call inside
+    `user_session`."""
+    if area not in AREA_PAGES:
+        return None
+    sealer = Sealer(session, keyring, user_id)
+    for attempt in range(2):
+        page = await session.scalar(
+            select(Page).where(Page.user_id == user_id, Page.kind == "area", Page.area == area)
+        )
+        if page is not None:
+            content = await sealer.open(PageContent, "pages", page.id, page.content)
+            return content.for_model()
+        if attempt == 0:
+            await compile_pages(session, keyring, user_id)
+    return None
 
 
 async def core_page(session: AsyncSession, keyring: Keyring, user_id: UUID) -> CorePage | None:

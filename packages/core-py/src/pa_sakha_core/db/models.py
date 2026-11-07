@@ -829,19 +829,25 @@ class CrisisActivation(Base):
 # from, so a trigger drops the page the moment one of them is deleted, changed or retired.
 # vision.md and goal pages are compiled from the goal hierarchy (ADR 0024) and cite item ids;
 # any change to a life item drops them (migration 0019).
-PageKind = Literal["core", "style", "routines", "entity", "index", "vision", "goal"]
+PageKind = Literal["core", "style", "routines", "entity", "index", "vision", "goal", "area"]
 PAGE_KINDS: tuple[str, ...] = get_args(PageKind)
+# The life areas with a page of their own (migration 0073): health and money never (A-39).
+PAGE_AREAS: tuple[str, ...] = (
+    "work", "learning", "home", "relationships", "community", "interests", "other"
+)  # fmt: skip
 
 
 class Page(Base):
     __tablename__ = "pages"
     __table_args__ = (
         _check("kind", PAGE_KINDS),
+        _check("area", PAGE_AREAS),
         UniqueConstraint(
             "user_id",
             "kind",
             "anchor",
             "goal_id",
+            "area",
             name="uq_pages_one_per_anchor",
             postgresql_nulls_not_distinct=True,
         ),
@@ -856,6 +862,7 @@ class Page(Base):
     goal_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("items.id", ondelete="CASCADE"), index=True
     )
+    area: Mapped[str | None] = mapped_column(Text)
     cites: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid()), server_default=text("'{}'"))
     version: Mapped[int] = mapped_column(Integer, server_default="1")
     compiled_at: Mapped[datetime] = mapped_column(

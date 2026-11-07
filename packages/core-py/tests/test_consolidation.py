@@ -190,6 +190,37 @@ def _stored(fact_id: UUID, predicate: str, value: str, subject: UUID) -> StoredF
     return StoredFact(row, FactContent(subject="x", predicate=predicate, value=value))
 
 
+def test_each_life_area_with_facts_gets_a_page_but_health_and_money() -> None:
+    """Report 53 section 5, layer 2: one page per life area, about the person and about
+    others, with a fixed anchor each; health and money have no page."""
+    gita = uuid7()
+
+    def filed(predicate: str, value: str, domain: str, subject: UUID | None = None) -> StoredFact:
+        row = Fact(id=uuid7(), kind="biographical", status="active", subject_entity_id=subject)
+        content = FactContent(subject="x", predicate=predicate, value=value, domain=domain)
+        return StoredFact(row, content)
+
+    drafts = draft_pages(
+        [
+            filed("works at", "Daraz", "work"),
+            filed("works at", "Himal Bank", "work", gita),
+            filed("blood pressure", "runs high", "health"),
+            filed("rent", "25,000", "money"),
+            filed("name", "Asha", "general"),
+        ],
+        {gita: ("person", "Gita")},
+        datetime.now(UTC),
+    )
+    by_path = {d.path: d for d in drafts}
+    assert "areas/work.md" in by_path and len([p for p in by_path if p.startswith("areas/")]) == 1
+    work = by_path["areas/work.md"]
+    assert work.kind == "area" and work.anchor is None and work.area == "work"
+    assert work.markdown == "# Work\n\n- Gita: works at: Himal Bank\n- works at: Daraz\n"
+    areas = "".join(d.markdown for d in drafts if d.kind == "area")
+    assert "runs high" not in areas and "25,000" not in areas
+    assert "- areas/work.md: 2 facts" in by_path["index.md"].markdown
+
+
 def test_two_people_with_one_name_get_two_pages() -> None:
     first, second = uuid7(), uuid7()
     drafts = draft_pages(

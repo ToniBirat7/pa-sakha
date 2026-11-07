@@ -194,7 +194,7 @@ The third founder brief ([brief-2026-10-01.md](../product/brief-2026-10-01.md)) 
 |---|---|---|
 | Raw | `events`, `sessions`, `attachments`, `document_chunks` (proposed, ADR 0025) | Immutable, encrypted content columns; file bytes sealed in object storage |
 | Curated | `facts`, `fact_versions`, `entities`, `relations`, `episodes` | Provenance, trust, domain, confidence, validity window, status on every fact |
-| Compiled | `pages`, `playbook_items` | `core.md`, `style.md`, `people/*.md`, `projects/*.md`, `routines.md`, `playbook.md`, `index.md`, `log.md` |
+| Compiled | `pages`, `playbook_items` | `core.md`, `style.md`, `people/*.md`, `projects/*.md`, `areas/*.md` (one page per life area, read whole by the chat model's `read_page` tool; never health or money, [report 53](../research/53-zero-miss-extraction.md) section 5), `routines.md`, `playbook.md`, `index.md`, `log.md` |
 | Operational | `items` (tasks, reminders, commitments, notes; proposed: vision, values, goals, projects, milestones, routines with `parent_id`, ADR 0024), `extractions`, `contacts` | Exact semantics, not memory; a reminder is an item with `remind_at` |
 | Derived | `memory_index_segments` (proposed, ADR 0026) | Sealed, rebuildable per-user retrieval index |
 | Feedback | `feedback`, `nudges`, `approvals`, `audit_log` | Implicit labels for evals and later distillation |

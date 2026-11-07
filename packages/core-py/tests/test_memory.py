@@ -238,6 +238,29 @@ async def test_a_fact_that_names_the_slot_it_replaces_ends_it_whatever_the_predi
     assert nothing.action == "added"
 
 
+async def test_read_page_gives_one_life_areas_page_whole_with_its_facts_cited(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Step 2.4: the tool reads an area's compiled page whole, each line with the fact behind
+    it, compiling it when a change dropped it; an area with nothing says so."""
+    user = await _user(sessions, keyring)
+    job = await _remember(sessions, keyring, user, _c("me", "works at", "Daraz", domain="work"))
+    await _remember(sessions, keyring, user, _c("me", "lives in", "Patan", domain="home"))
+    tools = {t.name: t for t in user_tools(sessions, keyring, user, "Asia/Kathmandu")}
+    read = tools["read_page"]
+    assert read.tier == "read"
+    work = await read.run(read.args(area="work"))
+    assert work == f"# Work\n\n[{job.fact_id}] works at: Daraz"
+    assert await read.run(read.args(area="interests")) == "Nothing is filed under interests yet."
+    moved = await _remember(
+        sessions, keyring, user, _c("me", "lives in", "Kirtipur", domain="home")
+    )
+    assert moved.action == "superseded"  # the trigger dropped home's page: read again, whole
+    assert (
+        await read.run(read.args(area="home")) == f"# Home\n\n[{moved.fact_id}] lives in: Kirtipur"
+    )
+
+
 async def test_search_memory_shows_what_a_fact_replaced_and_until_when(
     sessions: Sessions, keyring: Keyring
 ) -> None:

@@ -44,6 +44,7 @@ from pa_sakha_core.life import (
 )
 from pa_sakha_core.llm import provenance
 from pa_sakha_core.memory.gate import SELF, Area, Candidate, FactContent, Sensitivity
+from pa_sakha_core.memory.pages import area_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve
 from pa_sakha_core.memory.store import (
     Sealer,
@@ -86,6 +87,12 @@ class PastCaptures(BaseModel):
         description="Words a capture must name, any of them (the user's own words, so the "
         "language they use); empty for every capture of those days",
     )
+
+
+class ReadPage(BaseModel):
+    area: Literal[
+        "work", "learning", "home", "relationships", "community", "interests", "other"
+    ] = Field(description="The life area whose page to read whole")
 
 
 class ListItems(BaseModel):
@@ -651,10 +658,18 @@ def user_tools(
             "\n".join(e.line() for e in events), "the calendar, which other people can write to"
         )
 
+    async def read_page(args: ReadPage) -> str:
+        async with user_session(sessions, user_id) as db:
+            page = await area_page(db, keyring, user_id, args.area)
+        return page or f"Nothing is filed under {args.area} yet."
+
     return [
         Tool("search_memory", "Look up what the user has told Sakha. A fact that changed "
              "shows its earlier values and until when, for questions about before.", "read",
              frozenset({"none"}), SearchMemory, search_memory),
+        Tool("read_page", "Read everything memory holds about one life area of the user's, "
+             "whole, when the turn is about that area.", "read", frozenset({"none"}), ReadPage,
+             read_page),
         Tool("list_items", "List the user's open tasks, reminders, commitments and notes.",
              "read", frozenset({"none"}), ListItems, list_items),
         Tool("past_days", "What happened on the user's past days, in their own words: the day, "

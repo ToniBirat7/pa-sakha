@@ -1136,6 +1136,12 @@ async def test_the_prompt_ends_with_the_life_areas_memory_holds_nothing_about(
     said = await tail("And now?")
     assert said.startswith("You hold nothing at all about the user's own: work, money, home,")
     assert "blood pressure" not in said and "runs high" not in said
+    # The areas with a page, by name and count, for read_page (step 2.4): never health.
+    assert "What you know:\n" in script.prompts[-1]
+    filed = script.prompts[-1].split("What you know:\n")[1].split("\n\nNow:")[0]
+    assert filed.rstrip().endswith(
+        "Filed by life area, each a page read_page reads whole: learning (1)"
+    )
 
     # One fact not yet filed may belong to any area, so none is called empty.
     await tell("name", "Asha", "general")

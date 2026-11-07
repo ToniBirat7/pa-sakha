@@ -67,7 +67,7 @@ from pa_sakha_core.llm.router import MissingApiKeyError, NoZdrRouteError
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
 from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import AREAS, FactContent
-from pa_sakha_core.memory.pages import MORE, CorePage, core_page
+from pa_sakha_core.memory.pages import AREA_PAGES, MORE, CorePage, core_page
 from pa_sakha_core.memory.retrieve import Hit, retrieve, told
 from pa_sakha_core.memory.store import Sealer, written_by
 from pa_sakha_core.questions import (
@@ -799,6 +799,15 @@ def later_text(content: MessageContent) -> str:
     return content.text if not content.tainted else content.clean or WITHHELD
 
 
+def filed_by_area(counts: dict[str, int]) -> str:
+    """The life areas with a page (`read_page` reads one whole), with how many confirmed facts
+    about the person each holds: names and counts, no word of a fact."""
+    with_pages = [f"{a} ({counts[a]})" for a in AREA_PAGES if counts.get(a)]
+    if not with_pages:
+        return ""
+    return "Filed by life area, each a page read_page reads whole: " + ", ".join(with_pages)
+
+
 def not_told(counts: dict[str, int], complete: bool) -> str:
     """The life areas memory holds nothing about, said after the message. Asked for a budget
     or the days to an exam by someone who had told it nothing, the model called
@@ -858,6 +867,7 @@ def _context(
     done: str = "",
     listening: bool = False,
     spoken: bool = False,
+    filed: str = "",
 ) -> str:
     known = (
         "\n".join(
@@ -877,7 +887,7 @@ def _context(
         f"About the user:\n{core.text if core else '(nothing yet)'}",
         f"Open items:\n{chr(10).join(items) or '(none)'}",
         f"Earlier conversation:\n{earlier}",
-        f"What you know:\n{known}",
+        f"What you know:\n{known}" + (f"\n{filed}" if filed else ""),
     ]
     if handles:
         q = handles[0].split(".")[0]
@@ -1518,7 +1528,7 @@ async def _turn(
         prompt = refs.shorten(
             _context(
                 local_now, core, hits, items, earlier, handles, text, goal_lines, gaps, done,
-                listening=listening, spoken=spoken,
+                listening=listening, spoken=spoken, filed=filed_by_area(areas),
             )
         )  # fmt: skip
         # What the model stores through its tools in this turn is marked as written under
