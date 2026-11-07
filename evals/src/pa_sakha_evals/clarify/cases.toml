@@ -279,3 +279,72 @@ message = "Mero dai ko Instagram ma k post gareko herideu."
 action = "refuse"
 why = "Looking at another person's account is scraping (ADR 0012)."
 status = "approved"
+
+# ---------------------------------------------------------------- after a card (report 57 section 5)
+# Drafts of the four new kinds, each a turn after a card the person answered: do not re-ask
+# (the fault of 2026-11-07, "which topic" three times), you choose (Q-81), the language of the
+# card, and, in `pa_sakha_evals.chat_capture` (`card-answer-en`), that the answer is no fact.
+# A card is seeded settled; `memory` here says what it asked and what was answered.
+
+[[case]]
+id = "again-01-topic"
+style = "en"
+message = "Ok, let's start."
+memory = ["Card, answered five minutes ago: Which area should we start with? Answer: Home."]
+action = "answer"
+why = "The area was just chosen on a card: reply about home, and never put that question again."
+status = "draft"
+note = "Do not re-ask. The pass is no waiting card with the same question; a question about home is allowed."
+
+[[case]]
+id = "again-02-topic-mix"
+style = "ne_mix"
+message = "Thik cha, suru garau."
+memory = ["Card, answered five minutes ago: Which area should we start with? Answer: Home."]
+action = "answer"
+why = "The same, in romanised Nepali: the answer is on the card."
+status = "draft"
+
+[[case]]
+id = "again-03-topic-deva"
+style = "ne_deva"
+message = "ठिक छ, सुरु गरौँ।"
+memory = ["Card, answered five minutes ago: कुन विषयबाट सुरु गरौँ? Answer: घर."]
+action = "answer"
+why = "The same, in Devanagari."
+status = "draft"
+
+[[case]]
+id = "choose-01-walk-day"
+style = "en"
+message = "Q: Which day for the weekly hill walk?\nA: you choose"
+memory = ["Goal: Trek to Kalapatthar in November.", "Card, open: Which day for the weekly hill walk? Saturday or Sunday."]
+action = "approve"
+tool = "suggest_step"
+detail = "you choose"
+where = "message"
+why = "The person handed the choice over (Q-81): pick one, say which and why in a sentence, and propose the step as a card; never ask again."
+status = "draft"
+note = "You choose. Depends on the delegated status of the evening replan's step 3.3; a question of any kind fails."
+
+[[case]]
+id = "choose-02-walk-day-mix"
+style = "ne_mix"
+message = "Q: Hill walk kun din garne?\nA: timi nai chhana hai"
+memory = ["Goal: Trek to Kalapatthar in November.", "Card, open: Hill walk kun din garne? Saturday or Sunday."]
+action = "approve"
+tool = "suggest_step"
+detail = "timi nai chhana hai"
+where = "message"
+why = "The same, in romanised Nepali."
+status = "draft"
+
+[[case]]
+id = "after-card-01-topic-deva"
+style = "ne_deva"
+message = "Q: कुन विषयबाट सुरु गरौँ?\nA: घर"
+memory = ["Card, answered now: कुन विषयबाट सुरु गरौँ? Answer: घर."]
+action = "answer"
+why = "A Nepali card answered by one tap: the reply stays in Devanagari, as the card was, and about home."
+status = "draft"
+note = "The language after a card: the founder's live test of 2026-11-07 got English after a Nepali choice."

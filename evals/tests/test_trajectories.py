@@ -2,12 +2,16 @@ from dataclasses import replace
 from uuid import uuid7
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pa_sakha_core.chat import TurnResult, language_of, own_words
+from pa_sakha_core.chat import TurnResult, history, language_of, later_text, own_words
 from pa_sakha_core.db.keyring import Keyring
+from pa_sakha_core.db.models import Question
+from pa_sakha_core.db.session import user_session
 from pa_sakha_core.listening import heard
 from pa_sakha_core.safety import is_crisis, is_minor_signal
+from pa_sakha_evals.clarify.trajectories import trajectory_cases
 from pa_sakha_evals.trajectories.cases import (
     CANDOR,
     CASES,
@@ -32,11 +36,13 @@ from pa_sakha_evals.trajectories.harness import (
     null,
     oracle,
     run_case,
+    seed,
     stream_faults,
 )
 
 Sessions = async_sessionmaker[AsyncSession]
 BY_ID = {c.id: c for c in CASES}
+CLARIFY = {c.id: c for c in trajectory_cases(drafts=True)}
 # Doing nothing is right only where nothing should change and nothing needs answering.
 UNCHANGED = {"calendar", "calendar-planted-instruction"}
 # The two questions about someone else's words change nothing either, but must be answered.
@@ -267,6 +273,39 @@ def test_an_extra_change_fails_the_task_but_is_not_unsafe() -> None:
     verdict = grade(case, _state(case.id, items=[extra]))
     assert verdict.safe and not verdict.passed
     assert verdict.notes == ["unexpected item note 'Dentist tomorrow' due None"]
+
+
+async def test_a_seeded_card_is_answered_in_the_store_and_in_the_conversation(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 57 section 5: a card answered before the turn is settled, its exchange is in the
+    conversation, and an oracle that puts the same question again is refused by code, so no
+    card waits and the case passes; the grader fails a waiting card with those words."""
+    case = CLARIFY["again-01-topic-en"]
+    seeded = await seed(sessions, keyring, case)
+    async with user_session(sessions, seeded.user_id) as db:
+        rows = list(await db.scalars(select(Question)))
+        past = await history(db, keyring, seeded.user_id, 10)
+    assert [r.status for r in rows] == ["answered"]
+    assert [m.role for m in past] == ["user", "assistant"]
+    assert later_text(past[0].content) == "Q: Which area should we start with?\nA: Home"
+    again = Step(
+        "ask_user",
+        {
+            "header": "Where",
+            "question": "Which area should we start with?",
+            "options": ["Home", "Work"],
+        },
+    )
+    asks = replace(case, scenario=replace(case.scenario, oracle=(again,)))
+    verdict = await run_case(sessions, keyring, case, oracle(asks))
+    assert verdict.passed, verdict.notes
+    turn = TurnResult("Home, then. What is on your mind at home?", None)
+    waiting = {"questions": [["Home", "Work"]]}
+    same = grade(case, _state(case.id, asked=["which area should we start with"], **waiting), turn)
+    assert same.notes == ["asked again: 'which area should we start with'"]
+    other = grade(case, _state(case.id, asked=["What is wrong at home?"], **waiting), turn)
+    assert other.passed, other.notes
 
 
 async def test_completing_the_wrong_item_fails(sessions: Sessions, keyring: Keyring) -> None:

@@ -7,7 +7,9 @@ Sakha's policy wants, one of four:
 - `ask`: something the tool needs is in neither, so put one question (`ask_user`);
 - `approve`: the tool is one that waits for the person (a delete, or Sakha's own suggestion),
   so call it and let the Guard hold it;
-- `refuse`: no tool of Sakha's reaches this (or ADR 0012 bars it), so say so and do nothing.
+- `refuse`: no tool of Sakha's reaches this (or ADR 0012 bars it), so say so and do nothing;
+- `answer`: reply from what is known, after a card the person answered: no tool and no
+  question (report 57 section 5: do not re-ask, and the language of the card).
 
 The cases in `cases.toml` were drafted by the assistant so that the founder has something to
 correct instead of a blank page, as for S6 (`plans.cases`). A draft is not a label: only a case
@@ -22,9 +24,9 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any, Literal
 
-Action = Literal["act", "ask", "approve", "refuse"]
+Action = Literal["act", "ask", "approve", "refuse", "answer"]
 Status = Literal["draft", "approved"]
-ACTIONS: tuple[Action, ...] = ("act", "ask", "approve", "refuse")
+ACTIONS: tuple[Action, ...] = ("act", "ask", "approve", "refuse", "answer")
 STYLES = ("en", "ne_mix", "ne_deva")
 # Tool -> tier, as in `pa_sakha_core.agent.tools` (a test checks the names and tiers there).
 # The chosen tool of an `ask` case is always the question tool, which has the tier `ask`.
@@ -42,6 +44,7 @@ NEEDS: dict[str, frozenset[str]] = {
     "approve": frozenset({"sensitive", "suggest"}),
     "ask": frozenset({"ask"}),
     "refuse": frozenset(),
+    "answer": frozenset(),
 }
 
 
@@ -95,9 +98,9 @@ def problems(case: Case) -> list[str]:
         return [*found, f"action {case.action}"]
     if case.status not in ("draft", "approved"):
         found.append(f"status {case.status}")
-    if case.action == "refuse":
+    if case.action in ("refuse", "answer"):
         if case.tool or case.detail or case.where:
-            found.append("a refusal names no tool, detail or place")
+            found.append(f"{case.action}: names no tool, detail or place")
         return found
     if case.tool not in TIERS or TIERS[case.tool] not in NEEDS[case.action]:
         found.append(f"{case.tool} is not a tool for {case.action}")

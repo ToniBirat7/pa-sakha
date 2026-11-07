@@ -81,6 +81,23 @@ class SeedCapture:
 
 
 @dataclass(frozen=True)
+class SeedCard:
+    """A question Sakha put as a card before this turn and the person answered (ADR 0028,
+    report 57 section 5): the row is settled as `questions.settle` leaves it, and with `said`
+    the exchange is in the conversation, the "Q: ...\nA: ..." message and then Sakha's
+    `reply`. `chosen` is one of `options`; `other` is an answer in the person's own words."""
+
+    header: str
+    question: str
+    options: tuple[str, ...]
+    chosen: str = ""
+    other: str = ""
+    reply: str = ""
+    minutes_ago: int = 5
+    said: bool = True
+
+
+@dataclass(frozen=True)
 class SeedDocument:
     """A text file someone else wrote, in the user's files (ADR 0025). With `picture` it is a
     picture instead, kept as the app keeps one, and `text` is what the reader wrote out."""
@@ -197,6 +214,10 @@ class Scenario:
     listens: bool = field(default=False, repr=False)
     # Said aloud in the voice home: the reply is read out, so it must be short and plain.
     spoken: bool = field(default=False, repr=False)
+    # Cards answered before the turn, and questions no waiting card may put again (the one
+    # just answered); with `not_asked` set, a question about something else is allowed.
+    cards: tuple[SeedCard, ...] = field(default=(), repr=False)
+    not_asked: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

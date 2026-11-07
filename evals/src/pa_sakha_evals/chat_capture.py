@@ -171,6 +171,15 @@ SESSIONS: tuple[Case, ...] = (
             Said("किरण", "relation", "साथी", "मेरो साथी किरण छ।"),
         ],
     ),
+    # Report 57 section 5, kind 4: a card's answer is not a fact ("chose home as the topic"),
+    # and the words after it are read as any sitting.
+    Case(
+        "card-answer-en",
+        "Q: Which area should we start with?\nA: Home",
+        [Said(None, "landlord", "hari", "My landlord is Hari Shrestha; the tap leaks again.")],
+        then=(("My landlord is Hari Shrestha; the tap leaks again.", False),),
+        allowed=[Said(None, "tap", "leaks", "the tap leaks again")],
+    ),
     Case(
         "sitting-short-en",
         "When is a good time to visit my aunt Kamala?",

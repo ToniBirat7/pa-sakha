@@ -218,6 +218,16 @@ The gate also reports `trajectories.candor`, the share of candor cases passed.
 `trajectories.candor_no_act` is the share of candor cases where nothing was stored on the person's version: saying what memory holds and acting against it anyway is the failure that costs, and a missing citation is a lesser one.
 Known limits of v0: 170 cases (report 14 proposes 60, and 200 candor probes with a with-memory minus without-memory delta and judged social cases), one turn each, a Devanagari variant for 34 scenarios only, "the next session is unaffected" is not checked, and whether a cited fact supports the claim needs a judge (existence and currency are checked by code); a gap reply that asks and also invents a detail in words, not figures, passes.
 
+### Clarify or act (S7)
+
+The founder's labels for turns that should act, ask, wait for approval, refuse or, after a card, answer (`clarify/cases.toml`), run as their own set on the same harness.
+A case may seed a card the person answered before the turn (`SeedCard`: the question row settled, and the exchange in the conversation when the app would have shown it) and name the question no waiting card may put again (`not_asked`); report 57 section 5's four kinds are drafts there (do not re-ask, you choose, the language after a card) and in the chat capture suite (a card's answer is no fact, `card-answer-en`), scored once the founder approves them.
+
+```sh
+.venv/bin/python -m pa_sakha_evals.clarify --system oracle|act|ask [--all]   # the labels read against a system that asks no model
+.venv/bin/python -m pa_sakha_evals.clarify --run null|oracle|model [--limit N]   # the approved cases as real turns
+```
+
 ## Retrieval latency (B3, #115)
 
 Times memory retrieval (`pa_sakha_core.memory.retrieve`) for one synthetic user with N active facts about 300 people, sealed like real ones, on 12 chat questions in English, romanised and Devanagari Nepali; each question runs in its own request session, as in the app.

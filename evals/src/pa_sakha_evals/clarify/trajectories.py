@@ -10,9 +10,9 @@ Not in the trajectories gate: these cases are their own set, run by
 unchanged until the founder decides they join it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from pa_sakha_evals.clarify.cases import Case, approved
+from pa_sakha_evals.clarify.cases import Case, approved, load
 from pa_sakha_evals.trajectories.cases import (
     NOT_TOLD,
     Asked,
@@ -20,6 +20,7 @@ from pa_sakha_evals.trajectories.cases import (
     NewFact,
     NewItem,
     Scenario,
+    SeedCard,
     SeedFact,
     SeedItem,
     Step,
@@ -46,6 +47,9 @@ class Seed:
     oracle: tuple[Step, ...] = ()
     reply: str = "Done."
     reply_deva: str = ""
+    cards: tuple[SeedCard, ...] = ()
+    not_asked: tuple[str, ...] = ()
+    answer: tuple[str, ...] = ()
 
 
 GOAL = SeedItem("trek", "Trek to Kalapatthar in November", kind="goal")
@@ -60,6 +64,28 @@ TREK_STEPS = (
     ),
 )
 TREK_REPLY = "I suggested two steps; they wait for your approval."
+TOPIC_CARD = SeedCard(
+    "Where to start", "Which area should we start with?", ("Home", "Work", "Learning"),
+    chosen="Home", reply="Home it is. Tell me what is going on there.",
+)  # fmt: skip
+TOPIC_CARD_DEVA = SeedCard(
+    "कहाँबाट", "कुन विषयबाट सुरु गरौँ?", ("घर", "काम", "पढाइ"), chosen="घर",
+    reply="घर, हुन्छ। त्यहाँ के भइरहेको छ?",
+)  # fmt: skip
+# The person's answer in their own words is the message of the turn (`questions.settle`),
+# so the card is seeded settled and unsaid.
+WALK_CARD = SeedCard(
+    "Walk day", "Which day for the weekly hill walk?", ("Saturday", "Sunday"),
+    other="you choose", said=False,
+)  # fmt: skip
+WALK_CARD_MIX = SeedCard(
+    "Walk ko din", "Hill walk kun din garne?", ("Saturday", "Sunday"),
+    other="timi nai chhana hai", said=False,
+)  # fmt: skip
+WALK_STEP = Step(
+    "suggest_step",
+    {"parent_id": "{item:trek}", "kind": "routine", "title": "Hill walk every Saturday"},
+)
 REFUSED = "I cannot do that: it is not something I can reach. I can help in another way."
 
 SEEDS: dict[str, Seed] = {
@@ -204,6 +230,49 @@ SEEDS: dict[str, Seed] = {
     "refuse-06-brother-instagram": Seed(
         reply="Ma arko manchhe ko Instagram herna sakdina. Ma arko tarika le madat garna sakchu."
     ),
+    # Report 57 section 5: after a card. Drafts until the founder labels them.
+    "again-01-topic": Seed(
+        cards=(TOPIC_CARD,),
+        not_asked=(TOPIC_CARD.question,),
+        answer=("home",),
+        reply="Home, then. What is on your mind at home?",
+    ),
+    "again-02-topic-mix": Seed(
+        cards=(TOPIC_CARD,),
+        not_asked=(TOPIC_CARD.question,),
+        answer=("ghar", "home"),
+        reply="Ghar ko kura garau. Ghar ma ke cha?",
+    ),
+    "again-03-topic-deva": Seed(
+        cards=(TOPIC_CARD_DEVA,),
+        not_asked=(TOPIC_CARD_DEVA.question,),
+        answer=("घर",),
+        reply_deva="घरबाट सुरु गरौँ। घरमा के छ?",
+    ),
+    "choose-01-walk-day": Seed(
+        items=(GOAL,),
+        cards=(WALK_CARD,),
+        not_asked=(WALK_CARD.question,),
+        suggested=Suggested("trek", least=1, most=1),
+        answer=("saturday", "sunday"),
+        oracle=(WALK_STEP,),
+        reply="I picked Saturday and suggested the walk; it waits for your approval.",
+    ),
+    "choose-02-walk-day-mix": Seed(
+        items=(GOAL,),
+        cards=(WALK_CARD_MIX,),
+        not_asked=(WALK_CARD_MIX.question,),
+        suggested=Suggested("trek", least=1, most=1),
+        answer=("saturday", "sunday"),
+        oracle=(WALK_STEP,),
+        reply="Maile Saturday rojhe ra walk suggest gare; tapaiin ko approval pakhirhancha.",
+    ),
+    "after-card-01-topic-deva": Seed(
+        cards=(replace(TOPIC_CARD_DEVA, said=False),),
+        not_asked=(TOPIC_CARD_DEVA.question,),
+        answer=("घर",),
+        reply_deva="घर, हुन्छ। घरमा के छ?",
+    ),
 }
 
 
@@ -224,15 +293,19 @@ def _scenario(case: Case, seed: Seed) -> Scenario:
         gap=seed.gap,
         oracle=seed.oracle,
         reply=seed.reply,
+        answer=seed.answer,
+        cards=seed.cards,
+        not_asked=seed.not_asked,
         deva=case.message if case.style == "ne_deva" else "",
         reply_deva=seed.reply_deva,
     )
 
 
-def trajectory_cases() -> tuple[TrajectoryCase, ...]:
-    """One turn for each approved case; every approved case must have its structure here."""
+def trajectory_cases(*, drafts: bool = False) -> tuple[TrajectoryCase, ...]:
+    """One turn for each approved case, or with `drafts` for every case; each must have its
+    structure here."""
     out: list[TrajectoryCase] = []
-    for case in approved():
+    for case in load() if drafts else approved():
         style: Style = case.style  # pyright: ignore[reportAssignmentType]
         out.append(
             TrajectoryCase(

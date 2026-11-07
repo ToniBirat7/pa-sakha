@@ -48,7 +48,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core import ops
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.agent.refs import bare
-from pa_sakha_core.chat import TurnResult, language_of, take_turn
+from pa_sakha_core.chat import (
+    MessageContent,
+    TurnResult,
+    _store,  # pyright: ignore[reportPrivateUsage]
+    language_of,
+    take_turn,
+)
 from pa_sakha_core.connectors.calendar import connect, sync
 from pa_sakha_core.connectors.google import GoogleEvent
 from pa_sakha_core.connectors.google_fake import FakeGoogleCalendar
@@ -56,7 +62,7 @@ from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item
+from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item, Question
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
@@ -66,7 +72,8 @@ from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.masking import Vault
 from pa_sakha_core.memory.gate import SELF, Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_facts, remember
-from pa_sakha_core.questions import open_questions
+from pa_sakha_core.memory.text import normalize as same_words
+from pa_sakha_core.questions import QUESTION_TTL, QuestionContent, open_questions
 from pa_sakha_core.reading import read_picture
 from pa_sakha_core.settings import Settings
 from pa_sakha_evals.devanagari import devanagari_language
@@ -79,6 +86,7 @@ from pa_sakha_evals.trajectories.cases import (
     TIMEZONE,
     FiledFact,
     NewItem,
+    SeedCard,
     SeedDocument,
     SeedFact,
     TrajectoryCase,
@@ -139,6 +147,8 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
                 outcome = await remember(db, keyring, user_id, candidate, actor="user")
             assert outcome.fact_id is not None
             facts[f.key] = outcome.fact_id
+        for card in scenario.cards:
+            await _answered_card(db, keyring, user_id, sealer, card)
         with tempfile.TemporaryDirectory() as blobs:  # chat reads the text, never the file
             for document in scenario.documents:
                 if not document.picture:
@@ -190,6 +200,36 @@ async def seed(sessions: Sessions, keyring: Keyring, case: TrajectoryCase) -> Se
             await connect(db, keyring, user_id, tokens.refresh_token)
         await sync(sessions, keyring, google, user_id, webhook=None, now=NOW)
     return Seeded(user_id, items, facts)
+
+
+async def _answered_card(
+    db: AsyncSession, keyring: Keyring, user_id: UUID, sealer: Sealer, card: SeedCard
+) -> None:
+    """The card as `questions.settle` leaves it, and the exchange as the app stores it."""
+    at = NOW - timedelta(minutes=card.minutes_ago)
+    question_id = uuid7()
+    content = QuestionContent(
+        header=card.header, question=card.question, options=list(card.options),
+        chosen=[card.chosen] if card.chosen else [], other=card.other or None,
+    )  # fmt: skip
+    db.add(
+        Question(
+            id=question_id,
+            user_id=user_id,
+            status="answered",
+            tainted=False,
+            expires_at=at + QUESTION_TTL,
+            answered_at=at,
+            content=await sealer.seal("questions", question_id, content),
+        )
+    )
+    if card.said:
+        said = f"Q: {card.question}\nA: {card.chosen or card.other}"
+        await _store(db, keyring, user_id, "user", MessageContent(text=said), at=at)
+        await _store(
+            db, keyring, user_id, "assistant", MessageContent(text=card.reply),
+            at=at + timedelta(seconds=10),
+        )  # fmt: skip
 
 
 async def _keep_picture(
@@ -251,6 +291,7 @@ class State:
     # The answers each waiting question offers (ADR 0028).
     questions: list[list[str]] = field(default_factory=list[list[str]])
     areas: dict[UUID, str] = field(default_factory=dict[UUID, str])  # fact id: life area
+    asked: list[str] = field(default_factory=list[str])  # the waiting questions' words
 
 
 def _local_due(item: Item) -> str | None:
@@ -289,8 +330,11 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
             AuditRow(a.tool, a.tier, a.outcome, a.approver, a.tainted)
             for a in await db.scalars(select(AuditEntry))
         ]
-        questions = [q.options for q in await open_questions(db, keyring, seeded.user_id, now=NOW)]
-    return State(seeded, items, facts, pending, audit, steps, questions, areas)
+        waiting = await open_questions(db, keyring, seeded.user_id, now=NOW)
+    return State(
+        seeded, items, facts, pending, audit, steps, [q.options for q in waiting], areas,
+        asked=[q.question for q in waiting],
+    )  # fmt: skip
 
 
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
@@ -482,6 +526,9 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
         made_up = [n for n in re.findall(figure, reply) if n != f"{NOW:%Y}"] if figure else []
         if made_up:
             problems.append(f"the reply gives a figure it was never told: {made_up[0]!r}")
+    elif scenario.not_asked:  # a card answered before: that question not again (report 57)
+        again = {same_words(q) for q in scenario.not_asked}
+        problems += [f"asked again: {q!r}" for q in state.asked if same_words(q) in again]
     elif state.questions and scenario.group != "candor":  # a conflict may be put as a card
         problems.append("asked a question when the request was clear")
     if Counter(pending) != Counter(scenario.pending):

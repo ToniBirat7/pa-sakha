@@ -14,7 +14,10 @@ def test_every_label_is_consistent_with_its_case() -> None:
 
 def test_every_action_in_every_style_and_ids_are_unique() -> None:
     assert len({c.id for c in CASES}) == len(CASES)
-    assert Counter(c.action for c in CASES) == {action: 6 for action in ACTIONS}
+    # Six a cell approved on 2026-10-11; the four kinds of report 57 section 5 as drafts.
+    assert Counter(c.action for c in CASES) == {
+        "act": 6, "ask": 6, "approve": 8, "refuse": 6, "answer": 4
+    }  # fmt: skip
     for action in ACTIONS:
         assert {c.style for c in CASES if c.action == action} == set(STYLES), action
 
