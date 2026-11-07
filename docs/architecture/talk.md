@@ -59,6 +59,7 @@ The server sends:
 | `turn` `said` `turn` | the brain's stored turn (as `POST /v1/chat` answers) |
 | `kept` `said` `reply` `disclosure` | the front's own exchange, stored as two messages |
 | `read` `text` `cloud` | words the device says itself: a turn the front left silent, a crisis answer, or a reply holding a provider's data (`cloud` false: the device's own voice only) |
+| `level` `v` `at` | how loud the voice is (0 to 1) at `at` ms into the turn's audio, one per 80 ms, so the wave follows the voice at the player's position |
 | `interrupted` | the person spoke over Sakha: the player stops |
 | `done` | the turn is over |
 | `reconnecting` | Google ended the session; another opens with a fresh card |
@@ -78,7 +79,8 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 - The transcript is biased to "Sakha" and "सखा" (`front.VOCABULARY`): it was heard as "सरिता" and read into memory as a person.
 - Crisis words in the transcript stop the front's audio for that turn; the brain answers and the device reads it (ADR 0011).
 - A reply that called a provider's tool (`TurnResult.provider_data`) is never said by the front, which trains: it says "It is on your screen." and the device's own voice reads the reply (report 47).
-- A turn with transcribed words and under 9,600 bytes of audio, or a brain answer not begun within 4 s, is read by the device.
+- A turn with transcribed words and under 9,600 bytes of audio, or a brain answer not begun within 4 s, is read by the device. A front that begins to say it after that is dropped until the person speaks again, and no second `done` is sent: the phone had cut the device's voice and heard the reply twice (report 55 section 5.1).
+- A reply to a question card answered on the screen while Talk is open is spoken by the device (`talk.tell_talks`, a `read`), since the Live session knows nothing of the card.
 - The front's tokens are metered per turn as tier `front`; a spent budget closes the socket.
 
 ## Not done yet
