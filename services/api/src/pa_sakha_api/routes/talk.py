@@ -290,9 +290,14 @@ class Talk:
                             )
                 elif (text := message.get("text")) is not None:
                     if '"stop"' in text:  # a tap while Sakha speaks: the rest is not played
-                        self._turn.stopped = True
-                        if self._turn.pipe is not None:
-                            self._turn.pipe.close()
+                        # Only a turn whose voice is being sent can be stopped: a tap that
+                        # reaches us after that turn ended (the phone still showed it
+                        # speaking) would otherwise silence the next reply, kept but never
+                        # played or read (the founder's first Talk on the beta, 2026-11-07).
+                        pipe = self._turn.pipe
+                        if pipe is not None and not pipe.closed:
+                            self._turn.stopped = True
+                            pipe.close()
                     elif '"ping"' in text:
                         await self._send({"type": "pong"})
         except WebSocketDisconnect:

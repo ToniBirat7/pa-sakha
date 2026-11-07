@@ -142,6 +142,46 @@ describe('TalkPill', () => {
     expect(changed).toHaveBeenCalledTimes(1)
   })
 
+  it('hears the person again when a turn ends and the player never says it finished', async () => {
+    // A turn's stream is a WAV with no length, so Android's player may stop at its end
+    // without saying so (the founder's first Talk on the beta, 2026-11-07).
+    jest.useFakeTimers()
+    try {
+      const socket = await opened()
+      const create = jest.mocked(ExpoAudio.createAudioPlayer)
+      const player = {
+        play: jest.fn(),
+        playing: true,
+        currentTime: 0,
+        release: jest.fn(),
+        remove: jest.fn(),
+        addListener: jest.fn(() => ({ remove: jest.fn() })),
+      }
+      create.mockImplementationOnce((() => player) as never)
+      await act(async () => socket.answer({ type: 'audio', url: '/v1/voice/talk/audio/abc' }))
+      await act(async () => socket.answer({ type: 'done' }))
+      // Still playing after the server's turn is over: it is let finish.
+      for (const at of [0.4, 0.8, 1.2, 1.6]) {
+        player.currentTime = at
+        await act(async () => jest.advanceTimersByTime(250))
+      }
+      expect(screen.getByTestId('talk-state')).toHaveTextContent('Speaking. Tap the wave to stop.')
+      expect(player.release).not.toHaveBeenCalled()
+      // It reached the end and went still.
+      player.playing = false
+      await act(async () => jest.advanceTimersByTime(1500))
+      expect(player.release).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('talk-state')).toHaveTextContent(/^Just talk\./)
+      socket.frames.length = 0
+      await act(async () => micStreams()[0]?.push({ data: said(), sampleRate: 16000, channels: 1 }))
+      expect(socket.frames.length).toBeGreaterThan(0)
+      expect(zeros(socket.frames[0] as Uint8Array)).toBe(false)
+      expect(socket.texts.some((t) => t.type === 'stop')).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('a tap while it listens pauses it, and nothing is sent until the next', async () => {
     const socket = await opened()
     fireEvent.press(screen.getByRole('button', { name: 'Pause' }))

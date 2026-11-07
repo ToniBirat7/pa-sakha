@@ -33,6 +33,8 @@ type Phase =
 
 type Player = {
   play: () => void
+  playing?: boolean
+  currentTime?: number
   pause?: () => void
   release?: () => void
   remove?: () => void
@@ -43,6 +45,12 @@ type Player = {
 const LEVEL_MS = 40
 const BEAT_MS = 180
 const OPEN_BUZZ_MS = 15
+/** Once the server's turn is over, a player that has not moved for this long has ended: a
+ * turn's stream is a WAV with no length, so Android's player may never say it finished, and
+ * the pill would stay on speaking with the microphone silenced (the founder's first Talk on
+ * the beta, 2026-11-07). */
+const STALL_MS = 250
+const STALL_TICKS = 4
 
 /**
  * Talk (A-99, docs/architecture/talk.md): the conversation through the Live front, hands-free.
@@ -95,6 +103,7 @@ export function TalkPill({
   given.current = { onChanged, onUnavailable, speakText }
   const phaseNow = useRef(phase)
   phaseNow.current = phase
+  const stall = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const sounding = useCallback(() => player.current !== null || reading.current !== null, [])
 
@@ -103,7 +112,13 @@ export function TalkPill({
     setPhase(next)
   }, [])
 
+  const unwatch = useCallback(() => {
+    if (stall.current) clearInterval(stall.current)
+    stall.current = null
+  }, [])
+
   const quiet = useCallback(() => {
+    unwatch()
     const p = player.current
     player.current = null
     if (p) {
@@ -115,7 +130,7 @@ export function TalkPill({
     }
     reading.current?.stop()
     reading.current = null
-  }, [])
+  }, [unwatch])
 
   // Back to listening once nothing is playing and the server's turn is over.
   const settle = useCallback(() => {
@@ -126,6 +141,21 @@ export function TalkPill({
     }
   }, [show, sounding])
 
+  // The turn's voice is over: the microphone is heard again.
+  const finished = useCallback(
+    (p: Player) => {
+      if (player.current !== p) return
+      unwatch()
+      player.current = null
+      try {
+        p.release?.()
+        p.remove?.()
+      } catch {}
+      settle()
+    },
+    [settle, unwatch],
+  )
+
   const play = useCallback(
     (path: string) => {
       quiet()
@@ -134,22 +164,37 @@ export function TalkPill({
       const p = ExpoAudio.createAudioPlayer(source) as unknown as Player
       player.current = p
       p.addListener?.('playbackStatusUpdate', (status: unknown) => {
-        const st = status as { didJustFinish?: boolean; error?: string | null } | null
-        if (player.current !== p) return
-        if (st?.didJustFinish || st?.error) {
-          player.current = null
-          try {
-            p.release?.()
-            p.remove?.()
-          } catch {}
-          settle()
-        }
+        const st = status as {
+          didJustFinish?: boolean
+          playbackState?: string
+          error?: string | null
+        } | null
+        if (st?.didJustFinish || st?.playbackState === 'ended' || st?.error) finished(p)
       })
       p.play()
       show('speaking')
     },
-    [quiet, session, settle, show],
+    [finished, quiet, session, show],
   )
+
+  // After the server's turn is over, the voice still playing is let finish, and a player
+  // that stopped moving is taken as ended.
+  const watchEnd = useCallback(() => {
+    const p = player.current
+    if (!p || stall.current) return
+    let last = -1
+    let still = 0
+    stall.current = setInterval(() => {
+      if (player.current !== p) {
+        unwatch()
+        return
+      }
+      const at = p.currentTime ?? 0
+      still = !p.playing && at === last ? still + 1 : 0
+      last = at
+      if (still >= STALL_TICKS) finished(p)
+    }, STALL_MS)
+  }, [finished, unwatch])
 
   const read = useCallback(
     (text: string, cloud: boolean) => {
@@ -197,6 +242,7 @@ export function TalkPill({
       },
       done: () => {
         turnDone.current = true
+        watchEnd()
         settle()
       },
       reconnecting: () => show('opening'),
@@ -242,7 +288,7 @@ export function TalkPill({
       return
     }
     talk.start()
-  }, [play, quiet, read, session, settle, show, sounding])
+  }, [play, quiet, read, session, settle, show, sounding, watchEnd])
 
   useEffect(() => {
     if (!armed) return

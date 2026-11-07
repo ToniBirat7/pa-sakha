@@ -644,3 +644,32 @@ async def test_a_session_google_ends_is_taken_up_again_with_its_handle(api: Api)
         assert await got(socket) == {"type": "ready"}  # the next session, at once
         assert [s.handle for s in sessions_opened] == [None, "handle-1"]
         await socket.close()
+
+
+async def test_a_tap_after_a_turn_ended_does_not_silence_the_next_reply(api: Api) -> None:
+    """The founder's first Talk on the beta APK (2026-11-07): the pill still showed Sakha
+    speaking after its stream had ended, a tap sent `stop` between turns, and it marked the
+    next turn stopped, so that reply was kept but never played or read: every other reply
+    was silent."""
+    assert api.app is not None
+    headers = await api.adult("user_talk_late_tap")
+    sessions_opened = fronted(api.app)
+    async with serving(api.app) as port:
+        socket = await opened(port, headers)
+        live = sessions_opened[0]
+        live.says.put_nowait(heard("Hello."))
+        await until(socket, "hearing")
+        live.says.put_nowait(said(VOICE, "Hello! How are you?"))
+        assert (await got(socket))["type"] == "audio"
+        live.says.put_nowait(ended())
+        await until(socket, "done")
+        await socket.send(json.dumps({"type": "stop"}))  # the late tap, between turns
+        live.says.put_nowait(heard("Can you hear me?"))
+        await until(socket, "hearing")
+        live.says.put_nowait(said(VOICE, "Yes, I can hear you."))
+        assert (await got(socket))["type"] == "audio"
+        live.says.put_nowait(ended())
+        kept = await until(socket, "kept")
+        assert kept["reply"] == "Yes, I can hear you."
+        await socket.close()
+        await ended_talks(api.app)
