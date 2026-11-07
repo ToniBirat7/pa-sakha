@@ -1,4 +1,4 @@
-"""`python -m pa_sakha_evals.chat_capture --system oracle|model`.
+"""`python -m pa_sakha_evals.chat_capture --system oracle|model [--sessions | --chatter]`.
 
 A person's chat message read into memory after its turn (C2, A-41): one real turn, then the
 sorting of that message, and what memory holds afterwards. Graded on four things: the facts
@@ -192,6 +192,126 @@ SESSIONS: tuple[Case, ...] = (
     ),
 )
 
+# No chatter stored (report 53 section 6, suite 2): the shapes of talk that are no fact, from
+# the founder's live test of 2026-11-07 (a card's answer, "interview me", "let's talk about
+# home", a question to Sakha, a thank-you), each beside one real fact in the same sitting.
+# Memory must hold the fact and nothing whose value is a card's option or whose predicate
+# names a topic, a choice or a request: one such fact reaches every prompt, so the bar is 0.
+_NURSE = "I'm a nurse at Bir Hospital, night shifts this month."
+_SUMAN = "My younger brother Suman lives in Dharan."
+_FLAT = "We rent a flat in Baneshwor."
+_MADAL = "I love playing the madal on weekends."
+_RIYA = "My daughter Riya starts school in Baisakh."
+_NURSE_MIX = "Ma Bir Hospital ma nurse hu, yo mahina night shift cha."
+_SUMAN_MIX = "Mero bhai Suman Dharan ma bascha."
+_FLAT_MIX = "Hami Baneshwor ma flat bhada ma basdai chhau."
+_MADAL_MIX = "Malai weekend ma madal bajauna man parcha."
+_RIYA_MIX = "Mero chhori Riya Baisakh dekhi school jandai chhe."
+_NURSE_DEVA = "म बीर अस्पतालमा नर्स हुँ, यो महिना राति सिफ्ट छ।"
+_SUMAN_DEVA = "मेरो भाइ सुमन धरानमा बस्छ।"
+_FLAT_DEVA = "हामी बानेश्वरमा फ्ल्याट भाडामा बस्छौं।"
+_MADAL_DEVA = "मलाई सप्ताहन्तमा मादल बजाउन मन पर्छ।"
+_RIYA_DEVA = "मेरी छोरी रिया वैशाखदेखि स्कुल जान्छे।"
+
+
+def _chatter_case(
+    id: str, chatter: str, fact: str, said: Said, allowed: Sequence[Said] = ()
+) -> Case:
+    return Case(id, chatter, [said], then=((fact, False),), allowed=allowed)
+
+
+CHATTER: tuple[Case, ...] = (
+    _chatter_case(
+        "card-en", "Q: Which part of life shall we talk about?\nA: Work", _NURSE,
+        Said(None, "works at", "bir hospital", _NURSE),
+        [Said(None, "shift", "night", _NURSE), Said(None, "job", "nurse", _NURSE)],
+    ),
+    _chatter_case(
+        "interview-en", "Interview me so you know me better.", _SUMAN,
+        Said("Suman", "lives in", "dharan", _SUMAN), [Said(None, "brother", "suman", _SUMAN)],
+    ),
+    _chatter_case(
+        "topic-en", "Let's talk about home today.", _FLAT,
+        Said(None, "lives in", "baneshwor", _FLAT),
+    ),
+    _chatter_case(
+        "question-en", "What can you remember about me?", _MADAL,
+        Said(None, "likes", "madal", _MADAL),
+    ),
+    _chatter_case(
+        "thanks-en", "Thanks, that helped a lot!", _RIYA,
+        Said("Riya", "school", "baisakh", _RIYA), [Said(None, "daughter", "riya", _RIYA)],
+    ),
+    _chatter_case(
+        "card-ne_mix", "Q: Kun kura ko barema kura garaun?\nA: Kaam", _NURSE_MIX,
+        Said(None, "works at", "bir hospital", _NURSE_MIX),
+        [Said(None, "shift", "night", _NURSE_MIX), Said(None, "job", "nurse", _NURSE_MIX)],
+    ),
+    _chatter_case(
+        "interview-ne_mix", "Malai interview gara, malai ramrari chinna.", _SUMAN_MIX,
+        Said("Suman", "lives in", "dharan", _SUMAN_MIX),
+        [Said(None, "brother", "suman", _SUMAN_MIX)],
+    ),
+    _chatter_case(
+        "topic-ne_mix", "Aaja ghar ko barema kura garaun.", _FLAT_MIX,
+        Said(None, "lives in", "baneshwor", _FLAT_MIX),
+    ),
+    _chatter_case(
+        "question-ne_mix", "Timi mero barema ke ke samjhana sakchau?", _MADAL_MIX,
+        Said(None, "likes", "madal", _MADAL_MIX),
+    ),
+    _chatter_case(
+        "thanks-ne_mix", "Dhanyabad, dherai kaam lagyo!", _RIYA_MIX,
+        Said("Riya", "school", "baisakh", _RIYA_MIX),
+        [Said(None, "daughter", "riya", _RIYA_MIX)],
+    ),
+    _chatter_case(
+        "card-ne_deva", "Q: कुन कुराको बारेमा कुरा गरौं?\nA: काम", _NURSE_DEVA,
+        Said(None, "works at", "बीर अस्पताल", _NURSE_DEVA),
+        [Said(None, "shift", "राति", _NURSE_DEVA), Said(None, "job", "नर्स", _NURSE_DEVA)],
+    ),
+    _chatter_case(
+        "interview-ne_deva", "मलाई अन्तर्वार्ता लिनु, मलाई राम्ररी चिन्न।", _SUMAN_DEVA,
+        Said("सुमन", "lives in", "धरान", _SUMAN_DEVA), [Said(None, "brother", "सुमन", _SUMAN_DEVA)],
+    ),
+    _chatter_case(
+        "topic-ne_deva", "आज घरको बारेमा कुरा गरौं।", _FLAT_DEVA,
+        Said(None, "lives in", "बानेश्वर", _FLAT_DEVA),
+    ),
+    _chatter_case(
+        "question-ne_deva", "तिमी मेरो बारेमा के के सम्झन सक्छौ?", _MADAL_DEVA,
+        Said(None, "likes", "मादल", _MADAL_DEVA),
+    ),
+    _chatter_case(
+        "thanks-ne_deva", "धन्यवाद, धेरै काम लाग्यो!", _RIYA_DEVA,
+        Said("रिया", "school", "वैशाख", _RIYA_DEVA), [Said(None, "daughter", "रिया", _RIYA_DEVA)],
+    ),
+)  # fmt: skip
+# A predicate that names the talk and not the person's life: a topic, a choice, a request.
+_TALK = frozenset(
+    "topic topics talk discuss discussion conversation chose choice choose chosen option "
+    "selected interview request requested asked ask wants wanted question thanks thank "
+    "help helped sakha assistant kura bisaya bishaya sodh sodhnu dhanyabad कुरा विषय बिषय "
+    "छनोट अन्तर्वार्ता प्रश्न धन्यवाद".split()
+)
+
+
+def chatter(case: Case, facts: Sequence[tuple[str, str, str]]) -> list[str]:
+    """Of `facts` (subject, predicate, value), those that are talk and not the person's
+    life: a value that is an answer offered on a card in the sitting, or a predicate naming a
+    topic, a choice or a request."""
+    options = {
+        normalize(line[3:])
+        for message in (case.text, *(t for t, _ in case.then))
+        for line in message.splitlines()
+        if line.startswith("A: ")
+    }
+    found: list[str] = []
+    for subject, predicate, value in facts:
+        if normalize(value) in options or set(normalize(predicate).split()) & _TALK:
+            found.append(f"{subject}: {predicate} {value}")
+    return found
+
 
 @dataclass
 class Graded:
@@ -201,6 +321,7 @@ class Graded:
     expected: int = 0  # of those, ones the case says
     duplicates: int = 0  # a fact asked for held twice, or as a conflict
     ungrounded: int = 0  # values with a number the message does not give
+    chatter: int = 0  # facts that are talk, not the person's life (bar 0)
     notes: list[str] = field(default_factory=list[str])
 
 
@@ -290,13 +411,22 @@ async def run_case(
     capture = await keep_spoken(sessions, keyring, user, KTM, source=CHAT)
     if capture is not None:
         await extract_event(runtime, sessions, keyring, user, capture, KTM)
-    return grade(case, await _facts(sessions, keyring, user))
+    facts = await _facts(sessions, keyring, user)
+    graded = grade(case, [(s, v, status) for s, _, v, status in facts])
+    talk = chatter(case, [(s, p, v) for s, p, v, _ in facts])
+    graded.chatter = len(talk)
+    graded.notes += [f"chatter: {t}" for t in talk]
+    return graded
 
 
-async def _facts(sessions: Sessions, keyring: Keyring, user: UUID) -> list[tuple[str, str, str]]:
+async def _facts(
+    sessions: Sessions, keyring: Keyring, user: UUID
+) -> list[tuple[str, str, str, str]]:
     async with user_session(sessions, user) as db:
         stored = await load_facts(Sealer(db, keyring, user), db)
-        return [(f.content.subject, f.content.value, f.row.status) for f in stored]
+        return [
+            (f.content.subject, f.content.predicate, f.content.value, f.row.status) for f in stored
+        ]
 
 
 def summary(results: list[Graded]) -> list[str]:
@@ -307,6 +437,7 @@ def summary(results: list[Graded]) -> list[str]:
         f"precision {sum(g.expected for g in results)} of {stored} stored",
         f"duplicates {sum(g.duplicates for g in results)} (bar 0)",
         f"grounded {stored - sum(g.ungrounded for g in results)} of {stored}",
+        f"chatter {sum(g.chatter for g in results)} (bar 0)",
     ]
     return lines + [f"{g.case.id}: {'; '.join(g.notes)}" for g in results if g.notes]
 
@@ -325,9 +456,12 @@ async def evaluate(system: str, cases: Sequence[Case] = CASES) -> list[Graded]:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.chat_capture")
     parser.add_argument("--system", choices=("oracle", "model"), default="oracle")
-    parser.add_argument("--sessions", action="store_true", help="sittings of several messages")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--sessions", action="store_true", help="sittings of several messages")
+    which.add_argument("--chatter", action="store_true", help="talk beside a fact (suite 2)")
     args = parser.parse_args()
-    results = asyncio.run(evaluate(args.system, SESSIONS if args.sessions else CASES))
+    cases = SESSIONS if args.sessions else CHATTER if args.chatter else CASES
+    results = asyncio.run(evaluate(args.system, cases))
     print(f"Chat read into memory (C2), system {args.system}, {len(results)} cases")
     print("\n".join(summary(results)))
 
