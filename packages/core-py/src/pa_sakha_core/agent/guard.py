@@ -104,11 +104,13 @@ class Guard:
         if decision.verdict == "approve":
             # A model told "waiting for approval" sometimes makes the same call again (five
             # cards for one task in a trajectories run): the person is asked once.
+            # A later turn asking the same thing again finds the card still waiting (two
+            # cards to forget one name in the founder's live test, 2026-11-07).
             same = json.dumps([name, resolved], sort_keys=True, default=str)
-            approval_id = self._waiting.get(same)
+            approval_id = self._waiting.get(same) or await self._still_waiting(tool, call, decision)
             if approval_id is None:
                 approval_id = await self._request_approval(tool, call, decision)
-                self._waiting[same] = approval_id
+            self._waiting[same] = approval_id
             return await self._finish(call, decision, "pending", approval_id)
         try:
             result = await tool.run(parsed)
@@ -148,6 +150,28 @@ class Guard:
             return
         async with user_session(self._sessions, self._user_id) as own:
             yield own
+
+    async def _still_waiting(self, tool: Tool[Any], call: Call, decision: Decision) -> UUID | None:
+        """A card for this very call (same tool, schema, taint and arguments) the person has not
+        answered yet and that has not expired."""
+        wanted = json.dumps(call.args, sort_keys=True, default=str)
+        async with user_session(self._sessions, self._user_id) as db:
+            cards = await db.scalars(
+                select(Approval).where(
+                    Approval.user_id == self._user_id,
+                    Approval.tool == tool.name,
+                    Approval.schema_hash == tool.schema_hash,
+                    Approval.tainted == decision.tainted,
+                    Approval.status == "pending",
+                    Approval.expires_at > datetime.now(UTC),
+                )
+            )
+            sealer = Sealer(db, self._keyring, self._user_id)
+            for card in cards:
+                content = await sealer.open(CallContent, "approvals", card.id, card.content)
+                if json.dumps(content.args, sort_keys=True, default=str) == wanted:
+                    return card.id
+        return None
 
     async def _request_approval(
         self, tool: Tool[Any], call: Call, decision: Decision, into: AsyncSession | None = None

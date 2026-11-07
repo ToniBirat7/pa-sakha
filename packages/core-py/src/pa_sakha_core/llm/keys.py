@@ -16,6 +16,7 @@ rest is the probe that wakes it or sends it back to rest.
 """
 
 import asyncio
+import logging
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
@@ -34,6 +35,8 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RequestUsage
+
+_log = logging.getLogger(__name__)
 
 MINUTE = 60.0
 HOUR = 3600.0
@@ -92,6 +95,13 @@ def rest_for(exc: ModelHTTPError, now: datetime | None = None) -> float | None:
 def _invalid(exc: ModelHTTPError) -> bool:
     """Gemini's answer to a key deleted or expired: 400, not 401 or 403."""
     return exc.status_code == 400 and "API_KEY_INVALID" in str(exc.body)
+
+
+def quotas_named(exc: ModelHTTPError) -> str:
+    """The quotas a 429 names (Gemini's quotaId, such as
+    GenerateRequestsPerMinutePerProjectPerModel-FreeTier), for the log: names, never content."""
+    found = re.findall(r"quotaId['\"]?:\s*['\"]([A-Za-z0-9_-]+)", str(exc.body))
+    return ",".join(dict.fromkeys(found)) or "none named"
 
 
 def names_no_quota(exc: ModelHTTPError) -> bool:
@@ -438,6 +448,13 @@ class RotatingModel(WrapperModel):
         seconds = rest_for(exc)
         if seconds is None:
             raise exc
+        if exc.status_code == 429:
+            # Which limit refused is the one thing that tells a busy minute from a spent day
+            # (the founder's live test, 2026-11-07, showed only the status).
+            _log.warning(
+                "%s key %d refused 429 (%s), rests %.0f s",
+                self.endpoint, key, quotas_named(exc), seconds,
+            )  # fmt: skip
         self.pool.rest(key, seconds)
 
     def _broke(self, key: int, exc: Exception, started: float) -> None:

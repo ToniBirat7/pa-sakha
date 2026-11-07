@@ -143,6 +143,22 @@ async def card(
     return kept_back("\n\n".join(parts))
 
 
+# What the front is told when the brain's turn was held (it will answer later, on screen):
+# after one held turn told as an ordinary answer, the front said "Sakha is updating" turn
+# after turn without asking the brain again (the founder's live test, 2026-11-07).
+HELD_NOTE = (
+    "Sakha has not answered this yet; its answer will come on screen later. Say the `say` and "
+    "stop. If they ask again, call sakha again with their words."
+)
+
+
+def brain_answer(say: str, *, held: bool) -> dict[str, str]:
+    """The `sakha` tool's response to the front."""
+    if held:
+        return {"status": "held", "say": say, "note": HELD_NOTE}
+    return {"status": "ok", "say": say}
+
+
 def instruction(card_text: str) -> str:
     return f"{INSTRUCTIONS}\n\n{card_text}"
 

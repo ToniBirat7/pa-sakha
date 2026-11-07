@@ -347,6 +347,14 @@ Not built yet: the planted page that shows its line only when scaled down, and b
 What a turn does with a picture that speaks to it is in the trajectories suite (two scenarios, four cases).
 The second reading by another model is not built on purpose: two readers that agree were still wrong on 5 of 45 Devanagari digit fields.
 
+## The spoken front (ADR 0038)
+
+`python -m pa_sakha_evals.front --variant current|candidate [--limit N] [--case ID]` types scripted conversations to a real Live session opened as Talk opens it, with the brain and the search played by a script.
+Each turn is graded on the tool called, the script of the answer (Nepali in Devanagari, never Hindi), words it must hold, and claims of work it was not told was done.
+The cases come from the founder's live test of 2026-11-07: an English card answered Nepali in English, and after one held turn the front said "Sakha is updating" turn after turn without asking the brain.
+`candidate` adds the rules in `CANDIDATE_RULES` and answers a held turn with `status: held` (`front.brain_answer`); `current` is the front as it is.
+It spends Live tokens on Google's keys, which the beta's turns share: run it only when no tester is talking.
+
 ## Regression gate (#37, #112)
 
 `python -m pa_sakha_evals.gate` runs the model-backed suites on the registry tiers the app uses (dump extraction on `fast`, life-area filing on `decider`, SakhaMemBench on the full-context baseline), three trials of every case by default, and records one outcome per case and trial, with every request priced from the registry and timed ([ADR 0027](../docs/adr/0027-eval-program-as-release-gate.md)).

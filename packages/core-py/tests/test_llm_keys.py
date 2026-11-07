@@ -34,6 +34,7 @@ from pa_sakha_core.llm.keys import (
     Attempt,
     KeyPool,
     RotatingModel,
+    quotas_named,
     rest_for,
     until_gemini_day_turns,
 )
@@ -704,3 +705,28 @@ async def test_a_chain_asks_a_slow_endpoint_last() -> None:
     async with Agent(chain).run_stream("hi") as run:
         assert await run.get_output() == "second"
     assert log == ["first", "second", "second"]
+
+
+def test_a_429_names_its_quota_for_the_log_and_nothing_else() -> None:
+    """The log line of a refused key says which limit refused, so a busy minute is told from
+    a spent day (the founder's live test, 2026-11-07, showed only the status)."""
+    body = {
+        "error": {
+            "message": "words the person said must never reach the log",
+            "details": [
+                {
+                    "violations": [
+                        {"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}
+                    ]
+                },
+                {
+                    "violations": [
+                        {"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}
+                    ]
+                },
+            ],
+        }
+    }
+    named = quotas_named(ModelHTTPError(429, "m", body))
+    assert named == "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"
+    assert quotas_named(ModelHTTPError(429, "m", "slow down")) == "none named"

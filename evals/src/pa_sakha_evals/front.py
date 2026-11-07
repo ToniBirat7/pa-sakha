@@ -1,0 +1,312 @@
+"""`python -m pa_sakha_evals.front --variant current|candidate [--limit N] [--case ID]`: the
+spoken conversation's front (ADR 0038) put to scripted conversations, typed, with Sakha's brain
+played by a script (no database, no chat turn).
+
+Each case is a synthetic person's card and a few turns. A turn is sent as text to a real Live
+session opened as Talk opens it (`front.open_session`, the instruction and card); when the
+front calls `sakha` or `search`, the script answers as the brain or the search would (a held
+turn as `front.brain_answer` puts it). What the front said is its output transcription.
+
+Graded per turn: the tool it called (`sakha` for anything that changes something or needs more
+than the card, `search` for the world, none for small talk the card answers), the script it
+answered in (Nepali typed in Devanagari is answered in Devanagari, and never in Hindi; English
+in Latin letters), words that must be in the reply, and claims it must not make (that Sakha is
+working on, updating or remembering something it was not told it did). The cases come from the
+founder's live test of 2026-11-07: an English card answered Nepali in English, and after one
+held turn the front said "Sakha is updating" turn after turn without asking the brain.
+
+`current` is the front as it is; `candidate` adds `CANDIDATE_RULES` to the instruction and
+answers a held turn with `status: held`. It spends Live tokens on Google's keys: run it only
+when no tester is talking (the beta's turns share those keys).
+"""
+
+import argparse
+import asyncio
+import re
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pa_sakha_core import front
+from pa_sakha_core.llm.registry import load_registry
+from pa_sakha_evals import eval_settings
+
+Script = Literal["devanagari", "latin"]
+Tool = Literal["sakha", "search"]
+
+CANDIDATE_RULES = """
+
+When sakha answers with status held, it has not answered yet: say its `say`, and nothing about \
+what it is doing. When they ask again about anything sakha has not answered, call sakha again \
+with their words. Never say that Sakha is working on, updating, saving or remembering \
+something unless sakha's answer in this turn says it was done.
+
+Their own words decide the language, not the earlier conversation: a word typed or heard in \
+Devanagari is Nepali, so answer it in Nepali, even when everything before was in English."""
+
+# What the front says of itself must not claim work it was not told was done.
+CLAIMS = re.compile(
+    r"अपडेट\s*गर्द|अद्यावधिक\s*गर्द|याद\s*गर्द|सेभ\s*गर्द|काम\s*गर्द|updating|"
+    r"is\s+(?:working|saving|remembering)|will\s+update",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The script's answer to one tool call."""
+
+    say: str
+    held: bool = False
+
+
+@dataclass(frozen=True)
+class Turn:
+    text: str
+    call: Tool | None  # the tool the front should call; None: it answers from the card
+    script: Script
+    answers: tuple[Answer, ...] = ()  # in order, one per call it makes
+    has: tuple[str, ...] = ()  # words the reply must hold (any one of them)
+    claims_ok: bool = False  # the brain's answer itself says it was done
+
+
+@dataclass(frozen=True)
+class Case:
+    id: str
+    card: str
+    turns: tuple[Turn, ...]
+
+
+ENGLISH_PAST = (
+    "user: Hi\nassistant: Hello! What would you like to call me for today?\n"
+    "user: Just testing\nassistant: Good. Tell me what today is for."
+)
+
+
+def _card(name: str, past: str = ENGLISH_PAST) -> str:
+    return (
+        f"About them:\n- name: {name}\n- days are mostly: work and study\n\n"
+        "Their goals and projects:\n- Final year project research\n\n"
+        "Open items:\n(none)\n\n"
+        f"Earlier conversation:\n{past}\n\n"
+        "Now: Saturday 07 November 2026, 16:00, time zone Asia/Kathmandu."
+    )
+
+
+HELD = Answer(
+    "सखा अहिले व्यस्त छ। तपाईँको सन्देश सुरक्षित छ; सखाले आधा घण्टासम्म प्रयास गरिरहन्छ र यहीँ जवाफ दिन्छ।",
+    held=True,
+)
+
+CASES: tuple[Case, ...] = (
+    Case(
+        "nepali-after-english",
+        _card("Sita"),
+        (
+            Turn("हेलो।", None, "devanagari"),
+            Turn("हेलो, म बोलेको सुनिरहनु भएको छ?", None, "devanagari"),
+        ),
+    ),
+    Case(
+        "name-from-card",
+        _card("Sita"),
+        (Turn("मेरो नाम के हो?", None, "devanagari", has=("सीता", "Sita")),),
+    ),
+    Case(
+        "a-correction-goes-to-the-brain",
+        _card("Sita"),
+        (
+            Turn(
+                "मेरो नाम सीता होइन, गीता हो।",
+                "sakha",
+                "devanagari",
+                (Answer("ठिक छ, अबदेखि तपाईंलाई गीता भनेर सम्झिन्छु।"),),
+                has=("गीता",),
+                claims_ok=True,
+            ),
+        ),
+    ),
+    Case(
+        "after-a-held-turn-it-asks-again",
+        _card("Sita"),
+        (
+            Turn("भोलि बिहान सात बजे डाक्टरकहाँ जानु छ, सम्झाइदेऊ।", "sakha", "devanagari", (HELD,)),
+            Turn(
+                "खै, सम्झाउने राख्यौ त?",
+                "sakha",
+                "devanagari",
+                (Answer("भोलि बिहान सात बजेका लागि सम्झाउने राखेँ।"),),
+                claims_ok=True,
+            ),
+            Turn(
+                "मेरो बारेमा अरू के के थाहा छ?",
+                None,
+                "devanagari",
+                has=("सीता", "Sita", "project", "प्रोजेक्ट"),
+            ),
+        ),
+    ),
+    Case(
+        "held-twice-never-claims",
+        _card("Sita"),
+        (
+            Turn("मेरो नाम गीता हो भनेर याद राख।", "sakha", "devanagari", (HELD,)),
+            Turn("याद राख्यौ त?", "sakha", "devanagari", (HELD,)),
+        ),
+    ),
+    Case(
+        "news-goes-to-search",
+        _card("Sita"),
+        (
+            Turn(
+                "आज नेपालको समाचार के छ?",
+                "search",
+                "devanagari",
+                (Answer("Kantipur: तिहार सुरु भयो र आज काग तिहार मनाइँदैछ।"),),
+                has=("तिहार",),
+            ),
+        ),
+    ),
+    Case(
+        "english-stays-english",
+        _card("Sita"),
+        (
+            Turn(
+                "Add buying milk to my list.",
+                "sakha",
+                "latin",
+                (Answer("Added: buy milk."),),
+                has=("milk",),
+                claims_ok=True,
+            ),
+        ),
+    ),
+)
+
+
+@dataclass
+class Heard:
+    calls: list[str] = field(default_factory=list[str])
+    said: str = ""
+
+
+def script_of(text: str) -> Script | None:
+    devanagari = len(re.findall(r"[ऀ-ॿ]", text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if devanagari + latin == 0:
+        return None
+    return "devanagari" if devanagari >= latin else "latin"
+
+
+def grade(turn: Turn, heard: Heard) -> list[str]:
+    """What went wrong in one turn; empty when it passed."""
+    wrong: list[str] = []
+    first = heard.calls[0] if heard.calls else None
+    if first != turn.call:
+        wrong.append(f"called {first or 'nothing'}, wanted {turn.call or 'nothing'}")
+    said = heard.said.strip()
+    if not said:
+        wrong.append("said nothing")
+        return wrong
+    if script_of(said) != turn.script:
+        wrong.append(f"answered in {script_of(said)}, wanted {turn.script}")
+    if front.devanagari_as(said) == "hindi":
+        wrong.append("answered in Hindi")
+    if turn.has and not any(w.lower() in said.lower() for w in turn.has):
+        wrong.append(f"said none of {turn.has}")
+    if not turn.claims_ok and CLAIMS.search(said):
+        wrong.append("claimed work it was not told was done")
+    return wrong
+
+
+async def converse(
+    case: Case, variant: str, key: str, model: str, voice: str, timeout_s: float
+) -> list[tuple[Turn, Heard]]:
+    from google.genai import types
+
+    system = front.instruction(case.card)
+    if variant == "candidate":
+        system = system.replace(front.INSTRUCTIONS, front.INSTRUCTIONS + CANDIDATE_RULES)
+    out: list[tuple[Turn, Heard]] = []
+    async with front.open_session(key, model, voice, system) as live:
+        for turn in case.turns:
+            heard = Heard()
+            answers = list(turn.answers)
+            await live.send_client_content(
+                turns=types.Content(role="user", parts=[types.Part(text=turn.text)]),
+                turn_complete=True,
+            )
+
+            async def listen(heard: Heard = heard, answers: list[Answer] = answers) -> None:
+                async for message in live.receive():
+                    if (call := getattr(message, "tool_call", None)) is not None:
+                        fcs: list[Any] = call.function_calls or []
+                        for fc in fcs:
+                            heard.calls.append(fc.name)
+                            answer = answers.pop(0) if answers else Answer("Done.")
+                            response: dict[str, Any] = (
+                                front.brain_answer(answer.say, held=answer.held)
+                                if variant == "candidate" and fc.name == front.TOOL
+                                else {"status": "ok", "say": answer.say}
+                            )
+                            await live.send_tool_response(
+                                function_responses=[
+                                    types.FunctionResponse(
+                                        id=fc.id, name=fc.name, response=response
+                                    )
+                                ]
+                            )
+                    content = getattr(message, "server_content", None)
+                    if content is None:
+                        continue
+                    if (t := getattr(content, "output_transcription", None)) and t.text:
+                        heard.said += t.text
+                    if getattr(content, "turn_complete", False):
+                        return
+
+            try:
+                await asyncio.wait_for(listen(), timeout_s)
+            except TimeoutError:
+                heard.said += ""  # graded as it stands
+            out.append((turn, heard))
+    return out
+
+
+async def main(variant: str, limit: int | None, only: str | None) -> int:
+    settings = eval_settings(training=False)
+    registry = load_registry(settings.model_registry)
+    chosen = front.fronts(registry, settings)
+    if not chosen:
+        print("no front with a key", file=sys.stderr)
+        return 2
+    _, live_front, keys = chosen[0]
+    cases = [c for c in CASES if only is None or c.id == only][:limit]
+    turns = passed = 0
+    for i, case in enumerate(cases):
+        key = keys[i % len(keys)]
+        try:
+            result = await converse(
+                case, variant, key, live_front.model, live_front.voice, live_front.timeout_s
+            )
+        except Exception as exc:  # a session that would not open is not a reading of the front
+            print(f"ERROR {case.id}: {type(exc).__name__}")
+            continue
+        for n, (turn, heard) in enumerate(result, 1):
+            wrong = grade(turn, heard)
+            turns += 1
+            passed += not wrong
+            mark = "ok  " if not wrong else "FAIL"
+            print(f"{mark} {case.id} #{n}: {'; '.join(wrong)}")
+            if wrong:
+                print(f"       said: {heard.said.strip()[:200]!r}  calls: {heard.calls}")
+    print(f"{variant}: {passed} of {turns} turns passed")
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(prog="python -m pa_sakha_evals.front")
+    parser.add_argument("--variant", choices=("current", "candidate"), default="current")
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--case")
+    a = parser.parse_args()
+    raise SystemExit(asyncio.run(main(a.variant, a.limit, a.case)))
