@@ -482,6 +482,22 @@
         "title": "ConfirmIn",
         "type": "object"
       },
+      "ConfirmationIn": {
+        "description": "The version of the notice of who reads what that the app showed (ts-core's\nNOTICE_VERSION); 409 when the server's is newer, so the app shows the new one first.",
+        "properties": {
+          "notice_version": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Notice Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notice_version"
+        ],
+        "title": "ConfirmationIn",
+        "type": "object"
+      },
       "ConnectorOut": {
         "properties": {
           "provider": {
@@ -5096,6 +5112,7 @@
     },
     "/v1/me/adult-confirmation": {
       "post": {
+        "description": "18+ and the notice accepted together (ADR 0011, ADR 0039): nothing of the person's is\ncollected before both.",
         "operationId": "adult_confirmation_v1_me_adult_confirmation_post",
         "parameters": [
           {
@@ -5115,6 +5132,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"

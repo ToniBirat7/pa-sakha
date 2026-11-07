@@ -742,7 +742,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adult Confirmation */
+        /**
+         * Adult Confirmation
+         * @description 18+ and the notice accepted together (ADR 0011, ADR 0039): nothing of the person's is
+         *     collected before both.
+         */
         post: operations["adult_confirmation_v1_me_adult_confirmation_post"];
         delete?: never;
         options?: never;
@@ -1540,6 +1544,15 @@ export interface components {
              * @default false
              */
             deliberate?: boolean;
+        };
+        /**
+         * ConfirmationIn
+         * @description The version of the notice of who reads what that the app showed (ts-core's
+         *     NOTICE_VERSION); 409 when the server's is newer, so the app shows the new one first.
+         */
+        ConfirmationIn: {
+            /** Notice Version */
+            notice_version: number;
         };
         /** ConnectorOut */
         ConnectorOut: {
@@ -3956,7 +3969,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

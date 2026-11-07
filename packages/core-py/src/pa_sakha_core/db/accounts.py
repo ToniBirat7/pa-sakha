@@ -84,9 +84,34 @@ async def account_for_identity(
     raise RuntimeError(f"could not resolve {provider} identity after a concurrent sign-in")
 
 
-async def confirm_adult(sessions: async_sessionmaker[AsyncSession], user_id: UUID) -> None:
+# The version of the notice of who reads what (packages/ts-core/src/privacy.ts, READERS): a
+# person accepts it with the 18+ confirmation, before anything of theirs is collected (Nepal's
+# Privacy Act 2075 s.23, ADR 0039). A change to what it says, or to who reads, raises it, and
+# everyone is asked again. ts-core's NOTICE_VERSION is the same number (a test holds it).
+NOTICE_VERSION = 1
+
+
+def passed_gate(user: User) -> bool:
+    """18+ confirmed, not restricted, and the current notice accepted: what every product
+    route needs (`adult_confirmed` to the apps)."""
+    return (
+        user.adult_confirmed_at is not None
+        and user.restricted_at is None
+        and user.notice_version == NOTICE_VERSION
+    )
+
+
+async def confirm_adult(
+    sessions: async_sessionmaker[AsyncSession], user_id: UUID, *, notice_version: int | None = None
+) -> None:
     """Record the 18+ confirmation once (ADR 0011); later calls keep the first timestamp and
-    lift a minor-signal restriction (the person confirmed again)."""
+    lift a minor-signal restriction (the person confirmed again). With `notice_version`, the
+    notice the person was shown and accepted, with when."""
+    notice = (
+        {}
+        if notice_version is None
+        else {"notice_version": notice_version, "notice_accepted_at": func.now()}
+    )
     async with user_session(sessions, user_id) as session:
         await session.execute(
             update(User)
@@ -94,6 +119,7 @@ async def confirm_adult(sessions: async_sessionmaker[AsyncSession], user_id: UUI
             .values(
                 adult_confirmed_at=func.coalesce(User.adult_confirmed_at, func.now()),
                 restricted_at=None,
+                **notice,
             )
         )
 

@@ -1,4 +1,4 @@
-from api_harness import Api
+from api_harness import CONSENT, Api
 
 KTM = "Asia/Kathmandu"
 
@@ -15,7 +15,7 @@ async def test_a_minor_signal_pauses_the_account_until_adulthood_is_confirmed_ag
     assert (blocked.status_code, blocked.json()["detail"]) == (403, "adult_confirmation_required")
     me = (await api.client.get("/v1/me", headers=headers)).json()
     assert me["adult_confirmed"] is False
-    again = await api.client.post("/v1/me/adult-confirmation", headers=headers)
+    again = await api.client.post("/v1/me/adult-confirmation", headers=headers, json=CONSENT)
     assert again.status_code == 204
     assert (await api.client.get("/v1/items", headers=headers)).status_code == 200
 

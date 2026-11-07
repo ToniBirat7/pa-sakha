@@ -1,4 +1,4 @@
-import { backLine } from '@pa-sakha/ts-core'
+import { backLine, NOTICE_VERSION, READERS, READERS_TITLE } from '@pa-sakha/ts-core'
 import { Button, CapturePill, QuestionCard } from '@pa-sakha/ui'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -25,6 +25,7 @@ export function Pill() {
   const [answering, setAnswering] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
+  const [notice, setNotice] = useState(false)
   const [recording, setRecording] = useState(false)
   const [dropped, setDropped] = useState<string | null>(null) // the path of a file to keep
   const [mine, setMine] = useState(false)
@@ -302,15 +303,35 @@ export function Pill() {
         </div>
       ) : null}
       {!recording && view === 'adult' ? (
-        <div className="pill-row">
-          <label className="pill-check">
-            <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-            <span>I am 18 or older</span>
-          </label>
-          <Button disabled={!adult || busy} onClick={() => void run(native.confirmAdult)}>
-            Continue
-          </Button>
-        </div>
+        <>
+          {/* Told before anything is collected, and accepted with the 18+ (ADR 0039). */}
+          <section className="pill-notice" aria-label={READERS_TITLE}>
+            <strong>{READERS_TITLE}</strong>
+            {READERS.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </section>
+          <div className="pill-row">
+            <label className="pill-check">
+              <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+              <span>I am 18 or older</span>
+            </label>
+            <label className="pill-check">
+              <input
+                type="checkbox"
+                checked={notice}
+                onChange={(e) => setNotice(e.target.checked)}
+              />
+              <span>I have read who reads what I tell Sakha, and I agree</span>
+            </label>
+            <Button
+              disabled={!adult || !notice || busy}
+              onClick={() => void run(() => native.confirmAdult(NOTICE_VERSION))}
+            >
+              Continue
+            </Button>
+          </div>
+        </>
       ) : null}
       {capturing && dropped ? (
         <div className="pill-row pill-recorder" ref={keeper} tabIndex={-1}>

@@ -1,7 +1,7 @@
 import asyncio
 
 import pytest
-from api_harness import VERIFIER, Api
+from api_harness import CONSENT, VERIFIER, Api
 from sqlalchemy import event
 from workos_fake import access_token
 
@@ -55,7 +55,7 @@ async def test_codes_are_single_use(api: Api) -> None:
 async def test_concurrent_first_sign_ins_share_one_account(api: Api) -> None:
     results = await asyncio.gather(*(api.sign_in("user_race") for _ in range(4)))
     headers = [{"Authorization": f"Bearer {r['access_token']}"} for r in results]
-    await api.client.post("/v1/me/adult-confirmation", headers=headers[0])
+    await api.client.post("/v1/me/adult-confirmation", headers=headers[0], json=CONSENT)
     for h in headers:
         assert (await api.client.get("/v1/me", headers=h)).json() == {"adult_confirmed": True}
 
@@ -81,7 +81,7 @@ async def test_product_routes_need_the_adult_confirmation(api: Api) -> None:
     blocked = await api.client.post("/v1/events", json=event, headers=headers)
     assert blocked.status_code == 403
     assert blocked.json()["detail"] == "adult_confirmation_required"
-    await api.client.post("/v1/me/adult-confirmation", headers=headers)
+    await api.client.post("/v1/me/adult-confirmation", headers=headers, json=CONSENT)
     created = await api.client.post("/v1/events", json=event, headers=headers)
     assert created.status_code == 201
     read = await api.client.get(f"/v1/events/{created.json()['id']}", headers=headers)

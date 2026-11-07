@@ -31,6 +31,8 @@ import httpx2
 from e2e_server import ADMIN_URL
 from sqlalchemy import create_engine, text
 
+from pa_sakha_core.db.accounts import NOTICE_VERSION
+
 DATABASE = "pasakha_load"
 ZONE = "Asia/Kathmandu"
 RENEW_AFTER = 240.0  # seconds; the fake sign-in provider's access tokens last 300
@@ -114,7 +116,7 @@ class Person:
     async def arrive(self) -> bool:
         if not await self.sign_in():
             return False
-        await self.ask("POST", "/v1/me/adult-confirmation")
+        await self.ask("POST", "/v1/me/adult-confirmation", json={"notice_version": NOTICE_VERSION})
         answers = {"name": "Asha", "goals": ["Finish the grant report"], "people": ["Sita, sister"]}
         welcome = await self.ask(
             "POST", "/v1/onboarding", json={"answers": answers, "timezone": ZONE}

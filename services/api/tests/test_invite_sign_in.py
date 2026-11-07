@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
-from api_harness import VERIFIER, Api
+from api_harness import CONSENT, VERIFIER, Api
 from pydantic import ValidationError
 from sqlalchemy import func, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -177,7 +177,7 @@ async def test_an_existing_account_gets_a_code_for_another_device(
 ) -> None:
     user_id, code = await beta.invite_new(sessions, keyring)
     phone = await _sign_in(invited, code)
-    await invited.post("/v1/me/adult-confirmation", headers=_bearer(phone))
+    await invited.post("/v1/me/adult-confirmation", headers=_bearer(phone), json=CONSENT)
     laptop = await _sign_in(invited, await beta.invite_existing(sessions, user_id))
     me = await invited.get("/v1/me", headers=_bearer(laptop))
     assert me.json() == {"adult_confirmed": True}

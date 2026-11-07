@@ -11,12 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
 
 from pa_sakha_api.app import create_app
+from pa_sakha_core.db.accounts import NOTICE_VERSION
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import LocalBlobStore
 from pa_sakha_core.links import Fetched, LinkError
 from pa_sakha_core.settings import Settings
 
 VERIFIER = "v" * 43
+# What the apps send with the 18+ confirmation: the notice of who reads what was accepted.
+CONSENT = {"notice_version": NOTICE_VERSION}
 
 
 @dataclass
@@ -43,7 +46,9 @@ class Api:
         """Signed in and 18+ confirmed; returns the Authorization header."""
         tokens = await self.sign_in(subject)
         headers = {"Authorization": f"Bearer {tokens['access_token']}"}
-        response = await self.client.post("/v1/me/adult-confirmation", headers=headers)
+        response = await self.client.post(
+            "/v1/me/adult-confirmation", headers=headers, json=CONSENT
+        )
         assert response.status_code == 204
         return headers
 

@@ -3,7 +3,7 @@ import os
 
 import httpx2
 import pytest
-from api_harness import Api
+from api_harness import CONSENT, Api
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from workos_fake import FakeWorkos
@@ -187,7 +187,7 @@ async def test_a_request_whose_connection_was_lost_is_told_to_come_back(
                     text("SELECT 1 FROM users WHERE id = :u FOR UPDATE"), {"u": user}
                 )
                 cut_off = asyncio.create_task(
-                    client.post("/v1/me/adult-confirmation", headers=headers)
+                    client.post("/v1/me/adult-confirmation", headers=headers, json=CONSENT)
                 )
                 for _ in range(50):  # until the request waits on the row, then end it there
                     await asyncio.sleep(0.1)

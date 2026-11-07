@@ -18,6 +18,9 @@ import type { Incoming } from './incoming'
 import { devicePlatform } from './platform'
 import type { Status } from './session'
 import { ThemeProvider } from './theme'
+
+const NOTICE = 'I have read who reads what I tell Sakha, and I agree'
+
 import * as listenModule from './voice/listen'
 import { LiveSocket, liveVoice, micStreams, speech } from './voice/testing'
 
@@ -551,6 +554,9 @@ describe('Home', () => {
     const next = await screen.findByRole('button', { name: 'Continue' })
     expect(next).toBeDisabled()
     fireEvent(screen.getByLabelText('I am 18 or older'), 'valueChange', true)
+    expect(next).toBeDisabled()
+    expect(screen.getByText('Who reads what you tell Sakha')).toBeOnTheScreen()
+    fireEvent(screen.getByLabelText(NOTICE), 'valueChange', true)
     fireEvent.press(next)
     fireEvent.press(await screen.findByRole('button', { name: "Today's plan" }))
     expect(await screen.findByLabelText('Capture')).toBeOnTheScreen()
@@ -2042,6 +2048,7 @@ describe('quick capture from outside the app', () => {
     expect(inbox.take).not.toHaveBeenCalled()
     fireEvent.press(screen.getByRole('button', { name: 'Sign in' }))
     fireEvent(await screen.findByLabelText('I am 18 or older'), 'valueChange', true)
+    fireEvent(screen.getByLabelText(NOTICE), 'valueChange', true)
     fireEvent.press(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
       expect(screen.getByLabelText('Capture')).toHaveProp('value', 'Pay the electricity bill'),

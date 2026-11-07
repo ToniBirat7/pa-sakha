@@ -16,7 +16,7 @@ from pa_sakha_api.web_session import (
     CookieSealer,
 )
 from pa_sakha_core.connectors.google import GoogleCalendar
-from pa_sakha_core.db.accounts import signed_in_user
+from pa_sakha_core.db.accounts import passed_gate, signed_in_user
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.documents import BlobStore
 from pa_sakha_core.links import LinkFetcher
@@ -143,7 +143,7 @@ async def current_principal(
     user = await signed_in_user(sessions, PROVIDER, claims.subject)
     if user is None:
         raise _unauthorized("unknown account")
-    adult = user.adult_confirmed_at is not None and user.restricted_at is None
+    adult = passed_gate(user)
     return Principal(user.id, claims.subject, claims.session_id, adult)
 
 
@@ -188,7 +188,7 @@ async def socket_principal(socket: WebSocket) -> Principal | int:
     user = await signed_in_user(state.sessions, PROVIDER, claims.subject)
     if user is None:
         return SIGN_IN_AGAIN
-    if user.adult_confirmed_at is None or user.restricted_at is not None:
+    if not passed_gate(user):
         return NOT_ALLOWED
     return Principal(user.id, claims.subject, claims.session_id, True)
 

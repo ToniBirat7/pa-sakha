@@ -9,6 +9,7 @@ import {
   hearWords,
   keepLink,
   LiveVoice,
+  NOTICE_VERSION,
   type Schemas,
   sendVoice,
   type TalkEvents,
@@ -186,7 +187,9 @@ export class Session {
   }
 
   async confirmAdult(): Promise<Status> {
-    const { response } = await this.authed(() => this.api.POST('/v1/me/adult-confirmation'))
+    const { response } = await this.authed(() =>
+      this.api.POST('/v1/me/adult-confirmation', { body: { notice_version: NOTICE_VERSION } }),
+    )
     if (response.ok) {
       this.adult = true
       await this.platform.vault.set(ADULT, '1')

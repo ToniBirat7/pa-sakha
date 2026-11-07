@@ -82,7 +82,7 @@ export {
   sourceLine,
 } from './memory'
 export { answered, clientId, sendOnce } from './once'
-export { READERS, READERS_TITLE } from './privacy'
+export { NOTICE_VERSION, READERS, READERS_TITLE } from './privacy'
 export { type Align, type Block, type Inline, plainText, readReply } from './reply'
 export { SILENT_FOR_MS, watchTurn } from './stream'
 export { NO_FRONT, type TalkEvents, type TalkOptions, TalkVoice } from './talk'

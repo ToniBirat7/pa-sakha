@@ -1,6 +1,7 @@
 import json
 
 import httpx2
+from api_harness import CONSENT
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic_ai import Agent
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -37,7 +38,7 @@ async def test_request_spans_carry_routes_not_content_or_ids(
             body = {"platform": "android", "code": code, "code_verifier": "v" * 43}
             tokens = (await client.post("/v1/auth/native/token", json=body)).json()
             headers = {"Authorization": f"Bearer {tokens['access_token']}"}
-            await client.post("/v1/me/adult-confirmation", headers=headers)
+            await client.post("/v1/me/adult-confirmation", headers=headers, json=CONSENT)
             event = {"text": CANARY, "source": "android"}
             created = await client.post("/v1/events", json=event, headers=headers)
             event_id = created.json()["id"]

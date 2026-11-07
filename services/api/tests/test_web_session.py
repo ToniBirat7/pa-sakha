@@ -1,7 +1,7 @@
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
-from api_harness import Api
+from api_harness import CONSENT, Api
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 from workos_fake import access_token
@@ -33,8 +33,10 @@ async def test_browser_sign_in_sets_a_sealed_cookie_session(api: Api) -> None:
     assert "access" not in session and "user_browser" not in session  # sealed, not readable
     assert (await api.client.get("/v1/me")).json() == {"adult_confirmed": False}
     # Changes need the CSRF header when the cookie is the credential.
-    assert (await api.client.post("/v1/me/adult-confirmation")).status_code == 403
-    assert (await api.client.post("/v1/me/adult-confirmation", headers=CSRF)).status_code == 204
+    assert (await api.client.post("/v1/me/adult-confirmation", json=CONSENT)).status_code == 403
+    assert (
+        await api.client.post("/v1/me/adult-confirmation", headers=CSRF, json=CONSENT)
+    ).status_code == 204
     assert (await api.client.get("/v1/items")).status_code == 200
     assert (await api.client.post("/v1/auth/logout", headers=CSRF)).status_code == 204
     assert (await api.client.get("/v1/me")).status_code == 401

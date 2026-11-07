@@ -37,6 +37,7 @@ from pa_sakha_core.connectors.calendar import Vault, disconnect, events_on
 from pa_sakha_core.connectors.calendar import connect as store_connection
 from pa_sakha_core.connectors.calendar import status as connection_status
 from pa_sakha_core.connectors.google import GoogleError
+from pa_sakha_core.db.accounts import passed_gate
 from pa_sakha_core.db.models import CalendarHandoff, PendingCalendarConnection, User, UserSettings
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.memory.store import Sealer
@@ -221,7 +222,7 @@ async def callback(
                 user = await db.get(User, user_id, with_for_update=True)
                 if user is None:
                     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "unknown account")
-                if user.adult_confirmed_at is None or user.restricted_at is not None:
+                if not passed_gate(user):
                     raise HTTPException(status.HTTP_403_FORBIDDEN, "adult_confirmation_required")
                 if handoff_flow:
                     finish_code = secrets.token_urlsafe(32)
@@ -277,11 +278,7 @@ async def finish_handoff(
             ).first()
             if found is not None:
                 user = await db.get(User, principal.user_id, with_for_update=True)
-                if (
-                    user is None
-                    or user.adult_confirmed_at is None
-                    or user.restricted_at is not None
-                ):
+                if user is None or not passed_gate(user):
                     found = None
                 else:
                     pending_id, sealed = found

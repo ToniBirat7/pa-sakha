@@ -301,6 +301,8 @@ function fakeApi() {
         return bearer ? json(200, { adult_confirmed: state.adult }) : json(401, {})
       case '/v1/me/adult-confirmation':
         if (!bearer) return json(401, {})
+        // The notice of who reads what goes with the 18+ (ADR 0039).
+        if (body?.notice_version !== 1) return json(422, {})
         state.adult = true
         return new Response(null, { status: 204 })
       case '/v1/dumps':

@@ -88,6 +88,8 @@ export async function confirmAdult(page: Page): Promise<void> {
   const next = page.getByRole('button', { name: 'Continue' })
   await expect(next).toBeDisabled()
   await page.getByLabel('I am 18 or older').check()
+  await expect(next).toBeDisabled()
+  await page.getByLabel('I have read who reads what I tell Sakha, and I agree').check()
   await next.click()
 }
 

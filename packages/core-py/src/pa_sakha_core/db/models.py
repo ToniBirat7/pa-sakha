@@ -59,6 +59,9 @@ class User(Base):
     # Set when the user's own words suggest they are under 18; product routes stop until they
     # confirm again that they are an adult (ADR 0011).
     restricted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The notice of who reads what, accepted with the 18+ confirmation (migration 0067).
+    notice_version: Mapped[int | None] = mapped_column(SmallInteger)
+    notice_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Random id that traces use instead of `id` (ADR 0020); gone when the user is deleted.
     telemetry_subject: Mapped[UUID] = mapped_column(
         unique=True, server_default=text("gen_random_uuid()")

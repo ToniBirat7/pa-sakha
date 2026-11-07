@@ -223,11 +223,15 @@ impl Api {
         }
     }
 
-    pub async fn confirm_adult(&self, access: &str) -> Result<(), ApiError> {
+    /// The 18+ confirmation with the version of the notice of who reads what the person was
+    /// shown and accepted (ADR 0039); the API answers 409 when its notice is newer.
+    pub async fn confirm_adult(&self, access: &str, notice_version: u32) -> Result<(), ApiError> {
+        let body = serde_json::json!({ "notice_version": notice_version });
         let response = self
             .http
             .post(self.url("/v1/me/adult-confirmation"))
             .bearer_auth(access)
+            .json(&body)
             .send()
             .await?;
         Self::done(response)

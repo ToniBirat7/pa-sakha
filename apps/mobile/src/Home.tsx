@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { StyleSheet, Switch, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { Backdrop } from './Backdrop'
 import { Chat, type ChatSession } from './Chat'
 import { Connections, type ConnectionsSession } from './Connections'
@@ -11,6 +11,7 @@ import { Memory, type MemorySession } from './Memory'
 import type { Notifier } from './notifier'
 import { Onboarding, type OnboardingSession } from './Onboarding'
 import { devicePlatform } from './platform'
+import { Readers } from './Readers'
 import { Settings, type SettingsSession } from './Settings'
 import type { Session, Status } from './session'
 import { Today, type TodaySession } from './Today'
@@ -62,6 +63,7 @@ export function Home({
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [adult, setAdult] = useState(false)
+  const [notice, setNotice] = useState(false)
   const [screen, setScreen] = useState<NavDestination>(initialScreen)
   const [knowledgeQuery, setKnowledgeQuery] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -254,7 +256,7 @@ export function Home({
       justifyContent: 'space-between',
     },
     center: {
-      flex: 1,
+      flexGrow: 1,
       justifyContent: 'center',
       alignItems: 'center',
       gap: space.md,
@@ -279,6 +281,7 @@ export function Home({
       gap: space.md,
       justifyContent: 'center',
     },
+    agree: { color: color.text, fontSize: font.size.lg, fontWeight: '500', flexShrink: 1 },
     bottom: {
       gap: space.md,
       paddingBottom: space.lg,
@@ -288,7 +291,11 @@ export function Home({
   // 3.7 Sign in: welcome screen in ChatGPT's shape (name and tagline at centre, sign-in button bottom)
   return (
     <View style={styles.screen}>
-      <View style={styles.center}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.center}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text accessibilityRole="header" style={styles.title}>
           Sakha
         </Text>
@@ -299,14 +306,30 @@ export function Home({
           </Text>
         ) : null}
         {view === 'adult' ? (
-          <View style={styles.row}>
-            <Switch accessibilityLabel="I am 18 or older" value={adult} onValueChange={setAdult} />
-            <Text style={{ color: color.text, fontSize: font.size.lg, fontWeight: '500' }}>
-              I am 18 or older
-            </Text>
-          </View>
+          <>
+            {/* Told before anything is collected, and accepted with the 18+ (ADR 0039). */}
+            <View style={{ alignSelf: 'stretch' }}>
+              <Readers />
+            </View>
+            <View style={styles.row}>
+              <Switch
+                accessibilityLabel="I am 18 or older"
+                value={adult}
+                onValueChange={setAdult}
+              />
+              <Text style={styles.agree}>I am 18 or older</Text>
+            </View>
+            <View style={styles.row}>
+              <Switch
+                accessibilityLabel="I have read who reads what I tell Sakha, and I agree"
+                value={notice}
+                onValueChange={setNotice}
+              />
+              <Text style={styles.agree}>I have read who reads what I tell Sakha, and I agree</Text>
+            </View>
+          </>
         ) : null}
-      </View>
+      </ScrollView>
 
       <View style={styles.bottom}>
         {view === 'sign-in' ? (
@@ -319,7 +342,7 @@ export function Home({
         {view === 'adult' ? (
           <Button
             label="Continue"
-            disabled={!adult || busy}
+            disabled={!adult || !notice || busy}
             onPress={() => void run(() => session.confirmAdult())}
           />
         ) : null}

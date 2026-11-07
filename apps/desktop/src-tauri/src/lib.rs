@@ -309,11 +309,19 @@ fn cancel_sign_in(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn confirm_adult(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
+async fn confirm_adult(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    notice_version: u32,
+) -> Result<Status, String> {
     {
         let mut session = state.session.lock().await;
         let token = access(&state, &mut session).await.map_err(message)?;
-        state.api.confirm_adult(&token).await.map_err(message)?;
+        state
+            .api
+            .confirm_adult(&token, notice_version)
+            .await
+            .map_err(message)?;
         session.adult = true;
         keep_adult(true);
     }

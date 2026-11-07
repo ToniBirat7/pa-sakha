@@ -38,7 +38,7 @@ from pa_sakha_api.web_session import (
     safe_next,
 )
 from pa_sakha_core.db import sign_ins
-from pa_sakha_core.db.accounts import account_for_identity, find_identity
+from pa_sakha_core.db.accounts import account_for_identity, find_identity, passed_gate
 from pa_sakha_core.db.devices import touch_device
 from pa_sakha_core.db.models import User
 from pa_sakha_core.db.session import user_session
@@ -110,7 +110,7 @@ async def token(
     async with user_session(sessions, account.user_id) as session:
         device_id = await touch_device(session, account.user_id, body.device_id, body.platform)
         user = await session.get_one(User, account.user_id)
-        adult = user.adult_confirmed_at is not None
+        adult = passed_gate(user)
     return TokenOut(**_session(tokens).model_dump(), device_id=device_id, adult_confirmed=adult)
 
 

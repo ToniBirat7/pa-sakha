@@ -56,7 +56,7 @@ async fn sign_in_confirm_and_capture_against_the_api() {
     let code = waiting.await.unwrap().unwrap();
     let tokens = api.token(&code, &pkce.verifier, None).await.unwrap();
     assert!(tokens.device_id.is_some());
-    api.confirm_adult(&tokens.access_token).await.unwrap();
+    api.confirm_adult(&tokens.access_token, 1).await.unwrap();
     assert!(api.adult(&tokens.access_token).await.unwrap());
     let id = auth::client_id();
     let dump = api

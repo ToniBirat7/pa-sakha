@@ -52,6 +52,18 @@ body {
   color: var(--ps-text-muted);
 }
 
+.pill-notice {
+  max-height: 140px;
+  overflow-y: auto;
+  margin: 0 var(--ps-space-sm) var(--ps-space-xs);
+  font-size: var(--ps-font-sm);
+  color: var(--ps-text);
+}
+
+.pill-notice p {
+  margin: var(--ps-space-xs) 0 0;
+}
+
 .pill-recorder {
   min-height: 48px;
   outline: none;
