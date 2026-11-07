@@ -1,6 +1,6 @@
 import type { Schemas } from '@pa-sakha/ts-core'
 import { argLabel, asSentence, factLabel, itemMeta, needsSecondStep } from '@pa-sakha/ts-core'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { AccentFill } from './Backdrop'
 import { useTheme } from './theme'
@@ -335,16 +335,24 @@ export function FactRow({
  * as the goal, item or fact the API says it stands for. */
 const OTHER = 'Something else'
 
+/** An option the person chose by voice: `n` grows with each, so the same one said again on a
+ * question that takes several is heard again. */
+export type Spoken = { option: string; n: number }
+
 /** ADR 0028: what Sakha asked instead of guessing. Two to four answers to pick from and
- * always the person's own words as one more; one answer unless the question takes several. */
+ * always the person's own words as one more; one answer unless the question takes several.
+ * `spoken` lights an option as a tap on it would, so a choice said in Live shows before it is
+ * sent. */
 export function QuestionCard({
   card,
   busy = false,
+  spoken = null,
   onAnswer,
   onSkip,
 }: {
   card: Schemas['QuestionCard']
   busy?: boolean
+  spoken?: Spoken | null
   onAnswer: (chosen: string[], other: string | null) => void
   onSkip: () => void
 }) {
@@ -365,6 +373,19 @@ export function QuestionCard({
       )
     }
   }
+  useEffect(() => {
+    if (!spoken) return
+    if (card.multi) {
+      setChosen((now) =>
+        now.includes(spoken.option)
+          ? now.filter((o) => o !== spoken.option)
+          : [...now, spoken.option],
+      )
+    } else {
+      setChosen([spoken.option])
+      setWriting(false)
+    }
+  }, [spoken, card.multi])
   const write = () => {
     setWriting((now) => (card.multi ? !now : true))
     if (!card.multi) setChosen([])

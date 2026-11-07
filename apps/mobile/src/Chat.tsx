@@ -12,6 +12,7 @@ import {
   type LiveVoice,
   type LiveWords,
   NOT_COMING,
+  parseSpokenChoice,
   plainText,
   readAlong,
   readReply,
@@ -37,7 +38,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AccentFill, Breathing } from './Backdrop'
-import { ApprovalCard, Button, QuestionCard } from './components'
+import { ApprovalCard, Button, QuestionCard, type Spoken } from './components'
 import { Icon } from './Icon'
 import { MessageRow, type RowActions } from './MessageRow'
 import { LinkSheet, ReplyText } from './ReplyText'
@@ -102,6 +103,8 @@ function useInFront(): boolean {
 const NONE: Schemas['CitationOut'][] = []
 // Within this of the foot, the conversation follows what is added.
 const AT_FOOT_PX = 120
+/** How long a choice said in Live is lit on its card before it is sent (as the web's). */
+export const CHOICE_SHOWN_MS = 800
 /** Shown under the pill when a sentence had no voice, in the cloud or on this phone. */
 export const UNVOICED = 'Voice unavailable, reading on screen.'
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -141,6 +144,13 @@ export function Chat({
   const [messages, setMessages] = useState<Schemas['MessageOut'][]>([])
   const [cards, setCards] = useState<Schemas['ActionCard'][]>([])
   const [asked, setAsked] = useState<Schemas['QuestionCard'][]>([])
+  // What Live hears is matched against the card open when the words come, not when the
+  // listening began.
+  const askedRef = useRef(asked)
+  askedRef.current = asked
+  // A choice said in Live: lit on its card, then sent after `CHOICE_SHOWN_MS`.
+  const [spoken, setSpoken] = useState<(Spoken & { card: string }) | null>(null)
+  const choiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [more, setMore] = useState<boolean | null>(null)
   const reading = useRef(false)
@@ -217,6 +227,12 @@ export function Chat({
   useEffect(() => {
     if (!live) quiet()
   }, [live, quiet])
+  useEffect(
+    () => () => {
+      if (choiceTimer.current) clearTimeout(choiceTimer.current)
+    },
+    [],
+  )
 
   // Dictation
   const [dictating, setDictating] = useState(false)
@@ -485,6 +501,26 @@ export function Chat({
     }
   }
 
+  /** Words said in Live that answer the open question card ("the first one", "pahilo", an
+   * option's own words): the option lights as a tap would and the answer goes after
+   * `CHOICE_SHOWN_MS`, so the person sees what was heard; a tap on the card in that time
+   * changes it. With no card or no match, nothing is done and the words take a chat turn. */
+  const chose = (words: string, timing: VoiceClock): boolean => {
+    const card = askedRef.current[0]
+    const option = card ? parseSpokenChoice(words, card.options) : null
+    if (!card || !option) return false
+    session.timings?.(timing)
+    setSpoken((now) => ({ card: card.id, option, n: (now?.n ?? 0) + 1 }))
+    setLiveState(undefined)
+    if (card.multi) return true
+    if (choiceTimer.current) clearTimeout(choiceTimer.current)
+    choiceTimer.current = setTimeout(() => {
+      choiceTimer.current = null
+      void answer(card, [option], null)
+    }, CHOICE_SHOWN_MS)
+    return true
+  }
+
   // Live voice input turn from LivePill
   // Over the live socket (`said`) the words come back without an upload and take their turn
   // there at once; a socket that cannot be had again sends the kept frames as the clip.
@@ -503,9 +539,12 @@ export function Chat({
       const socket = liveVoice.current
       if (said && socket) {
         timing.over('socket')
+        // With no question card open the words take their turn on the server at once; with
+        // one, they may be a choice, so only the words come back.
+        const turn = !askedRef.current[0]
         let heard: LiveWords | undefined
         try {
-          heard = await said.end(true)
+          heard = await said.end(turn)
         } catch (e) {
           if (!(e instanceof LiveError && e.status === 0)) throw e
           timing.over('clip')
@@ -518,7 +557,8 @@ export function Chat({
             return
           }
           timing.mark('heard_ms')
-          await send(words, timing, replyOver(socket, said.id, heard.text, true))
+          if (chose(words, timing)) return
+          await send(words, timing, replyOver(socket, said.id, heard.text, turn))
           return
         }
       }
@@ -539,6 +579,7 @@ export function Chat({
       }
       if (transcript) {
         timing.mark('heard_ms')
+        if (chose(transcript, timing)) return
         await send(transcript, timing, undefined, said?.id)
       } else {
         setLiveState(undefined)
@@ -1003,6 +1044,7 @@ export function Chat({
             key={card.id}
             card={card}
             busy={busy}
+            spoken={spoken?.card === card.id ? spoken : null}
             onAnswer={(chosen, other) => void answer(card, chosen, other)}
             onSkip={() => void answer(card, [], null, true)}
           />

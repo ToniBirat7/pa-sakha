@@ -2494,6 +2494,76 @@ describe('A29 Chat layout and shell', () => {
     live.close()
   })
 
+  /** Live with the socket on and a question card open: the words come back alone. */
+  async function liveWithACardOpen() {
+    micStreams().length = 0
+    const live = liveVoice()
+    const posted: unknown[] = []
+    const api = {
+      POST: async (_path: string, init: { body: unknown }) => {
+        posted.push(init.body)
+        return {}
+      },
+    }
+    const session = fakeSession(signedIn, {
+      live: async () => live,
+      words: jest.fn(async () => ({ transcript: 'unused', language: 'english' })),
+      timings: (clock) => clock.send(api as never),
+    })
+    session.ask()
+    render(<Home session={session} />)
+    fireEvent.press(await screen.findByRole('button', { name: 'Live' }))
+    expect(await screen.findByText('Which meeting should I move?')).toBeOnTheScreen()
+    await waitFor(() => expect(micStreams()).toHaveLength(1))
+    const socket = LiveSocket.all[0] as LiveSocket
+    act(() => socket.accept())
+    act(() => micStreams()[0]?.push({ data: speech(3201).data, sampleRate: 16_000, channels: 1 }))
+    await act(() => new Promise<void>((done) => setTimeout(done, 100)))
+    fireEvent.press(screen.getByRole('button', { name: 'Send' }))
+    // With a card open the words may be a choice, so the server does not start a turn on them.
+    await waitFor(() =>
+      expect(socket.messages().at(-1)).toEqual({ type: 'end', frames: 2, turn: false }),
+    )
+    const id = socket.messages().find((m) => m.type === 'start')?.id as string
+    return { live, session, socket, id, posted }
+  }
+
+  it('in Live, a choice said on an open question lights its option and answers the card, not the chat', async () => {
+    const { live, session, socket, id, posted } = await liveWithACardOpen()
+    act(() => socket.answer({ type: 'words', id, text: 'the first one', language: null }))
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'The dentist on Tuesday' })).toBeChecked(),
+    )
+    expect(session.answer).not.toHaveBeenCalled()
+    await waitFor(
+      () =>
+        expect(session.answer).toHaveBeenCalledWith('q1', ['The dentist on Tuesday'], null, false),
+      { timeout: 3000 },
+    )
+    expect(await screen.findByText('Done: The dentist on Tuesday.')).toBeOnTheScreen()
+    expect(session.say).not.toHaveBeenCalled()
+    expect(socket.messages().some((m) => m.type === 'say')).toBe(false)
+    await waitFor(() => expect(posted).toHaveLength(1))
+    live.close()
+  })
+
+  it('in Live with a question open, words that choose nothing take their turn over the socket', async () => {
+    const { live, session, socket, id } = await liveWithACardOpen()
+    act(() =>
+      socket.answer({ type: 'words', id, text: 'Move the dentist to Friday', language: null }),
+    )
+    await waitFor(() =>
+      expect(socket.messages().at(-1)).toEqual({
+        type: 'say',
+        id,
+        text: 'Move the dentist to Friday',
+      }),
+    )
+    expect(session.answer).not.toHaveBeenCalled()
+    expect(screen.getByRole('radio', { name: 'The dentist on Tuesday' })).not.toBeChecked()
+    live.close()
+  })
+
   it('in Live, a socket lost before the words sends the kept audio as a clip and times the turn as the clip', async () => {
     micStreams().length = 0
     let opened = 0
