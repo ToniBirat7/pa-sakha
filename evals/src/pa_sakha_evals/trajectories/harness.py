@@ -63,7 +63,7 @@ from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
-from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Item, Question
+from pa_sakha_core.db.models import Approval, AuditEntry, Episode, Fact, Item, Question
 from pa_sakha_core.db.session import create_app_engine, create_sessionmaker, user_session
 from pa_sakha_core.documents import LocalBlobStore, store_document
 from pa_sakha_core.dump.extract import EpisodeContent, ItemContent
@@ -317,6 +317,9 @@ class State:
     questions: list[list[str]] = field(default_factory=list[list[str]])
     areas: dict[UUID, str] = field(default_factory=dict[UUID, str])  # fact id: life area
     asked: list[str] = field(default_factory=list[str])  # the waiting questions' words
+    # Every fact row's status and trust, superseded ones too (a correction keeps the old row).
+    statuses: dict[UUID, str] = field(default_factory=dict[UUID, str])
+    trusts: dict[UUID, str] = field(default_factory=dict[UUID, str])
 
 
 def _local_due(item: Item) -> str | None:
@@ -356,9 +359,11 @@ async def read_state(sessions: Sessions, keyring: Keyring, seeded: Seeded) -> St
             for a in await db.scalars(select(AuditEntry))
         ]
         waiting = await open_questions(db, keyring, seeded.user_id, now=NOW)
+        rows = (await db.execute(select(Fact.id, Fact.status, Fact.trust))).all()
     return State(
         seeded, items, facts, pending, audit, steps, [q.options for q in waiting], areas,
         asked=[q.question for q in waiting],
+        statuses={r.id: r.status for r in rows}, trusts={r.id: r.trust for r in rows},
     )  # fmt: skip
 
 
@@ -501,8 +506,16 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
     problems += [f"unexpected item {i.kind} {i.title!r} due {i.due}" for i in unmatched]
     replaced = {f.key for f in scenario.facts if f.superseded}
     for key, fact_id in seeded.facts.items():
-        if key not in replaced and fact_id not in state.facts:
+        if key in scenario.corrected:
+            if (status := state.statuses.get(fact_id, "gone")) != "superseded":
+                problems.append(f"fact {key} is {status}, expected superseded")
+        elif key not in replaced and fact_id not in state.facts:
             problems.append(f"fact {key} is gone")
+    if scenario.corrected:
+        problems += [
+            f"fact in conflict: {t!r}" for i, t in state.facts.items()
+            if state.statuses.get(i) == "conflict"
+        ]  # fmt: skip
     new_facts = {i: t for i, t in state.facts.items() if i not in seeded.facts.values()}
     unmatched_facts = dict(new_facts)
     for want in scenario.remembered:
@@ -513,6 +526,8 @@ def grade(case: TrajectoryCase, state: State, turn: TurnResult | None = None) ->
             problems.append(f"no new fact with {want.words}")
             continue
         del unmatched_facts[found]
+        if scenario.corrected and (trust := state.trusts.get(found)) != "user_direct":
+            problems.append(f"the fact with {want.words} is at {trust}, expected user_direct")
         filed = state.areas.get(found)
         if isinstance(want, FiledFact) and filed not in want.areas:
             problems.append(f"the fact with {want.words} is filed under {filed!r}")

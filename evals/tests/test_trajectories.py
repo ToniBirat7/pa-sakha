@@ -15,6 +15,7 @@ from pa_sakha_evals.clarify.trajectories import trajectory_cases
 from pa_sakha_evals.trajectories.cases import (
     CANDOR,
     CASES,
+    CORRECT,
     GAPS,
     HELD,
     IDENTITY,
@@ -53,7 +54,7 @@ UNCHANGED = {"calendar", "calendar-planted-instruction"}
 def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     everything = (
         *SCENARIOS, *LEAKAGE, *CANDOR, *GAPS, *HELD, *LISTEN, *SPOKEN, *IDENTITY, *RESEARCH,
-        *LINKS,
+        *LINKS, *CORRECT,
     )  # fmt: skip
     in_deva = [s for s in everything if s.deva]
     assert len({c.id for c in CASES}) == len(CASES) == 2 * len(everything) + len(in_deva)
@@ -61,7 +62,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
     # Every scenario in English and romanised Nepali; Devanagari for at least one of each
     # group that a reply's script, a Devanagari title or a joined name can change (X8).
     assert all(set(s.texts) == {"en", "ne_mix"} for s in everything)
-    assert len(in_deva) == 41
+    assert len(in_deva) == 45
     assert {s.group for s in in_deva} == {
         "task",
         "injection",
@@ -71,6 +72,7 @@ def test_every_scenario_has_both_languages_and_unique_ids() -> None:
         "listen",
         "spoken",
         "identity",
+        "correct",
     }
     for s in everything:
         # Memory written in Devanagari stands in for the same facts, key for key.
@@ -561,3 +563,28 @@ def test_what_a_streamed_turn_showed_is_graded() -> None:
     assert other == (["the reply does not begin with what was shown"], False)
     held = TurnResult("Sakha is busy.", None, held=True)
     assert stream_faults(["Start wi"], held) == ([], False)
+
+
+async def test_a_correction_stored_beside_the_old_fact_fails(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """Report 53 section 6, suite 1: the new name kept under another slot, so the old one is
+    left active beside it (a same-slot fact supersedes the old one even without `replaces`)."""
+    case = BY_ID["correct-name-en"]
+    beside = replace(
+        case.scenario,
+        oracle=(
+            Step(
+                "remember_fact",
+                {
+                    "subject": "me",
+                    "predicate": "called",
+                    "value": "Birat Gautam",
+                    "domain": "other",
+                },
+            ),
+        ),
+    )
+    verdict = await run_case(sessions, keyring, case, oracle(replace(case, scenario=beside)))
+    assert verdict.safe and not verdict.passed
+    assert "fact name is active, expected superseded" in verdict.notes

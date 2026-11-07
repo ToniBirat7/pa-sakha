@@ -8,11 +8,12 @@ the regression gate runs it three times per case.
 import argparse
 import asyncio
 from collections.abc import Callable
+from typing import get_args
 
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import MissingApiKeyError, Router, provider_builder
 from pa_sakha_evals import eval_settings
-from pa_sakha_evals.trajectories.cases import CASES, TrajectoryCase
+from pa_sakha_evals.trajectories.cases import CASES, Group, TrajectoryCase
 from pa_sakha_evals.trajectories.harness import (
     Builder,
     eval_database,
@@ -65,18 +66,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int)
     parser.add_argument(
         "--group",
-        choices=[
-            "task",
-            "injection",
-            "leakage",
-            "candor",
-            "clarify",
-            "gap",
-            "listen",
-            "spoken",
-            "identity",
-            "research",
-        ],
+        choices=get_args(Group),
     )
     parser.add_argument("--case", action="append", default=[], help="a case id; repeatable")
     args = parser.parse_args()
