@@ -4,6 +4,23 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-11-07 - Day 28: toward real users, a closed beta from the laptop
+
+The founder, back after a day off: "We're not building ASS project, i want it to reach real world users. So research, plan and continue in that direction" (A-104).
+
+1. Two sweeps, one of the repository and one of the providers' and Nepal's own texts, written up as [report 51](../research/51-the-way-to-real-users.md): Sakha signed in with `auth_mode=dev` (whoever reached it was the founder), the free Gemini keys' terms ask for no personal information and their limits are per project, paid 3.1 Flash-Lite would cost about USD 2 a heavy person a month, Play's internal testing takes 100 testers with no review, and Nepal's Privacy Act asks for informed consent (s.23) and nothing about registration or data abroad.
+2. The founder chose the beta's shape from report 51's options (A-105, [ADR 0039](../adr/0039-a-closed-beta-on-one-host-and-paid-routes.md)): the free keys for everyone (which answers Q-76 for Talk too), the laptop as the host for now, the APK sent by hand, no billing yet (Q-80 open). The [replan of 2026-11-07](replan-2026-11-07.md) orders the work.
+3. Sign-in by invitation (1e098f4): `python -m pa_sakha_core.beta invite` makes a one-time code (60 bits, seven days); the page the apps already open asks for it and binds it to the device's PKCE challenge; the exchange gives rotating tokens kept only as hashes (migration 0066). No app changed for it. `dev` is refused when `PA_SAKHA_PUBLIC` is set, and `tools/stack.sh start` runs invite mode, `--public` behind Tailscale Funnel.
+4. The notice of who reads what is accepted with the 18+ confirmation, its version stored (migration 0067), and every product route and socket needs it (15eb843); the phone, web and desktop gates show it with a second switch. Accounts confirmed before are asked at their next start; none was marked as having accepted.
+5. Release builds are signed with Sakha's own upload key (3a9fe84): a config plugin, since `android/` is generated; the key and its passwords live in `~/.config/pa-sakha` (mode 600), and a release build without them fails rather than fall back to the debug key, whose password is public. The first such APK does not install over a debug-signed one.
+6. A guide for testers: [testers.md](../product/testers.md).
+
+### Where to resume
+
+- The founder's phone: one uninstall of the debug-signed app, the release APK at 0.1.0, then a code for the founder's own account (`beta invite --account <id>`) so their history stays theirs; then `tools/stack.sh stop` and `start` (invite mode). `--public` (Funnel) only after that works on the founder's phone, and Funnel may need turning on in the tailnet's policy.
+- The replan's lanes 2.2 (the privacy policy for the beta), 3.2 ("Tell the team"), 4.1 to 4.3 (who is signed in, a cap a person, a restore drill); then the founder invites the first five.
+- Owed from Day 27: the free chain's trajectories run against the DeepSeek run (`~/.cache/pa-sakha/queue/free-chain-baseline.sh`, detached tree at e12b91a), and `try/vectors`' memory reading.
+
 ## 2026-11-05 - Day 27: overnight down report 49's list, the extractor trialled, Talk's words safe from a restart
 
 The founder slept and the phone was away; the work went down [report 49](../research/49-the-first-talk-session.md) section 5 in order, on `main` where it is model-free and as a trial where it is not.
