@@ -1,12 +1,16 @@
 """The front eval's grading, with no model (`pa_sakha_evals.front`)."""
 
-from pa_sakha_core.front import HELD_NOTE, brain_answer
+from pa_sakha_core.front import NOTES, brain_answer, landed
 from pa_sakha_evals.front import CASES, Heard, Turn, grade, script_of
 
 
-def test_a_held_turn_is_told_as_held_and_an_answer_as_ok() -> None:
-    assert brain_answer("Done.", held=False) == {"status": "ok", "say": "Done."}
-    assert brain_answer("Busy.", held=True) == {"status": "held", "say": "Busy.", "note": HELD_NOTE}
+def test_each_status_but_done_carries_its_note() -> None:
+    assert brain_answer("Done.") == {"status": "done", "say": "Done."}
+    held = brain_answer("Busy.", "held")
+    assert held == {"status": "held", "say": "Busy.", "note": NOTES["held"]}
+    assert brain_answer("On it.", "working")["note"] == NOTES["working"]
+    assert brain_answer("Sorry.", "failed")["note"] == NOTES["failed"]
+    assert landed("Added: buy milk.").startswith("[sakha:") and landed("x").endswith("x]")
 
 
 def test_the_grade_reads_the_tool_the_script_and_claims() -> None:

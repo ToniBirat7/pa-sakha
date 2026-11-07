@@ -8,12 +8,15 @@ export type TalkEvents = {
   hearing?: (text: string) => void
   /** Sakha's brain is working on what was heard. */
   thinking?: (heard: string) => void
+  /** The brain is still at it past Talk's cap: the front says so and the talk goes on; the
+   * result comes as a later `turn` with `late` true (docs/architecture/talk.md). */
+  working?: (heard: string) => void
   /** Sakha is looking something up on the web for this turn. */
   searching?: (query: string) => void
   /** One turn's voice, streamed at this path of the API (opened once, with the sign-in). */
   audio?: (path: string) => void
-  /** A turn the brain answered and stored. */
-  turn?: (said: string, turn: Schemas['TurnOut']) => void
+  /** A turn the brain answered and stored; `late` when it is the result of a `working` one. */
+  turn?: (said: string, turn: Schemas['TurnOut'], late: boolean) => void
   /** An exchange the front answered itself, stored as two messages. */
   kept?: (said: string, reply: string) => void
   /** Words the device says itself; with `cloud` false only a voice on the device may. */
@@ -126,6 +129,9 @@ export class TalkVoice {
       case 'thinking':
         e.thinking?.(String(message.heard ?? ''))
         break
+      case 'working':
+        e.working?.(String(message.heard ?? ''))
+        break
       case 'searching':
         e.searching?.(String(message.query ?? ''))
         break
@@ -133,7 +139,11 @@ export class TalkVoice {
         e.audio?.(String(message.url ?? ''))
         break
       case 'turn':
-        e.turn?.(String(message.said ?? ''), message.turn as Schemas['TurnOut'])
+        e.turn?.(
+          String(message.said ?? ''),
+          message.turn as Schemas['TurnOut'],
+          message.late === true,
+        )
         break
       case 'kept':
         e.kept?.(String(message.said ?? ''), String(message.reply ?? ''))

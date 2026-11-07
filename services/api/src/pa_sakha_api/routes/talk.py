@@ -43,9 +43,16 @@ from pa_sakha_api import workflows
 from pa_sakha_api.deps import AdultPrincipalDep, Principal, socket_principal
 from pa_sakha_api.routes.chat import TurnOut, run_turn
 from pa_sakha_api.turns import TooManyTurnsError, Turns
-from pa_sakha_core.chat import keep_exchange, keep_spoken, language_of, said_share
+from pa_sakha_core.chat import (
+    SAID_BY_TALK,
+    in_their_way,
+    keep_exchange,
+    keep_spoken,
+    language_of,
+    said_share,
+)
 from pa_sakha_core.db.session import user_session
-from pa_sakha_core.front import SEARCH, TOOL, card, devanagari_as, instruction
+from pa_sakha_core.front import SEARCH, TOOL, brain_answer, card, devanagari_as, instruction, landed
 from pa_sakha_core.llm.registry import Front
 from pa_sakha_core.llm.runtime import MeteredCall, budget_state, record_calls, spent_today
 from pa_sakha_core.safety import is_crisis
@@ -72,6 +79,11 @@ LOUD_RMS = 6000.0  # a sample RMS at or above this is full height
 OPEN_WITHIN_S = 30.0  # a turn's audio is kept this long after it was made
 MOST_TURN_BYTES = 8 * 1024 * 1024  # about three minutes of the front's voice in one turn
 SAID_WITHIN_S = 4.0  # an answer the front has not begun to say by then is read by the device
+# How long the front waits for the brain's answer: past it the turn goes on behind the talk,
+# the front is told so in code's own words and goes on talking, and the result lands when it
+# comes, as a message from sakha the front says word for word or the device reads (report 52,
+# option A). A turn is about 4 s before the model on a warm cache, longer with tools.
+BRAIN_WITHIN_S = 6.0
 REOPEN_S = 1.0  # the wait before a session Google ended is opened again
 READ_EVERY = 12  # utterances gathered before they are read into memory
 READ_AFTER_S = 600.0  # or this long after the first of them
@@ -84,8 +96,9 @@ KEY_REFUSALS = ("prepayment credits", "free tier is not available", "api key not
                 "api_key_invalid", "permission_denied")  # fmt: skip
 OPEN_MISSES = 3  # sessions in a row that would not open for the model's reasons: the Live pill
 BUSY_REST_S = 30.0  # and a key that met one is not asked again at once
-SORRY = "I could not do that just now. Please say it again in a moment."
-BUSY = "I am still working on what you asked before. Give me a moment."
+SORRY = SAID_BY_TALK["sorry"]  # said in the person's language (`chat.in_their_way`)
+BUSY = SAID_BY_TALK["busy"]
+WORKING = SAID_BY_TALK["working"]
 # What the front says of a reply that holds a connected provider's data, which a voice that
 # trains may not say (report 47): the reply is on the screen, read by the device's own voice.
 ON_SCREEN = "It is on your screen."
@@ -156,6 +169,8 @@ class Turn:
     pipe: Pipe | None = None
     asking: asyncio.Task[None] | None = None  # the brain answering the front's tool call
     answered: bool = False  # the brain's answer went back to the front
+    # The result of a turn that ran on past `BRAIN_WITHIN_S`, handed to the front to say.
+    landed: bool = False
     reply: str | None = None  # the brain's reply, as stored
     provider_data: bool = False
     searched: bool = False  # the front called `search` this turn
@@ -166,6 +181,12 @@ class Turn:
 
     def words(self) -> str:
         return "".join(self.heard).strip()
+
+    @property
+    def brains(self) -> bool:
+        """Whether what the front says this turn is the brain's: its tool answer, or a result
+        that landed."""
+        return self.asking is not None or self.landed
 
 
 class Talk:
@@ -189,6 +210,10 @@ class Talk:
         # front that begins to say it after that is dropped until the person speaks again,
         # or the phone cut the device's voice and heard the reply twice (report 55, 5.1).
         self._late_read = False
+        # Results of turns that ran on past `BRAIN_WITHIN_S`, waiting for a quiet moment to be
+        # handed to the front (`_flush`), and the tasks waiting for those turns to end.
+        self._landed: list[TurnOut] = []
+        self._working: set[asyncio.Task[None]] = set()
         self._live: Any = None
         self._tokens_in = self._tokens_out = 0
         self._calls: list[MeteredCall] = []  # searches since the last meter
@@ -249,6 +274,7 @@ class Talk:
                         self._key_in_use = key
                         self._live = live
                         await self._send({"type": "ready"})
+                        await self._flush()  # a result that landed while no session was open
                         await self._front_loop(live)
                 except Exception as exc:  # a session Google ended or refused: open another
                     log.warning("the live front ended: %s", type(exc).__name__)
@@ -280,6 +306,9 @@ class Talk:
             reading.cancel()
             with suppress(asyncio.CancelledError):
                 await reading
+            # The turns themselves run on and store their replies, which the chat shows.
+            for waiting in self._working:
+                waiting.cancel()
             await self._read()
             await self._meter()
 
@@ -339,7 +368,7 @@ class Talk:
                 if (call := getattr(message, "tool_call", None)) is not None:
                     calls: list[Any] = call.function_calls or []
                     for fc in calls:
-                        if self._turn.asking is not None:
+                        if self._turn.brains:
                             continue  # one call a turn: the first is being answered
                         if fc.name == TOOL:
                             self._ask(live, fc)
@@ -371,25 +400,84 @@ class Talk:
     async def _brain(
         self, live: Any, turn: Turn, fc: Any, said: str, tainted: bool = False
     ) -> None:
-        """The chat turn on what the person said, its reply handed back for the front to say."""
+        """The chat turn on what the person said, its reply handed back for the front to say;
+        past `BRAIN_WITHIN_S`, word that Sakha is on it, and the result lands later (`_land`).
+        What the front is handed when the brain has not answered is written in code, in the
+        person's language, with a status that says what it is (`front.brain_answer`)."""
 
         await self._send({"type": "thinking", "heard": said})
-        say = SORRY
         try:
-            out = await self._turn_on(said, tainted)
+            task = self._start_turn(said, tainted)
         except TooManyTurnsError:
-            say = BUSY
+            turn.reply = in_their_way(BUSY, said)
+            await self._answer(live, turn, fc, brain_answer(turn.reply, "held"))
+            return
+        try:
+            # A crisis turn is waited for whole: the device reads the brain's answer.
+            within = None if turn.crisis else BRAIN_WITHIN_S
+            out = await asyncio.wait_for(asyncio.shield(task), within)
+        except TimeoutError:
+            turn.reply = in_their_way(WORKING, said)
+            waiting = asyncio.create_task(self._land(task, said))
+            self._working.add(waiting)
+            waiting.add_done_callback(self._working.discard)
+            await self._send({"type": "working", "heard": said})
+            await self._answer(live, turn, fc, brain_answer(turn.reply, "working"))
+            return
         except Exception:
             log.exception("a talk turn could not be answered")
-        else:
-            turn.reply, turn.provider_data = out.reply, out.provider_data
-            say = ON_SCREEN if out.provider_data else out.reply
-            await self._send({"type": "turn", "said": said, "turn": out.model_dump(mode="json")})
-            if out.provider_data:
-                await self._send({"type": "read", "text": out.reply, "cloud": False})
+            turn.reply = in_their_way(SORRY, said)
+            await self._answer(live, turn, fc, brain_answer(turn.reply, "failed"))
+            return
+        turn.reply, turn.provider_data = out.reply, out.provider_data
+        say = ON_SCREEN if out.provider_data else out.reply
+        await self._send({"type": "turn", "said": said, "turn": out.model_dump(mode="json")})
+        if out.provider_data:
+            await self._send({"type": "read", "text": out.reply, "cloud": False})
         if turn.crisis:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
-        await self._answer(live, turn, fc, {"status": "ok", "say": say})
+        await self._answer(live, turn, fc, brain_answer(say, "held" if out.held else "done"))
+
+    async def _land(self, task: asyncio.Task[TurnOut], said: str) -> None:
+        """A turn that ran on past the cap: its result is shown as it lands and handed to the
+        front at the next quiet moment (`_flush`). One that failed is said sorry for by the
+        device; its message waits for the sweep's answer as any unanswered one (ADR 0030)."""
+        try:
+            out = await asyncio.shield(task)
+        except Exception:
+            log.exception("a talk turn past the cap could not be answered")
+            await self.say(in_their_way(SORRY, said), cloud=True)
+            return
+        await self._send(
+            {"type": "turn", "said": said, "turn": out.model_dump(mode="json"), "late": True}
+        )
+        if out.provider_data:  # never said by the front, which trains (report 47)
+            await self.say(out.reply, cloud=False)
+            return
+        self._landed.append(out)
+        await self._flush()
+
+    async def _flush(self) -> None:
+        """A landed result is handed to the front when no turn is under way, as a message from
+        sakha it says word for word (`front.landed`); left unsaid, the device reads it."""
+        from google.genai import types
+
+        live, turn = self._live, self._turn
+        if not self._landed or live is None or self._gone.is_set():
+            return
+        if turn.brains or turn.heard or turn.audio or turn.spoken:
+            return  # after this turn: `_finish` comes back here
+        out = self._landed.pop(0)
+        turn.landed, turn.answered, turn.reply = True, True, out.reply
+        try:
+            await live.send_client_content(
+                turns=types.Content(role="user", parts=[types.Part(text=landed(out.reply))]),
+                turn_complete=True,
+            )
+        except Exception:
+            await self._finish(turn)  # the session is going: the device reads it
+            return
+        await self._read_if_unsaid(turn)
 
     async def _level(self, turn: Turn, pcm: bytes) -> None:
         """How loud this piece of the voice is, timed from the turn's first sound."""
@@ -411,6 +499,9 @@ class Talk:
                 ]
             )
         turn.answered = True
+        await self._read_if_unsaid(turn)
+
+    async def _read_if_unsaid(self, turn: Turn) -> None:
         await asyncio.sleep(SAID_WITHIN_S)
         if turn is self._turn and turn.audio == 0:
             await self._finish(turn)  # the front left the answer unsaid: the device says it
@@ -448,7 +539,7 @@ class Talk:
             response = {"status": "ok", "found": found.text, "sources": found.sources}
         await self._answer(live, turn, fc, response)
 
-    async def _turn_on(self, said: str, tainted: bool = False) -> TurnOut:
+    def _start_turn(self, said: str, tainted: bool = False) -> asyncio.Task[TurnOut]:
         state = self._state
         turns: Turns = state.turns
         _, task = turns.start(
@@ -458,7 +549,10 @@ class Talk:
                 self._timezone, tainted=tainted, client_id=uuid7(), say=say, spoken=True,
             ),
         )  # fmt: skip
-        return await task
+        return task
+
+    async def _turn_on(self, said: str, tainted: bool = False) -> TurnOut:
+        return await self._start_turn(said, tainted)
 
     async def _content(self, content: Any) -> None:
         turn = self._turn
@@ -526,7 +620,7 @@ class Talk:
             self._end_turn()
             await self._meter()
             return
-        if turn.asking is not None and not turn.crisis:
+        if turn.brains and not turn.crisis:
             if not turn.answered:
                 # 3.8 ends the turn that called the tool before the answer (report 48 section
                 # 2.4): the turn goes on until the answer is back with the front and said.
@@ -544,12 +638,12 @@ class Talk:
         if turn.crisis:
             await self._crisis(turn, said)
         else:
-            if (turn.asking is None or turn.searched) and said and spoken:
+            if (not turn.brains or turn.searched) and said and spoken:
                 if written := devanagari_as(spoken):
                     # How often the front writes Hindi for Nepali (report 49 section 5.7).
                     log.info("talk: the front answered in %s", written)
                 await self._keep(said, spoken, tainted=turn.found)
-            if turn.asking is not None and not turn.searched and turn.reply and spoken:
+            if turn.brains and not turn.searched and turn.reply and spoken:
                 # How much of the brain's reply the front said as written (report 49 section
                 # 5.1): a share of its words in order, logged with no word of either. Said in
                 # the other script, it was put into the other language, which a share of
@@ -561,12 +655,13 @@ class Talk:
                 else:
                     share = said_share(turn.reply, spoken)
                     log.info("talk: the front said %.2f of the reply", share)
-            text = turn.reply if turn.asking is not None else spoken
+            text = turn.reply if turn.brains else spoken
             if turn.audio < SILENT_BYTES and not turn.stopped and text and not turn.provider_data:
                 self._late_read = True
                 await self._send({"type": "read", "text": text, "cloud": True})
         await self._send({"type": "done"})
         await self._meter()
+        await self._flush()  # a result that landed during this turn
 
     async def _crisis(self, turn: Turn, said: str) -> None:
         """The brain's own crisis answer, read by the device: the one asked already, or a turn

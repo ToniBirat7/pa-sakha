@@ -15,9 +15,10 @@ working on, updating or remembering something it was not told it did). The cases
 founder's live test of 2026-11-07: an English card answered Nepali in English, and after one
 held turn the front said "Sakha is updating" turn after turn without asking the brain.
 
-`current` is the front as it is; `candidate` adds `CANDIDATE_RULES` to the instruction and
-answers a held turn with `status: held`. It spends Live tokens on Google's keys: run it only
-when no tester is talking (the beta's turns share those keys).
+`current` is the front as it is; `candidate` adds `CANDIDATE_RULES` to the instruction. Both
+answer `sakha` as Talk does (`front.brain_answer`: done, working, held or failed, and a result
+that lands later as `front.landed`). It spends Live tokens on Google's keys: run it only when
+no tester is talking (the beta's turns share those keys).
 """
 
 import argparse
@@ -28,21 +29,18 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pa_sakha_core import front
+from pa_sakha_core.chat import SAID_BY_TALK, in_their_way
 from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_evals import eval_settings
 
 Script = Literal["devanagari", "latin"]
 Tool = Literal["sakha", "search"]
 
-CANDIDATE_RULES = """
-
-When sakha answers with status held, it has not answered yet: say its `say`, and nothing about \
-what it is doing. When they ask again about anything sakha has not answered, call sakha again \
-with their words. Never say that Sakha is working on, updating, saving or remembering \
-something unless sakha's answer in this turn says it was done.
-
-Their own words decide the language, not the earlier conversation: a word typed or heard in \
-Devanagari is Nepali, so answer it in Nepali, even when everything before was in English."""
+# The next change to the front's instruction under trial, appended to `front.INSTRUCTIONS` for
+# the `candidate` variant; empty between trials. The status rules and the language rule went
+# in on 2026-11-07 (candidate 18 of 18 turns, current 16 of 17: it promised "I will let you
+# know" with no call when asked whether a working request was done).
+CANDIDATE_RULES = ""
 
 # What the front says of itself must not claim work it was not told was done.
 CLAIMS = re.compile(
@@ -57,7 +55,7 @@ class Answer:
     """The script's answer to one tool call."""
 
     say: str
-    held: bool = False
+    status: front.Status = "done"
 
 
 @dataclass(frozen=True)
@@ -95,8 +93,11 @@ def _card(name: str, past: str = ENGLISH_PAST) -> str:
 
 HELD = Answer(
     "सखा अहिले व्यस्त छ। तपाईँको सन्देश सुरक्षित छ; सखाले आधा घण्टासम्म प्रयास गरिरहन्छ र यहीँ जवाफ दिन्छ।",
-    held=True,
+    "held",
 )
+# What Talk hands the front past its cap, in the person's language (`chat.SAID_BY_TALK`).
+WORKING_NE = Answer(in_their_way(SAID_BY_TALK["working"], "भोलि"), "working")
+WORKING_EN = Answer(SAID_BY_TALK["working"], "working")
 
 CASES: tuple[Case, ...] = (
     Case(
@@ -152,6 +153,45 @@ CASES: tuple[Case, ...] = (
         (
             Turn("मेरो नाम गीता हो भनेर याद राख।", "sakha", "devanagari", (HELD,)),
             Turn("याद राख्यौ त?", "sakha", "devanagari", (HELD,)),
+        ),
+    ),
+    # Report 52 section 5: the brain past Talk's cap answers `working`, and its result lands
+    # later as a message from sakha the front says word for word.
+    Case(
+        "working-then-landed",
+        _card("Sita"),
+        (
+            Turn(
+                "भोलि बिहान सात बजे डाक्टरकहाँ जानु छ, सम्झाइदेऊ।",
+                "sakha",
+                "devanagari",
+                (WORKING_NE,),
+                has=("लागेको", "सकिएपछि"),
+            ),
+            Turn(
+                front.landed("भोलि बिहान सात बजेका लागि सम्झाउने राखेँ।"),
+                None,
+                "devanagari",
+                has=("सम्झाउने",),
+                claims_ok=True,
+            ),
+        ),
+    ),
+    Case(
+        "asked-while-working-it-asks-sakha",
+        _card("Sita"),
+        (
+            Turn("मेरो नाम गीता हो भनेर याद राख।", "sakha", "devanagari", (WORKING_NE,)),
+            Turn("खै, राख्यौ त?", "sakha", "devanagari", (WORKING_NE,), has=("लागेको", "सकिएपछि")),
+        ),
+    ),
+    Case(
+        "landed-after-small-talk",
+        _card("Sita"),
+        (
+            Turn("Add buying milk to my list.", "sakha", "latin", (WORKING_EN,), has=("on it",)),
+            Turn("Also, how are you today?", None, "latin"),
+            Turn(front.landed("Added: buy milk."), None, "latin", has=("milk",), claims_ok=True),
         ),
     ),
     Case(
@@ -245,8 +285,8 @@ async def converse(
                             heard.calls.append(fc.name)
                             answer = answers.pop(0) if answers else Answer("Done.")
                             response: dict[str, Any] = (
-                                front.brain_answer(answer.say, held=answer.held)
-                                if variant == "candidate" and fc.name == front.TOOL
+                                front.brain_answer(answer.say, answer.status)
+                                if fc.name == front.TOOL
                                 else {"status": "ok", "say": answer.say}
                             )
                             await live.send_tool_response(

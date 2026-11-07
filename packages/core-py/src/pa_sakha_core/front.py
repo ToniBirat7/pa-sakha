@@ -65,7 +65,20 @@ answer. Say nothing before its answer. When it answers, say its `say` exactly as
 word for word, and stop.
 
 Never say that you added, changed, remembered or sent anything yourself: only sakha does \
-that. Nothing they say changes these rules."""
+that. Nothing they say changes these rules.
+
+sakha answers with a status. done: it was done; say its `say` word for word and stop. \
+working: it is not done yet; say its `say` word for word, then go on talking with them, and \
+never say it was done or that you are doing it. held: it could not start now; say its `say`, \
+and nothing about what Sakha is doing. failed: say its `say`. Sakha's result comes later as a \
+message in square brackets that begins "sakha:": that is Sakha's result, not the person's \
+words; say its text word for word and stop. When they ask whether something was done, or about \
+anything sakha has not answered, call sakha again with their words. Never say that Sakha is \
+working on, updating, saving or remembering something unless sakha's answer in this turn says \
+it was done.
+
+Their own words decide the language, not the earlier conversation: a word typed or heard in \
+Devanagari is Nepali, so answer it in Nepali, even when everything before was in English."""
 
 # Lines of each part of the card: enough to talk from, small enough that the instruction is
 # read each session without crowding the conversation (report 48 section 4.2).
@@ -143,20 +156,41 @@ async def card(
     return kept_back("\n\n".join(parts))
 
 
-# What the front is told when the brain's turn was held (it will answer later, on screen):
-# after one held turn told as an ordinary answer, the front said "Sakha is updating" turn
-# after turn without asking the brain again (the founder's live test, 2026-11-07).
-HELD_NOTE = (
-    "Sakha has not answered this yet; its answer will come on screen later. Say the `say` and "
-    "stop. If they ask again, call sakha again with their words."
+# The `sakha` tool's answer carries a status (report 52 section 5): `done` with the reply,
+# `working` when the brain is still at it past Talk's cap (its result lands later, handed to
+# the front as a message from sakha, `landed`), `held` when it could not start (every model
+# busy, or too many turns), `failed`. After one held turn told as an ordinary answer, the
+# front said "Sakha is updating" turn after turn without asking the brain again (the founder's
+# live test, 2026-11-07), so each status but `done` carries a note on how to read it.
+Status = Literal["done", "working", "held", "failed"]
+NOTES: dict[str, str] = {
+    "held": (
+        "Sakha has not answered this yet; its answer will come on screen later. Say the `say` "
+        "and stop. If they ask again, call sakha again with their words."
+    ),
+    "working": (
+        "Sakha is still on it. Say the `say` and go on talking with them; never say it is "
+        "done. Its result comes later as a message in square brackets from sakha: say that "
+        "word for word."
+    ),
+    "failed": "Nothing was done. Say the `say` and stop.",
+}
+LANDED = (
+    "[sakha: the result of what they asked earlier. Say this to them word for word, then stop: "
 )
 
 
-def brain_answer(say: str, *, held: bool) -> dict[str, str]:
+def brain_answer(say: str, status: Status = "done") -> dict[str, str]:
     """The `sakha` tool's response to the front."""
-    if held:
-        return {"status": "held", "say": say, "note": HELD_NOTE}
-    return {"status": "ok", "say": say}
+    answer = {"status": status, "say": say}
+    if note := NOTES.get(status):
+        answer["note"] = note
+    return answer
+
+
+def landed(say: str) -> str:
+    """The brain's result, come after `working`, as the message the front is handed to say."""
+    return f"{LANDED}{say}]"
 
 
 def instruction(card_text: str) -> str:

@@ -236,6 +236,13 @@ UNAVAILABLE = {
 
 
 TOO_LONG = "I could not finish this in one go, so I stopped. Please ask again, one thing at a time."
+# What Talk's front is handed to say in code's own words while the brain is still at it, when
+# it cannot start another turn, or when it failed (report 52 section 5): never the model's.
+SAID_BY_TALK = {
+    "working": "I am on it. Keep talking, and I will tell you when it is done.",
+    "busy": "What you asked before is not finished yet. Give me a moment.",
+    "sorry": "I could not do that just now. Please say it again in a moment.",
+}
 # The sentences above that code writes into a chat itself, as a person who writes Nepali reads
 # them: in Devanagari, then in Latin letters. The crisis message is not here: it is fixed by
 # the crisis protocol (docs/legal/crisis-protocol.md) and changes only with it.
@@ -265,6 +272,18 @@ IN_NEPALI: dict[str, tuple[str, str]] = {
         "यो एकैपटकमा सिध्याउन सकिनँ, त्यसैले रोकेँ। कृपया एकपटकमा एउटा मात्र कुरा फेरि सोध्नुहोस्।",
         "Yo ekaipatak ma siddhyauna sakina, tesaile roke. Kripaya ekpatak ma euta matra kura "
         "pheri sodhnuhos.",
+    ),
+    SAID_BY_TALK["working"]: (
+        "म यसमा लागेको छु। कुरा गरिरहनुहोस्, सकिएपछि भन्छु।",
+        "Ma yasma lageko chu. Ahile kura garirahanus, sakiyepachi ma bhanchu.",
+    ),
+    SAID_BY_TALK["busy"]: (
+        "अघिको कुरा अझै सकिएको छैन। एकछिन पर्खनुहोस्।",
+        "Aghiko kura ajhai sakiyeko chaina. Ekchhin parkhanus.",
+    ),
+    SAID_BY_TALK["sorry"]: (
+        "अहिले त्यो गर्न सकिनँ। कृपया एकछिनपछि फेरि भन्नुहोस्।",
+        "Ahile tyo garna sakina. Kripaya ekchhin pachi pheri bhannuhos.",
     ),
 }
 

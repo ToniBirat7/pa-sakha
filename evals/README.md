@@ -354,10 +354,11 @@ The second reading by another model is not built on purpose: two readers that ag
 `python -m pa_sakha_evals.front --variant current|candidate [--limit N] [--case ID]` types scripted conversations to a real Live session opened as Talk opens it, with the brain and the search played by a script.
 Each turn is graded on the tool called, the script of the answer (Nepali in Devanagari, never Hindi), words it must hold, and claims of work it was not told was done.
 The cases come from the founder's live test of 2026-11-07: an English card answered Nepali in English, and after one held turn the front said "Sakha is updating" turn after turn without asking the brain.
-`candidate` adds the rules in `CANDIDATE_RULES` and answers a held turn with `status: held` (`front.brain_answer`); `current` is the front as it is.
+`candidate` adds the rules in `CANDIDATE_RULES` to the instruction; `current` is the front as it is; both answer `sakha` as Talk does (`front.brain_answer`: done, working, held or failed, and a result that lands later as a message from sakha, `front.landed`).
 It spends Live tokens on Google's keys, which the beta's turns share: run it only when no tester is talking.
 A case whose key Google refuses for the model (some free keys 404 on some models) is tried once more on the next key, and the error's code and key slot are printed, never the words.
-First readings, 2026-11-07 evening: `current` 10 of 10 turns, `candidate` 10 of 10, a tie, so the current front stays until a case tells them apart.
+First readings, 2026-11-07 evening: `current` 10 of 10 turns, `candidate` 10 of 10, a tie, so the current front stayed until a case told them apart.
+Three cases for a brain past Talk's cap were added the same night (a `working` answer followed by its landed result, "did you set it?" while it works, a result landing after small talk): `current` 6 of 7 (asked whether the working request was done, it promised "I will let you know" and called nothing), `candidate` 7 of 7 and 18 of 18 over the whole suite, so the status rules and the language rule went into `front.INSTRUCTIONS` and `CANDIDATE_RULES` is empty until the next trial.
 
 ## Regression gate (#37, #112)
 

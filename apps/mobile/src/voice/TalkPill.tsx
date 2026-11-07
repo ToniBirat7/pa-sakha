@@ -91,6 +91,9 @@ export function TalkPill({
   const [trouble, setTrouble] = useState('')
   // The front is looking something up for this turn (a search takes about ten seconds).
   const [looking, setLooking] = useState(false)
+  // Requests the brain is still at past Talk's cap: the front said so and the talk went on;
+  // each result comes as a late turn, said by the front or read by the device.
+  const [pending, setPending] = useState(0)
   const wave = useRef<WaveHandle>(null)
   const voice = useRef<TalkVoice | null>(null)
   const mic = useRef<Microphone | null>(null)
@@ -234,6 +237,10 @@ export function TalkPill({
         if (heard) setCaption(heard)
         show('thinking')
       },
+      working: (heard) => {
+        setPending((n) => n + 1)
+        if (heard) setCaption(heard)
+      },
       searching: () => {
         turnDone.current = false
         setLooking(true)
@@ -242,7 +249,10 @@ export function TalkPill({
       audio: (path) => play(path),
       level: (v, at) => levels.current.push({ at, v }),
       read: (text, cloud) => read(text, cloud),
-      turn: () => given.current.onChanged(),
+      turn: (_said, _turn, late) => {
+        if (late) setPending((n) => Math.max(0, n - 1))
+        given.current.onChanged()
+      },
       kept: () => given.current.onChanged(),
       interrupted: () => {
         quiet()
@@ -385,7 +395,9 @@ export function TalkPill({
       : phase === 'opening'
         ? 'Connecting…'
         : phase === 'listening'
-          ? 'Listening. Just talk; Sakha answers when you stop.'
+          ? pending > 0
+            ? 'Listening. Sakha is still on your request and will say when it is done.'
+            : 'Listening. Just talk; Sakha answers when you stop.'
           : phase === 'hearing'
             ? caption
             : phase === 'thinking'

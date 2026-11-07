@@ -36,14 +36,14 @@ from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes import talk
 from pa_sakha_api.routes.talk import NOT_SENT, loudness, tell_talks
-from pa_sakha_core.chat import LOOKED_UP, keep_exchange
+from pa_sakha_core.chat import IN_NEPALI, LOOKED_UP, SAID_BY_TALK, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Event, Extraction, ModelCall
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.dump.extract import TALK
-from pa_sakha_core.front import TOOL, card
+from pa_sakha_core.front import TOOL, card, landed
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime, MeteredCall
@@ -65,6 +65,7 @@ class FakeLive:
         self.heard: list[bytes] = []
         self.answers: list[dict[str, Any]] = []
         self.answered = asyncio.Event()
+        self.told: list[str] = []  # messages sent as the user's (a landed result)
         self.says: asyncio.Queue[Any] = asyncio.Queue()
         self.closed = False
         self.handle: str | None = None  # what it was opened to take up again
@@ -76,6 +77,10 @@ class FakeLive:
     async def send_tool_response(self, *, function_responses: list[Any]) -> None:
         self.answers.extend(dict(r.response) for r in function_responses)
         self.answered.set()
+
+    async def send_client_content(self, *, turns: Any, turn_complete: bool) -> None:
+        assert turns.role == "user" and turn_complete
+        self.told.append(turns.parts[0].text)
 
     async def receive(self) -> AsyncIterator[Any]:
         # As google-genai's: it ends at each turn's end, and yields nothing once closed.
@@ -319,7 +324,7 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
             turn = await until(socket, "turn")
             assert turn["turn"]["reply"] == "Start with the report."
             await asyncio.wait_for(live.answered.wait(), 10)
-            assert live.answers == [{"status": "ok", "say": "Start with the report."}]
+            assert live.answers == [{"status": "done", "say": "Start with the report."}]
             # The front says almost nothing of it: the device reads the brain's reply.
             live.says.put_nowait(said(b"\x00" * 100, spoken))
             live.says.put_nowait(ended())
@@ -343,6 +348,83 @@ async def test_the_brain_answers_the_tool_and_a_silent_front_is_read_by_the_devi
     assert [(m["role"], m["text"]) for m in messages] == [
         ("user", "What should I do first?"),
         ("assistant", "Start with the report."),
+    ]
+
+
+@pytest.mark.parametrize("front_says_it", [True, False])
+async def test_a_slow_brain_is_told_as_working_and_its_result_lands_later(
+    sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch,
+    front_says_it: bool,
+) -> None:  # fmt: skip
+    """Report 52 option A: past the cap the front is handed `working` in the person's language
+    and the talk goes on; the result lands as a message from sakha the front says word for
+    word, or, left unsaid, the device reads."""
+    monkeypatch.setattr(talk, "BRAIN_WITHIN_S", 0.05)
+    monkeypatch.setattr(talk, "SAID_WITHIN_S", 0.2)
+
+    def model(endpoint: Endpoint) -> Model:
+        async def respond(
+            messages: list[ModelMessage], info: AgentInfo
+        ) -> AsyncIterator[DeltaToolCalls]:
+            del messages
+            await asyncio.sleep(0.4)  # longer than the cap
+            yield {0: DeltaToolCall(name=info.output_tools[0].name, tool_call_id="call")}
+            yield {0: DeltaToolCall(json_args='{"risk": "none", "reply": "Reminder set."}')}
+
+        return FunctionModel(stream_function=respond, model_name=endpoint.model)
+
+    settings = Settings(_env_file=None, environment="test")  # pyright: ignore[reportCallIssue]
+    runtime = LlmRuntime(Router(load_registry(), settings, model), sessions)
+    workos = FakeWorkos()
+    app = create_app(
+        settings, sessions=sessions, keyring=Keyring(LocalKeyWrapper(os.urandom(32))),
+        provider=workos, runtime=runtime, run_workflows=False,
+    )  # fmt: skip
+    async with (
+        app.router.lifespan_context(app),
+        httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as c,
+    ):
+        headers = await Api(c, workos, app).adult(f"user_talk_slow_{front_says_it}")
+        sessions_opened = fronted(app)
+        async with serving(app) as port:
+            socket = await opened(port, headers)
+            live = sessions_opened[0]
+            live.says.put_nowait(heard("Bholi 7 baje samjhai deu."))
+            await until(socket, "hearing")
+            live.says.put_nowait(calls("remind"))
+            live.says.put_nowait(ended())
+            await until(socket, "thinking")
+            assert await got(socket) == {"type": "working", "heard": "Bholi 7 baje samjhai deu."}
+            await asyncio.wait_for(live.answered.wait(), 10)
+            working = live.answers[0]
+            assert working["status"] == "working" and "note" in working
+            assert working["say"] == IN_NEPALI[SAID_BY_TALK["working"]][1]
+            # The front says so and the turn ends; nothing of it is kept as an exchange.
+            live.says.put_nowait(said(VOICE, "Ma yasma lageko chu."))
+            live.says.put_nowait(ended())
+            assert await until(socket, "done") == {"type": "done"}
+            # The result lands: shown as a late turn, then handed to the front as a message.
+            late = await until(socket, "turn")
+            assert late["late"] is True and late["turn"]["reply"] == "Reminder set."
+            for _ in range(100):
+                if live.told:
+                    break
+                await asyncio.sleep(0.02)
+            assert live.told == [landed("Reminder set.")]
+            if front_says_it:
+                live.says.put_nowait(said(VOICE, "Reminder set."))
+                live.says.put_nowait(ended())
+                kinds = [(await got(socket))["type"] for _ in range(3)]
+                assert kinds == ["audio", "level", "done"]
+            else:
+                read = await until(socket, "read")
+                assert read == {"type": "read", "text": "Reminder set.", "cloud": True}
+                assert await got(socket) == {"type": "done"}
+            await socket.close()
+        messages = (await c.get("/v1/chat", headers=headers)).json()
+    assert [(m["role"], m["text"]) for m in messages] == [
+        ("user", "Bholi 7 baje samjhai deu."),
+        ("assistant", "Reminder set."),
     ]
 
 

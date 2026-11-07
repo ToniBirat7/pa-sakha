@@ -54,9 +54,10 @@ The server sends:
 | `ready` | a Live session is open (again after `reconnecting`) |
 | `hearing` `text` | the person's words so far, for the caption |
 | `thinking` `heard` | the brain is working on what was heard |
+| `working` `heard` | the brain is still at it past the 6 s cap: the front says so and the talk goes on; the result comes as a `turn` with `late` |
 | `searching` `query` | the front is searching the web for this turn |
 | `audio` `url` | one turn's voice, a WAV streamed at `GET /v1/voice/talk/audio/{token}`, opened once by its owner within 30 s |
-| `turn` `said` `turn` | the brain's stored turn (as `POST /v1/chat` answers) |
+| `turn` `said` `turn` [`late`] | the brain's stored turn (as `POST /v1/chat` answers); `late` true when it is the result of a `working` one |
 | `kept` `said` `reply` `disclosure` | the front's own exchange, stored as two messages |
 | `read` `text` `cloud` | words the device says itself: a turn the front left silent, a crisis answer, or a reply holding a provider's data (`cloud` false: the device's own voice only) |
 | `level` `v` `at` | how loud the voice is (0 to 1) at `at` ms into the turn's audio, one per 80 ms, so the wave follows the voice at the player's position |
@@ -79,6 +80,7 @@ Close codes: 4401 and 4403 as the Live socket, 1008 for a bad hello, 4503 when n
 - The transcript is biased to "Sakha" and "सखा" (`front.VOCABULARY`): it was heard as "सरिता" and read into memory as a person.
 - Crisis words in the transcript stop the front's audio for that turn; the brain answers and the device reads it (ADR 0011).
 - A reply that called a provider's tool (`TurnResult.provider_data`) is never said by the front, which trains: it says "It is on your screen." and the device's own voice reads the reply (report 47).
+- The `sakha` tool's answer carries a status the front is told how to read (`front.brain_answer`, `front.INSTRUCTIONS`): `done` with the reply; `working` when the brain has not answered within `BRAIN_WITHIN_S` (6 s), with a sentence code wrote in the person's language (`chat.SAID_BY_TALK`), after which the turn runs on behind the talk and its result, once stored, is handed to the front at the next quiet moment as a message from sakha it says word for word (`front.landed`), or read by the device when the front leaves it unsaid; `held` when every model was busy or the person already has three turns running; `failed`. Only `done` means it was done, and asked whether something was done the front calls `sakha` again: after one held turn told as an ordinary answer, the front said "Sakha is updating" turn after turn (the founder's live test of 2026-11-07, report 52). The front eval holds the cases (`pa_sakha_evals.front`: candidate 18 of 18 turns, current 16 of 17, 2026-11-07). A result that lands with a provider's data in it is read by the device, never said by the front.
 - A turn with transcribed words and under 9,600 bytes of audio, or a brain answer not begun within 4 s, is read by the device. A front that begins to say it after that is dropped until the person speaks again, and no second `done` is sent: the phone had cut the device's voice and heard the reply twice (report 55 section 5.1).
 - A reply to a question card answered on the screen while Talk is open is spoken by the device (`talk.tell_talks`, a `read`), since the Live session knows nothing of the card.
 - The front's tokens are metered per turn as tier `front`; a spent budget closes the socket.

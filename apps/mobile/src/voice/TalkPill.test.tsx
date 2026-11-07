@@ -224,6 +224,31 @@ describe('TalkPill', () => {
     expect(Socket.all).toHaveLength(2)
   })
 
+  it('says the brain is still on a request until its late turn lands', async () => {
+    const changed = jest.fn()
+    const socket = await opened({ onChanged: changed })
+    await act(async () => socket.answer({ type: 'working', heard: 'Remind me tomorrow' }))
+    await act(async () => socket.answer({ type: 'done' }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Sakha is still on your request and will say when it is done.',
+    )
+    // Another turn the brain answered in time changes nothing of it.
+    await act(async () => socket.answer({ type: 'turn', said: 'And?', turn: { reply: 'Yes.' } }))
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(/still on your request/)
+    await act(async () =>
+      socket.answer({
+        type: 'turn',
+        said: 'Remind me tomorrow',
+        turn: { reply: 'Set.' },
+        late: true,
+      }),
+    )
+    expect(screen.getByTestId('talk-state')).toHaveTextContent(
+      'Listening. Just talk; Sakha answers when you stop.',
+    )
+    expect(changed).toHaveBeenCalledTimes(2)
+  })
+
   it('waits for a tap when the app opened in voice mode: nothing is heard before', async () => {
     micStreams().length = 0
     render(
