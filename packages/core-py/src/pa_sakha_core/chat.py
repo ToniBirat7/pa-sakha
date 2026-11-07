@@ -45,6 +45,7 @@ from pa_sakha_core.agent.refs import (
     unshown,
 )
 from pa_sakha_core.agent.tools import PROVIDER_TOOLS, TAKEN_BACK, user_tools
+from pa_sakha_core.candor import differs
 from pa_sakha_core.db.events import append_event
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import Approval, AuditEntry, Fact, Item, Message, Question
@@ -1484,12 +1485,14 @@ async def _turn(
             for i, c in listed
         ]
         ran: list[str] = []
+        shown_facts = {**(core.facts if core else {}), **{h.fact_id: h.content for h in hits}}
         tools = user_tools(
             sessions, keyring, user_id, timezone, now=now, hide_sensitive=guarded,
             research=runtime.research, ran=ran, registry_version=runtime.registry.version,
             # The user's own words: forwarded content is apart, and a card's answer is the
             # question and options a model wrote ("Q: ...\nA: ..."), so it gives no address.
             given="" if text.startswith("Q: ") else text,
+            conflicts=[shown_facts[f] for f in differs(own_words(text), shown_facts)],
         )  # fmt: skip
         # Someone else's words are never a rant of the person's own; an answer to a question
         # card finishes what was asked before it ("Q: ...", `questions.settle`); and a day

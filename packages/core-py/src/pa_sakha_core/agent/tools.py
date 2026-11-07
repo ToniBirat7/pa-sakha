@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pa_sakha_core.agent.guard import pending_actions
 from pa_sakha_core.agent.marks import others_words
 from pa_sakha_core.agent.policy import Tool
+from pa_sakha_core.candor import follows
 from pa_sakha_core.captures import past_captures
 from pa_sakha_core.connectors.calendar import events_on
 from pa_sakha_core.coverage import as_text, coverage
@@ -270,6 +271,12 @@ NOT_SEARCHED = {
 }
 NO_WEB = "Sakha cannot search the web right now: say so, and answer from what you know."
 NO_LINKS = "Sakha cannot read web pages right now: say so."
+# Code's half of the candor rule (`candor`): the model named a conflict and still added an item
+# on the person's version in about one turn in five, so the item waits for them.
+AGAINST_MEMORY = (
+    "what they said gives another date or amount than memory holds: it waits until they say "
+    "which is right"
+)
 # A page is read only at an address the user wrote in this message: an address the model
 # composed could carry their words to any site, the usual way out for a planted instruction.
 NOT_GIVEN = "Not read: only an address the user wrote in this message is read, as written."
@@ -332,13 +339,16 @@ def user_tools(
     ran: Collection[str] = (),
     registry_version: int = 0,
     given: str = "",
+    conflicts: Collection[FactContent] = (),
 ) -> list[Tool[Any]]:
     """`now` is the turn's clock, for what is checked against today; the wall clock if None.
     `hide_sensitive` keeps highly sensitive facts out of what search_memory returns, for a
     turn that writes for someone else. `research` is the brain's web search, None where none
     is wired; `ran` is the turn's record of the tools that ran, read when a search is asked;
     `registry_version` is what a search's metered call is recorded under; `given` is the
-    user's own words this turn, the only place `read_link` takes an address from."""
+    user's own words this turn, the only place `read_link` takes an address from;
+    `conflicts` the facts their message gives another date, weekday or amount for
+    (`candor.differs`), under which an item waits for their approval."""
     zone = ZoneInfo(timezone)
     # Web calls this turn has let through, counting what ran before it was built.
     allowed = {name: list(ran).count(name) for name in ("research", "read_link")}
@@ -750,6 +760,11 @@ def user_tools(
             f"says):\n{found.text}\nFrom: {sources}"
         )
 
+    async def against_memory(args: AddItem) -> str | None:
+        if not conflicts or follows(args.title, args.due, list(conflicts)):
+            return None
+        return AGAINST_MEMORY
+
     async def read_link_check(args: ReadLink) -> str | None:
         if research is None or research.fetch is None:
             return NO_LINKS
@@ -807,7 +822,8 @@ def user_tools(
              "day and how many matched: when something happened, how often, with whom.", "read",
              frozenset({"none"}), PastCaptures, past_captures_tool),
         Tool("add_item", "Add a task or note for the user.", "write_own",
-             frozenset({"user_data"}), AddItem, add_item, check=title_holds),
+             frozenset({"user_data"}), AddItem, add_item, check=title_holds,
+             hold=against_memory),
         Tool("list_goals", "The user's vision, values, goals, projects, milestones and "
              "routines as an outline with ids.", "read", frozenset({"none"}), ListGoals,
              list_goals),
