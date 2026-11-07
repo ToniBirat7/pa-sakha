@@ -3,6 +3,7 @@ import logging
 from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from functools import partial
 from typing import Literal
 from uuid import UUID
 
@@ -154,7 +155,9 @@ def create_app(
         app.state.fronts = front.fronts(llm.registry, settings)
         app.state.searchers = search.searchers(llm.registry, settings)
         app.state.look_up = look_up or search.search
-        app.state.open_front = open_front or front.open_session
+        app.state.open_front = open_front or partial(
+            front.open_session, api_version=settings.gemini_live_api_version
+        )
         app.state.talk_audio = {}
         app.state.talks = Counter[UUID]()
         app.state.talking = {}  # each person's open Talk sessions (`talk.tell_talks`)

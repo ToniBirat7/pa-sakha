@@ -1,8 +1,50 @@
 """The spoken front's card (pa_sakha_core.front)."""
 
+from typing import Any
+
+import pytest
+
 from pa_sakha_core.chat import said_share
-from pa_sakha_core.front import INSTRUCTIONS, KEPT_BACK, devanagari_as, kept_back, no_ids
+from pa_sakha_core.front import (
+    INSTRUCTIONS,
+    KEPT_BACK,
+    devanagari_as,
+    kept_back,
+    no_ids,
+    open_session,
+)
 from pa_sakha_core.search import withheld
+
+
+def test_a_session_opens_on_the_set_api_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR 0038: the Gemini API version the Live socket opens on is a setting, passed to the
+    SDK's client; unset, the SDK's own stands."""
+    from google import genai
+
+    made: list[dict[str, Any]] = []
+
+    class Live:
+        def connect(self, *, model: str, config: Any) -> tuple[str, str]:
+            del config
+            return ("connected", model)
+
+    class Aio:
+        live = Live()
+
+    class Client:
+        aio = Aio()
+
+        def __init__(self, **kwargs: Any) -> None:
+            made.append(kwargs)
+
+    monkeypatch.setattr(genai, "Client", Client)
+    assert open_session("k", "gemini-3.8-live", "Aoede", "sys", api_version="v1alpha") == (
+        "connected",
+        "gemini-3.8-live",
+    )
+    assert open_session("k", "gemini-3.8-live", "Aoede", "sys") == ("connected", "gemini-3.8-live")
+    assert made[0]["http_options"].api_version == "v1alpha"
+    assert made[1]["http_options"] is None
 
 
 def test_the_card_holds_no_figure_and_no_row_id() -> None:

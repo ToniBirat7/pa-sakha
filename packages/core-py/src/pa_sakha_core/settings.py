@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     typesafe_api_key: SecretStr | None = None
     # Comma-separated key lists, used in turn (llm/keys.py); the single Gemini key joins its list.
     gemini_api_keys: Annotated[list[SecretStr], NoDecode] = []
+    # The Gemini API version the Live front connects on (`front.open_session`, ADR 0038):
+    # v1beta today; v1alpha when a Live field is only there.
+    gemini_live_api_version: str = "v1beta"
     groq_api_keys: Annotated[list[SecretStr], NoDecode] = []
     mistral_api_keys: Annotated[list[SecretStr], NoDecode] = []
     cerebras_api_keys: Annotated[list[SecretStr], NoDecode] = []

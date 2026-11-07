@@ -232,14 +232,25 @@ def devanagari_as(text: str) -> Literal["hindi", "nepali"] | None:
 VOCABULARY = ["Sakha", "सखा"]
 
 
-def open_session(key: str, model: str, voice: str, system: str, handle: str | None = None) -> Any:
+def open_session(
+    key: str,
+    model: str,
+    voice: str,
+    system: str,
+    handle: str | None = None,
+    *,
+    api_version: str | None = None,
+) -> Any:
     """A Live session to Gemini as an async context manager, its SDK imported only here, when
     the first is opened (CLAUDE.md). With `handle` the session Google ended is taken up again
-    where it was (the same key's), so the conversation carries over a reconnect."""
+    where it was (the same key's), so the conversation carries over a reconnect. `api_version`
+    is the Gemini API version the socket opens on (`settings.gemini_live_api_version`); None
+    is the SDK's own."""
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=key)
+    options = types.HttpOptions(api_version=api_version) if api_version else None
+    client = genai.Client(api_key=key, http_options=options)
     tool = types.Tool(
         function_declarations=[
             types.FunctionDeclaration(
