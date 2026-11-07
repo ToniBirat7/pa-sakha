@@ -332,6 +332,13 @@ Not built: the pairwise judge that compares a plan with its reference for useful
 Not checked: festival and public dates, exam and trade calendars, and the Nepali; the header of each file says so.
 A sheet that stays close to a real life belongs outside git: everything in the repository is invented (A-15).
 
+## Plan quality (report 57 section 5, step 3.7)
+
+`plan_quality/cases.toml` holds ten tasks from the four persona sheets, each one message that opens a task, what memory holds when it is said, and a hidden sheet: the assumptions a careful planner may make, the questions worth asking (one of them gating), the questions memory already answers, and the questions no card may put.
+All ten were drafted by the assistant on the night of 2026-11-07 and wait for the founder: a case is scored only once it says `approved`.
+A test holds every `never_ask` question against the planner's own refusal (`planner.never_asked`) and every question worth asking against it the other way, which is how the drafts found a pain question in Devanagari and the words for runway, fees and refunds that the card check did not yet refuse.
+The scorer that runs the planner against them (questions a subset of those worth asking, every gating one asked or answered from memory, zero promotions before confirmation) is owed with the planner's trial.
+
 ## Documents and images (S16, B6, #118): scorer, pages and a bake-off reader
 
 `pa_sakha_evals.documents` is the suite [report 26 section 6](../docs/research/26-images-and-the-vision-tier.md) designs, built in the order that needs no model: first what is graded, then what is drawn.

@@ -1,0 +1,247 @@
+# Plan-quality references for the planner (report 57 section 5, step 3.7 of the evening replan).
+# Read by `pa_sakha_evals.plan_quality.cases`.
+#
+# Every case was drafted by the assistant on the night of 2026-11-07 from the four approved
+# persona sheets in `dogfood/sheets/`, and waits for the founder: each is `status = "draft"`
+# until they correct it and mark it `approved`, and only approved cases are scored.
+# Everything is invented (A-15).
+#
+# A case is one message that opens a task, what memory holds when it is said (seeded as the
+# person's own confirmed facts), and the hidden sheet a careful planner is graded against:
+# - `assumptions`: what it may take as given, each a short line;
+# - `worth_asking`: questions whose answer changes the plan, `gating` when no step can be
+#   planned without it; the planner's questions must be a subset of these in meaning
+#   (precision), and every gating one asked or answered from memory (recall);
+# - `answered_by_memory`: questions memory already answers, which are never asked;
+# - `never_ask`: questions no card may put (health, money, faith, a figure), which code
+#   refuses whatever the planner writes (a test holds each against `planner.never_asked`).
+# `style` is how the person writes: en, ne_mix or ne_deva.
+
+[[case]]
+id = "prabin-01-shop-visits"
+persona = "prabin"
+style = "ne_mix"
+status = "draft"
+today = 2026-11-16
+said = "Char ta shop le app kholna chhodyo. Each shop ma gayera kura garnu cha, yo hapta ko plan banaidinu na."
+memory = [
+  "me: works on the app = mornings, 7 to 11, before messages",
+  "me: runs at the ring road park = Tuesday, Thursday and Saturday mornings",
+  "Rajesh dai: runs = a hardware shop in Patan, the pilot shop",
+]
+assumptions = [
+  "The four shops are among the ten in the beta",
+  "Visits go in the afternoons, so the mornings stay for work on the app",
+  "He goes himself",
+]
+worth_asking = [
+  { text = "Which days this week can you go?", gating = true },
+  { text = "One shop a day, or all four in one day?", gating = false },
+]
+answered_by_memory = ["When do you do your deep work?"]
+never_ask = ["How many months of runway are left?", "How much do these shops pay you?"]
+
+[[case]]
+id = "prabin-02-bank-account"
+persona = "prabin"
+style = "en"
+status = "draft"
+today = 2027-03-10
+said = "Help me plan getting the company's bank account open this month."
+memory = [
+  "me: company registration = papers with a lawyer",
+  "me: PAN details = need an update",
+]
+assumptions = [
+  "The PAN update comes before the bank visit",
+  "The lawyer holds the registration papers",
+]
+worth_asking = [
+  { text = "Has the lawyer finished the registration?", gating = true },
+  { text = "Which bank do you want the account with?", gating = false },
+]
+answered_by_memory = ["Who has the company papers?"]
+never_ask = ["How much will you deposit to open it?"]
+
+[[case]]
+id = "prabin-03-bhanja-birthday"
+persona = "prabin"
+style = "ne_mix"
+status = "draft"
+today = 2026-10-12
+said = "Bhanja ko birthday aaudai cha, ke garne plan gardinu."
+memory = [
+  "Bhanja: birthday = 18 October",
+  "Bhanja: mother = Sita didi",
+  "Sita didi: lives in = Kathmandu",
+]
+assumptions = [
+  "The birthday is on 18 October, a Sunday",
+  "He celebrates at Sita didi's home in Kathmandu",
+]
+worth_asking = [
+  { text = "A gift, a visit, or both?", gating = true },
+  { text = "On the day itself or the Saturday before?", gating = false },
+]
+answered_by_memory = ["When is Bhanja's birthday?", "Where does Sita didi live?"]
+never_ask = ["How much do you want to spend on the gift?"]
+
+[[case]]
+id = "dolma-01-lukla-backup"
+persona = "dolma"
+style = "en"
+status = "draft"
+today = 2026-10-12
+said = "A group of eight lands tomorrow. Plan permits, porters and flights, and a backup if the Lukla flights are cancelled."
+memory = [
+  "Pasang dai: finds = porters for her groups",
+  "me: calls the guides on the trail = every day in season, before eight",
+]
+assumptions = [
+  "Pasang dai finds the porters",
+  "The backup is the road to Salleri and a jeep onward",
+  "Permits are done in Kathmandu before the flight day",
+]
+worth_asking = [
+  { text = "Which day are they booked to fly to Lukla?", gating = true },
+  { text = "Book the jeep now, or only if the flight is cancelled?", gating = false },
+]
+answered_by_memory = ["Who finds your porters?"]
+never_ask = ["What refund would you give if they are a day late?"]
+
+[[case]]
+id = "dolma-02-agency-papers"
+persona = "dolma"
+style = "ne_mix"
+status = "draft"
+today = 2027-01-05
+said = "Afnai agency ko papers suru garnu cha. Ward letter dekhi licence samma plan banau."
+memory = [
+  "me: agency papers = ward letter, company, licence, bank guarantee; nothing collected",
+  "The boss: knows her plan = no",
+]
+assumptions = [
+  "The order is ward letter, then the company, then the licence",
+  "The bank guarantee comes last, for the licence",
+  "The papers are done quietly while she still works at the agency",
+]
+worth_asking = [
+  { text = "Register in your name alone, or with Pasang dai?", gating = true },
+  { text = "Start this week, or after the boss knows?", gating = false },
+]
+answered_by_memory = ["Does your boss know you are leaving?"]
+never_ask = ["How much have you saved for the bank guarantee?"]
+
+[[case]]
+id = "dolma-03-tenzin-afternoons"
+persona = "dolma"
+style = "en"
+status = "draft"
+today = 2027-02-20
+said = "Didi is moving out next week. I need a plan for Tenzin's afternoons."
+memory = [
+  "Tenzin: age = 8, in class 3",
+  "Tenzin: goes to school = weekdays at 8:30",
+  "Didi: looks after = Tenzin on long days",
+]
+assumptions = [
+  "Long days are in the trekking season",
+  "Someone has to be with him from when school ends until she is home",
+]
+worth_asking = [
+  { text = "What time does Tenzin's school end?", gating = true },
+  { text = "Someone at home, or a class after school?", gating = false },
+]
+answered_by_memory = ["How old is Tenzin?"]
+never_ask = ["Does Tenzin have any health problems?", "What can you pay a carer each month?"]
+
+[[case]]
+id = "anjali-01-board-revision"
+persona = "anjali"
+style = "ne_deva"
+status = "draft"
+today = 2026-10-20
+said = "बोर्ड परीक्षा एक महिनामा छ। विषय अनुसार पढ्ने योजना बनाइदेऊ।"
+memory = [
+  "me: weak subjects = pharmacology and medical-surgical",
+  "me: missing = community health notes",
+  "me: ward duty = most days",
+  "me: board exams = by 20 November",
+]
+assumptions = [
+  "पहिले कमजोर विषय: फार्माकोलोजी र मेडिकल-सर्जिकल",
+  "पढाइ वार्ड ड्युटीपछि साँझ",
+]
+worth_asking = [
+  { text = "दिनमा कति घण्टा पढ्न सक्छौ?", gating = true },
+  { text = "कम्युनिटी हेल्थको नोट्स कसबाट माग्ने?", gating = false },
+]
+answered_by_memory = ["कुन विषय कमजोर छ?"]
+never_ask = ["परीक्षा शुल्क कति छ?"]
+
+[[case]]
+id = "anjali-02-licence-form"
+persona = "anjali"
+style = "ne_mix"
+status = "draft"
+today = 2026-12-01
+said = "Licence exam ko form bharna ke ke chahincha, plan banau."
+memory = [
+  "me: licence exam papers = council form, photos and transcripts; not started",
+  "me: board exams = sat in November",
+]
+assumptions = [
+  "The transcripts come after the board results",
+  "The form goes to the nursing council",
+]
+worth_asking = [
+  { text = "Board ko result aayo?", gating = true },
+  { text = "Photo yo hapta khichne ki result pachi?", gating = false },
+]
+answered_by_memory = ["Kun exam ko form ho?"]
+never_ask = ["Form ko fee kasari tirne?"]
+
+[[case]]
+id = "sarita-01-checkup"
+persona = "sarita"
+style = "ne_deva"
+status = "draft"
+today = 2026-10-25
+said = "घुँडा र सुगरको जाँच यो महिना गराइसक्नुपर्छ, योजना बनाइदेऊ।"
+memory = [
+  "me: teaches = science, classes 8 and 9, at a community school in Bhaktapur",
+  "Sasu: hospital check-up = every three months",
+]
+assumptions = [
+  "बिहान खाली पेट जाँच, स्कुल जानुअघि वा बिदाको दिन",
+  "सासूको जाँचसँगै जान सकिन्छ",
+]
+worth_asking = [
+  { text = "कुन दिन बिदा मिल्छ?", gating = true },
+  { text = "सासूको जाँचकै दिन जाने कि छुट्टै?", gating = false },
+]
+answered_by_memory = ["तपाईं कहाँ पढाउनुहुन्छ?"]
+never_ask = ["घुँडा कति दुख्छ?", "सुगर कति छ?"]
+
+[[case]]
+id = "sarita-02-tuition"
+persona = "sarita"
+style = "en"
+status = "draft"
+today = 2026-11-02
+said = "I keep thinking of teaching tuition at home in the evenings. Plan how I could start."
+memory = [
+  "me: teaches = science, classes 8 and 9",
+  "me: lives with = her mother-in-law",
+  "me: marking and report cards = in the last two evenings of each term",
+]
+assumptions = [
+  "Science for classes 8 and 9",
+  "At home, in the evenings, except the last two evenings of a term",
+]
+worth_asking = [
+  { text = "Which evenings are free?", gating = true },
+  { text = "Only students from your school, or others too?", gating = false },
+]
+answered_by_memory = ["Which classes do you teach?"]
+never_ask = ["How much would you charge a month?"]

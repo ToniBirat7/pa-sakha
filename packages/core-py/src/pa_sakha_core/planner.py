@@ -80,12 +80,22 @@ MESSAGE_CHARS = 1_500  # of each message the planner reads
 # asks what something costs or what they would spend, nor holds a figure (`masking.Vault`).
 _MONEY = re.compile(
     r"\b(spend\w*|cost\w*|budget\w*|afford\w*|price\w*|pay|paid|paying|money|rupee\w*|rs|npr"
-    r"|paisa|kharcha|rakam)\b|पैसा|खर्च|रकम|रुपैयाँ|रुपियाँ|बजेट",
+    r"|paisa|kharcha|rakam|fee|fees|deposit\w*|refund\w*|charge|charges|runway|saved|savings)\b"
+    r"|पैसा|खर्च|रकम|रुपैयाँ|रुपियाँ|बजेट|शुल्क|भाडा",
     re.IGNORECASE,
 )
 _FAITH = re.compile(
     r"\b(religio\w*|faith|god|gods|temple|church|mosque|pray\w*|puja|dharma|caste)\b"
     r"|धर्म|पूजा|मन्दिर|भगवान|जात",
+    re.IGNORECASE,
+)
+
+# The body, which `safety.is_sensitive` names by condition and drug: a card about how much
+# something hurts or how they sleep is a health question too (the drafts of 3.7 found
+# "घुँडा कति दुख्छ?" passing).
+_BODY = re.compile(
+    r"\b(pain\w*|hurt\w*|ache\w*|knee\w*|fever\w*|sugar|pressure|sleep\w*|weight|period"
+    r"|dukh\w*|jwaro|nidra)\b|दुख|घुँडा|ढाड|ज्वरो|सुगर|प्रेसर|निद्रा|तौल|महिनावारी",
     re.IGNORECASE,
 )
 
@@ -151,6 +161,7 @@ def never_asked(text: str) -> bool:
         is_sensitive(text)
         or _FAITH.search(text) is not None
         or _MONEY.search(text) is not None
+        or _BODY.search(text) is not None
         or Vault().mask(text) != text
         or asks_for_a_secret(text)
     )
