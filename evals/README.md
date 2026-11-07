@@ -354,6 +354,8 @@ Each turn is graded on the tool called, the script of the answer (Nepali in Deva
 The cases come from the founder's live test of 2026-11-07: an English card answered Nepali in English, and after one held turn the front said "Sakha is updating" turn after turn without asking the brain.
 `candidate` adds the rules in `CANDIDATE_RULES` and answers a held turn with `status: held` (`front.brain_answer`); `current` is the front as it is.
 It spends Live tokens on Google's keys, which the beta's turns share: run it only when no tester is talking.
+A case whose key Google refuses for the model (some free keys 404 on some models) is tried once more on the next key, and the error's code and key slot are printed, never the words.
+First readings, 2026-11-07 evening: `current` 10 of 10 turns, `candidate` 10 of 10, a tie, so the current front stays until a case tells them apart.
 
 ## Regression gate (#37, #112)
 

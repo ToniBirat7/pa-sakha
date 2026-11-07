@@ -283,13 +283,19 @@ async def main(variant: str, limit: int | None, only: str | None) -> int:
     cases = [c for c in CASES if only is None or c.id == only][:limit]
     turns = passed = 0
     for i, case in enumerate(cases):
-        key = keys[i % len(keys)]
-        try:
-            result = await converse(
-                case, variant, key, live_front.model, live_front.voice, live_front.timeout_s
-            )
-        except Exception as exc:  # a session that would not open is not a reading of the front
-            print(f"ERROR {case.id}: {type(exc).__name__}")
+        result = None
+        # A key Google refuses for this model (some of the free keys 404 on some models) is
+        # not a reading of the front: the case is tried once more on the next key.
+        for key in (keys[i % len(keys)], keys[(i + 1) % len(keys)]):
+            try:
+                result = await converse(
+                    case, variant, key, live_front.model, live_front.voice, live_front.timeout_s
+                )
+                break
+            except Exception as exc:
+                code = getattr(exc, "code", None) or getattr(exc, "status_code", None) or ""
+                print(f"ERROR {case.id}: {type(exc).__name__} {code} (key slot {keys.index(key)})")
+        if result is None:
             continue
         for n, (turn, heard) in enumerate(result, 1):
             wrong = grade(turn, heard)
