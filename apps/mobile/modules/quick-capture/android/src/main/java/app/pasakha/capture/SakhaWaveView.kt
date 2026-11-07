@@ -1,6 +1,5 @@
 package app.pasakha.capture
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.BlendMode
 import android.graphics.Canvas
@@ -12,6 +11,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.os.Build
+import android.provider.Settings
 import android.view.Choreographer
 import android.view.View
 import expo.modules.kotlin.AppContext
@@ -133,7 +133,20 @@ class SakhaWaveView(context: Context, appContext: AppContext) :
     }
   }
 
-  private fun isMotionReduced(): Boolean = reduceMotion || !ValueAnimator.areAnimatorsEnabled()
+  /**
+   * The person asked for less motion, or set the animator scale to zero in developer options.
+   * Battery Saver is not reduced motion: `ValueAnimator.areAnimatorsEnabled()` is false under
+   * it too, and the wave is the one animation on the screen, so it would have shown a still
+   * line with every setting on (report 55 section 1).
+   */
+  private fun isMotionReduced(): Boolean = reduceMotion || animatorScaleIsZero()
+
+  private fun animatorScaleIsZero(): Boolean =
+    try {
+      Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } catch (e: Exception) {
+      false
+    }
 
   /** A new life for wave `i`, `ageFraction` of the way through it. */
   private fun spawn(i: Int, ageFraction: Float) {
