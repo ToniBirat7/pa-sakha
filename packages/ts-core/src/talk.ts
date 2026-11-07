@@ -18,6 +18,9 @@ export type TalkEvents = {
   kept?: (said: string, reply: string) => void
   /** Words the device says itself; with `cloud` false only a voice on the device may. */
   read?: (text: string, cloud: boolean) => void
+  /** How loud the turn's voice is, 0 to 1, at `atMs` of the voice's own time (its first
+   * sound is 0): the wave follows the voice as it plays, however long the player buffered. */
+  level?: (value: number, atMs: number) => void
   /** The person spoke over Sakha: stop playing. */
   interrupted?: () => void
   /** The turn is over. */
@@ -137,6 +140,9 @@ export class TalkVoice {
         break
       case 'read':
         e.read?.(String(message.text ?? ''), message.cloud === true)
+        break
+      case 'level':
+        e.level?.(Number(message.v ?? 0), Number(message.at ?? 0))
         break
       case 'interrupted':
         e.interrupted?.()

@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PA_SAKHA_", env_file=".env", extra="ignore")
 
     environment: Environment = "local"
+    # Whether the daily budgets refuse work at their hard cap. Unset, they do in staging and
+    # production only: the beta meters every token and refuses nothing (the founder,
+    # 2026-11-07, after "Voice is used up for today" in an hour of testing).
+    budget_caps: bool | None = None
     database_url: str = "postgresql+psycopg://pasakha:pasakha@127.0.0.1:5434/pasakha"
     # Role the application runs as; row-level security applies to it (ADR 0017).
     database_app_role: str = "pa_sakha_app"
@@ -154,6 +158,13 @@ class Settings(BaseSettings):
         if self.auth_mode == "workos" and (not self.workos_api_key or not self.workos_client_id):
             raise ValueError("PA_SAKHA_AUTH_MODE=workos needs WORKOS_API_KEY and WORKOS_CLIENT_ID")
         return self
+
+
+def caps_on(settings: Settings) -> bool:
+    """Whether the daily budgets refuse work at their caps (`Settings.budget_caps`)."""
+    if settings.budget_caps is not None:
+        return settings.budget_caps
+    return settings.environment in ("staging", "production")
 
 
 def refuse_eval_routes(settings: Settings) -> None:

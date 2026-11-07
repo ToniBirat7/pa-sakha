@@ -795,7 +795,7 @@ def _context(
     # A rant is not the moment to ask about a part of life they never mentioned.
     parts.append(
         (LISTEN if listening else gaps) + (SPOKEN if spoken else "") + CANDOR + " "
-        + reply_rule(text)
+        + reply_rule(text, past)
     )  # fmt: skip
     return "\n\n".join(parts)
 
@@ -887,11 +887,22 @@ def own_words(text: str) -> str:
     return "\n".join(_ANSWERED.findall(text)) or text
 
 
-def reply_rule(text: str) -> str:
+def conversation_language(text: str, past: Sequence[ChatMessage] = ()) -> Language:
+    """The language to answer `text` in. A card's answer is a label ("घर (Home)", more Latin
+    letters than Devanagari), so it is answered in the language of what the person last wrote
+    themselves (the founder chose a topic in Nepali and was answered in English, 2026-11-07)."""
+    if text.startswith("Q: "):
+        for m in reversed(past):
+            if m.role == "user" and not later_text(m.content).startswith("Q: "):
+                return language_of(later_text(m.content))
+    return language_of(own_words(text))
+
+
+def reply_rule(text: str, past: Sequence[ChatMessage] = ()) -> str:
     """The prompt's last line. The models followed the language of the notes over the question
     until told the script (third six-week run), and then answered English in romanised Nepali
     until told the language (the candor run): English is now named outright."""
-    match language_of(own_words(text)):
+    match conversation_language(text, past):
         case "Devanagari":
             return (
                 "Reply in the language of that message, in Devanagari script: Nepali for a "

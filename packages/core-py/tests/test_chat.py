@@ -1239,6 +1239,32 @@ def test_a_model_s_words_in_a_language_nobody_wrote_are_known() -> None:
     assert [t for t in gone if not foreign(t)] == []
 
 
+def test_a_cards_answer_is_replied_to_in_the_conversations_language() -> None:
+    """A card's option is a label, "घर (Home)", more Latin than Devanagari: the reply follows
+    what the person last wrote themselves (the founder chose a topic in Nepali and was answered
+    in English, 2026-11-07)."""
+    from datetime import UTC, datetime
+
+    from pa_sakha_core.chat import ChatMessage, conversation_language
+
+    def message(role: str, text: str) -> ChatMessage:
+        return ChatMessage(uuid7(), role, "chat", datetime.now(UTC), MessageContent(text=text),
+                           False, False)  # fmt: skip
+
+    answer = "Q: स्वास्थ्य, पैसा, घर र सम्बन्धमध्ये कुनबाट सुरु गरौँ?\nA: घर (Home)"
+    assert conversation_language(answer) == "English"  # the label alone
+    nepali = [message("user", "म एकचोटीमा एउटा टपिकको बारेमा भन्छु।"), message("assistant", "हुन्छ।")]
+    assert conversation_language(answer, nepali) == "Devanagari"
+    english = [message("user", "Pick a topic for me."), message("assistant", "Sure.")]
+    assert conversation_language(answer, english) == "English"
+    # An earlier card's answer is not the person's own writing either.
+    assert conversation_language(answer, [*nepali, message("user", "Q: x?\nA: Money")]) == (
+        "Devanagari"
+    )
+    assert "Devanagari script" in reply_rule(answer, nepali)
+    assert conversation_language("Pay rent", nepali) == "English"  # their own words decide
+
+
 def test_the_reply_language_follows_the_question() -> None:
     from pa_sakha_core.chat import language_of
 

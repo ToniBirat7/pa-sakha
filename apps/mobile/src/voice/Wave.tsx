@@ -137,7 +137,7 @@ export function VoiceDock({
   }))
 
   useEffect(() => {
-    if (state !== 'listening') {
+    if (state !== 'listening' && state !== 'speaking') {
       nativeModule?.setWaveLevel?.(0)
     }
   }, [state])

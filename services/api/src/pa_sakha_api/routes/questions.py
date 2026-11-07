@@ -10,11 +10,12 @@ from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
 from pa_sakha_api.deps import AdultPrincipalDep, KeyringDep, RuntimeDep, Said, SessionsDep
 from pa_sakha_api.routes.chat import TurnOut, run_turn
+from pa_sakha_api.routes.talk import tell_talks
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.questions import MAX_OPEN, Answer, AnswerError, open_questions, settle
 
@@ -69,6 +70,7 @@ async def waiting(
 
 @router.post("/v1/questions/answers")
 async def answer(
+    request: Request,
     body: AnswersIn,
     principal: AdultPrincipalDep,
     sessions: SessionsDep,
@@ -86,4 +88,8 @@ async def answer(
     turn = await run_turn(
         principal, sessions, keyring, runtime, said.text, body.timezone, tainted=said.tainted
     )
+    if turn.reply and not turn.held:  # a Talk open on another screen says it too
+        await tell_talks(
+            request.app.state, principal.user_id, turn.reply, cloud=not turn.provider_data
+        )
     return AnswersOut(turn=turn)

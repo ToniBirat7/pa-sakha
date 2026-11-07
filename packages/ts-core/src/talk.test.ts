@@ -77,6 +77,7 @@ describe('TalkVoice', () => {
       turn: (said, turn) => seen.push(`turn ${said}: ${turn.reply}`),
       kept: (said, reply) => seen.push(`kept ${said}: ${reply}`),
       read: (text, cloud) => seen.push(`read ${text} ${cloud}`),
+      level: (value, atMs) => seen.push(`level ${value} at ${atMs}`),
       interrupted: () => seen.push('interrupted'),
       done: () => seen.push('done'),
     })
@@ -96,6 +97,7 @@ describe('TalkVoice', () => {
       { type: 'turn', said: 'What first?', turn },
       { type: 'kept', said: 'Kasto chha?', reply: 'Ramro.' },
       { type: 'read', text: 'Start with the report.', cloud: false },
+      { type: 'level', v: 0.42, at: 240 },
       { type: 'interrupted' },
       { type: 'done' },
     ])
@@ -109,6 +111,7 @@ describe('TalkVoice', () => {
       'turn What first?: Start with the report.',
       'kept Kasto chha?: Ramro.',
       'read Start with the report. false',
+      'level 0.42 at 240',
       'interrupted',
       'done',
     ])

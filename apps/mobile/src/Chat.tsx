@@ -348,7 +348,10 @@ export function Chat({
     setBusy(true)
     setError('')
     try {
-      await shown(await session.answer(card.id, chosen, other, skip))
+      const out = await session.answer(card.id, chosen, other, skip)
+      await shown(out)
+      // Through the Live pill the reply is said here; a Talk session is told by the server.
+      if (live && talkOff && out?.reply && !out.held) sayAside(out.reply, !out.provider_data)
     } catch (e) {
       setError(message(e))
     } finally {
@@ -672,6 +675,30 @@ export function Chat({
     },
     [session],
   )
+
+  /** Says a reply made outside a spoken turn (a card's answer) while the Live pill runs: it
+   * does not listen meanwhile, so Sakha's own voice is never heard as the person's. */
+  const sayAside = (text: string, cloud: boolean) => {
+    quiet()
+    setLiveState('speaking')
+    const asked =
+      cloud && session.cloudSpeech
+        ? (t: string, sig: AbortSignal, waiting?: boolean) =>
+            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
+        : undefined
+    const voice: Speaking | null = speak(
+      text,
+      () => {},
+      () => {
+        if (speakingRef.current !== voice) return
+        speakingRef.current = null
+        setLiveState(undefined)
+      },
+      asked,
+    )
+    speakingRef.current = voice
+    if (!voice) setLiveState(undefined)
+  }
 
   /** Reads one reply aloud, after stopping any voice already speaking; a second tap on the
    * reply being read stops it. */

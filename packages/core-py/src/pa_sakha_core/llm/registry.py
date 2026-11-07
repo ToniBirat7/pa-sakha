@@ -205,9 +205,18 @@ class Searcher(BaseModel, frozen=True):
         )
 
 
+# A budget nothing reaches: every call is still metered and recorded, nothing is refused.
+UNCAPPED = Budget(soft_usd=Decimal("1000000"), hard_usd=Decimal("1000000"))
+
+
 class Registry(BaseModel, frozen=True):
     version: PositiveInt
     budgets: dict[str, Budget]
+
+    def uncapped(self) -> Registry:
+        """The same registry with every plan's budget beyond reach (`settings.caps_on`)."""
+        return self.model_copy(update={"budgets": dict.fromkeys(self.budgets, UNCAPPED)})
+
     endpoints: dict[str, Endpoint]
     tiers: dict[Tier, TierConfig]
     # Speech to text, tried in order; only a listener that keeps nothing hears a person.

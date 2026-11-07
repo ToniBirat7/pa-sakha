@@ -15,6 +15,7 @@ from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall, ProviderAttempt, SpeechTicket, VoiceTiming
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.documents import LocalBlobStore
+from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.runtime import MeteredCall, record_calls
 from pa_sakha_core.settings import Settings
 from pa_sakha_core.speaking import NotSaidError, Said
@@ -48,6 +49,13 @@ def said(api: Api, text: str) -> list[tuple[bytes, str]]:
     assert api.app is not None
     api.app.state.transcribe = transcribe
     return given
+
+
+def capped(api: Api) -> None:
+    """Outside staging and production the app refuses nothing (`settings.caps_on`); the cap
+    tests put the free plan's caps back on the runtime."""
+    assert api.app is not None
+    api.app.state.runtime.registry = load_registry(api.app.state.settings.model_registry)
 
 
 async def post(api: Api, headers: dict[str, str], kind: str = "audio/webm", clip: bytes = CLIP):
@@ -116,6 +124,7 @@ async def test_nothing_is_heard_past_the_daily_cap(
     api: Api, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     headers = await api.adult("user_capped")
+    capped(api)
     given = said(api, "one more thing")
     identity = await find_identity(sessions, PROVIDER, "user_capped")
     assert identity is not None
@@ -210,6 +219,7 @@ async def test_nothing_is_said_past_the_daily_cap(
     api: Api, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     headers = await api.adult("user_capped_voice")
+    capped(api)
     given = speaks(api)
     identity = await find_identity(sessions, PROVIDER, "user_capped_voice")
     assert identity is not None
@@ -329,8 +339,11 @@ async def test_a_stream_no_voice_starts_answers_503_and_a_capped_day_none(
     assert identity is not None
     async with user_session(sessions, identity) as db:
         await record_calls(db, identity, [heard("x", "5").call], 1)
-    capped = await api.client.post("/v1/voice/speech/stream", headers=headers, json={"text": "Hi."})
-    assert capped.status_code == 429
+    capped(api)
+    refused = await api.client.post(
+        "/v1/voice/speech/stream", headers=headers, json={"text": "Hi."}
+    )
+    assert refused.status_code == 429
 
 
 async def test_a_spoken_turns_timings_are_kept_with_no_one_in_them(

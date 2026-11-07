@@ -82,3 +82,25 @@ def test_invalid_registries_are_rejected(tmp_path: Path) -> None:
     path.write_text("version = 1\n[budgets]\n[endpoints]\n[tiers]\n")
     with pytest.raises(ValidationError, match="tiers missing"):
         load_registry(path)
+
+
+def test_an_uncapped_registry_meters_everything_and_refuses_nothing() -> None:
+    """The beta refuses no one at a cap (the founder, 2026-11-07: "Voice is used up for today"
+    after an hour of testing); the budgets still exist, beyond reach."""
+    from pa_sakha_core.llm.runtime import Spent, budget_state
+    from pa_sakha_core.settings import Settings, caps_on
+
+    registry = load_registry(Path("packages/core-py/src/pa_sakha_core/llm/models.free.toml"))
+    free = registry.budgets["free"]
+    heavy = Spent(usd=Decimal("5"), tokens=5_000_000)
+    assert budget_state(heavy, free) == "hard"
+    loose = registry.uncapped()
+    assert set(loose.budgets) == set(registry.budgets) and loose.version == registry.version
+    assert all(budget_state(heavy, b) == "ok" for b in loose.budgets.values())
+    settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+    assert not caps_on(settings)  # local
+    assert caps_on(settings.model_copy(update={"environment": "production"}))
+    assert caps_on(settings.model_copy(update={"budget_caps": True}))
+    assert not caps_on(
+        settings.model_copy(update={"environment": "production", "budget_caps": False})
+    )

@@ -57,7 +57,7 @@ from pa_sakha_core.llm.registry import load_registry
 from pa_sakha_core.llm.router import Router, provider_builder
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.search import LookUp
-from pa_sakha_core.settings import Settings, refuse_eval_routes
+from pa_sakha_core.settings import Settings, caps_on, refuse_eval_routes
 from pa_sakha_core.speaking import Speak, Stream, create_speaker, create_streamer
 from pa_sakha_core.speech import Transcribe, create_transcriber
 from pa_sakha_core.telemetry import configure_tracing
@@ -137,6 +137,8 @@ def create_app(
         llm = runtime
         if llm is None:
             registry = load_registry(settings.model_registry)
+            if not caps_on(settings):
+                registry = registry.uncapped()
             router = Router(registry, settings, provider_builder(settings))
             llm = LlmRuntime(router, app.state.sessions, tracer_provider, app.state.keyring)
         app.state.runtime = llm
@@ -153,6 +155,7 @@ def create_app(
         app.state.open_front = open_front or front.open_session
         app.state.talk_audio = {}
         app.state.talks = Counter[UUID]()
+        app.state.talking = {}  # each person's open Talk sessions (`talk.tell_talks`)
         app.state.front_rests = {}  # key: when it may be tried again (routes/talk.py)
         if run_workflows:
             deps = workflows.Deps(

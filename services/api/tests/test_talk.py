@@ -35,7 +35,7 @@ from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
 from pa_sakha_api.routes import talk
-from pa_sakha_api.routes.talk import NOT_SENT
+from pa_sakha_api.routes.talk import NOT_SENT, loudness, tell_talks
 from pa_sakha_core.chat import LOOKED_UP, keep_exchange
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -202,6 +202,15 @@ async def test_the_front_talks_itself_and_the_exchange_is_kept(
         live.says.put_nowait(said(VOICE, "Ramro chha, tapai?"))
         audio = await got(socket)
         assert audio["type"] == "audio"
+        # How loud the voice is, in its own time, so the wave follows it as it plays.
+        level = await got(socket)
+        assert level == {"type": "level", "v": round(loudness(VOICE), 2), "at": 0}
+        assert 0 < level["v"] <= 1
+        # A reply made on the screen (a card answered) is said by the open Talk.
+        who = await find_identity(sessions, PROVIDER, "user_talk")
+        assert who is not None
+        assert await tell_talks(api.app.state, who, "On your screen.", cloud=True) == 1
+        assert await got(socket) == {"type": "read", "text": "On your screen.", "cloud": True}
         live.says.put_nowait(ended())
         kept = await until(socket, "kept")
         assert (kept["said"], kept["reply"]) == (WEARY, "Ramro chha, tapai?")

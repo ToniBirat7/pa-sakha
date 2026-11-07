@@ -96,6 +96,10 @@ export function TalkPill({
   const mic = useRef<Microphone | null>(null)
   const player = useRef<Player | null>(null)
   const reading = useRef<Speaking | null>(null)
+  // The turn's voice levels in its own time (`level` events); applied as the player reaches
+  // each, so the wave follows the voice as it is heard, not as it was sent.
+  const levels = useRef<{ at: number; v: number }[]>([])
+  const levelAt = useRef(0)
   const paused = useRef(false)
   const overSakha = useRef(false)
   // The turn is over on the server; the phone may still be playing its end.
@@ -160,6 +164,8 @@ export function TalkPill({
   const play = useCallback(
     (path: string) => {
       quiet()
+      levels.current = []
+      levelAt.current = 0
       if (!ExpoAudio?.createAudioPlayer) return
       const source = session.talkAudio(path)
       const p = ExpoAudio.createAudioPlayer(source) as unknown as Player
@@ -234,6 +240,7 @@ export function TalkPill({
         show('thinking')
       },
       audio: (path) => play(path),
+      level: (v, at) => levels.current.push({ at, v }),
       read: (text, cloud) => read(text, cloud),
       turn: () => given.current.onChanged(),
       kept: () => given.current.onChanged(),
@@ -303,18 +310,29 @@ export function TalkPill({
     }
   }, [armed, start, quiet])
 
-  // The wave follows the microphone while listening and beats while Sakha speaks, with no
-  // render (`WaveHandle`).
+  // The wave follows the microphone while listening and Sakha's voice while it speaks, with
+  // no render (`WaveHandle`); a voice with no levels (the device's own) beats instead.
   useEffect(() => {
-    const levels = setInterval(() => {
+    const follow = setInterval(() => {
       const now = phaseNow.current
-      if (now === 'listening' || now === 'hearing') wave.current?.level(mic.current?.level() ?? 0)
+      if (now === 'listening' || now === 'hearing') {
+        wave.current?.level(mic.current?.level() ?? 0)
+      } else if (now === 'speaking' && player.current) {
+        const at = (player.current.currentTime ?? 0) * 1000
+        let v: number | null = null
+        for (const l of levels.current) if (l.at <= at) v = l.v
+        if (v !== null) {
+          levelAt.current = Date.now()
+          wave.current?.level(v)
+        }
+      }
     }, LEVEL_MS)
     const beats = setInterval(() => {
-      if (phaseNow.current === 'speaking') wave.current?.beat()
+      if (phaseNow.current === 'speaking' && Date.now() - levelAt.current > BEAT_MS * 3)
+        wave.current?.beat()
     }, BEAT_MS)
     return () => {
-      clearInterval(levels)
+      clearInterval(follow)
       clearInterval(beats)
     }
   }, [])

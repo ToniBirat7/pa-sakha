@@ -18,10 +18,12 @@ behind the balancer needs the socket and the audio on the same task (docs/archit
 import asyncio
 import base64
 import logging
+import math
 import random
 import re
 import secrets
 import time
+from array import array
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import suppress
@@ -62,6 +64,11 @@ MOST_FRAME = 64 * 1024  # bytes of PCM in one frame: 2 s of 16 kHz 16-bit mono
 # Less sound than this in a turn whose words were transcribed is a turn the front left silent
 # (report 48 section 2.4, an open fault of 3.8): 0.2 s of 24 kHz 16-bit mono.
 SILENT_BYTES = 9_600
+BYTES_PER_MS = 48  # of the front's voice: 24 kHz, 16-bit, mono
+# How loud a piece of the voice is reaches the device this often (in the voice's own time),
+# so its wave follows the voice as it plays, however long the player buffered first.
+LEVEL_EVERY_MS = 80
+LOUD_RMS = 6000.0  # a sample RMS at or above this is full height
 OPEN_WITHIN_S = 30.0  # a turn's audio is kept this long after it was made
 MOST_TURN_BYTES = 8 * 1024 * 1024  # about three minutes of the front's voice in one turn
 SAID_WITHIN_S = 4.0  # an answer the front has not begun to say by then is read by the device
@@ -155,6 +162,7 @@ class Turn:
     found: bool = False  # and what it found is in the reply: someone else's words
     crisis: bool = False
     stopped: bool = False  # the person tapped to stop it: what is left is not played
+    level_at: int = -LEVEL_EVERY_MS  # the voice's time of the last level sent, in ms
 
     def words(self) -> str:
         return "".join(self.heard).strip()
@@ -204,6 +212,10 @@ class Talk:
         with suppress(WebSocketDisconnect, RuntimeError):
             async with self._sending:
                 await self._socket.send_json(message)
+
+    async def say(self, text: str, *, cloud: bool) -> None:
+        """Words the device says itself, outside any turn of the front (`tell_talks`)."""
+        await self._send({"type": "read", "text": text, "cloud": cloud})
 
     async def run(self) -> None:
         await self._read()  # what a Talk that ended without reading it left, a restart's
@@ -375,6 +387,14 @@ class Talk:
             return  # the front is not asked to say it: the device reads it (`_crisis`)
         await self._answer(live, turn, fc, {"status": "ok", "say": say})
 
+    async def _level(self, turn: Turn, pcm: bytes) -> None:
+        """How loud this piece of the voice is, timed from the turn's first sound."""
+        at = (turn.audio - len(pcm)) // BYTES_PER_MS
+        if at - turn.level_at < LEVEL_EVERY_MS:
+            return
+        turn.level_at = at
+        await self._send({"type": "level", "v": round(loudness(pcm), 2), "at": at})
+
     async def _answer(self, live: Any, turn: Turn, fc: Any, response: dict[str, Any]) -> None:
         """A tool's answer to the front, and the device's voices for it when the front leaves
         it unsaid."""
@@ -465,6 +485,7 @@ class Talk:
                         {"type": "audio", "url": f"/v1/voice/talk/audio/{turn.pipe.token}"}
                     )
                 turn.pipe.put(pcm)
+                await self._level(turn, pcm)
         if (out := getattr(content, "output_transcription", None)) and out.text:
             turn.spoken.append(out.text)
         if getattr(content, "interrupted", False):
@@ -630,6 +651,26 @@ class Talk:
             self.capped = True
 
 
+def loudness(pcm: bytes) -> float:
+    """The RMS of 16-bit samples as a share of `LOUD_RMS`, 0 to 1."""
+    samples = array("h", pcm[: len(pcm) - len(pcm) % 2])
+    if not samples:
+        return 0.0
+    rms = math.sqrt(sum(s * s for s in samples) / len(samples))
+    return min(1.0, rms / LOUD_RMS)
+
+
+async def tell_talks(state: Any, user_id: UUID, text: str, *, cloud: bool) -> int:
+    """A reply made outside the spoken conversation (a card answered on the screen) is said
+    by the person's open Talk sessions, which play it as a reply of their own: the founder
+    chose a topic on a card and heard nothing (2026-11-07). Returns how many were told."""
+    talking: dict[UUID, set[Talk]] = state.talking
+    sessions = list(talking.get(user_id, ()))
+    for session in sessions:
+        await session.say(text, cloud=cloud)
+    return len(sessions)
+
+
 @router.websocket("/v1/voice/talk")
 async def talk(socket: WebSocket) -> None:
     found = await socket_principal(socket)
@@ -662,10 +703,13 @@ async def talk(socket: WebSocket) -> None:
     talks[found.user_id] += 1
     name, front, keys = chain[0]
     session = Talk(socket, found, hello.timezone, name, front, keys)
+    talking: dict[UUID, set[Talk]] = state.talking
+    talking.setdefault(found.user_id, set()).add(session)
     try:
         await session.run()
     finally:
         talks.subtract((found.user_id,))
+        talking[found.user_id].discard(session)
         trace.get_current_span().set_attribute("pa_sakha.barge_in", session.barge_ins)
         with suppress(Exception):
             await socket.close(code=CAPPED if session.capped else session.code)
