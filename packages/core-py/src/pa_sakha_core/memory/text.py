@@ -207,7 +207,7 @@ def _romanise_devanagari(token: str) -> str:
                 continue
             if j < n and any(c in _DEVA_CONSONANTS or c in _DEVA_VOWELS for c in token[j:]):
                 out.append("a")
-        elif ch == "ं":
+        elif ch in "ंँ":  # anusvara and chandrabindu: "गाउँ" is "gaun"
             out.append("n")
     return "".join(out)
 

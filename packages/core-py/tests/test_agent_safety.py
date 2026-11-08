@@ -307,6 +307,27 @@ async def test_deleting_waits_for_approval_of_the_exact_call(
     ]
 
 
+async def test_calls_made_at_once_keep_the_turns_cap_and_one_card(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A model's response can hold several tool calls, run at once: eight items in one
+    response stop at the turn's cap of five, and the same send twice is one card."""
+    user, mailbox = await create_account(sessions, keyring), Mailbox()
+    guard = Guard(_tools(sessions, keyring, user, mailbox), sessions, keyring, user,
+                  Session(tools=ALL))  # fmt: skip
+    added = await asyncio.gather(
+        *(guard.call("add_item", {"title": f"Buy thing {n}"}) for n in range(8))
+    )
+    assert sorted(a.status for a in added) == ["denied"] * 3 + ["executed"] * 5
+    other = Guard(_tools(sessions, keyring, user, mailbox), sessions, keyring, user,
+                  Session(tools=ALL))  # fmt: skip
+    args = {"to": "ram@example.com", "body": "hello"}
+    first, second = await asyncio.gather(
+        other.call("send_message", args), other.call("send_message", args)
+    )
+    assert first.approval_id is not None and first.approval_id == second.approval_id
+
+
 async def test_rejected_expired_and_changed_approvals_never_run(
     sessions: Sessions, keyring: Keyring, owner_engine: AsyncEngine
 ) -> None:

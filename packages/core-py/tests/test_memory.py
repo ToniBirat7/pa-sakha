@@ -299,6 +299,27 @@ async def test_a_weaker_source_cannot_overwrite_a_user_fact(
     }  # fmt: skip
 
 
+async def test_confirming_one_of_several_values_replaces_none_of_the_others(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A slot of many values (allergies): an inferred health fact waits to be confirmed, and
+    confirming it once took every other value of the slot with it."""
+    user = await _user(sessions, keyring)
+    peanuts = _c("me", "allergic to", "peanuts", domain="health", single_valued=False)
+    await _remember(sessions, keyring, user, peanuts)
+    guess = await _remember(
+        sessions, keyring, user,
+        _c("me", "allergic to", "shellfish", trust="inferred", confidence=0.95,
+           sensitivity="high", domain="health", single_valued=False),
+    )  # fmt: skip
+    assert guess.status == "pending"
+    async with user_session(sessions, user) as session:
+        await confirm(session, keyring, user, guess.fact_id)
+    assert await _facts(sessions, keyring, user) == {
+        "peanuts": ("active", "user_direct"), "shellfish": ("active", "user_confirmed"),
+    }  # fmt: skip
+
+
 async def test_confirming_a_conflict_supersedes_the_rival(
     sessions: Sessions, keyring: Keyring
 ) -> None:
@@ -620,6 +641,9 @@ async def test_a_name_joined_to_its_postposition_is_still_the_name(
         assert "14 March" in await _ask(sessions, keyring, user, query), query
     assert "पोखरामा छ" in await _ask(sessions, keyring, user, "मेरो घरमा को छ?")
     assert "पोखरामा छ" in await _ask(sessions, keyring, user, "पोखराको मौसम कस्तो छ?")
+    # And in Latin letters, where the marker comes off only to leave a name memory holds.
+    for query in ("Sitako birthday kahile ho?", "Sitalai ke man parcha?"):
+        assert "14 March" in await _ask(sessions, keyring, user, query), query
 
 
 async def test_a_relation_of_the_persons_leads_to_what_is_known_of_that_person(

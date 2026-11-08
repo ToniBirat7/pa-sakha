@@ -186,9 +186,11 @@ def kept_questions(
     seen: set[str] = set()
     ranked = sorted(enumerate(asked), key=lambda p: (not p[1].gating, p[0]))
     for _, q in ranked:
-        key = normalize(q.text)
-        options = list(dict.fromkeys(o.strip() for o in q.options if o.strip()))
-        if not key or key in seen or never_asked(q.text) or any(never_asked(o) for o in options):
+        # A card is text a person reads: a ref the model copied in goes (`refs.unshown`).
+        text = unshown(q.text)
+        key = normalize(text)
+        options = list(dict.fromkeys(unshown(o).strip() for o in q.options if unshown(o).strip()))
+        if not key or key in seen or never_asked(text) or any(never_asked(o) for o in options):
             continue
         if len(options) < 2:
             continue
@@ -198,7 +200,7 @@ def kept_questions(
             continue
         if key in gone:
             continue
-        kept.append(PlannedQuestion(text=q.text, options=options, rank=len(kept) + 1))
+        kept.append(PlannedQuestion(text=text, options=options, rank=len(kept) + 1))
         if len(kept) == MAX_QUESTIONS:
             break
     return kept

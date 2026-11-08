@@ -6,7 +6,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid7
 
 import httpx2
 import pytest
@@ -161,6 +161,41 @@ async def test_a_message_left_unanswered_by_a_crash_is_found_and_answered_once(
     await workflows.unanswered_sweep(datetime.now(UTC), None)
     await asyncio.sleep(1.0)
     assert len((await api.client.get("/v1/chat", headers=headers)).json()) == 3
+
+
+@pytest.mark.real_clock
+async def test_a_message_a_task_owns_never_stops_the_sweep_for_the_others(
+    later: tuple[Api, Busy], sessions: Sessions
+) -> None:
+    """A task runs under its message's id, as the sweep's answer does; DBOS refuses an id
+    that names another workflow, so that refusal is the task's claim, and the messages after
+    it in the sweep are still answered."""
+    api, busy = later
+    busy.free = True
+    assert api.app is not None
+    keyring: Keyring = api.app.state.keyring
+    said = datetime.now(UTC) - UNANSWERED_AFTER - timedelta(seconds=30)
+    people: list[tuple[dict[str, str], UUID, UUID]] = []
+    for n, subject in enumerate(("user_task_owned", "user_after_the_task")):
+        headers = await api.adult(subject)
+        user = await find_identity(sessions, PROVIDER, subject)
+        assert user is not None
+        async with user_session(sessions, user) as db:
+            message = await store_message(
+                db, keyring, user, "user", MessageContent(text="Plan my day"),
+                at=said + timedelta(seconds=n),
+            )  # fmt: skip
+        people.append((headers, user, message))
+    _, owner, owned = people[0]
+    await workflows.enqueue_task(owner, uuid7(), owned, KTM)  # a task with nothing to do
+    await workflows.unanswered_sweep(datetime.now(UTC), None)
+    headers = people[1][0]
+    deadline = time.monotonic() + 20
+    messages: list[dict[str, str]] = []
+    while time.monotonic() < deadline and len(messages) < 2:
+        messages = (await api.client.get("/v1/chat", headers=headers)).json()
+        await asyncio.sleep(0.2)
+    assert [m["kind"] for m in messages] == ["chat", "chat:late"]
 
 
 @pytest.mark.real_clock

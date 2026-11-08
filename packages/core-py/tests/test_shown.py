@@ -6,7 +6,15 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    ModelMessage,
+    ModelResponse,
+    PartDeltaEvent,
+    PartStartEvent,
+    ToolCallPart,
+    ToolCallPartDelta,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
 from sqlalchemy import select
@@ -17,11 +25,12 @@ from pa_sakha_core.db.accounts import create_account
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall
 from pa_sakha_core.db.session import user_session
+from pa_sakha_core.llm.provenance import run_holding
 from pa_sakha_core.llm.registry import Endpoint, load_registry
 from pa_sakha_core.llm.router import Router
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.settings import Settings
-from pa_sakha_core.shown import showable
+from pa_sakha_core.shown import Shown, showable
 
 Sessions = async_sessionmaker[AsyncSession]
 KTM = "Asia/Kathmandu"
@@ -130,3 +139,20 @@ async def test_forwarded_content_is_said_as_its_values(
     text = "".join(s for s in said if s)
     assert text == final.reply == "It is from billing@ntc.example about Invoice 42."
     assert not any("$" in s for s in said if s)
+
+
+async def test_a_reply_from_a_run_that_read_the_calendar_is_shown_only_whole() -> None:
+    """Report 47: a client hands each shown sentence to the server's voice as it comes, and
+    that voice may train; a run holding a provider's data shows nothing while it writes."""
+    written = json.dumps({"risk": "none", "reply": "You have the dentist at four."})
+
+    async def events() -> AsyncIterator[AgentStreamEvent]:
+        yield PartStartEvent(index=0, part=ToolCallPart("final_result", ""))
+        for at in range(0, len(written), 5):
+            yield PartDeltaEvent(index=0, delta=ToolCallPartDelta(args_delta=written[at : at + 5]))
+
+    for holding, shown in [((), True), (("google",), False)]:
+        said: list[str | None] = []
+        with run_holding(*holding):
+            await Shown(said.append, same).handler(None, events())  # pyright: ignore[reportArgumentType]
+        assert bool(said) is shown

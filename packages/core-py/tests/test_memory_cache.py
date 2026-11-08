@@ -307,6 +307,20 @@ def test_the_cache_forgets_idle_users_and_keeps_the_most_recent() -> None:
     assert cache.get(c, 1) is None  # idle too long
 
 
+def test_an_idle_users_facts_go_when_anyone_is_read() -> None:
+    """A deleted account is never read again: its decrypted facts went only when a put came
+    or that same user was read, and a process serving others held them on."""
+    clock = [0.0]
+    cache = MemoryCache(max_users=5, idle_s=60, clock=lambda: clock[0])
+    gone, other = uuid7(), uuid7()
+    cache.put(gone, _snap(1))
+    cache.put(other, _snap(1))
+    clock[0] = 50
+    assert cache.get(other, 1) is not None
+    clock[0] = 70
+    assert cache.get(other, 1) is not None and len(cache) == 1
+
+
 def test_the_cache_holds_no_more_than_its_bytes_and_keeps_the_newest() -> None:
     # Hardening backlog B10: 256 users of 20,000 facts were about 3.9 GiB in a 1 GiB task.
     def sized(facts: int) -> Snapshot:

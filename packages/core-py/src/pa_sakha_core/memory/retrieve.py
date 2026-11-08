@@ -84,7 +84,8 @@ class Hit:
     confirmed: bool = True  # False: pending, the user has not said it is right
 
 
-CONTENT_FIELDS = tuple(FactContent.model_fields)
+# The text a segment holds of each fact; `many` is for the store's own writes, not retrieval.
+CONTENT_FIELDS = tuple(f for f in FactContent.model_fields if f != "many")
 _PREDICATE, _VALUE, _DOMAIN, _SENSITIVITY = (
     CONTENT_FIELDS.index(f) for f in ("predicate", "value", "domain", "sensitivity")
 )
@@ -254,6 +255,7 @@ class MemoryCache:
         self._bytes = 0
 
     def get(self, user_id: UUID, version: int) -> Snapshot | None:
+        self._drop_idle(self._clock())  # anyone's, not only this user's: a deleted account's
         entry = self._snapshots.get(user_id)
         if entry is None:
             return None
@@ -269,13 +271,20 @@ class MemoryCache:
         self.drop(user_id)
         self._snapshots[user_id] = (snapshot, self._clock())
         self._bytes += snapshot.size
-        now = self._clock()
-        for stale in [u for u, (_, used) in self._snapshots.items() if now - used > self._idle]:
-            self.drop(stale)
+        self._drop_idle(self._clock())
         while len(self._snapshots) > 1 and (
             len(self._snapshots) > self._max or self._bytes > self._max_bytes
         ):
             self.drop(next(iter(self._snapshots)))
+
+    def _drop_idle(self, now: float) -> None:
+        """Every snapshot unused for `idle_s`, oldest first: the order is by last use, so
+        the first one still in use ends the look."""
+        while self._snapshots:
+            user_id, (_, used) = next(iter(self._snapshots.items()))
+            if now - used <= self._idle:
+                return
+            self.drop(user_id)
 
     def drop(self, user_id: UUID) -> None:
         entry = self._snapshots.pop(user_id, None)
@@ -510,13 +519,28 @@ def named_across_scripts(word: str, names: Names, sounds: Sounds | None = None) 
     return next(iter(found)) if len(found) == 1 else None
 
 
+# Case markers romanised Nepali joins to a name ("Harilai", "Sitako"). Taken off only where
+# what is left is a name memory holds: unguarded, "Rama" would be "Ra" with "ma".
+_LATIN_JOINED = ("haruko", "harulai", "sanga", "bata", "dekhi", "samma", "lai", "ko", "ki",
+                 "ka", "le", "ma")  # fmt: skip
+
+
 def _named(names: Names, said: str, sounds: Sounds | None = None) -> set[str]:
-    """The entities `said` names, by any of their names or across scripts."""
+    """The entities `said` names, by any of their names, across scripts, or with a case
+    marker written onto the name in Latin letters."""
     padded = f" {fold(said)} "
     words = [t for t in text.normalize(said).split() if t not in STOPWORDS]
     sounds = by_sound(names) if sounds is None else sounds
     across = {e for t in words if (e := named_across_scripts(t, names, sounds)) is not None}
-    return {e for e, ns in names.items() if any(f" {n} " in padded for n in ns)} | across
+    stems = {
+        w[: -len(m)]
+        for w in padded.split()
+        if w.isascii()
+        for m in _LATIN_JOINED
+        if w.endswith(m) and len(w) - len(m) >= 2
+    }
+    joined = {e for e, ns in names.items() if any(n in stems for n in ns)}
+    return {e for e, ns in names.items() if any(f" {n} " in padded for n in ns)} | across | joined
 
 
 # Lines and predicates a line shows at most: what memory holds is listed, not all of it.

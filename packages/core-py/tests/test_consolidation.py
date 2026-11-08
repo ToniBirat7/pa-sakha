@@ -23,7 +23,7 @@ from pa_sakha_core.memory.pages import (
     read_pages,
     within_budget,
 )
-from pa_sakha_core.memory.store import StoredFact, correct, forget, remember
+from pa_sakha_core.memory.store import StoredFact, correct, forget, relabel, remember
 from pa_sakha_core.rights import delete_event
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -115,6 +115,49 @@ async def test_pages_are_compiled_from_active_facts_and_cite_them(
     assert core is not None
     assert f"[{ids[0]}] name: Asha" in core.text  # the model sees which fact each line is
     assert set(core.facts) == {ids[0], ids[1]}
+
+
+async def test_a_fact_that_ended_since_the_page_was_compiled_leaves_the_prompt(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """No trigger fires when a date passes, so core.md as compiled still holds a stay that
+    ended; the prompt's copy leaves it out at once."""
+    soon = datetime.now(UTC) + timedelta(seconds=1)
+    stay = _candidate(SELF, "staying in", "Bandipur", "goal_context", valid_to=soon)
+    user, ids = await _user(sessions, keyring, ASHA[0], stay)
+    async with user_session(sessions, user) as db:
+        core = await core_page(db, keyring, user)
+    assert core is not None and ids[1] in core.facts
+    await asyncio.sleep(1.2)
+    async with user_session(sessions, user) as db:
+        core = await core_page(db, keyring, user)
+    assert core is not None and set(core.facts) == {ids[0]}
+    assert "Bandipur" not in core.text
+
+
+async def test_a_fact_filed_under_money_leaves_the_page_in_every_prompt(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """The area filer files a fact the extractor left in no area: under money it is
+    kept off the pages as any money fact is, so core.md drops it."""
+    user, ids = await _user(sessions, keyring, ASHA[0], _candidate(SELF, "rent", "15,000"))
+    async with user_session(sessions, user) as db:
+        assert await relabel(db, keyring, user, ids[1], "money")
+        core = await core_page(db, keyring, user)
+    assert core is not None and set(core.facts) == {ids[0]}
+
+
+def test_a_health_or_money_fact_stays_off_the_pages_whatever_its_words() -> None:
+    """ADR 0034: a health or money fact stays out of the pages in every prompt. Its words
+    need not say so ("sees Dr. Sharma on Fridays", "rent Rs 15,000 a month"), and it keeps
+    its sensitivity, so a note to the landlord may still use the rent."""
+    for domain, predicate, value in [
+        ("health", "sees", "Dr. Sharma on Fridays"),
+        ("money", "rent", "Rs 15,000 a month"),
+    ]:
+        fact = FactContent(subject=SELF, predicate=predicate, value=value, domain=domain)
+        assert fact.off_the_pages and fact.sensitivity == "low"
+    assert not FactContent(subject=SELF, predicate="gym", value="Tuesdays").off_the_pages
 
 
 async def test_the_page_in_every_prompt_has_a_budget_and_the_page_itself_stays_whole(

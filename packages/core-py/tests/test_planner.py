@@ -87,6 +87,11 @@ def test_code_keeps_only_the_questions_it_may_ask_gating_first_three_at_most() -
     assert not never_asked("Which week in November?")
 
 
+def test_a_ref_the_planner_copied_into_a_card_is_never_shown() -> None:
+    kept = kept_questions([q("Leave with Gita [r3] on Friday?", "Yes [r3]", "No")], [], [])
+    assert [(k.text, k.options) for k in kept] == [("Leave with Gita on Friday?", ["Yes", "No"])]
+
+
 class Planner:
     """A deep-tier model that answers with `out`, filled from the refs it was shown."""
 

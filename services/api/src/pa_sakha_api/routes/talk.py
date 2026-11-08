@@ -110,6 +110,8 @@ KEY_REFUSALS = ("prepayment credits", "free tier is not available", "api key not
                 "api_key_invalid", "permission_denied")  # fmt: skip
 OPEN_MISSES = 3  # sessions in a row that would not open for the model's reasons: the Live pill
 BUSY_REST_S = 30.0  # and a key that met one is not asked again at once
+# The closers of task rows whose session ended mid-turn: the loop keeps a weak reference only.
+_CLOSING: set[asyncio.Task[None]] = set()
 SORRY = SAID_BY_TALK["sorry"]  # said in the person's language (`chat.in_their_way`)
 BUSY = SAID_BY_TALK["busy"]
 WORKING = SAID_BY_TALK["working"]
@@ -473,6 +475,7 @@ class Talk:
         if not workflows.running():
             return False
         state, user_id = self._state, self._principal.user_id
+        task_id: UUID | None = None
         try:
             message_id = await keep_said(
                 state.sessions, state.keyring, user_id, said, tainted=tainted
@@ -489,7 +492,12 @@ class Talk:
             return False
         except Exception:
             # The message is stored: the sweep answers it as any unanswered one (ADR 0030).
+            # A row opened for a task that never queued holds no place in the queue.
             log.exception("a talk turn could not be queued")
+            if task_id is not None:
+                with suppress(Exception):
+                    async with user_session(state.sessions, user_id) as db:
+                        await tasks.finish(db, state.keyring, user_id, task_id, "failed")
             return False
         await self._send({"type": "working", "heard": said, "queued": True})
         return True
@@ -520,28 +528,49 @@ class Talk:
         front at the next quiet moment (`_flush`). One that failed is said sorry for by the
         device; its message waits for the sweep's answer as any unanswered one (ADR 0030)."""
         listed = await self._listed(said, client_id, tainted)
-        state, user_id = self._state, self._principal.user_id
         try:
             out = await asyncio.shield(task)
             _timed(begun)
+        except asyncio.CancelledError:
+            # The session closed; the turn runs on, and its row is closed when it ends.
+            if listed is not None:
+                closing = asyncio.create_task(self._close_when_done(task, listed, client_id))
+                _CLOSING.add(closing)
+                closing.add_done_callback(_CLOSING.discard)
+            raise
         except Exception:
             log.exception("a talk turn past the cap could not be answered")
-            if listed is not None:
-                with suppress(Exception):
-                    async with user_session(state.sessions, user_id) as db:
-                        await tasks.finish(db, state.keyring, user_id, listed, "failed")
+            await self._close(listed, client_id, None)
             await self.say(in_their_way(SORRY, said), cloud=True)
             return
-        if listed is not None:
-            with suppress(Exception):
-                async with user_session(state.sessions, user_id) as db:
-                    message_id = await message_of(db, user_id, client_id)
-                    reply = await reply_to(db, user_id, message_id) if message_id else None
-                    status = "needs_approval" if out.approvals else "done"
-                    await tasks.finish(
-                        db, state.keyring, user_id, listed, status, reply_id=reply, say=out.reply
-                    )
+        await self._close(listed, client_id, out)
         await self.land(out, said)
+
+    async def _close_when_done(
+        self, task: asyncio.Task[TurnOut], listed: UUID, client_id: UUID
+    ) -> None:
+        try:
+            out = await task
+        except Exception:
+            out = None
+        await self._close(listed, client_id, out)
+
+    async def _close(self, listed: UUID | None, client_id: UUID, out: TurnOut | None) -> None:
+        """The listed row of a turn run past the cap, finished with how it ended."""
+        if listed is None:
+            return
+        state, user_id = self._state, self._principal.user_id
+        with suppress(Exception):
+            async with user_session(state.sessions, user_id) as db:
+                if out is None:
+                    await tasks.finish(db, state.keyring, user_id, listed, "failed")
+                    return
+                message_id = await message_of(db, user_id, client_id)
+                reply = await reply_to(db, user_id, message_id) if message_id else None
+                status = "needs_approval" if out.approvals else "done"
+                await tasks.finish(
+                    db, state.keyring, user_id, listed, status, reply_id=reply, say=out.reply
+                )
 
     async def land(self, out: TurnOut, said: str) -> None:
         """A result that comes after the front was told Sakha is on it: shown as a late turn,
@@ -580,7 +609,11 @@ class Talk:
         except Exception:
             await self._finish(turn)  # the session is going: the device reads it
             return
-        await self._read_if_unsaid(turn)
+        # Watched beside the loop that calls this: waiting here held up the front's messages
+        # for `SAID_WITHIN_S`, so its own voice for the result went unread and was dropped.
+        watching = asyncio.create_task(self._read_if_unsaid(turn))
+        self._working.add(watching)
+        watching.add_done_callback(self._working.discard)
 
     async def _level(self, turn: Turn, pcm: bytes) -> None:
         """How loud this piece of the voice is, timed from the turn's first sound."""
@@ -655,6 +688,7 @@ class Talk:
                 self._timezone, tainted=tainted, client_id=client_id or uuid7(), say=say,
                 spoken=True,
             ),
+            urgent=is_crisis(said),
         )  # fmt: skip
         return task
 

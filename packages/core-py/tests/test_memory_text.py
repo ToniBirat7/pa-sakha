@@ -96,6 +96,7 @@ def test_phonetic_key_cross_script() -> None:
     assert phonetic_key("माया") == phonetic_key("maya") == phonetic_key("maayaa") == "my"
     assert phonetic_key("मिटिङ") == phonetic_key("meeting") == "miting"
     assert phonetic_key("पोखरा") == phonetic_key("Pokhara") == "pokr"
+    assert phonetic_key("गाउँ") == phonetic_key("gaun")  # chandrabindu, as anusvara
 
 
 def test_compound_case_markers_and_stemming() -> None:

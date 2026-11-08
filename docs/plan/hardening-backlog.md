@@ -74,3 +74,35 @@ Items already on `try/` branches (semantic recall, follow-up queries, earlier va
 | M6 | Time read from the question in code (English, romanised, Devanagari, Bikram Sambat) to filter retrieval | suite first, done: the recall suite's when group (n1 to n10, a day, a few days ago, this and last week, a weekday, in three scripts) finds none of ten today; the reader and the retrieval change are on `try/time-words` for its reading (in the suite: ten of ten, MRR 0.93) |
 | M7 | Nightly consolidation that writes a shadow set, promoted by code checks or confirm cards | open, later |
 | M8 | A weekly review that reads what happened to plans, cards and approvals | open, trial |
+
+## Review of 2026-11-09: workflows, context, retrieval, parallel work
+
+The founder asked on 2026-11-09 for the architecture to be read for pitfalls: the agentic turn and its durable workflows, context engineering, retrieval, and work that runs side by side.
+Four read-only reviews ran that day; each finding below was read in the code (and in DBOS's own source where it turned on DBOS) before it was fixed or left open.
+
+| # | What | State |
+|---|---|---|
+| R1 | A task and the sweep's answer share the id `turn-<message>`, and DBOS refuses an id that names another workflow, so one task's message stopped the sweep for everyone after it | done: the refusal is the task's claim, and one message's trouble never skips the rest |
+| R2 | Replies were stored with no `turn_id` (0 of 70 on the daily database), so a task could not see that its message was answered and could answer it twice | done: every reply names its message; a hold is no answer to `reply_to` |
+| R3 | "I did not get to answer this message" was said under the person's newer message | done: `say_lost(only=)` from the workflow's own message |
+| R4 | A late answer that broke ended in silence, and a late answer that could not be queued answered 500 | done: said as lost, behind the patch `held-last-word`; the enqueue's failure is logged |
+| R5 | Two late turns could run on one message at once (cut-off answer, sweep, task, a resend) and add its items twice | done: `chat.answering_alone`, a per-message advisory lock, at most four late turns a process |
+| R6 | Tool calls of one response run at once and all passed the turn's cap and the one-card check | done: the Guard decides each call alone and runs them side by side |
+| R7 | A late turn never stored a fixed reply (a minor's, a personal hold), so it was tried six times and called lost | done |
+| R8 | An endpoint passed over unsent (too large for its minute, or training on a calendar run) did not count as busy, so such a turn raised instead of waiting | done: `keys.PassedOver` |
+| R9 | Talk's task rows could stay running or queued for good and hold the queue's five places | done: closed on every path, and rows older than six hours retired before a new one is counted |
+| R10 | A landed result held Talk's front loop for four seconds, so the front's own voice was dropped | done |
+| R11 | A request cut by the turn's deadline was never counted, so a hanging endpoint was tried first again | done: one cut after 60 s counts as no answer |
+| R12 | Crisis words past the cap on turns at once were refused or told "busy" | done: answered past the cap, by the crisis lines |
+| R13 | A reply that read the calendar was streamed sentence by sentence to Gemini's voice, which trains (report 47) | done: such a run streams nothing, and web and phone say a `provider_data` reply on the device |
+| R14 | Health and money facts not worded as such reached core.md, every prompt and Talk's front card; a stay that ended stayed in core.md until the next compile | done: `FactContent.off_the_pages` (ADR 0034), checked again when core.md is read |
+| R15 | A handle whose label a model translated or capitalised ("[m1 पैसा]") was shown to the person | done |
+| R16 | Planner cards kept refs; a card's answer took English from a withheld message | done |
+| R17 | Confirming one value of a slot of many (allergies) superseded all the others | done: `FactContent.many`; facts kept before keep the old rule |
+| R18 | `add_item` wrote entities before the person's row lock; the cache kept a deleted account's facts in a process that served others; "गाउँ" and "gaun" did not meet; "Harilai" did not find Hari | done |
+| R19 | A late turn while a live turn still runs: two model calls of a turn sit outside its deadline, and the sweep tells a live turn from a dead one by age alone | open: a lock on every live turn would hold a connection each, past the pool |
+| R20 | A hard turn is told by the message's words alone, so a health question that names no diagnosis goes to Gemini first with health facts in its prompt | open: the founder's, beside A-97 and A-108 |
+| R21 | Earlier messages (up to 8,000 characters each), `list_items` and `read_page` go into prompts uncut; facts in core.md are shown again among the hits; tools that cannot work this turn are listed | open, trial: they change what the model is asked |
+| R22 | Item titles carry no taint, so a title taken from someone else's words reads as the person's own in later prompts | open, design |
+| R23 | Facts that start later are served as current; Bikram Sambat month spellings and ordinals do not meet; the cache counts about two thirds of what a segment holds; `forget` leaves the value the forgotten one replaced | open |
+| R24 | The Nepali rewrite of a reply runs after the checks on it; a brain answer is lost when Google ends the session while it waits; a task's words wait to be read until the person talks again | open |

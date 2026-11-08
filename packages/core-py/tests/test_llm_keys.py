@@ -19,7 +19,7 @@ from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 
-from pa_sakha_core.llm import registry, router
+from pa_sakha_core.llm import keys, registry, router
 from pa_sakha_core.llm.keys import (
     ATTEMPTS,
     DAY,
@@ -219,6 +219,35 @@ async def test_an_endpoint_that_gives_no_answer_twice_rests_and_is_woken_by_a_pr
     up = True
     assert (await Agent(chain).run("hi")).output == "first"
     assert (await Agent(chain).run("hi")).output == "first" and not pool.closed()
+
+
+async def test_a_request_the_turns_deadline_cut_after_a_long_wait_counts_as_no_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stream that trickles never meets the read timeout, so only the turn's deadline ends
+    it: such a request was a hang and the endpoint rests as after two timeouts. A request cut
+    sooner was cut for its caller's reasons."""
+
+    async def hang(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        del messages, info
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    for slow_after, rests in ((0.01, True), (60.0, False)):
+        monkeypatch.setattr(keys, "CUT_SLOW_S", slow_after)
+        pool = KeyPool(1)
+        hung = RotatingModel([FunctionModel(hang, model_name="m")], pool, "groq:m")
+        attempts: list[Attempt] = []
+        collecting = ATTEMPTS.set(attempts)
+        try:
+            for _ in range(SILENT_TRIP):
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(0.05):
+                        await Agent(hung).run("hi")
+        finally:
+            ATTEMPTS.reset(collecting)
+        assert pool.closed() is rests
+        assert len(attempts) == (SILENT_TRIP if rests else 0)
 
 
 async def test_an_answer_between_two_silences_keeps_the_endpoint_open() -> None:

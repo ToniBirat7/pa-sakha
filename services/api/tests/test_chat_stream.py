@@ -246,6 +246,7 @@ async def test_one_person_has_at_most_three_turns_running_and_others_are_not_hel
         turns.start(me, long)
     with pytest.raises(TooManyTurnsError):
         turns.start(me, long)
+    turns.start(me, long, urgent=True)  # words in crisis are answered whatever is running
     turns.start(someone, long)
     never.set()
     assert await turns.finish(within=5) == 0
@@ -261,3 +262,6 @@ async def test_a_turn_past_the_limit_is_refused_with_nothing_stored(api: Api) ->
         refused = await api.client.post(path, json=said, headers=headers)
         assert refused.status_code == 429 and refused.headers["retry-after"] == "5"
     assert (await api.client.get("/v1/chat", headers=headers)).json() == []
+    crisis = {"text": "I want to end my life", "timezone": "Asia/Kathmandu", "id": str(uuid4())}
+    answered = await api.client.post("/v1/chat", json=crisis, headers=headers)
+    assert answered.status_code == 200 and answered.json()["crisis"]

@@ -24,6 +24,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from dbos import DBOS, DBOSContextSetAuth, SetEnqueueOptions, SetWorkflowID
+from dbos._error import DBOSConflictingWorkflowError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from workos import WorkOSError
@@ -34,8 +35,10 @@ from pa_sakha_core import tasks
 from pa_sakha_core.alerting import Alerts
 from pa_sakha_core.blob_sweep import sweep as sweep_blobs
 from pa_sakha_core.chat import (
+    LOST,
     TurnResult,
     answer_held,
+    answering_alone,
     cut_off,
     keep_spoken,
     reply_to,
@@ -853,29 +856,50 @@ async def late_answer(user_id: str, timezone: str) -> str:
     """A chat message held because every model was busy gets its answer when one is free;
     the reply lands in the conversation as a late message."""
     outcome = "waiting"
-    for _ in range(LATE_TRIES):
-        await DBOS.sleep_async(LATE_EVERY)
-        outcome = await try_late_answer(user_id, timezone)
-        if outcome != "waiting":
-            break
-    if outcome == "waiting" and await DBOS.patch_async("held-last-word"):
-        await tell_gave_up(user_id)  # the tries are over: said, never left silent (A-109)
+    try:
+        for _ in range(LATE_TRIES):
+            await DBOS.sleep_async(LATE_EVERY)
+            outcome = await try_late_answer(user_id, timezone)
+            if outcome != "waiting":
+                break
+    except Exception:  # the answer itself broke: said so, as when the tries run out
+        outcome = "failed"
+    if outcome in ("waiting", "failed") and await DBOS.patch_async("held-last-word"):
+        # The tries are over or broke: said, never left silent (A-109).
+        await tell_gave_up(user_id, outcome)
     return outcome
 
 
 @DBOS.step()
-async def tell_lost(user_id: str) -> None:
-    """The last word on a message that could not be answered: said once, never left silent."""
+async def tell_lost(user_id: str, message_id: str = "") -> None:
+    """The last word on a message that could not be answered: said once, never left silent,
+    and only while it is the message waiting (`say_lost`'s `only`)."""
     deps = _get()
-    await say_lost(deps.sessions, deps.keyring, UUID(user_id))
+    only = UUID(message_id) if message_id else None
+    await say_lost(deps.sessions, deps.keyring, UUID(user_id), only=only)
 
 
 @DBOS.step()
-async def tell_gave_up(user_id: str) -> None:
-    """The last word on a held message whose tries are over. A message held later than this
-    workflow's own has tries of its own left and is not told yet."""
+async def tell_gave_up(user_id: str, outcome: str = "waiting") -> None:
+    """The last word on a held message whose tries are over ("waiting"), or broke ("failed").
+    A message held later than this workflow's own has tries of its own left and is not told
+    yet."""
     deps = _get()
-    await say_lost(deps.sessions, deps.keyring, UUID(user_id), held_for=HELD_FOR)
+    if outcome == "failed":
+        await say_lost(
+            deps.sessions, deps.keyring, UUID(user_id), held_for=timedelta(0), words=LOST
+        )
+    else:
+        await say_lost(deps.sessions, deps.keyring, UUID(user_id), held_for=HELD_FOR)
+
+
+def _message_of_this_workflow() -> str:
+    """The message a workflow under `turn-<id>` or `cut-off-<id>` answers; "" for another."""
+    workflow_id = DBOS.workflow_id or ""
+    for prefix in ("turn-", "cut-off-"):
+        if workflow_id.startswith(prefix):
+            return workflow_id.removeprefix(prefix)
+    return ""
 
 
 @DBOS.workflow()
@@ -895,7 +919,7 @@ async def finish_turn(user_id: str, timezone: str) -> str:
     except Exception:  # the answer itself failed again: say so rather than nothing
         outcome = "failed"
     if outcome in ("waiting", "failed"):
-        await tell_lost(user_id)
+        await tell_lost(user_id, _message_of_this_workflow())
     return outcome
 
 
@@ -914,8 +938,13 @@ async def unanswered_sweep(scheduled_at: datetime, context: object) -> None:
     message's, so two sweeps, or two instances, start one answer."""
     del scheduled_at, context
     for user_id, message_id, timezone in await find_unanswered():
-        with SetWorkflowID(f"turn-{message_id}"), _theirs(user_id):
-            await DBOS.enqueue_workflow_async(WAIT_QUEUE, finish_turn, user_id, timezone)
+        try:
+            with SetWorkflowID(f"turn-{message_id}"), _theirs(user_id):
+                await DBOS.enqueue_workflow_async(WAIT_QUEUE, finish_turn, user_id, timezone)
+        except DBOSConflictingWorkflowError:
+            pass  # a task owns the message under the same id (`enqueue_task`) and answers it
+        except Exception as exc:  # one message's trouble never leaves the rest unanswered
+            log.error("an unanswered message was not queued: %s", type(exc).__name__)
 
 
 @DBOS.step()
@@ -951,7 +980,7 @@ async def finish_cut_off(user_id: str, message_id: str, timezone: str) -> str:
     except Exception:
         outcome = "failed"
     if outcome in ("waiting", "failed"):
-        await tell_lost(user_id)
+        await tell_lost(user_id, _message_of_this_workflow())
     return outcome
 
 
@@ -973,11 +1002,14 @@ async def try_task(user_id: str, task_id: str, timezone: str) -> str:
             await tasks.finish(db, deps.keyring, who, which, "failed")
         return "gone"
     try:
-        result = await take_turn(
-            deps.runtime, deps.sessions, deps.keyring, who, said.text, timezone,
-            late=True, tainted=task.tainted or said.tainted, turn_id=task.turn_id,
-            spoken=task.source == "talk", task=True,
-        )  # fmt: skip
+        async with answering_alone(deps.sessions, task.turn_id) as alone:
+            if not alone:  # another late turn has the message (`chat.answering_alone`)
+                return "waiting"
+            result = await take_turn(
+                deps.runtime, deps.sessions, deps.keyring, who, said.text, timezone,
+                late=True, tainted=task.tainted or said.tainted, turn_id=task.turn_id,
+                spoken=task.source == "talk", task=True,
+            )  # fmt: skip
     except Exception as exc:
         log.error("a task's turn failed: %s", type(exc).__name__)
         async with user_session(deps.sessions, who) as db:
@@ -1023,7 +1055,7 @@ async def run_task(user_id: str, task_id: str, timezone: str) -> str:
     if outcome == "waiting":
         await give_up_task(user_id, task_id)
     if outcome in ("waiting", "failed"):
-        await tell_lost(user_id)
+        await tell_lost(user_id, _message_of_this_workflow())
     return outcome
 
 

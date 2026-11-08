@@ -19,7 +19,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel
@@ -35,6 +35,10 @@ log = logging.getLogger(__name__)
 # Tasks one person may have waiting to run at once: a sixth is refused in words, since a
 # model that calls twice is a documented chance (report 52 section 2).
 MOST_QUEUED = 5
+# A turn task still queued or running this long was left by a process that stopped or a
+# session that closed mid-turn: five queued, each tried for about 35 minutes, end in three
+# hours. Such a row is marked failed before a new one is counted against the person.
+STALE_AFTER = timedelta(hours=6)
 # A title is the person's words, cut so a list of tasks stays a list.
 TITLE_CHARS = 120
 # What is listed: the day's tasks, newest last.
@@ -84,6 +88,18 @@ async def waiting(db: AsyncSession, user_id: UUID) -> int:
     return int(count or 0)
 
 
+async def retire_stale(db: AsyncSession, user_id: UUID, now: datetime) -> int:
+    """The person's turn tasks left queued or running past `STALE_AFTER`, marked failed so
+    they no longer hold places in the queue: how many."""
+    done = await db.execute(
+        update(Task)
+        .where(Task.user_id == user_id, Task.kind == "turn")
+        .where(Task.status.in_(("queued", "running")), Task.created_at < now - STALE_AFTER)
+        .values(status="failed", finished_at=now)
+    )
+    return int(getattr(done, "rowcount", 0) or 0)
+
+
 async def open_task(
     db: AsyncSession,
     keyring: Keyring,
@@ -99,6 +115,8 @@ async def open_task(
 ) -> UUID:
     """A task row, `queued` unless told otherwise: its id. Raises `TooManyTasksError` past
     `MOST_QUEUED` waiting, before anything is written."""
+    if status == "queued":
+        await retire_stale(db, user_id, now or datetime.now(UTC))
     if status == "queued" and await waiting(db, user_id) >= MOST_QUEUED:
         raise TooManyTasksError
     task_id = uuid7()

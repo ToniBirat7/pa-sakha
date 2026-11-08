@@ -56,12 +56,14 @@ class Turns:
         self._theirs = Counter[UUID]()
 
     def start[T](
-        self, owner: UUID, turn: Callable[[Say], Coroutine[Any, Any, T]]
+        self, owner: UUID, turn: Callable[[Say], Coroutine[Any, Any, T]], *, urgent: bool = False
     ) -> tuple[Said, asyncio.Task[T]]:
         """Start a turn of `owner`'s given what it says its reply into; returns that and the
         task. The queue has no bound and is as long as one reply at most. Raises
-        `TooManyTurnsError` when they have `most` running already."""
-        if self._theirs[owner] >= self._most:
+        `TooManyTurnsError` when they have `most` running already, unless the turn is
+        `urgent`: words in crisis are answered whatever else is running (ADR 0011), by the
+        crisis lines, which need no model."""
+        if not urgent and self._theirs[owner] >= self._most:
             raise TooManyTurnsError
         said: Said = asyncio.Queue()
         task = asyncio.create_task(turn(said.put_nowait))

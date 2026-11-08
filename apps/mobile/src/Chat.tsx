@@ -421,11 +421,15 @@ export function Chat({
     const timed = () => {
       if (timing) session.timings?.(timing)
     }
+    // A reply that read the calendar is said by this phone's voice, never by one that trains
+    // (report 47); the server shows such a reply only whole, so no sentence was asked before.
+    let theirs = false
     if (live) {
       setLiveState('thinking')
       const cloud = session.cloudSpeech
         ? (t: string, sig: AbortSignal, waiting?: boolean) =>
-            session.cloudSpeech?.(t, sig, waiting) ?? Promise.resolve({ audio: null, off: true })
+            (theirs ? undefined : session.cloudSpeech?.(t, sig, waiting)) ??
+            Promise.resolve({ audio: null, off: true })
         : undefined
       voiceQueue = openVoice(
         (at) => {
@@ -485,6 +489,7 @@ export function Chat({
       if (!current()) return // its reply is stored, and shown when the chat loads
       unsent.current = null
       if (live && turn?.reply && readHandler) {
+        theirs = Boolean(turn.provider_data)
         readHandler.end(plainText(readReply(turn.reply)))
       }
       // No more sentences: once the last is said, Live listens again. Without this the pill

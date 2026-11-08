@@ -1309,6 +1309,11 @@ def test_a_cards_answer_is_replied_to_in_the_conversations_language() -> None:
     assert conversation_language(answer, [*nepali, message("user", "Q: x?\nA: Money")]) == (
         "Devanagari"
     )
+    # Nor a message with someone else's words in it, which a prompt reads as English.
+    forwarded = ChatMessage(uuid7(), "user", "chat", datetime.now(UTC),
+                            MessageContent(text="Invoice 42 from NTC", tainted=True),
+                            False, False)  # fmt: skip
+    assert conversation_language(answer, [*nepali, forwarded]) == "Devanagari"
     assert "Devanagari script" in reply_rule(answer, nepali)
     assert conversation_language("Pay rent", nepali) == "English"  # their own words decide
 
@@ -1496,6 +1501,46 @@ async def test_a_lost_message_in_crisis_words_gets_the_crisis_lines_not_send_it_
     told = await say_lost(sessions, keyring, user, now=NOW + timedelta(hours=2))
     assert told is not None and told.crisis and told.reply != LOST
     assert await say_lost(sessions, keyring, user) is None  # said once
+
+
+async def test_a_reply_names_its_message_and_a_lost_word_is_said_only_of_that_one(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A task asks whether its message was answered meanwhile by the reply that names it
+    (`reply_to`): every reply names its message, a hold is no answer, and the last word on a
+    message is never said under the person's newer one."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    runtime = _runtime(sessions, Script(_say("Start with the report.")))
+    await take_turn(runtime, sessions, keyring, user, "Plan my day", KTM, now=NOW)
+    async with user_session(sessions, user) as db:
+        said, reply = await history(db, keyring, user, 5)
+        assert await chat.reply_to(db, user, said.id) == reply.id
+        later = NOW + timedelta(minutes=1)
+        newer = await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "user", MessageContent(text="And tomorrow?"), at=later
+        )
+        await chat._store(  # pyright: ignore[reportPrivateUsage]
+            db, keyring, user, "assistant", MessageContent(text="busy"), at=later,
+            kind="held", turn_id=newer,
+        )  # fmt: skip
+        assert await chat.reply_to(db, user, newer) is None
+    assert (
+        await say_lost(sessions, keyring, user, now=NOW, only=said.id, held_for=timedelta(0))
+        is None
+    )
+
+
+async def test_one_late_turn_on_a_message_at_a_time(sessions: Sessions) -> None:
+    """The sweep, a dead process's cut-off answer and a task can come to one message at once;
+    only one of them runs its turn, and the next may once it ends."""
+    message = uuid7()
+    async with chat.answering_alone(sessions, message) as first:
+        async with chat.answering_alone(sessions, message) as second:
+            assert first and not second
+        async with chat.answering_alone(sessions, uuid7()) as other:
+            assert other
+    async with chat.answering_alone(sessions, message) as again:
+        assert again
 
 
 async def test_a_held_message_is_told_its_tries_are_over_only_when_they_are(

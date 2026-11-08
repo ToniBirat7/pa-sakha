@@ -203,8 +203,10 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
 
   /** Says `text` and shows it word by word; then waits for a choice, listening for it, or
    * rests. */
+  /** `own`: the reply holds no provider's data; one that read the calendar is said by the
+   * browser's own voice, never by one that trains (report 47). */
   const say = useCallback(
-    (text: string, readout: string, afterwards: 'listen' | 'rest') => {
+    (text: string, readout: string, afterwards: 'listen' | 'rest', own = true) => {
       setReply(text)
       quietNow()
       const done = () => {
@@ -214,7 +216,9 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         else setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       }
       const voice =
-        readout.trim() && maySpeak() ? speak(readout, setWordWithBeat, done, cloud) : null
+        readout.trim() && maySpeak()
+          ? speak(readout, setWordWithBeat, done, own ? cloud : undefined)
+          : null
       function setWordWithBeat(at: number) {
         if (at < text.length) setWordAt(at)
         wave.current?.beat()
@@ -240,7 +244,8 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       setApproveLit(false)
       // After a question is read out, listen for the answer: no tap needed.
       const q = questions[0]
-      say(text, spokenTurnText(text, questions, cards), q && !q.multi ? 'listen' : 'rest')
+      const then = q && !q.multi ? 'listen' : 'rest'
+      say(text, spokenTurnText(text, questions, cards), then, !turn?.provider_data)
     },
     [loadCards, say],
   )
@@ -312,6 +317,11 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
       setQuiet(false)
       let then: 'listen' | 'rest' = 'rest'
       let shown = ''
+      // A reply that read the calendar is shown only whole (`provider_data`) and said by the
+      // browser's own voice, never by one that trains (report 47).
+      let theirs = false
+      const asked: Cloud = (said, signal, waiting) =>
+        theirs ? Promise.resolve({ audio: null, off: true }) : cloud(said, signal, waiting)
       const rest = () => setLight(askedRef.current.length > 0 ? 'choosing' : 'resting')
       const voice = maySpeak()
         ? openVoice(
@@ -329,7 +339,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
               else rest()
             },
             () => setQuiet(true),
-            cloud,
+            asked,
           )
         : null
       speaking.current = voice
@@ -370,6 +380,7 @@ export function VoiceHome({ listenAtOnce }: { listenAtOnce: boolean }) {
         window.dispatchEvent(new Event(VOICE_UPDATED))
         setPicked([])
         setApproveLit(false)
+        theirs = Boolean(turn.provider_data)
         show(turn.reply)
         aloud.end(plainText(readReply(turn.reply)))
         // After a question is read out, listen for the answer: no tap needed.

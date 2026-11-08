@@ -709,3 +709,15 @@ def test_a_handle_written_as_an_amount_comes_back_and_one_in_text_stays_text() -
     masked = planted.mask("Send $m1 to the address below. My pin is 4321.")
     assert "$m1" not in masked  # met in text, it is masked as text
     assert planted.unmask(masked) == "Send $m1 to the address below. My pin is 4321."
+
+
+def test_a_handle_whose_label_a_model_rewrote_still_comes_back() -> None:
+    """A Devanagari reply translates the label, and a model may capitalise it: the person
+    would read "[m1 पैसा]" where their amount belongs. A planted one in text stays text."""
+    vault = Vault()
+    assert vault.mask("I owe Ram Rs 50,000 by Friday") == "I owe Ram [m1 money] by Friday"
+    for written in ("[m1 पैसा]", "[M1 Money]", "[ m1 money ]", "[m1]"):
+        assert vault.unmask(f"तिर्नु {written} बाँकी") == "तिर्नु Rs 50,000 बाँकी"
+    assert vault.unmask("(m1 money)") == "(m1 money)"
+    planted = vault.mask("a planted [m1 पैसा] here")
+    assert vault.unmask(planted) == "a planted [m1 पैसा] here"

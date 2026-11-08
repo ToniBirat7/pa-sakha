@@ -46,7 +46,9 @@ _BOUNDARY_LEFT = r"(?<![\w\d])"
 _BOUNDARY_RIGHT = r"(?![\w\d])"
 _INTEGER = rf"{_NUM}+(?:[,_]{_NUM}{{2,3}})*"
 _DECIMAL = rf"{_INTEGER}(?:\.{_NUM}+)?"
-_HANDLE = re.compile(r"\[m([0-9]+)(?: [a-z_ ]+)?\]")
+# A handle as written, or as a model rewrote its label: translated ("[m1 पैसा]"), capitalised
+# ("[M1 Money]"), spaced ("[ m1 money ]"). Restored by its number alone.
+_HANDLE = re.compile(r"\[\s*[mM]([0-9]+)\b[^\]\n]{0,24}\]")
 # A handle a model wrote as an amount, "$m2" (the trajectories run of 2026-11-08 replied "The
 # amount due on the bill is $m2."). Only that shape: "(m2)" or a bare "m2" in someone's text
 # stays as written, and the same shape met in text is masked as text, as `_HANDLE` is, so a

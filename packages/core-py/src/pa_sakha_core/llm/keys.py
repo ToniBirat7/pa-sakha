@@ -118,6 +118,7 @@ def _busy(exc: BaseException) -> bool:
     return isinstance(exc, ModelHTTPError) and exc.status_code in (429, 503, 504, 529)
 
 
+CUT_SLOW_S = 60.0  # a request cancelled after this long had hung (`RotatingModel._cut`)
 # What Groq's 400 says when the model answered but broke its tool call, or answered in text
 # where the typed reply is a forced tool call (gpt-oss in Maya's run, report 45 section 3.2).
 FUMBLES = ("tool_use_failed", "Tool call validation failed", "Tool choice is required")
@@ -133,11 +134,19 @@ def _fumbled(exc: BaseException) -> bool:
     )
 
 
+class PassedOver(ModelAPIError):
+    """An endpoint the chain passed over before sending anything: the request was larger than
+    its minute, or it trains and the run holds a provider's data (`llm.router`)."""
+
+
 def _shut(exc: BaseException) -> bool:
     """The provider refuses the key itself (401, 402, 403, or Gemini's 400 for a key it no
     longer knows): it rests a day and answers nothing until then, whatever was asked. Or the
     request is larger than the endpoint takes in a minute (Groq's 413 "Request too large ... on
-    tokens per minute"): that endpoint cannot answer it, but another one may later."""
+    tokens per minute"), or the chain passed the endpoint over unsent (`PassedOver`): that
+    endpoint cannot answer it, but another one may later."""
+    if isinstance(exc, PassedOver):
+        return True
     return isinstance(exc, ModelHTTPError) and (
         exc.status_code in (401, 402, 403, 413) or _invalid(exc)
     )
@@ -366,6 +375,9 @@ class RotatingModel(WrapperModel):
                         break
                 except (httpx2.TransportError, ModelAPIError) as exc:
                     raise self._silent(key, exc, started) from exc
+                except asyncio.CancelledError:
+                    self._cut(key, started)
+                    raise
                 else:
                     self._answered(key, response.usage, started)
                     return response
@@ -414,6 +426,9 @@ class RotatingModel(WrapperModel):
                         continue
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
+                    except asyncio.CancelledError:
+                        self._cut(key, started)
+                        raise
                     watched = Watched(stream)
                     try:
                         yield cast(StreamedResponse, watched)
@@ -422,6 +437,9 @@ class RotatingModel(WrapperModel):
                         raise
                     except (httpx2.TransportError, ModelAPIError) as exc:
                         raise self._silent(key, exc, started) from exc
+                    except asyncio.CancelledError:
+                        self._cut(key, started)
+                        raise
                     if watched.broke is None:
                         self._answered(key, stream.usage, started)
                     else:  # it broke while it was read, and its reader went on without it
@@ -471,6 +489,16 @@ class RotatingModel(WrapperModel):
             self.pool.answered()
         else:
             self._silent(key, exc, started)
+
+    def _cut(self, key: int, started: float) -> None:
+        """A request cancelled from outside, most often by the turn's deadline. One that had
+        run `CUT_SLOW_S` already is a hang (a stream that trickles never meets the read
+        timeout): noted as unanswered, so the endpoint rests like one that timed out. A
+        shorter one was cut for its caller's reasons and says nothing of the endpoint."""
+        if time.monotonic() - started < CUT_SLOW_S:
+            return
+        _note(Attempt(self.endpoint, key, 0, _ms(started)))
+        self.pool.unanswered()
 
     def _silent(self, key: int, exc: Exception, started: float) -> ModelAPIError:
         """No answer at all: a bare transport error from one SDK, the library's own error

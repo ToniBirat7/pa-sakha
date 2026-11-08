@@ -62,6 +62,7 @@ from pa_sakha_core.memory.store import (
     earlier_values,
     forget,
     load_facts,
+    one_writer,
     remember,
     replace,
     resolve_entity,
@@ -547,6 +548,8 @@ def user_tools(
             except LifeRuleError as exc:
                 return f"Not added: {exc}."
             sealer = Sealer(db, keyring, user_id)
+            if args.person:  # an entity is memory: its one writer first (`one_writer`)
+                await one_writer(db, user_id)
             person_id = (
                 await resolve_entity(sealer, db, args.person, "person", tuple(args.person_aliases))
                 if args.person

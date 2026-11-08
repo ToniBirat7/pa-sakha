@@ -4,6 +4,22 @@ What happened, in order, with links to the evidence.
 Newest day first; one entry per working day.
 Plan and targets: [implementation-plan.md](implementation-plan.md); open decisions: [open-questions.md](open-questions.md).
 
+## 2026-11-09 - Day 29: the architecture read for pitfalls, and what it found fixed
+
+1. The founder, away from the phone until the next day: clean up, maintain, fix what needs fixing, and read the architecture for pitfalls (deep agentic workflows, work side by side, context engineering, retrieval).
+2. Clean-up first: both disks stood at 98% (the system disk with 1.9 GB free, which once crashed Postgres). The desktop's Cargo output (3.5 GB, rebuilt on the next desktop build) and 300 MB of uv cache went; 4.6 GB free after. Nothing of another project's was touched; a worktree with another assistant's uncommitted phone work was left as it was. The project's databases are small (15 to 22 MB).
+3. The API's log for the day before held nothing new: the provider warnings were the free Gemini keys' shared 429s (12 of 14 attempts on 3.1 Flash-Lite, 7 of 8 on Gemma, all rate limited, none hung), and the turn level's 96.4% against 99% is the held messages of the morning's test.
+4. Four read-only reviews ran side by side (the turn and its workflows, context engineering, retrieval, Talk and the router), with no model calls; 36 findings came back. Each was read in the code before it was fixed, and in DBOS's own source where it turned on DBOS. [The hardening backlog](hardening-backlog.md) keeps them as R1 to R24: 18 rows done, 6 open with why.
+5. What mattered most, done: a task's message stopped the unanswered sweep for every message after it (DBOS refuses an id that names another workflow; R1); no reply named its message, so a task could answer a message twice (0 of 70 replies on the daily database carried `turn_id`; R2); two late turns could run on one message at once and add its items twice (R5, now a per-message advisory lock, four late turns a process at most, so a burst cannot take the pool); a reply that read the calendar was streamed sentence by sentence to Gemini's voice, which trains (R13); health and money facts not worded as such went into core.md, every prompt and Talk's front card (R14); crisis words past the cap on turns at once were told "busy" (R12); confirming one allergy superseded the others (R17).
+6. One fix was taken back on the way: the first form of R14 made every health and money fact highly sensitive, and the recall suite's landlord note lost the rent (the sensitive group fell from 1.00 to 0.67). ADR 0034 asks that such facts stay out of the pages in every prompt, which `FactContent.off_the_pages` does, and their sensitivity is left as it was.
+7. The recall suite (no models) after the retrieval fixes: script 1.00, sensitive 1.00, kin 0.86, paraphrase 0.70, own name 0.75; meaning and when stay at 0.00, as before (lexical retrieval; `try/vectors` and M6 are their tracks).
+
+### Where to resume
+
+- Day 28's list below still holds; the new APK and the API restart now also put R1 to R18 live.
+- R20, for the founder: a hard turn is told by the message's words alone, so "when should I take my diabetes medicine" goes to Gemini first with the person's health facts in the prompt; reading `is_sensitive` and the hits as well would send it to Groq first.
+- R21 is a trial on a `try/` branch when the evals' Groq organization has its day: cut earlier messages, `list_items` and `read_page`, drop hits already in core.md, and list only the tools that can work this turn.
+
 ## 2026-11-07 - Day 28: toward real users, a closed beta from the laptop
 
 The founder, back after a day off: "We're not building ASS project, i want it to reach real world users. So research, plan and continue in that direction" (A-104).

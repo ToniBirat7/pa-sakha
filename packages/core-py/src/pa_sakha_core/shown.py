@@ -8,6 +8,9 @@ model:
   lines, so none of it is shown);
 - a handle of forwarded content is shown as its value, never raw, and one still being
   written at the end of the text waits for its last character.
+- the run holds no provider's API data (a calendar read, `llm.provenance`): such a reply
+  is shown whole when the turn ends, marked `provider_data`, so a client never hands its
+  sentences to a voice that trains as they are written (report 47).
 
 What the turn returns in the end stays the reply: it may differ from what was shown (a note
 about waiting approvals, a turn held after its model broke), and a client replaces what it
@@ -28,6 +31,8 @@ from pydantic_ai.messages import (
     ToolCallPartDelta,
 )
 from pydantic_core import from_json
+
+from pa_sakha_core.llm.provenance import held
 
 # Text to add to what is shown, or None: what was shown is withdrawn (the model started its
 # answer again).
@@ -83,6 +88,8 @@ class Shown:
                 else:
                     continue
             else:
+                continue
+            if held():  # read from a provider in this run: shown when the turn ends
                 continue
             self._show(showable(written[event.index], self._render))
 

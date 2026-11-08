@@ -20,6 +20,7 @@ from pa_sakha_api.deps import Principal, Said, socket_principal
 from pa_sakha_api.routes.chat import run_turn
 from pa_sakha_api.turns import Ended, TooManyTurnsError, Turns
 from pa_sakha_core.llm.runtime import BudgetExceededError, LlmRuntime
+from pa_sakha_core.safety import is_crisis
 from pa_sakha_core.speech import Heard, NoListenerError, NotHeardError, listen
 
 router = APIRouter(tags=["voice"])
@@ -344,6 +345,7 @@ class Talk:
                     self._principal, state.sessions, state.keyring, state.runtime, text,
                     self._timezone, client_id=id, say=say, spoken=True,
                 ),
+                urgent=is_crisis(text),
             )  # fmt: skip
         except TooManyTurnsError:  # nothing started or stored: the device says so
             self._reply = asyncio.create_task(self._refused_reply(id))

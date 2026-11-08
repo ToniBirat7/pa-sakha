@@ -30,6 +30,7 @@ from pa_sakha_core.db.models import ReportReason
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.debug import AlreadyReportedError, report_reply, withdraw_report
 from pa_sakha_core.rituals import mark_engaged
+from pa_sakha_core.safety import is_crisis
 from pa_sakha_core.shown import Say
 
 log = logging.getLogger(__name__)
@@ -205,7 +206,10 @@ async def run_turn(
             log.error("a chat stretch's reading was not queued: %s", type(exc).__name__)
     if result.retry and workflows.running():  # every model was busy: answer it later
         minute = int(datetime.now(UTC).timestamp() // 60)
-        await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
+        try:
+            await workflows.enqueue_late_answer(principal.user_id, timezone, str(minute))
+        except Exception as exc:  # the hold is stored and shown; an error-level line is seen
+            log.error("a held message's late answer was not queued: %s", type(exc).__name__)
     if result.memory_changed and workflows.running():  # best effort: the next turn can wait
         try:
             await workflows.enqueue_warm(principal.user_id, client_id or uuid7())
@@ -257,11 +261,17 @@ async def chat(
                 principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
                 client_id=body.id, spoken=body.spoken,
             ),
+            urgent=_in_crisis(body.text, body.forwarded),
         )  # fmt: skip
     except TooManyTurnsError:
         raise _too_many() from None
     # Shielded: a client that leaves stops waiting, and the turn runs on to store its reply.
     return await asyncio.shield(turn)
+
+
+def _in_crisis(text: str, forwarded: str | None) -> bool:
+    """Crisis words, which are answered past the cap on turns at once (`Turns.start`)."""
+    return is_crisis(text) or (forwarded is not None and is_crisis(forwarded))
 
 
 @router.post(
@@ -294,6 +304,7 @@ async def chat_stream(
                 principal, sessions, keyring, runtime, body.text, body.timezone, body.forwarded,
                 client_id=body.id, say=say, spoken=body.spoken,
             ),
+            urgent=_in_crisis(body.text, body.forwarded),
         )  # fmt: skip
     except TooManyTurnsError:
         raise _too_many() from None

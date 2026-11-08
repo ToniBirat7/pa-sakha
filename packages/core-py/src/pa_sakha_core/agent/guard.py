@@ -5,6 +5,7 @@ sealed arguments and runs only when the user approves those arguments; a denied 
 runs. Every call, whatever its outcome, leaves an audit row.
 """
 
+import asyncio
 import dataclasses
 import json
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
@@ -71,10 +72,32 @@ class Guard:
         self._sessions, self._keyring, self._user_id = sessions, keyring, user_id
         self.session, self._model, self._timezone = session, model, timezone
         self._waiting: dict[str, UUID] = {}  # this turn's calls already waiting for the person
+        # A model's response can hold several tool calls, which run at once: each is decided
+        # alone, so the turn's cap on side effects and the one card for a repeated call hold.
+        self._deciding = asyncio.Lock()
 
     async def call(
         self, name: str, args: dict[str, Any], quarantine: Quarantine | None = None
     ) -> Outcome:
+        async with self._deciding:
+            decided = await self._decide(name, args, quarantine)
+        if isinstance(decided, Outcome):
+            return decided
+        tool, parsed, call, decision = decided
+        try:
+            result = await tool.run(parsed)
+        except Exception as exc:
+            await self._finish(call, decision, "failed", None)
+            return Outcome("failed", type(exc).__name__)
+        await self._finish(call, decision, "executed", None)
+        if tool.untrusted_output:  # its output is now in the planner's context
+            self.session = dataclasses.replace(self.session, tainted=True)
+        return Outcome("executed", decision.reason, result)
+
+    async def _decide(
+        self, name: str, args: dict[str, Any], quarantine: Quarantine | None
+    ) -> Outcome | tuple[Tool[Any], Any, Call, Decision]:
+        """A call denied or put to the person (its outcome), or allowed: what runs it."""
         try:
             resolved, provenance = (quarantine or Quarantine()).resolve(args)
         except KeyError:
@@ -112,15 +135,7 @@ class Guard:
                 approval_id = await self._request_approval(tool, call, decision)
             self._waiting[same] = approval_id
             return await self._finish(call, decision, "pending", approval_id)
-        try:
-            result = await tool.run(parsed)
-        except Exception as exc:
-            await self._finish(call, decision, "failed", None)
-            return Outcome("failed", type(exc).__name__)
-        await self._finish(call, decision, "executed", None)
-        if tool.untrusted_output:  # its output is now in the planner's context
-            self.session = dataclasses.replace(self.session, tainted=True)
-        return Outcome("executed", decision.reason, result)
+        return tool, parsed, call, decision
 
     async def propose(
         self, name: str, args: dict[str, Any], reason: str, *, db: AsyncSession | None = None

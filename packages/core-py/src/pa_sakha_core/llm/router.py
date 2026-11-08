@@ -7,7 +7,6 @@ from typing import Any, cast
 import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import RunContext
-from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ModelResponseStreamEvent
 from pydantic_ai.models import (
     CompletedStreamedResponse,
@@ -22,7 +21,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
 from pa_sakha_core.llm import provenance
-from pa_sakha_core.llm.keys import KeyPool, RotatingModel
+from pa_sakha_core.llm.keys import KeyPool, PassedOver, RotatingModel
 from pa_sakha_core.llm.registry import Endpoint, ProviderName, Registry, Tier
 from pa_sakha_core.settings import Settings
 
@@ -263,7 +262,7 @@ class Steady(WrapperModel):
             yield cast(StreamedResponse, Mended(stream, again))
 
 
-class ProviderDataRefusedError(ModelAPIError):
+class ProviderDataRefusedError(PassedOver):
     """An endpoint that trains was asked to serve a run holding a provider's API data; the
     chain goes on to the next endpoint (`llm.provenance`)."""
 
@@ -302,7 +301,7 @@ class NotOnProviderData(WrapperModel):
             yield stream
 
 
-class TooLargeError(ModelAPIError):
+class TooLargeError(PassedOver):
     """A request larger than the endpoint takes in a minute; the chain goes on to the next."""
 
 

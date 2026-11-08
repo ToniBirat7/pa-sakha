@@ -210,7 +210,7 @@ def draft_pages(
         f
         for f in facts
         if f.row.status == "active"
-        and f.content.sensitivity != "high"
+        and not f.content.off_the_pages
         and (f.row.valid_to is None or f.row.valid_to > now)
     ]
     core = [_Section(title) for title, _ in CORE_SECTIONS]
@@ -387,7 +387,7 @@ def render_recent(
         if item.status != "open" and (day := on(item.updated_at)):
             days[day].append((f"- {item.status.capitalize()}: {content.title}", item.id))
     for fact in facts:
-        if fact.content.sensitivity == "high":
+        if fact.content.off_the_pages:
             continue
         who = "you" if fact.content.subject == SELF else fact.content.subject
         said = f"{who}: {fact.content.predicate} {fact.content.value}"
@@ -620,8 +620,11 @@ async def area_page(
 
 async def core_page(session: AsyncSession, keyring: Keyring, user_id: UUID) -> CorePage | None:
     """core.md for the conversation prompt, compiled if a forget or correction removed it.
-    Call inside `user_session`."""
+    Call inside `user_session`. A line whose fact has ended since the page was compiled, or
+    is kept off the pages now (`FactContent.off_the_pages`, a rule that became stricter), is
+    left out: no trigger fires when a date passes, and a page compiled earlier can hold either."""
     sealer = Sealer(session, keyring, user_id)
+    now = datetime.now(UTC)
     for attempt in range(2):
         page = await session.scalar(
             select(Page).where(Page.user_id == user_id, Page.kind == "core")
@@ -629,12 +632,14 @@ async def core_page(session: AsyncSession, keyring: Keyring, user_id: UUID) -> C
         if page is not None:
             content = await sealer.open(PageContent, "pages", page.id, page.content)
             rows = list(await session.scalars(select(Fact).where(Fact.id.in_(page.cites))))
-            keep = within_budget({f.id: f.kind for f in rows})
-            facts = {
-                f.id: await sealer.open(FactContent, "facts", f.id, f.content)
+            opened = {f.id: await sealer.open(FactContent, "facts", f.id, f.content) for f in rows}
+            usable = {
+                f.id: f.kind
                 for f in rows
-                if f.id in keep
+                if (f.valid_to is None or f.valid_to > now) and not opened[f.id].off_the_pages
             }
+            keep = within_budget(usable)
+            facts = {fact_id: opened[fact_id] for fact_id in keep}
             return CorePage(content.for_model(keep), facts)
         if attempt == 0:
             await compile_pages(session, keyring, user_id)

@@ -11,8 +11,8 @@ in that turn needs the user's approval (ADR 0010). Every tool call goes through 
 import asyncio
 import logging
 import re
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -501,8 +501,8 @@ async def _store(
 ) -> UUID:
     message_id = uuid7()
     sealed = await Sealer(db, keyring, user_id).seal("messages", message_id, content)
-    # A reply names the message it answers by the column's default (`turn.current`); a
-    # task's reply, stored outside the turn, is told which.
+    # A reply is told the message it answers (`reply_to`); what a turn's tools write names it
+    # by the column's default (`turn.current`).
     named = {"turn_id": turn_id} if turn_id is not None else {}
     db.add(
         Message(
@@ -564,12 +564,14 @@ async def message_of(db: AsyncSession, user_id: UUID, client_id: UUID) -> UUID |
 
 
 async def reply_to(db: AsyncSession, user_id: UUID, message_id: UUID) -> UUID | None:
-    """The reply that names `message_id` as the message it answers, if one is stored."""
+    """The reply that names `message_id` as the message it answers, if one is stored. A hold
+    ("Sakha is busy") is no answer."""
     return await db.scalar(
         select(Message.id)
         .where(
             Message.user_id == user_id, Message.role == "assistant", Message.turn_id == message_id
         )
+        .where(Message.kind != "held")
         .order_by(Message.created_at.desc(), Message.id.desc())
         .limit(1)
     )
@@ -1022,10 +1024,14 @@ def own_words(text: str) -> str:
 def conversation_language(text: str, past: Sequence[ChatMessage] = ()) -> Language:
     """The language to answer `text` in. A card's answer is a label ("घर (Home)", more Latin
     letters than Devanagari), so it is answered in the language of what the person last wrote
-    themselves (the founder chose a topic in Nepali and was answered in English, 2026-11-07)."""
+    themselves (the founder chose a topic in Nepali and was answered in English, 2026-11-07).
+    A message that carried someone else's words is passed over: a prompt reads it as an English
+    stand-in (`WITHHELD`), which says nothing of the person's language."""
     if text.startswith("Q: "):
         for m in reversed(past):
-            if m.role == "user" and not later_text(m.content).startswith("Q: "):
+            if m.role != "user" or m.content.tainted:
+                continue
+            if not later_text(m.content).startswith("Q: "):
                 return language_of(later_text(m.content))
     return language_of(own_words(text))
 
@@ -1403,8 +1409,8 @@ async def _turn(
 
     async def answer(reply: str, **flags: Any) -> TurnResult:
         reply = in_their_way(reply, text)  # a sentence code wrote; a model's reply passes
-        if late and flags.get("held"):
-            return TurnResult(reply, disclosure, **flags)  # still held: the first reply stands
+        if late and flags.get("held") and flags.get("retry"):
+            return TurnResult(reply, disclosure, **flags)  # still busy: the first reply stands
         kind = (
             "chat:task"
             if task
@@ -1440,7 +1446,7 @@ async def _turn(
                 disclosed=disclose,
                 crisis=flags.get("crisis", False),
                 kind=kind,
-                turn_id=turn_id if task else None,
+                turn_id=turn_id,  # every reply names the message it answers (`reply_to`)
             )
         return TurnResult(reply, disclosure, to_read=unread, **flags)
 
@@ -1706,6 +1712,9 @@ def _cited(refs: Refs, cited: str) -> str:
 
 
 LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answered late
+LATE_LOCK = 0x7A11  # the advisory lock class of `answering_alone`, beside a message's key
+LATE_AT_ONCE = 4  # late turns one process runs at once (`answering_alone`)
+_LATE_TURNS = asyncio.Semaphore(LATE_AT_ONCE)
 # A message with no reply at all after this long was not held: the process that took it died
 # (a crash, a deploy) before it answered. Longer than `TURN_DEADLINE`, so never a live turn.
 UNANSWERED_AFTER = timedelta(minutes=5)
@@ -1815,12 +1824,16 @@ async def say_lost(
     *,
     now: datetime | None = None,
     held_for: timedelta | None = None,
+    only: UUID | None = None,
+    words: str | None = None,
 ) -> TurnResult | None:
     """Tell the person their last message was never answered, if it still has no reply at
     all: nobody is left waiting for an answer that will not come. A message in crisis words
     gets the crisis lines instead, which need no model. With `held_for`, a message that got
     its hold at least that long ago is told the tries are over (A-109); a later one is left
-    to its own tries."""
+    to its own tries. With `only`, nothing is said unless that message is the one waiting:
+    the person's newer message is not told about an older one. `words` says it otherwise
+    than `LOST` or `GAVE_UP`."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         await _one_late_reply_at_a_time(db, user_id)
@@ -1828,12 +1841,14 @@ async def say_lost(
         if waiting is None:
             return None
         asked, held = waiting
+        if only is not None and asked.id != only:
+            return None  # the person said more since: the lost message is not theirs to hear
         if held and (held_for is None or now - asked.at < held_for):
             return None  # it has its hold, and its tries are not over
         crisis = is_crisis(asked.content.text)
         if crisis:
             await record_crisis(db, "chat", "rules")
-        last = GAVE_UP if held else LOST
+        last = words or (GAVE_UP if held else LOST)
         text = crisis_message(None) if crisis else in_their_way(last, asked.content.text)
         await _store(
             db, keyring, user_id, "assistant", MessageContent(text=text),
@@ -1870,7 +1885,37 @@ async def answer_held(
         return None  # the turn may still be running
     if asked.content.forwarded or now - asked.at > LATE_WINDOW:
         return None if held else await say_lost(sessions, keyring, user_id, now=now)
-    return await take_turn(
-        runtime, sessions, keyring, user_id, asked.content.text, timezone,
-        now=now, late=True, tainted=asked.content.tainted, turn_id=asked.id,
-    )  # fmt: skip
+    async with answering_alone(sessions, asked.id) as alone:
+        if not alone:  # another late turn has this message: tried again later, if need be
+            return TurnResult(STILL_ANSWERING, None, held=True)
+        return await take_turn(
+            runtime, sessions, keyring, user_id, asked.content.text, timezone,
+            now=now, late=True, tainted=asked.content.tainted, turn_id=asked.id,
+        )  # fmt: skip
+
+
+@asynccontextmanager
+async def answering_alone(
+    sessions: async_sessionmaker[AsyncSession], message_id: UUID
+) -> AsyncGenerator[bool]:
+    """One late turn on a message at a time, in any process: the sweep, a dead process's
+    cut-off answer, a late answer, a task and a message sent again can all come to the same
+    message, and two turns with write tools would add its items twice. A session-level
+    advisory lock on the message, held on a connection of its own for the turn; whether it
+    was had. The connection is closed, not pooled, when the lock cannot be let go. At most
+    `LATE_AT_ONCE` are held in a process, so a burst of late answers (every model free again
+    after a busy spell) waits its turn rather than take the pool's connections."""
+    key = int.from_bytes(message_id.bytes[12:], signed=True)
+    bind = sessions.kw["bind"]
+    async with _LATE_TURNS, bind.connect() as conn:
+        had = bool(await conn.scalar(select(func.pg_try_advisory_lock(LATE_LOCK, key))))
+        await conn.commit()  # the lock is the session's: no transaction is left open
+        try:
+            yield had
+        finally:
+            if had:
+                try:
+                    await conn.execute(select(func.pg_advisory_unlock(LATE_LOCK, key)))
+                    await conn.commit()
+                except Exception:
+                    await conn.invalidate()

@@ -54,7 +54,12 @@ from pa_sakha_core.dump.schema import (
 from pa_sakha_core.life import outline
 from pa_sakha_core.llm.keys import out_of_capacity
 from pa_sakha_core.llm.registry import Endpoint, load_registry, prompt_hash
-from pa_sakha_core.llm.router import MissingApiKeyError, Router
+from pa_sakha_core.llm.router import (
+    MissingApiKeyError,
+    ProviderDataRefusedError,
+    Router,
+    TooLargeError,
+)
 from pa_sakha_core.llm.runtime import LlmRuntime
 from pa_sakha_core.memory.gate import Candidate, FactContent
 from pa_sakha_core.memory.store import Sealer, load_entities, remember
@@ -1007,6 +1012,11 @@ def test_only_rate_limits_overload_and_timeouts_count_as_busy() -> None:
     )
     assert out_of_capacity(ExceptionGroup("all tried", [too_large, in_text, limited]))
     assert not out_of_capacity(ExceptionGroup("all tried", [too_large, in_text]))
+    # Passed over unsent since 2026-11-08: Qwen's minute is smaller than the request, and a
+    # free Gemini key refuses a run that read the calendar; with the rest busy, it waits.
+    passed = [TooLargeError("qwen", "too large"), ProviderDataRefusedError("gemini", "trains")]
+    assert out_of_capacity(ExceptionGroup("all tried", [*passed, limited]))
+    assert not out_of_capacity(ExceptionGroup("all tried", passed))
 
 
 async def test_a_paused_dump_stays_paused_even_if_the_screen_changes(

@@ -378,6 +378,10 @@ async def remember(
         return Outcome("rejected", None, None, verdict.reason)
     await one_writer(session, user_id)
     sealer = Sealer(session, keyring, user_id)
+    if not candidate.single_valued and not candidate.content.many:
+        candidate = with_fields(
+            candidate, content=candidate.content.model_copy(update={"many": True})
+        )
     c = candidate.content
     subject_id = await resolve_entity(
         sealer, session, c.subject, candidate.subject_type, candidate.subject_aliases
@@ -526,7 +530,7 @@ async def confirm(session: AsyncSession, keyring: Keyring, user_id: UUID, fact_i
             Fact.id != fact.id,
         )
     )
-    for rival in rivals:
+    for rival in rivals if not content.many else ():  # one of several replaces none
         rival_content = await sealer.open(FactContent, "facts", rival.id, rival.content)
         if normalize(rival_content.predicate) == normalize(content.predicate):
             rival.status, rival.superseded_by, rival.valid_to = "superseded", fact.id, now

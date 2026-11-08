@@ -69,10 +69,20 @@ class FactContent(BaseModel):
     attribution: str = "user said"
     domain: str = "general"
     sensitivity: Sensitivity = "low"
+    # One of several values its slot holds (allergies, medicines): confirming it replaces
+    # none of the others (`store.confirm`). False for facts kept before this was written.
+    many: bool = False
 
     @property
     def needs_second_step(self) -> bool:
         """A-39 and A-61: kept as true only from a step that shows it in full, never one tap."""
+        return self.sensitivity == "high" or self.domain in ("health", "money")
+
+    @property
+    def off_the_pages(self) -> bool:
+        """ADR 0034: a highly sensitive fact, or any health or money fact, stays out of the
+        pages that go into every prompt, whatever its words say ("rent Rs 18,000" is not
+        highly sensitive, and a note to the landlord may still use it)."""
         return self.sensitivity == "high" or self.domain in ("health", "money")
 
     @model_validator(mode="after")
