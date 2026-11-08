@@ -15,6 +15,15 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)  # pyright: ignore[reportCallIssue, reportArgumentType]
 
 
+def test_a_test_that_names_no_database_gets_its_own_and_never_the_daily_one(
+    database_url: str,
+) -> None:
+    # The root conftest's guard: a forgotten `database_url` once put a test's workflows in the
+    # daily database, where the founder's running API took them up (2026-11-07).
+    assert Settings().database_url == database_url
+    assert not database_url.endswith("/pasakha")
+
+
 def test_environment_defaults_to_local(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PA_SAKHA_ENVIRONMENT", raising=False)
     assert _settings().environment == "local"
