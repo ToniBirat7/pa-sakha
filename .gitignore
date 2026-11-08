@@ -57,3 +57,8 @@ apps/mobile/ios/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Server logs the drills write (services/api/tests/load_run.py, crash_run.py, morning_run.py)
+/load-server.log
+/crash-server.log
+/morning-server.log
