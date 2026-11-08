@@ -34,7 +34,9 @@ Sessions = async_sessionmaker[AsyncSession]
 # then `read_link` (step 4.0c) and its sentence: 17,792 for 20 tools. 2026-11-08: the rule that
 # a correction the person states is stored and not asked about, with its phrasings in three
 # scripts (`correct` 8 of 12 to 12 of 12 on the chat model, progress log item 64): 18,173.
-FIXED_CHARS = 18_200
+# The same day, that asked what it is Sakha says its name, with its spelling in Devanagari
+# (`identity` 19 of 23 to 23 of 23, progress log item 69): 18,242.
+FIXED_CHARS = 18_250
 
 
 async def test_the_fixed_part_of_a_chat_request_stays_under_its_limit(
