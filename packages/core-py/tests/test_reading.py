@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from pa_sakha_core.agent.tools import (
     PICTURE_BLANK,
+    PICTURE_LEFT,
     PICTURE_NOTE,
     PICTURE_UNREAD,
     ReadDocuments,
@@ -186,9 +187,15 @@ async def test_with_no_route_that_keeps_nothing_a_picture_stays_unread(
         )
     assert reader.endpoints == []
     assert await _theirs(sessions, user) == [(user, picture)]
-    # After a day it is left as it is.
+    # After a day it is left as it is, and the turn is told so, not that its text is coming.
     later = datetime.now(UTC) + READ_WITHIN + timedelta(minutes=1)
     assert await _theirs(sessions, user, later) == []
+    tool = next(
+        t
+        for t in user_tools(sessions, keyring, user, "Asia/Kathmandu", now=later)
+        if t.name == "documents"
+    )
+    assert await tool.run(ReadDocuments(document_id=picture)) == PICTURE_LEFT
 
 
 async def test_a_picture_deleted_while_it_was_read_leaves_nothing(

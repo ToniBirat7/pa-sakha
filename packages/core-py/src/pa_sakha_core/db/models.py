@@ -1051,6 +1051,22 @@ class LinkTry(Base):
     tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class VoiceTry(Base):
+    """One clip heard or sentence said for a person, kept only while it counts against their
+    hour (`pa_sakha_core.voice_tries`): no words, no audio."""
+
+    __tablename__ = "voice_tries"
+    __table_args__ = (
+        CheckConstraint("kind IN ('hear', 'say')", name="ck_voice_tries_kind"),
+        Index("ix_voice_tries_user_id_kind_tried_at", "user_id", "kind", "tried_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SpeechTicket(Base):
     """One sentence handed over to be streamed (`pa_sakha_api.tickets`): kept sealed until its
     stream is opened once or it expires."""

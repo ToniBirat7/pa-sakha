@@ -26,11 +26,24 @@ pub struct Kept {
 pub struct Outbox {
     path: PathBuf,
     key: [u8; KEY_BYTES],
+    /// One change to the file at a time: a capture kept while the minute's flush removes
+    /// another must not be lost to the other's write.
+    writing: std::sync::Mutex<()>,
 }
 
 impl Outbox {
     pub fn new(path: PathBuf, key: [u8; KEY_BYTES]) -> Self {
-        Self { path, key }
+        Self {
+            path,
+            key,
+            writing: std::sync::Mutex::new(()),
+        }
+    }
+
+    fn one_at_a_time(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.writing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// What is kept, oldest first. A missing file is nothing kept; so is one that does not
@@ -44,6 +57,7 @@ impl Outbox {
     }
 
     pub fn add(&self, kept: Kept) -> std::io::Result<()> {
+        let _writing = self.one_at_a_time();
         self.set_aside_what_does_not_open()?;
         let mut all = self.load();
         all.push(kept);
@@ -51,6 +65,7 @@ impl Outbox {
     }
 
     pub fn remove(&self, id: &str) -> std::io::Result<()> {
+        let _writing = self.one_at_a_time();
         self.set_aside_what_does_not_open()?;
         let all: Vec<Kept> = self.load().into_iter().filter(|k| k.id != id).collect();
         self.save(&all)
@@ -78,6 +93,7 @@ impl Outbox {
     }
 
     pub fn clear(&self) -> std::io::Result<()> {
+        let _writing = self.one_at_a_time();
         self.save(&[])
     }
 

@@ -21,6 +21,7 @@ from pa_sakha_api.deps import (
     SessionsDep,
 )
 from pa_sakha_api.routes.chat import TurnOut, run_turn
+from pa_sakha_core import voice_tries
 from pa_sakha_core.db.models import VoiceTiming
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
@@ -191,6 +192,8 @@ async def voice_speech_stream(
         spent = await spent_today(session, principal.user_id)
         if budget_state(spent, runtime.registry.budgets["free"]) == "hard":
             raise HTTPException(status_code=429, detail="today's limit is reached")
+        if not await voice_tries.allow(session, principal.user_id, "say"):
+            raise HTTPException(status_code=429, detail="enough for this hour")
         ticket = await tickets.put(session, keyring, principal.user_id, text)
     return StreamOut(url=f"/v1/voice/speech/stream/{ticket}")
 

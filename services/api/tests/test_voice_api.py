@@ -4,12 +4,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx2
+import pytest
 from api_harness import Api
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
+from pa_sakha_core import voice_tries
 from pa_sakha_core.db.accounts import find_identity
 from pa_sakha_core.db.keyring import Keyring
 from pa_sakha_core.db.models import ModelCall, ProviderAttempt, SpeechTicket, VoiceTiming
@@ -416,3 +418,22 @@ async def test_a_hearing_that_came_to_nothing_leaves_its_attempts_for_ops_health
         ("google:listen-test", 429),
         ("groq:listen-test", 0),
     ]
+
+
+async def test_an_hours_voice_has_a_limit_while_the_beta_refuses_no_spend(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """N41: a token that leaked must not spend the free keys every tester shares."""
+    monkeypatch.setattr(voice_tries, "LIMITS", {"hear": 2, "say": 1})
+    headers = await api.adult("user_who_talks_a_lot")
+    given = said(api, "one more thing")
+    assert [(await post(api, headers)).status_code for _ in range(3)] == [200, 200, 429]
+    assert len(given) == 2  # the third clip reached no listener
+    spoken = speaks(api)
+    first = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
+    again = await api.client.post("/v1/voice/speech", headers=headers, json={"text": "Hi."})
+    streamed = await api.client.post(
+        "/v1/voice/speech/stream", headers=headers, json={"text": "Hi."}
+    )
+    assert (first.status_code, again.status_code, streamed.status_code) == (200, 429, 429)
+    assert len(spoken) == 1

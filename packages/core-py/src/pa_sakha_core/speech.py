@@ -20,6 +20,7 @@ import httpx2
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core import voice_tries
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Listener, Registry
@@ -423,11 +424,15 @@ async def listen(
     *,
     plan: str = "free",
 ) -> Heard:
-    """One utterance heard within the person's daily budget and metered like a model call."""
+    """One utterance heard within the person's daily budget and hour (`voice_tries`), and
+    metered like a model call."""
     async with user_session(sessions, user_id) as session:
         spent = await spent_today(session, user_id)
+        within = await voice_tries.allow(session, user_id, "hear")
     if budget_state(spent, registry.budgets[plan]) == "hard":
         raise BudgetExceededError("daily spend cap reached")
+    if not within:
+        raise BudgetExceededError("clips heard in the hour")
     attempts: list[Attempt] = []
     cut: list[MeteredCall] = []
     collecting, cutting = ATTEMPTS.set(attempts), CUT_OFF.set(cut)

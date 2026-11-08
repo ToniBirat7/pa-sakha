@@ -154,7 +154,7 @@ A crash run of 30 people (`crash_run.py --people 30`) found nothing lost and not
 | N38 | The extraction prompt dates "now" in the Gregorian calendar alone, so a Bikram Sambat date is converted from the model's memory | open, trial: a prompt change |
 | N39 | A plan queued twice left a "held" task row the person sees | done |
 | N40 | An answer after midnight to the evening's check-in did not count as answering it | done: yesterday's, made within twelve hours |
-| N41 | Speech and voice timings have no per-person rate limit while the beta's caps are off | open: matters only after a token leaks; wants a counted table as links have |
+| N41 | Speech and voice timings had no per-person rate limit while the beta's caps are off | done for speech: 300 clips heard and 1,200 sentences said an hour (`voice_tries`, migration 0079), in `speech.listen` and `speaking.say`, which every route and socket goes through; timings cost no model and keep no user, so they are left |
 
 ## Review of 2026-11-09, before dawn: uploads and links, the agent's guard, the desktop pill and operations
 
@@ -184,6 +184,6 @@ Three more read-only reviews: uploaded files, links and pictures; the guard, app
 | P19 | An audit row is written after the action commits, so a cut-off turn can leave an action with none | open: wants the audit in the action's own transaction |
 | P20 | Deleting your own document keeps what was learned from it, and its text in the event | open: the founder's (it is what the docstring promises) |
 | P21 | A rolled-back upload deletes its S3 bytes on the event loop's thread | open: low; the blob sweep collects them too |
-| P22 | A picture not read within a day is never read, and the documents tool still says it will be | open |
-| P23 | The desktop pill holds its session lock while it sends what it kept, so a hung API keeps a new capture busy for a minute | open |
+| P22 | A picture not read within a day was never read, and the documents tool still said it would be | done: past the day the turn is told it could not be read, and that sending it again tries again |
+| P23 | The desktop pill held its session lock while it sent what it kept, so a hung API kept a new capture busy for a minute | done: a capture is written down before anything is waited on, the outbox has its own lock, and the session is held only to get a token |
 | P24 | The desktop capability grants all of `core:default`, more than the pill uses | open: wants a run of the pill to check what it needs |

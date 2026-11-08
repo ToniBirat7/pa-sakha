@@ -22,6 +22,7 @@ from xml.sax.saxutils import escape, quoteattr
 import httpx2
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pa_sakha_core import voice_tries
 from pa_sakha_core.db.session import user_session
 from pa_sakha_core.llm.keys import ATTEMPTS, Attempt
 from pa_sakha_core.llm.registry import Registry, Speaker
@@ -198,8 +199,11 @@ async def say(
         raise ValueError("nothing to say")
     async with user_session(sessions, user_id) as session:
         spent = await spent_today(session, user_id)
+        within = await voice_tries.allow(session, user_id, "say")
     if budget_state(spent, registry.budgets[plan]) == "hard":
         raise BudgetExceededError("daily spend cap reached")
+    if not within:  # the hour's sentences (`voice_tries`): the device says the rest
+        raise BudgetExceededError("sentences said in the hour")
     attempts: list[Attempt] = []
     collecting = ATTEMPTS.set(attempts)
     try:

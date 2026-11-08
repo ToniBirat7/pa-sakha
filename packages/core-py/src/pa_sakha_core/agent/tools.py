@@ -70,6 +70,7 @@ from pa_sakha_core.memory.store import (
 )
 from pa_sakha_core.memory.text import fold, normalize
 from pa_sakha_core.picture import CLEANED
+from pa_sakha_core.reading import READ_WITHIN
 from pa_sakha_core.safety import is_sensitive
 from pa_sakha_core.search import Researcher, SearchError, withheld
 from pa_sakha_core.sums import mismatch
@@ -317,6 +318,12 @@ PICTURE_NOTE = (
     "check any amount, date or number against the picture before relying on it.)"
 )
 PICTURE_UNREAD = "This picture has not been read yet. Its text will be here once it has been."
+# Past `reading.READ_WITHIN` no sweep asks again (the one reader that keeps nothing was spent
+# that day, or failed on it), so the model is not told the text is coming.
+PICTURE_LEFT = (
+    "This picture could not be read: no reader got to it within a day. Say so, and that "
+    "sending it again tries again."
+)
 PICTURE_BLANK = "Nothing is written on this picture."
 
 
@@ -699,7 +706,10 @@ def user_tools(
             return "No such document."
         picture = row.mime == CLEANED  # its text is a model's reading, or not there yet
         if picture and not text:
-            return PICTURE_UNREAD if row.pages == 0 else PICTURE_BLANK
+            if row.pages != 0:
+                return PICTURE_BLANK
+            left = row.created_at <= (now or datetime.now(UTC)) - READ_WITHIN
+            return PICTURE_LEFT if left else PICTURE_UNREAD
         shown = text[:DOCUMENT_CHARS] + ("\n(cut here)" if len(text) > DOCUMENT_CHARS else "")
         if row.trust == "user_direct":  # the user wrote it themselves
             return shown

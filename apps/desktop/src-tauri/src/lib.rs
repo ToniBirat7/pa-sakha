@@ -352,13 +352,12 @@ async fn keep(state: &AppState, text: &str) -> Result<Dump, String> {
         text: text.to_string(),
         timezone: iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into()),
     };
-    let mut session = state.session.lock().await;
-    // Written down before the network is tried.
+    // Written down before the network is tried, and before waiting on anything else.
     let held = state
         .outbox
         .as_ref()
         .is_some_and(|outbox| outbox.add(kept.clone()).is_ok());
-    let sent = send(state, &mut session, &kept).await;
+    let sent = send(state, &kept, true).await;
     match sent {
         Err(error) if held && later(&error) => Ok(Dump {
             id: kept.id,
@@ -377,19 +376,28 @@ async fn keep(state: &AppState, text: &str) -> Result<Dump, String> {
 }
 
 /// Sends one capture: a fresh access token once if the old one expired while the pill was
-/// idle, and the same id once more when nobody answered, since nobody knows whether it arrived.
-async fn send(state: &AppState, session: &mut Session, kept: &Kept) -> Result<Dump, ApiError> {
-    let token = access(state, session).await?;
+/// idle, and with `again` the same id once more when nobody answered, since nobody knows
+/// whether it arrived. The session is held only while a token is got, never while the API
+/// is waited on: a hung API kept a new capture waiting behind the minute's flush.
+async fn send(state: &AppState, kept: &Kept, again: bool) -> Result<Dump, ApiError> {
+    let token = access(state, &mut *state.session.lock().await).await?;
     let dump = |token: String| async move {
         let api = &state.api;
         api.dump(&token, &kept.text, &kept.timezone, &kept.id).await
     };
     match dump(token.clone()).await {
         Err(ApiError::Unauthorized) => {
-            session.access = None;
-            dump(access(state, session).await?).await
+            let fresh = {
+                let mut session = state.session.lock().await;
+                // Another send may have got a fresh one meanwhile: only the refused one goes.
+                if session.access.as_deref() == Some(token.as_str()) {
+                    session.access = None;
+                }
+                access(state, &mut session).await?
+            };
+            dump(fresh).await
         }
-        Err(ApiError::Network(_)) => dump(token).await,
+        Err(ApiError::Network(_)) if again => dump(token).await,
         other => other,
     }
 }
@@ -406,13 +414,14 @@ fn later(error: &ApiError) -> bool {
 /// Sends what was kept, oldest first, and stops at the first that still gets no answer.
 /// Returns the words of any the API refused for good, so they can be put back in front of
 /// the person instead of dropped.
-async fn flush(state: &AppState, session: &mut Session) -> Vec<String> {
+async fn flush(state: &AppState) -> Vec<String> {
     let Some(outbox) = &state.outbox else {
         return Vec::new();
     };
     let mut refused = Vec::new();
     for kept in outbox.load() {
-        match send(state, session, &kept).await {
+        // Tried once each: what gets no answer waits for the next minute.
+        match send(state, &kept, false).await {
             Ok(_) => {
                 let _ = outbox.remove(&kept.id);
             }
@@ -440,10 +449,7 @@ async fn keep_flushing(app: AppHandle) {
             .as_ref()
             .is_some_and(|outbox| outbox.path().exists())
         {
-            let refused = {
-                let mut session = state.session.lock().await;
-                flush(&state, &mut session).await
-            };
+            let refused = flush(&state).await;
             if !refused.is_empty() {
                 if let Some(window) = app.get_webview_window(PILL) {
                     let _ = window.center();
@@ -866,20 +872,12 @@ mod tests {
         );
 
         // Still down: nothing is lost by trying.
-        assert!(
-            flush(&state, &mut *state.session.lock().await)
-                .await
-                .is_empty()
-        );
+        assert!(flush(&state).await.is_empty());
         assert_eq!(outbox.load(), waiting);
 
         status.store(202, Ordering::Relaxed);
         seen.lock().unwrap().clear();
-        assert!(
-            flush(&state, &mut *state.session.lock().await)
-                .await
-                .is_empty()
-        );
+        assert!(flush(&state).await.is_empty());
         let sent: Vec<(String, String)> = seen
             .lock()
             .unwrap()
@@ -901,6 +899,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_capture_is_written_down_before_anything_is_waited_on() {
+        let (status, seen) = (Arc::new(AtomicU16::new(0)), Arc::default());
+        let state = Arc::new(state(&fake_api(status, seen).await, "first"));
+        // The minute's flush, or a sign-in, has the session while the API hangs.
+        let held = state.session.lock().await;
+        let keeping = {
+            let state = Arc::clone(&state);
+            tokio::spawn(async move { keep(&state, "call the bank").await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let waiting = state.outbox.as_ref().unwrap().load();
+        assert_eq!(
+            waiting.iter().map(|k| k.text.as_str()).collect::<Vec<_>>(),
+            ["call the bank"]
+        );
+        drop(held);
+        assert_eq!(keeping.await.unwrap().unwrap().status, "kept");
+    }
+
+    #[tokio::test]
     async fn a_refusal_is_final_and_gives_the_words_back() {
         let (status, seen) = (Arc::new(AtomicU16::new(0)), Arc::default());
         let state = state(&fake_api(status.clone(), seen).await, "refused");
@@ -908,7 +926,7 @@ mod tests {
         keep(&state, "too much").await.unwrap();
         status.store(422, Ordering::Relaxed);
         // Kept earlier, refused now: handed back, not dropped in silence.
-        let refused = flush(&state, &mut *state.session.lock().await).await;
+        let refused = flush(&state).await;
         assert_eq!(refused, ["too much"]);
         assert!(outbox.load().is_empty());
         // Refused at once, it is not kept: the pill still has the words.
