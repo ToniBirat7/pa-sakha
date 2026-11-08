@@ -1711,6 +1711,15 @@ LATE_WINDOW = timedelta(hours=1)  # a held message older than this is not answer
 UNANSWERED_AFTER = timedelta(minutes=5)
 SWEEP_WITHIN = timedelta(days=1)  # older than this, nobody is waiting any more
 LOST = "I did not get to answer this message. Please send it again."
+# The last word on a held message when every model stayed busy past its tries (A-109).
+GAVE_UP = (
+    "Sakha stayed busy for half an hour and could not answer this message. Please send it again."
+)
+IN_NEPALI[GAVE_UP] = (
+    "सखा आधा घण्टासम्म व्यस्त रह्यो र यो सन्देशको जवाफ दिन सकेन। कृपया फेरि पठाउनुहोस्।",
+    "Sakha aadha ghanta samma byasta rahyo ra yo message ko jawaf dina sakena. Kripaya pheri "
+    "pathaunuhos.",
+)
 IN_NEPALI[LOST] = (
     "यो सन्देशको जवाफ दिन पाइनँ। कृपया फेरि पठाउनुहोस्।",
     "Yo message ko jawaf dina paina. Kripaya pheri pathaunuhos.",
@@ -1805,20 +1814,27 @@ async def say_lost(
     user_id: UUID,
     *,
     now: datetime | None = None,
+    held_for: timedelta | None = None,
 ) -> TurnResult | None:
     """Tell the person their last message was never answered, if it still has no reply at
     all: nobody is left waiting for an answer that will not come. A message in crisis words
-    gets the crisis lines instead, which need no model."""
+    gets the crisis lines instead, which need no model. With `held_for`, a message that got
+    its hold at least that long ago is told the tries are over (A-109); a later one is left
+    to its own tries."""
     now = now or datetime.now(UTC)
     async with user_session(sessions, user_id) as db:
         await _one_late_reply_at_a_time(db, user_id)
         waiting = await _waiting(db, keyring, user_id)
-        if waiting is None or waiting[1]:
-            return None  # answered, or it has its hold; nothing more is promised
-        crisis = is_crisis(waiting[0].content.text)
+        if waiting is None:
+            return None
+        asked, held = waiting
+        if held and (held_for is None or now - asked.at < held_for):
+            return None  # it has its hold, and its tries are not over
+        crisis = is_crisis(asked.content.text)
         if crisis:
             await record_crisis(db, "chat", "rules")
-        text = crisis_message(None) if crisis else in_their_way(LOST, waiting[0].content.text)
+        last = GAVE_UP if held else LOST
+        text = crisis_message(None) if crisis else in_their_way(last, asked.content.text)
         await _store(
             db, keyring, user_id, "assistant", MessageContent(text=text),
             at=now, kind="chat:late", crisis=crisis,

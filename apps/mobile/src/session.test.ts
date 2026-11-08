@@ -5,6 +5,7 @@ import {
   base64url,
   codeFrom,
   LIVE_KEY,
+  NEWER_NOTICE,
   type Platform,
   REDIRECT_URI,
   Session,
@@ -28,6 +29,7 @@ function fakeApi() {
     access: 'access-1',
     refresh: 'refresh-1',
     adult: false,
+    notice: NOTICE_VERSION, // the server's notice of who reads what
     expired: false,
     refreshes: 0,
     sortedAfter: 2,
@@ -302,7 +304,7 @@ function fakeApi() {
       case '/v1/me/adult-confirmation':
         if (!bearer) return json(401, {})
         // The notice of who reads what goes with the 18+ (ADR 0039).
-        if (body?.notice_version !== NOTICE_VERSION) return json(422, {})
+        if (body?.notice_version !== state.notice) return json(409, { detail: 'notice_changed' })
         state.adult = true
         return new Response(null, { status: 204 })
       case '/v1/dumps':
@@ -590,6 +592,14 @@ describe('a signed-in session', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     expect(dump?.auth).toBe('Bearer access-1')
+  })
+
+  it('says so when the notice is newer than the one this app shows', async () => {
+    const { api, session } = await signedIn()
+    api.state.notice = NOTICE_VERSION + 1
+    await expect(session.confirmAdult()).rejects.toThrow(NEWER_NOTICE)
+    expect(api.state.adult).toBe(false)
+    expect(session.status()).toEqual({ signedIn: true, adult: false })
   })
 
   it('keeps a capture on the phone when Sakha cannot be reached, and sends it later', async () => {

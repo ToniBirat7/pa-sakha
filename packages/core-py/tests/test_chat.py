@@ -35,6 +35,7 @@ from pa_sakha_core.agent.refs import Refs, UnknownRefError, in_prose, model_sche
 from pa_sakha_core.agent.tools import STALE, AddItem, CompleteItem, user_tools
 from pa_sakha_core.chat import (
     DISCLOSURE,
+    GAVE_UP,
     IN_NEPALI,
     LATE_WINDOW,
     LOST,
@@ -1495,6 +1496,26 @@ async def test_a_lost_message_in_crisis_words_gets_the_crisis_lines_not_send_it_
     told = await say_lost(sessions, keyring, user, now=NOW + timedelta(hours=2))
     assert told is not None and told.crisis and told.reply != LOST
     assert await say_lost(sessions, keyring, user) is None  # said once
+
+
+async def test_a_held_message_is_told_its_tries_are_over_only_when_they_are(
+    sessions: Sessions, keyring: Keyring
+) -> None:
+    """A-109: a message held while every model was busy gets a last word when its late
+    answer gives up, never before, and once."""
+    user, _ = await _user_with_fact(sessions, keyring)
+    async with user_session(sessions, user) as db:
+        for role, text, kind in [("user", "Plan my day", "chat"), ("assistant", "busy", "held")]:
+            await chat._store(  # pyright: ignore[reportPrivateUsage]
+                db, keyring, user, role, MessageContent(text=text), at=NOW, kind=kind
+            )
+    soon, past = NOW + timedelta(minutes=10), NOW + timedelta(minutes=31)
+    tries = timedelta(minutes=25)
+    assert await say_lost(sessions, keyring, user, now=past) is None  # a hold, no give-up asked
+    assert await say_lost(sessions, keyring, user, now=soon, held_for=tries) is None
+    told = await say_lost(sessions, keyring, user, now=past, held_for=tries)
+    assert told is not None and told.reply == GAVE_UP and not told.crisis
+    assert await say_lost(sessions, keyring, user, now=past, held_for=tries) is None
 
 
 async def test_a_turn_slower_than_its_deadline_is_held_not_left_running(

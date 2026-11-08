@@ -121,6 +121,9 @@ UNANSWERED_EVERY = "10 */5 * * * *"  # every 5 minutes
 PICTURES_EVERY = "0 25 * * * *"  # hourly, twenty-five past
 LATE_EVERY = 300.0  # seconds between tries at a chat message held while every model was busy
 LATE_TRIES = 6  # so within half an hour, inside chat.LATE_WINDOW
+# A held message is told its tries are over only when it is at least this old: one held after
+# the message that started a late answer has that long still to go in its own.
+HELD_FOR = timedelta(seconds=LATE_EVERY * (LATE_TRIES - 1))
 
 
 # Errors no retry can fix: the user's data key is shredded or cannot be unwrapped.
@@ -855,6 +858,8 @@ async def late_answer(user_id: str, timezone: str) -> str:
         outcome = await try_late_answer(user_id, timezone)
         if outcome != "waiting":
             break
+    if outcome == "waiting" and await DBOS.patch_async("held-last-word"):
+        await tell_gave_up(user_id)  # the tries are over: said, never left silent (A-109)
     return outcome
 
 
@@ -863,6 +868,14 @@ async def tell_lost(user_id: str) -> None:
     """The last word on a message that could not be answered: said once, never left silent."""
     deps = _get()
     await say_lost(deps.sessions, deps.keyring, UUID(user_id))
+
+
+@DBOS.step()
+async def tell_gave_up(user_id: str) -> None:
+    """The last word on a held message whose tries are over. A message held later than this
+    workflow's own has tries of its own left and is not told yet."""
+    deps = _get()
+    await say_lost(deps.sessions, deps.keyring, UUID(user_id), held_for=HELD_FOR)
 
 
 @DBOS.workflow()

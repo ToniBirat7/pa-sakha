@@ -8,10 +8,10 @@ from pa_sakha_evals.plan_quality.cases import load
 from pa_sakha_evals.plan_quality.run import same
 
 
-def test_ten_drafts_from_the_four_sheets_with_one_gating_question_each() -> None:
+def test_ten_cases_from_the_four_sheets_with_one_gating_question_each() -> None:
     cases = load(drafts=True)
     assert len(cases) == 10 and len({c.id for c in cases}) == 10
-    assert load() == []  # none is scored before the founder approves it
+    assert load() == cases  # the founder approved all ten (A-111)
     assert {c.persona for c in cases} == set(sheets())
     for case in cases:
         assert case.memory and case.assumptions and case.never_ask

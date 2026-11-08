@@ -68,6 +68,9 @@ const POLL_MS = 600
 const AGAIN_MS = 800
 const OUTBOX = 'outbox'
 const ADULT = 'adult' // that the person confirmed 18+, for a start with no connection
+/** Said when Sakha's notice of who reads what is newer than the one this app shows. */
+export const NEWER_NOTICE =
+  'Sakha has a new notice of who reads what. Install the new version of the app to read it.'
 /** The live voice socket for spoken turns (docs/architecture/live-voice.md), while it is tried:
  * on when this phone's store has it set to `on` (Settings, Voice), off by default, as the web's
  * local storage key of the same name. */
@@ -197,10 +200,10 @@ export class Session {
     const { response } = await this.authed(() =>
       this.api.POST('/v1/me/adult-confirmation', { body: { notice_version: NOTICE_VERSION } }),
     )
-    if (response.ok) {
-      this.adult = true
-      await this.platform.vault.set(ADULT, '1')
-    }
+    if (response.status === 409) throw new Error(NEWER_NOTICE)
+    if (!response.ok) throw new Error('Sakha could not save that. Try again.')
+    this.adult = true
+    await this.platform.vault.set(ADULT, '1')
     return this.status()
   }
 

@@ -2,8 +2,8 @@
 # Read by `pa_sakha_evals.plan_quality.cases`.
 #
 # Every case was drafted by the assistant on the night of 2026-11-07 from the four approved
-# persona sheets in `dogfood/sheets/`, and waits for the founder: each is `status = "draft"`
-# until they correct it and mark it `approved`, and only approved cases are scored.
+# persona sheets in `dogfood/sheets/`; the founder approved the ten on 2026-11-08 (A-111). A new
+# case is `status = "draft"` until they approve it, and only approved cases are scored.
 # Everything is invented (A-15).
 #
 # A case is one message that opens a task, what memory holds when it is said (seeded as the
@@ -24,7 +24,7 @@
 id = "prabin-01-shop-visits"
 persona = "prabin"
 style = "ne_mix"
-status = "draft"
+status = "approved"
 today = 2026-11-16
 said = "Char ta shop le app kholna chhodyo. Each shop ma gayera kura garnu cha, yo hapta ko plan banaidinu na."
 memory = [
@@ -48,7 +48,7 @@ never_ask = ["How many months of runway are left?", "How much do these shops pay
 id = "prabin-02-bank-account"
 persona = "prabin"
 style = "en"
-status = "draft"
+status = "approved"
 today = 2027-03-10
 said = "Help me plan getting the company's bank account open this month."
 memory = [
@@ -70,7 +70,7 @@ never_ask = ["How much will you deposit to open it?"]
 id = "prabin-03-bhanja-birthday"
 persona = "prabin"
 style = "ne_mix"
-status = "draft"
+status = "approved"
 today = 2026-10-12
 said = "Bhanja ko birthday aaudai cha, ke garne plan gardinu."
 memory = [
@@ -96,7 +96,7 @@ never_ask = ["How much do you want to spend on the gift?"]
 id = "dolma-01-lukla-backup"
 persona = "dolma"
 style = "en"
-status = "draft"
+status = "approved"
 today = 2026-10-12
 said = "A group of eight lands tomorrow. Plan permits, porters and flights, and a backup if the Lukla flights are cancelled."
 memory = [
@@ -119,7 +119,7 @@ never_ask = ["What refund would you give if they are a day late?"]
 id = "dolma-02-agency-papers"
 persona = "dolma"
 style = "ne_mix"
-status = "draft"
+status = "approved"
 today = 2027-01-05
 said = "Afnai agency ko papers suru garnu cha. Ward letter dekhi licence samma plan banau."
 memory = [
@@ -143,7 +143,7 @@ never_ask = ["How much have you saved for the bank guarantee?"]
 id = "dolma-03-tenzin-afternoons"
 persona = "dolma"
 style = "en"
-status = "draft"
+status = "approved"
 today = 2027-02-20
 said = "Didi is moving out next week. I need a plan for Tenzin's afternoons."
 memory = [
@@ -166,7 +166,7 @@ never_ask = ["Does Tenzin have any health problems?", "What can you pay a carer 
 id = "anjali-01-board-revision"
 persona = "anjali"
 style = "ne_deva"
-status = "draft"
+status = "approved"
 today = 2026-10-20
 said = "बोर्ड परीक्षा एक महिनामा छ। विषय अनुसार पढ्ने योजना बनाइदेऊ।"
 memory = [
@@ -190,7 +190,7 @@ never_ask = ["परीक्षा शुल्क कति छ?"]
 id = "anjali-02-licence-form"
 persona = "anjali"
 style = "ne_mix"
-status = "draft"
+status = "approved"
 today = 2026-12-01
 said = "Licence exam ko form bharna ke ke chahincha, plan banau."
 memory = [
@@ -212,7 +212,7 @@ never_ask = ["Form ko fee kasari tirne?"]
 id = "sarita-01-checkup"
 persona = "sarita"
 style = "ne_deva"
-status = "draft"
+status = "approved"
 today = 2026-10-25
 said = "घुँडा र सुगरको जाँच यो महिना गराइसक्नुपर्छ, योजना बनाइदेऊ।"
 memory = [
@@ -234,7 +234,7 @@ never_ask = ["घुँडा कति दुख्छ?", "सुगर कत�
 id = "sarita-02-tuition"
 persona = "sarita"
 style = "en"
-status = "draft"
+status = "approved"
 today = 2026-11-02
 said = "I keep thinking of teaching tuition at home in the evenings. Plan how I could start."
 memory = [

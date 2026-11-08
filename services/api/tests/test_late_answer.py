@@ -23,7 +23,7 @@ from workos_fake import FakeWorkos
 from pa_sakha_api import workflows
 from pa_sakha_api.app import create_app
 from pa_sakha_api.auth import PROVIDER
-from pa_sakha_core.chat import LOST, UNANSWERED_AFTER, MessageContent, cut_off
+from pa_sakha_core.chat import GAVE_UP, LOST, UNANSWERED_AFTER, MessageContent, cut_off
 from pa_sakha_core.chat import _store as store_message  # pyright: ignore[reportPrivateUsage]
 from pa_sakha_core.crypto import LocalKeyWrapper
 from pa_sakha_core.db.accounts import find_identity
@@ -95,6 +95,28 @@ async def test_a_busy_turn_is_answered_when_a_model_is_free(later: tuple[Api, Bu
         await asyncio.sleep(0.2)
     assert [m["kind"] for m in messages] == ["chat", "held", "chat:late"]
     assert messages[-1]["text"] == "Start with the report."
+
+
+async def test_a_held_message_whose_tries_run_out_is_told_so(
+    later: tuple[Api, Busy], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A-109: the late answer gives up after its tries, and says so rather than nothing."""
+    api, busy = later
+    busy.free = False
+    monkeypatch.setattr(workflows, "LATE_TRIES", 1)
+    monkeypatch.setattr(workflows, "HELD_FOR", timedelta(0))
+    headers = await api.adult("user_given_up_on")
+    turn = await api.client.post(
+        "/v1/chat", headers=headers, json={"text": "Plan my evening", "timezone": KTM}
+    )
+    assert turn.json()["held"]
+    deadline = time.monotonic() + 20
+    messages: list[dict[str, str]] = []
+    while time.monotonic() < deadline and len(messages) < 3:
+        messages = (await api.client.get("/v1/chat", headers=headers)).json()
+        await asyncio.sleep(0.2)
+    assert [m["kind"] for m in messages] == ["chat", "held", "chat:late"]
+    assert messages[-1]["text"] == GAVE_UP
 
 
 @pytest.mark.real_clock
